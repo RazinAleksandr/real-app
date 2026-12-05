@@ -356,6 +356,14 @@ try {
     await wait(300);
   });
 
+  await check('a terminal shown again takes its screen size back (refit frame)', async () => {
+    await page.keyboard.press('Meta+1'); // away from the terminal tab
+    await wait(200);
+    const before = await page.evaluate(() => (globalThis.__orbitFakeResizes || []).length);
+    await page.keyboard.press('Meta+2'); // back to it: the session may have been resized by another client
+    await page.waitForFunction((n) => (globalThis.__orbitFakeResizes || []).slice(n).some((r) => r.refit), before, { timeout: 3000 });
+  });
+
   await check('Cmd+1 switches tabs, Cmd+W closes the active tab', async () => {
     await page.keyboard.press('Meta+1');
     await page.waitForSelector('.tab.active:has-text("Map")');

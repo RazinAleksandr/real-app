@@ -72,6 +72,17 @@ function termOptions() {
 
 const sessions = new Map();
 
+// Back from the background (phone app switch, minimized window): visible terminals take their size back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  for (const s of sessions.values()) {
+    if (s.container && s.status === 'open') {
+      s.needRefit = true;
+      s.scheduleFit();
+    }
+  }
+});
+
 export function getSession(agentId) {
   let s = sessions.get(agentId);
   if (!s) {
@@ -201,6 +212,9 @@ class TermSession {
   }
 
   attach(container) {
+    // Shown again (tab switch, Chat → Terminal on the phone): another client of the same session may have set a
+    // different screen size meanwhile, so take it back once laid out.
+    if (this.status === 'open') this.needRefit = true;
     this.container = container;
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
@@ -238,6 +252,10 @@ class TermSession {
       /* renderer not ready */
     }
     if (this.status === 'idle') this.connect();
+    else if (this.needRefit && this.status === 'open') {
+      this.needRefit = false;
+      this.sendResize(this.term.cols, this.term.rows, true);
+    }
   }
 
   connect() {
@@ -309,8 +327,9 @@ class TermSession {
     if (ws && ws.readyState === 1) ws.send(data);
   }
 
-  sendResize(cols, rows) {
-    if (cols > 0 && rows > 0) this.send(JSON.stringify({ type: 'resize', cols, rows }));
+  // refit: the server makes this size the session's size again even if it did not change here
+  sendResize(cols, rows, refit = false) {
+    if (cols > 0 && rows > 0) this.send(JSON.stringify(refit ? { type: 'resize', cols, rows, refit } : { type: 'resize', cols, rows }));
   }
 
   // Mobile "Send": type the text, then Enter as a separate frame so the TUI does not treat it as a paste.

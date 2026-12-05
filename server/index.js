@@ -12,7 +12,7 @@ import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
 import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, startAutosave } from './lib/spaces.js';
-import { closeAllSenders, spawnAttach } from './lib/pty.js';
+import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
@@ -447,7 +447,8 @@ async function termSocket(ws, url) {
         if (msg.type === 'resize') {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
-          if (p) { try { p.resize(cols, rows); } catch {} }
+          // refit: the view is shown again; its size wins back over other attach clients of the session
+          if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
       } catch {}
@@ -479,9 +480,11 @@ async function termSocket(ws, url) {
   if (closed) return;
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
+  const dropViewer = addViewer(agent.id, p);
   p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
   p.onExit(() => {
     termPtys.delete(p);
+    dropViewer();
     if (ws.readyState === 1) ws.close(1000, 'attach exited');
   });
   for (const s of pending) p.write(s);

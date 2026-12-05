@@ -1093,7 +1093,7 @@ export class FakeTermSocket {
       try {
         const m = JSON.parse(data);
         // test hook: lets scripts/smoke.mjs check that layout changes send resize frames
-        (globalThis.__orbitFakeResizes ||= []).push({ agent: this.agent.name, cols: m.cols, rows: m.rows });
+        (globalThis.__orbitFakeResizes ||= []).push({ agent: this.agent.name, cols: m.cols, rows: m.rows, refit: !!m.refit });
         if (m.cols !== this.cols || m.rows !== this.rows) {
           this.cols = m.cols;
           this.rows = m.rows;
