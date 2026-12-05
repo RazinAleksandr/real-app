@@ -696,6 +696,10 @@ try {
     for (const t of ['General', 'Appearance', 'Terminal', 'Chats', 'Notifications', 'Keyboard Shortcuts', 'About']) {
       await page.waitForSelector(`.sp-nav button:has-text("${t}")`);
     }
+    // the gear (Settings) and the sun (Appearance) are different icons
+    const gear = await page.locator('.ab-settings svg').innerHTML();
+    const sun = await page.locator('.sp-nav button:has-text("Appearance") svg').innerHTML();
+    expect(gear !== sun && gear.includes('<path') && !gear.includes('M8 1.5v'), 'the Settings gear looks like the Appearance sun');
     await page.keyboard.press('Meta+Backslash'); // Settings to the right, the chat stays on the left
     await page.waitForSelector('.group.split .xterm-rows');
     await page.waitForSelector('.group.split .settings-page');
