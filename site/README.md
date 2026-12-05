@@ -29,12 +29,13 @@ All pictures come from the real UI with fake data (`?fixtures=1&demo=simple`):
 - The hero is the whole window with the Map, at 720, 1440 and 2880 px. `media/hero.json` holds the positions of the
   working and waiting status dots; the page pulses a halo over each.
 - The account dialog is a screenshot.
-- Remote: the Mac's Remote panel (`mac-remote.webp`) and three phone screens at 390×844 @3x: the pairing code
-  (`phone-pair`), a chat with a question (`phone-chat`, plus a 390 px copy for the hero) and the answered chat
-  (`phone-answered`). `media/phone.json` holds where the answer button is; the page draws the tap there. The status
-  bar, the lock screen with the push and the phone frame are HTML and CSS. The `#remote` section plays the four screens
-  in a 14 s loop, in step with the three steps beside it, only while it is on screen (a still chat frame with reduced
-  motion).
+- Remote: the Mac's Remote panel (`mac-remote.webp`) and four phone screens at 390×844 @3x: the pairing code
+  (`phone-pair`), a chat with a question (`phone-chat`), the answered chat (`phone-answered`) and the same session in
+  the Terminal tab with its key row (`phone-terminal`); chat and terminal also have 390 px copies for the hero phone,
+  which switches between them. `media/phone.json` holds where the answer button and the Terminal tab are; the page
+  draws the taps there. The status bar, the lock screen with the push and the phone frame are HTML and CSS. The
+  `#remote` section plays the screens in a 16 s loop, in step with the four steps beside it, only while it is on
+  screen (a still chat frame with reduced motion).
 
 ## Checks
 

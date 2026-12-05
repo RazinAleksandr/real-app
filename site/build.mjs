@@ -16,6 +16,7 @@ const basePath = new URL(siteUrl).pathname; // e.g. /real-app/
 const template = await readFile(path.join(here, 'src', 'page.html'), 'utf8');
 const hero = JSON.parse(await readFile(path.join(here, 'static', 'media', 'hero.json'), 'utf8'));
 const phone = JSON.parse(await readFile(path.join(here, 'static', 'media', 'phone.json'), 'utf8'));
+const tapAt = (p) => `left:${(p.x * 100).toFixed(2)}%;top:calc(12.5cqw + ${(p.y * 216.41).toFixed(2)}cqw)`;
 const css = await readFile(path.join(here, 'static', 'css', 'site.css'));
 const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
@@ -61,12 +62,14 @@ function render(lang) {
     otherLocale: T[other].locale,
     cta,
     heroDots,
-    tapStyle: `left:${(phone.tap.x * 100).toFixed(2)}%;top:calc(12.5cqw + ${(phone.tap.y * 216.41).toFixed(2)}cqw)`,
+    // a point on the 390×844 phone screen → the tap's place in the frame (the screen starts under the 12.5cqw status bar)
+    tapStyle: tapAt(phone.tap),
+    termStyle: tapAt(phone.term),
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle']);
+  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
