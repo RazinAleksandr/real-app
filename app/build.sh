@@ -241,8 +241,9 @@ sign() {
 
 install_app() {
   local dest=/Applications/Real.app
-  # Quit a running copy, including one from before the rename (Orbit.app).
-  local pattern="/(Real|Orbit).app/Contents/MacOS/(Real|Orbit)"
+  # Quit the installed copy, including one from before the rename (Orbit.app). Only /Applications: test runs of a
+  # build/ copy (self-test, another checkout) are not the app being replaced.
+  local pattern="^/Applications/(Real|Orbit)\.app/Contents/MacOS/(Real|Orbit)"
   if pgrep -qf "$pattern"; then
     step "Quitting the running app"
     osascript -e 'quit app id "local.orbit.app"' >/dev/null 2>&1 || true
