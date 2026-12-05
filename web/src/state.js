@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
 import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho } from './lib.js';
+import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
@@ -72,7 +73,9 @@ let state = {
   remote: null,
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
-  settings: { showAll: false, showOther: false, fontSize: 13, desktopNotify: false, ...ls.get('settings', {}) },
+  settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
+  zoom: null, // interface zoom reported by Real.app (null in a browser)
+  zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
   isMobile: mobileMq.matches,
   mobile: { screen: 'home', spaceId: null, agentId: null },
   lastProject: null, // { spaceId, projectId }
@@ -533,6 +536,17 @@ export function updateSettings(patch) {
   ls.set('settings', settings);
   setState({ settings });
   if ('showAll' in patch || 'showOther' in patch) refresh().catch((e) => errorToast(e));
+}
+
+/** Back to the defaults: the given keys, or every setting. */
+export function resetSettings(keys = Object.keys(SETTING_DEFAULTS)) {
+  updateSettings(Object.fromEntries(keys.map((k) => [k, SETTING_DEFAULTS[k]])));
+}
+
+/** The Settings tab (⌘, · the gear · the app menu). */
+export function openSettings() {
+  if (state.isMobile) return;
+  openTab('settings');
 }
 
 // ------------------------------------------------------------------ overlays

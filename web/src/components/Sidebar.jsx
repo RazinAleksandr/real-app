@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
-  activeTabKey, setSidebarWidth, inboxItems, setRemote, setTheme, updateSettings, refresh,
-  errorToast, toast, openMapAt, openAccountDialog, accountNameOf,
+  activeTabKey, setSidebarWidth, inboxItems, setRemote, refresh,
+  errorToast, openMapAt, openAccountDialog, accountNameOf,
 } from '../state.js';
 import {
   relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
@@ -23,7 +23,6 @@ export default function Sidebar() {
       {view === 'space' && <SpaceView />}
       {view === 'inbox' && <InboxView />}
       {view === 'remote' && <RemoteView />}
-      {view === 'settings' && <SettingsView />}
       <Sash />
     </aside>
   );
@@ -725,126 +724,3 @@ export function RemoteView() {
   );
 }
 
-export function SettingsView() {
-  const theme = useApp((s) => s.theme);
-  const settings = useApp((s) => s.settings);
-  const fixtures = useApp((s) => s.fixtures);
-  const reason = useApp((s) => s.fixturesReason);
-  const version = useApp((s) => s.version);
-  const events = useApp((s) => s.events);
-  const askNotify = async () => {
-    if (!('Notification' in window)) return toast({ kind: 'error', title: 'Notifications are not supported here' });
-    if (settings.desktopNotify) return updateSettings({ desktopNotify: false });
-    const p = await Notification.requestPermission();
-    if (p === 'granted') updateSettings({ desktopNotify: true });
-    else toast({ kind: 'warn', title: 'Notifications blocked', body: 'Allow notifications for this site in the browser settings.' });
-  };
-  return (
-    <div className="settings-view">
-      <div className="pane-header">
-        <span className="pane-title">Settings</span>
-      </div>
-      <div className="pane-body">
-        <div className="field-label">Theme</div>
-        <div className="seg wide">
-          {[
-            ['system', 'System'],
-            ['dark', 'Dark'],
-            ['light', 'Light'],
-          ].map(([v, l]) => (
-            <button key={v} type="button" className={cx(theme === v && 'on')} onClick={() => setTheme(v)}>
-              {l}
-            </button>
-          ))}
-        </div>
-        <div className="field-label">Terminal font size</div>
-        <div className="seg wide">
-          {[12, 13, 14, 15].map((n) => (
-            <button key={n} type="button" className={cx(settings.fontSize === n && 'on')} onClick={() => updateSettings({ fontSize: n })}>
-              {n}px
-            </button>
-          ))}
-        </div>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.showAll} onChange={(e) => updateSettings({ showAll: e.target.checked })} />
-          <span>
-            Show older dormant chats
-            <span className="muted small block">By default only recently active, pinned and orchestrator chats are listed.</span>
-          </span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.showOther} onChange={(e) => updateSettings({ showOther: e.target.checked })} />
-          <span>
-            Show the "Other" Space
-            <span className="muted small block">Chats whose folder is outside every Space root.</span>
-          </span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.desktopNotify} onChange={askNotify} />
-          <span>
-            Desktop notifications
-            <span className="muted small block">When a chat needs input or finishes while Real is in the background.</span>
-          </span>
-        </label>
-
-        <div className="field-label">Server</div>
-        <div className="kv">
-          <span>Mode</span>
-          <span>{fixtures ? `Fixtures (${reason})` : 'Live'}</span>
-          <span>Version</span>
-          <span>{version || '—'}</span>
-          <span>Events</span>
-          <span>{events}</span>
-          <span>Token</span>
-          <span>{localStorage.getItem('orbit.token') ? 'stored' : 'none (loopback)'}</span>
-        </div>
-        <div className="btn-row">
-          <button type="button" className="btn" onClick={() => location.reload()}>
-            Reconnect
-          </button>
-          {fixtures && (
-            <button type="button" className="btn" onClick={() => (location.href = location.pathname)}>
-              Try live server
-            </button>
-          )}
-          {localStorage.getItem('orbit.token') && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                localStorage.removeItem('orbit.token');
-                location.reload();
-              }}
-            >
-              Forget token
-            </button>
-          )}
-        </div>
-
-        <div className="field-label">Keyboard</div>
-        <div className="kv keys">
-          {[
-            [['Mod', 'K'], 'Command palette / send'],
-            [['Mod', '1…9'], 'Go to tab'],
-            [['Mod', 'W'], 'Close tab'],
-            [['Mod', 'N'], 'New chat in current project'],
-            [['Mod', 'G'], 'Map'],
-            [['Mod', 'I'], 'Inbox'],
-            [['Mod', '\\'], 'Move tab to other group'],
-            [['Mod', 'B'], 'Toggle sidebar'],
-            [['Mod', '⇧', '[ ]'], 'Previous / next tab'],
-            [['⇧', 'Enter'], 'Newline in a terminal'],
-          ].map(([k, label]) => (
-            <div key={label} className="kv-row">
-              <Kbd>{k}</Kbd>
-              <span>{label}</span>
-            </div>
-          ))}
-        </div>
-        <p className="muted small">
-          Browsers reserve {MOD}W and {MOD}N in normal tabs. Install Real as an app (Chrome: ⋮ → Cast, save and share → Install page as app) to use them.
-        </p>
-      </div>
-    </div>
-  );
-}

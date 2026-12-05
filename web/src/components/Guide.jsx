@@ -68,10 +68,11 @@ export const openGuide = () => set({ guide: true });
 export const openDemo = () => set({ demo: true });
 const closeGuide = () => set({ guide: false });
 const closeDemo = () => set({ demo: false });
-function setLang(lang) {
+export function setGuideLang(lang) {
   try { localStorage.setItem(LANG_KEY, lang); } catch { /* ignore */ }
   set({ lang });
 }
+export const useGuideLang = () => useHelp().lang;
 
 // ---- pieces ---------------------------------------------------------------------------------------------------
 
@@ -79,7 +80,7 @@ function LangSwitch({ lang }) {
   return (
     <span className="guide-lang" role="group" aria-label="Language">
       {['en', 'ru'].map((l) => (
-        <button type="button" key={l} className={cx(l === lang && 'on')} aria-pressed={l === lang} onClick={() => setLang(l)}>
+        <button type="button" key={l} className={cx(l === lang && 'on')} aria-pressed={l === lang} onClick={() => setGuideLang(l)}>
           {l.toUpperCase()}
         </button>
       ))}

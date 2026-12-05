@@ -28,6 +28,32 @@ const P = {
     </>
   ),
   plus: <path d="M8 3v10M3 8h10" />,
+  minus: <path d="M3 8h10" />,
+  reset: <path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5V5h2.5" />,
+  sun: (
+    <>
+      <circle cx="8" cy="8" r="2.6" />
+      <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8L4 11Z" />
+      <path d="M6.6 14a1.5 1.5 0 0 0 2.8 0" />
+    </>
+  ),
+  keyboard: (
+    <>
+      <rect x="1.5" y="4" width="13" height="8" rx="1.2" />
+      <path d="M4 6.5h.01M6.3 6.5h.01M8.6 6.5h.01M10.9 6.5h.01M4 9h.01M12 6.5h.01M5.5 9.5h5M12 9h.01" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2V11M8 5h.01" />
+    </>
+  ),
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   chevronRight: <path d="M6 3.5 10.5 8 6 12.5" />,
   chevronDown: <path d="M3.5 6 8 10.5 12.5 6" />,

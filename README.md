@@ -36,6 +36,11 @@ First setup: `cd server && npm install`, `cd web && npm install && npm run build
 - **Main screen** (no tabs open, also at first launch): the start keys (⌘K, ⌘N, ⌘G, ⌘I) beside the guide "How Real
   works", always open, in English or Russian, with **Watch the demo** (the 30-second video). The **?** in the title
   bar opens the same guide from anywhere.
+- **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
+  zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
+  live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
+  changed row can be reset alone.
+- **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole Real.app interface larger or smaller (in a browser: the browser's zoom).
 - **Map** (⌘G): every Space as a region, its projects and General as blocks (an empty General is hidden). In each block the newest
   chats are labelled chips (name and age, newest first), older ones are dots (name on hover or zoom). Status:
   green with a halo = open (running, idle; outlined = open in VS Code), blue blinking = working, amber blinking

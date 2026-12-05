@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 47811;
+const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
 const server = await preview({ root, preview: { host: '127.0.0.1', port: PORT, strictPort: true }, logLevel: 'warn' });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
@@ -673,6 +673,81 @@ try {
     await page.waitForSelector('.toast:has-text("chat-panel-scroll → ledger")');
   });
 
+  // ---------------------------------------------------------------- Settings tab
+  const termStyle = () => page.evaluate(() => {
+    const el = document.querySelector('.group .xterm-rows');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { size: cs.fontSize, family: cs.fontFamily, lineHeight: cs.lineHeight };
+  });
+  const savedSettings = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings') || '{}'));
+
+  await check('Settings: Cmd+, opens it as a tab; the gear shows it is open', async () => {
+    while ((await page.locator('.group').count()) > 1 || (await page.locator('.tab').count()) > 0) {
+      await page.keyboard.press('Meta+w');
+      await wait(60);
+    }
+    await page.click('.row-agent:has-text("atlas-main")');
+    await page.waitForSelector('.group .xterm-rows');
+    await page.keyboard.press('Meta+Comma');
+    await page.waitForSelector('.tab.active:has-text("Settings")');
+    await page.waitForSelector('.settings-page .sp-section h2:has-text("Terminal")');
+    await page.waitForSelector('.ab-settings.active-tab');
+    for (const t of ['General', 'Appearance', 'Terminal', 'Chats', 'Notifications', 'Keyboard Shortcuts', 'About']) {
+      await page.waitForSelector(`.sp-nav button:has-text("${t}")`);
+    }
+    await page.keyboard.press('Meta+Backslash'); // Settings to the right, the chat stays on the left
+    await page.waitForSelector('.group.split .xterm-rows');
+    await page.waitForSelector('.group.split .settings-page');
+  });
+
+  await check('Settings: font size, font and line height apply to the open chat at once', async () => {
+    const before = await termStyle();
+    expect(before?.size === '13px', `font size before: ${before?.size}`);
+    await page.click('[data-setting="fontSize"] button[aria-label="Increase Font size"]');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.group .xterm-rows')).fontSize === '14px', null, { timeout: 3000 });
+    await page.selectOption('[data-setting="termFont"] select', 'Menlo');
+    await page.waitForFunction(() => /^"?Menlo"?,/.test(getComputedStyle(document.querySelector('.group .xterm-rows')).fontFamily), null, { timeout: 3000 });
+    await page.fill('[data-setting="termLineHeight"] input', '1.4');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /^"?Menlo/.test(getComputedStyle(document.querySelector('.sp-preview')).fontFamily));
+    const saved = await savedSettings();
+    expect(saved.fontSize === 14 && saved.termFont === 'Menlo' && saved.termLineHeight === 1.4, `saved: ${JSON.stringify(saved)}`);
+    expect((await page.locator('.sp-row.modified').count()) === 3, 'three rows should be marked as changed');
+  });
+
+  await check('Settings: a changed row resets alone; search filters; Restore defaults asks twice', async () => {
+    await page.click('[data-setting="fontSize"] .sp-reset');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.group .xterm-rows')).fontSize === '13px', null, { timeout: 3000 });
+    expect(!(await page.locator('[data-setting="fontSize"].modified').count()), 'font size still marked');
+    await page.fill('.sp-search input', 'cursor');
+    await page.waitForFunction(() => document.querySelectorAll('.sp-row').length === 2);
+    const ids = await page.evaluate(() => [...document.querySelectorAll('.sp-row')].map((r) => r.dataset.setting).join());
+    expect(ids === 'termCursor,termCursorBlink', `search "cursor": ${ids}`);
+    await page.fill('.sp-search input', 'zzz-nothing');
+    await page.waitForSelector('.sp-empty');
+    await page.click('.sp-clear');
+    await page.click('.sp-nav-foot button:has-text("Restore defaults")');
+    await page.waitForSelector('.sp-nav-foot button:has-text("Click again")');
+    expect((await savedSettings()).termFont === 'Menlo', 'one click must not reset');
+    await page.click('.sp-nav-foot button:has-text("Click again")');
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('orbit.settings')).termFont);
+    expect(!(await page.locator('.sp-row.modified').count()), 'rows still marked after restore');
+    const after = await termStyle();
+    expect(!/^"?Menlo/.test(after.family), `font after restore: ${after.family}`);
+  });
+
+  await check('Settings: browser shows browser zoom and the notifications toggle; the guide can be hidden', async () => {
+    await page.waitForSelector('[data-setting="zoom"]:has-text("Browser zoom")');
+    await page.waitForSelector('[data-setting="desktopNotify"] .sp-switch');
+    await page.click('[data-setting="showGuide"] .sp-switch');
+    expect((await savedSettings()).showGuide === false, 'showGuide not saved');
+    await page.click('[data-setting="showGuide"] .sp-switch');
+    expect((await savedSettings()).showGuide === true, 'showGuide not restored');
+    await page.keyboard.press('Meta+w'); // close Settings
+    await page.waitForSelector('.settings-page', { state: 'detached' });
+  });
+
   await check('mobile: Map, tap a region to zoom, tap a chat for the sheet', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
@@ -722,7 +797,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'openAgent,openMap,openPalette,selectSpace,spaceEvent', `orbitApp: ${api}`);
+        expect(api === 'openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -803,6 +878,27 @@ try {
         await a.waitForSelector('.palette:not(.panel) .pal-input');
         await a.keyboard.press('Escape');
         await a.waitForSelector('.palette', { state: 'detached' });
+      });
+
+      await check('app: orbitApp.openSettings; zoom buttons post zoom; zoomChanged shows the level and the HUD', async () => {
+        await a.evaluate(() => window.orbitApp.zoomChanged(1, { announce: false }));
+        await a.evaluate(() => window.orbitApp.openSettings());
+        await a.waitForSelector('.tab.active:has-text("Settings")');
+        await a.waitForSelector('[data-setting="zoom"] .sp-zoom-value:has-text("100%")');
+        expect(!(await a.locator('.zoom-hud').count()), 'HUD shown without announce');
+        await a.click('[data-setting="zoom"] button[aria-label="Zoom in"]');
+        await a.click('[data-setting="zoom"] button[aria-label="Zoom out"]');
+        const zooms = (await posted(a)).filter((m) => m.type === 'zoom').map((m) => m.action).join();
+        expect(zooms === 'in,out', `posted zoom: ${zooms}`);
+        await a.evaluate(() => window.orbitApp.zoomChanged(1.1, { announce: true }));
+        await a.waitForSelector('[data-setting="zoom"] .sp-zoom-value:has-text("110%")');
+        await a.waitForSelector('.zoom-hud:has-text("110%")');
+        await a.waitForSelector('[data-setting="zoom"].modified');
+        await a.waitForSelector('.zoom-hud', { state: 'detached', timeout: 3000 });
+        await a.click('[data-setting="zoom"] .sp-reset');
+        expect((await lastPosted(a, 1))[0]?.action === 'reset', 'reset did not post zoom reset');
+        await a.waitForSelector('[data-setting="notify"] a[href^="x-apple.systempreferences:"]');
+        expect(!(await a.locator('[data-setting="desktopNotify"]').count()), 'the browser notification toggle shows in the app');
       });
     } finally {
       await ctx.close();
