@@ -14,6 +14,7 @@ import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.js
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import { Spinner } from './components/common.jsx';
+import PairScreen from './components/Pair.jsx';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
@@ -69,6 +70,7 @@ export default function App() {
     };
   }, []);
 
+  if (boot === 'pair') return <PairScreen />;
   if (boot !== 'ready') {
     return (
       <div className="splash">

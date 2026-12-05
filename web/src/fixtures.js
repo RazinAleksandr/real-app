@@ -237,6 +237,7 @@ function buildState() {
       urls: [],
     },
     trusted: new Set(),
+    pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
     inferred,
     // Claude accounts (CLAUDE_CONFIG_DIR): the default ~/.claude is signed in to Fabrikam; Northwind has its own,
@@ -512,15 +513,22 @@ function fakeQr(text) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#000">${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}${cells.join('')}</g></svg>`;
 }
 
+const TAILSCALE = { installed: true, running: true, dnsName: 'orbit-mac.tail4f2a.ts.net', httpsUrl: 'https://orbit-mac.tail4f2a.ts.net' };
+
 function remoteView() {
   const r = getDb().remote;
   const urls = r.enabled
     ? [
-        `http://orbit-mac.tail4f2a.ts.net:47800/#token=${r.token}`,
+        `https://orbit-mac.tail4f2a.ts.net/#token=${r.token}`,
+        `http://100.101.102.103:47800/#token=${r.token}`,
         `http://192.168.1.23:47800/#token=${r.token}`,
       ]
     : [];
-  return { enabled: r.enabled, token: r.token, urls, qrSvg: r.enabled ? fakeQr(urls[0]) : '' };
+  // the pairing code rotates every 10 minutes, like the server's
+  if (r.enabled && (!r.pair || r.pair.expiresAt <= Date.now())) {
+    r.pair = { code: String(100000 + Math.floor(Math.random() * 900000)), expiresAt: Date.now() + 10 * 60000 };
+  }
+  return { enabled: r.enabled, token: r.token, urls, qrSvg: r.enabled ? fakeQr(urls[0]) : '', pair: r.enabled ? r.pair : null, tailscale: TAILSCALE };
 }
 
 const delay = (ms) => new Promise((res) => setTimeout(res, ms));
@@ -549,6 +557,16 @@ export async function fixtureRequest(method, rawPath, body) {
     d.remote.enabled = !!body?.enabled;
     return remoteView();
   }
+  if (method === 'GET' && path === '/api/push') return { publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', subscriptions: d.pushSubs.size };
+  if (method === 'POST' && path === '/api/push/subscribe') {
+    if (body?.subscription?.endpoint) d.pushSubs.add(body.subscription.endpoint);
+    return { ok: true };
+  }
+  if (method === 'POST' && path === '/api/push/unsubscribe') {
+    d.pushSubs.delete(body?.endpoint);
+    return { ok: true };
+  }
+  if (method === 'POST' && path === '/api/push/test') return { sent: body?.endpoint ? 1 : d.pushSubs.size, failed: 0 };
   if (method === 'POST' && path === '/api/trust') {
     d.trusted.add(body?.path);
     return { ok: true };

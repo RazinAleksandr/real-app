@@ -80,8 +80,10 @@ First setup: `cd server && npm install`, `cd web && npm install && npm run build
     with; Orbit lists every account's sessions together.
   - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
   - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
-- **Remote**: the remote panel turns on LAN access with a token and shows a QR code. The phone layout has a key row
-  (Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
+- **Remote**: the remote panel turns on LAN access with a token and shows a QR code and a 6-digit pairing code (type
+  it in Real on the phone; an iPhone Home Screen app does not see Safari's storage). The phone layout has a key row
+  (Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). Notifications on the phone need https (`tailscale serve --bg 47800`) and, on
+  iPhone, Real added to the Home Screen: then Home → This device → Notifications → Turn on.
 
 ## CLI
 

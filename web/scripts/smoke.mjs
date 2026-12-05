@@ -1,7 +1,8 @@
 // Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
 import { preview } from 'vite';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -691,6 +692,160 @@ try {
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
     await ctx.close();
   });
+  // ---------------------------------------------------------------- remote phone: pairing code, push, service worker
+  // A live server is mocked with page routes (every /api and /ws request), so nothing reaches 127.0.0.1:47800.
+  {
+    const TOKEN = 'tok-paired-123';
+    let mode = 'disabled'; // the server's answer to an unpaired device: remote_disabled, then token_required
+    const seen = []; // [path, token header] of every API request
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    await ctx.routeWebSocket(/\/ws\//, () => {});
+    await ctx.route('**/api/**', (r) => {
+      const req = r.request();
+      const u = new URL(req.url());
+      const tok = req.headers()['x-orbit-token'] || null;
+      seen.push([u.pathname, tok]);
+      const json = (status, body) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (u.pathname === '/api/health') return json(200, { ok: true, version: 'test', authed: tok === TOKEN });
+      if (u.pathname === '/api/pair') {
+        const { code } = req.postDataJSON() || {};
+        if (code === '246810') return json(200, { token: TOKEN });
+        return code === '999999' ? json(410, { error: 'code_expired' }) : json(401, { error: 'bad_code' });
+      }
+      if (tok !== TOKEN) return mode === 'disabled' ? json(403, { error: 'remote_disabled' }) : json(401, { error: 'token_required' });
+      if (u.pathname === '/api/spaces') return json(200, [{ id: 'home', title: 'Home', root: '/tmp/home', projects: [] }]);
+      if (u.pathname === '/api/agents') {
+        return json(200, [{ id: 'a-paired', name: 'paired-agent', spaceId: 'home', projectId: null, status: 'idle', attachable: true, lastActive: Date.now() }]);
+      }
+      if (u.pathname === '/api/accounts') return json(200, { accounts: [] });
+      if (u.pathname === '/api/remote') {
+        return json(200, {
+          enabled: true,
+          token: TOKEN,
+          urls: [`https://mac.tail0.ts.net/#token=${TOKEN}`, `http://100.64.1.2:47800/#token=${TOKEN}`, `http://192.168.1.5:47800/#token=${TOKEN}`],
+          qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+          pair: { code: '246810', expiresAt: Date.now() + 9 * 60000 },
+          tailscale: { installed: false, running: false, dnsName: null, httpsUrl: null },
+        });
+      }
+      if (u.pathname === '/api/push') return json(200, { publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', subscriptions: 2 });
+      if (u.pathname === '/api/push/test') return json(200, { sent: 2, failed: 0 });
+      return json(404, { error: 'not_found' });
+    });
+    const pg = await ctx.newPage();
+    // the expected 401/403/410 answers show up as "Failed to load resource" console errors
+    pg.on('pageerror', (e) => errors.push(e.message));
+    pg.on('console', (msg) => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && errors.push(msg.text()));
+    try {
+      await check('pairing: an unpaired device gets the pairing screen; remote off, wrong and expired codes say so', async () => {
+        await pg.goto(`http://127.0.0.1:${PORT}/`);
+        await pg.waitForSelector('.pair-screen .pair-error:has-text("Remote access is off on the Mac")');
+        mode = 'token';
+        await pg.reload();
+        await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
+        expect(!(await pg.locator('.pair-error').count()), 'an error shows before any code was typed');
+        expect((await pg.locator('.activity-bar, .m-screen').count()) === 0, 'the app shows behind the pairing screen');
+        const attrs = await pg.locator('.pair-input').evaluate((el) => [el.inputMode, el.autocomplete, el === document.activeElement].join(','));
+        expect(attrs === 'numeric,one-time-code,true', `input: ${attrs}`);
+        await pg.waitForSelector('.pair-hint:has-text("Remote panel shows the code")');
+        await pg.locator('.pair-input').pressSequentially('111111');
+        await pg.waitForSelector('.pair-error:has-text("Wrong code")');
+        expect((await pg.locator('.pair-input').inputValue()) === '', 'the wrong code was not cleared');
+        await pg.locator('.pair-input').pressSequentially('99a9999'); // letters are dropped; 6 digits submit
+        await pg.waitForSelector('.pair-error:has-text("expired")');
+      });
+
+      await check('pairing: a good code stores the token like #token= and loads the app; requests carry it', async () => {
+        await pg.locator('.pair-input').pressSequentially('246810');
+        await pg.waitForSelector('.activity-bar');
+        expect((await pg.evaluate(() => localStorage.getItem('orbit.token'))) === TOKEN, 'token not in localStorage');
+        const last = seen.filter(([p]) => p === '/api/spaces').pop();
+        expect(last && last[1] === TOKEN, `spaces request token: ${last && last[1]}`);
+        await pg.reload(); // a paired device goes straight to the app
+        await pg.waitForSelector('.activity-bar');
+        expect(!(await pg.locator('.pair-screen').count()), 'the pairing screen came back after a reload');
+      });
+
+      await check('service worker: registered against a live server; a tapped notification (open-agent) opens the agent', async () => {
+        const sw = await pg.evaluate(async () => {
+          const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 5000))]);
+          return reg ? { scope: reg.scope, script: reg.active?.scriptURL } : null;
+        });
+        expect(sw && sw.scope === `http://127.0.0.1:${PORT}/` && sw.script === `http://127.0.0.1:${PORT}/sw.js`, `registration: ${JSON.stringify(sw)}`);
+        await pg.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'open-agent', agentId: 'a-paired' } })));
+        await pg.waitForSelector('.tab.active:has-text("paired-agent")');
+      });
+
+      await check('Remote panel (mocked /api/remote): code with countdown, QR, https URL recommended, Tailscale hint, push test', async () => {
+        await pg.click('.ab-item[title^="Remote"]');
+        await pg.waitForSelector('.remote-view .pair-digits');
+        const code = (await pg.locator('.pair-digits').innerText()).replace(/\s+/g, '');
+        expect(code === '246810', `code: ${code}`);
+        const left = await pg.locator('.pair-code + .muted').innerText();
+        expect(/changes in [89]:\d\d/.test(left), `countdown: ${left}`);
+        const order = await pg.evaluate(() =>
+          [...document.querySelectorAll('.remote-view .pane-body > *')]
+            .map((el) => (el.matches('.pair-code') ? 'code' : el.matches('.qr') ? 'qr' : el.matches('.url-item') ? 'url' : el.matches('.note-box') ? 'hint' : el.matches('.warning') ? 'warning' : ''))
+            .filter(Boolean)
+            .filter((x, i, a) => x !== a[i - 1])
+            .join(','),
+        );
+        expect(order === 'code,qr,url,hint,warning', `order: ${order}`);
+        const first = await pg.locator('.url-item').first().innerText();
+        expect(/^https[\s\S]*https:\/\/mac\.tail0\.ts\.net[\s\S]*Recommended: notifications work/.test(first), `first URL: ${first}`);
+        expect((await pg.locator('.url-note').count()) === 1, 'more than one URL marked recommended');
+        await pg.waitForSelector('.note-box:has-text("install Tailscale") code:has-text("tailscale serve --bg 47800")');
+        await pg.waitForSelector('.push-row:has-text("2 devices subscribed")');
+        await pg.click('.push-row button:has-text("Send test notification")');
+        await pg.waitForSelector('.toast:has-text("Test notification: 2 sent")');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  await check('mobile notifications row: plain http says HTTPS is needed; iPhone Safari says Add to Home Screen', async () => {
+    const shown = async (ctxOpts, init) => {
+      const ctx = await browser.newContext({ colorScheme: 'dark', ...ctxOpts });
+      if (init) await ctx.addInitScript(init);
+      const m = await ctx.newPage();
+      m.on('pageerror', (e) => errors.push(e.message));
+      m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+      try {
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await m.waitForSelector('.m-notify');
+        return {
+          state: await m.locator('.m-notify').getAttribute('data-state'),
+          text: (await m.locator('.m-notify').innerText()).replace(/\s+/g, ' '),
+          buttons: await m.locator('.m-notify button').count(),
+          sw: await m.evaluate(async () => (await navigator.serviceWorker?.getRegistrations?.())?.length ?? 0),
+        };
+      } finally {
+        await ctx.close();
+      }
+    };
+    // 127.0.0.1 is a secure context, so plain LAN http is simulated
+    const http = await shown({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, () => Object.defineProperty(window, 'isSecureContext', { value: false }));
+    expect(http.state === 'unsupported' && http.text.includes('Needs HTTPS: open the Tailscale https address') && !http.buttons, `http: ${JSON.stringify(http)}`);
+    const ios = await shown({ ...devices['iPhone 13'] });
+    expect(ios.state === 'install' && ios.text.includes('Share → Add to Home Screen, then open Real from the icon') && !ios.buttons, `iPhone: ${JSON.stringify(ios)}`);
+    expect(ios.sw === 0, 'a service worker was registered in fixtures mode');
+  });
+
+  await check('PWA: sw.js, icons and the manifest are in dist and served from the site root', async () => {
+    for (const f of ['sw.js', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) expect(existsSync(path.join(root, 'dist', f)), `dist/${f} missing`);
+    const man = JSON.parse(readFileSync(path.join(root, 'dist', 'manifest.webmanifest'), 'utf8'));
+    expect(man.id === './' && man.scope === './' && man.icons.some((i) => i.sizes === '512x512'), `manifest: ${JSON.stringify(man)}`);
+    const res = await page.evaluate(async () => {
+      const r = await fetch('./sw.js');
+      return { status: r.status, type: r.headers.get('content-type'), text: await r.text() };
+    });
+    expect(res.status === 200 && /javascript/.test(res.type) && res.text.includes("addEventListener('push'"), `sw.js: ${res.status} ${res.type}`);
+    expect(!res.text.includes("addEventListener('fetch'"), 'sw.js has a fetch handler');
+    const head = await page.evaluate(() => [...document.querySelectorAll('link[rel="apple-touch-icon"], meta[name^="apple-mobile-web-app"]')].length);
+    expect(head === 4, `apple-touch-icon / apple-mobile-web-app tags: ${head}`);
+  });
+
   // ---------------------------------------------------------------- Orbit.app bridge (stubbed)
   const appBridge = () => {
     window.__posted = [];

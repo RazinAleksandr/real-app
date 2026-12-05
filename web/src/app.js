@@ -168,6 +168,11 @@ function openFromUrl() {
   jumpToAgent(agentId, draft);
 }
 
+// A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
+export function openAgentLink(agentId) {
+  whenBooted(() => jumpToAgent(agentId));
+}
+
 // Hooks the palette page sets (reset and focus when the panel is shown again).
 export const panelHooks = { show: () => {} };
 
