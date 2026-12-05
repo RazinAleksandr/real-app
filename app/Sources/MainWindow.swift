@@ -37,6 +37,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         showMessage("Starting Real…")
     }
 
+    /// Interface zoom (InterfaceZoom): WebKit's page zoom, as ⌘+ / ⌘− do in Safari.
+    func setZoom(_ level: Double) {
+        webView.pageZoom = level
+    }
+
     /// On screen or in the Dock.
     var isShown: Bool { window.isVisible || window.isMiniaturized }
     var isKey: Bool { window.isKeyWindow }

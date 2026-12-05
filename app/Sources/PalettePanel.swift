@@ -64,6 +64,15 @@ final class PaletteController: NSObject, NSWindowDelegate, WKNavigationDelegate 
 
     var isVisible: Bool { panel.isVisible }
 
+    /// Interface zoom: the page zooms and the panel grows with it, so the card keeps its layout.
+    private var zoom: Double = 1
+    func setZoom(_ level: Double) {
+        zoom = level
+        webView.pageZoom = level
+        panel.contentView?.layer?.cornerRadius = Self.cornerRadius * level // the page's card corners zoom too
+        if panel.isVisible { panel.setFrame(Self.frame(on: panel.screen, zoom: level), display: true) }
+    }
+
     /// Loads the page ahead of time so ⌥Space shows it instantly.
     func preload() {
         guard !isLoaded else { return }
@@ -82,7 +91,7 @@ final class PaletteController: NSObject, NSWindowDelegate, WKNavigationDelegate 
         }
         preload()
         shownAt = Date()
-        panel.setFrame(Self.frame(on: Self.activeScreen()), display: false)
+        panel.setFrame(Self.frame(on: Self.activeScreen(), zoom: zoom), display: false)
         NSApp.activateApp()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
@@ -153,9 +162,12 @@ final class PaletteController: NSObject, NSWindowDelegate, WKNavigationDelegate 
         return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
     }
 
-    /// Centred horizontally, a little above the vertical centre, inside the visible frame.
-    static func frame(on screen: NSScreen?) -> NSRect {
-        guard let visible = screen?.visibleFrame else { return NSRect(origin: .zero, size: size) }
+    /// Centred horizontally, a little above the vertical centre, inside the visible frame; scaled by the zoom but
+    /// never larger than the screen.
+    static func frame(on screen: NSScreen?, zoom: Double = 1) -> NSRect {
+        let wanted = NSSize(width: (Self.size.width * zoom).rounded(), height: (Self.size.height * zoom).rounded())
+        guard let visible = screen?.visibleFrame else { return NSRect(origin: .zero, size: wanted) }
+        let size = NSSize(width: min(wanted.width, visible.width - 40), height: min(wanted.height, visible.height - 40))
         let x = visible.midX - size.width / 2
         let y = min(visible.maxY - size.height, visible.minY + visible.height * 0.58 - size.height / 2)
         return NSRect(x: x.rounded(), y: max(visible.minY, y).rounded(), width: size.width, height: size.height)

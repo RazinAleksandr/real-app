@@ -10,6 +10,8 @@ enum BridgeMessage: Equatable, Sendable {
     case closeSpace(spaceId: String)
     case openAgent(agentId: String, draft: String?)
     case closePalette
+    /// Settings tab: zoom in, out or back to 100 %.
+    case zoom(ZoomAction)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -32,6 +34,9 @@ enum BridgeMessage: Equatable, Sendable {
             self = .openAgent(agentId: id, draft: text("draft"))
         case "closePalette":
             self = .closePalette
+        case "zoom":
+            guard let action = text("action").flatMap(ZoomAction.init(rawValue:)) else { return nil }
+            self = .zoom(action)
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -72,6 +77,16 @@ struct BridgeCall: Equatable, Sendable {
 
     static func openPalette() -> BridgeCall {
         BridgeCall("openPalette", [])
+    }
+
+    static func openSettings() -> BridgeCall {
+        BridgeCall("openSettings", [])
+    }
+
+    /// The zoom level (1 = 100 %); `announce` when the user just changed it, so the page shows it for a moment.
+    static func zoomChanged(_ level: Double, announce: Bool) -> BridgeCall {
+        struct Options: Encodable { let announce: Bool }
+        return BridgeCall("zoomChanged", [json(level), json(Options(announce: announce))])
     }
 
     static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {

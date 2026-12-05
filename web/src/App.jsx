@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings,
 } from './state.js';
 import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
@@ -13,6 +13,7 @@ import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { HelpLayer } from './components/Guide.jsx';
+import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
@@ -34,6 +35,10 @@ function onGlobalKey(e) {
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
   else if (c === 'Backslash') toggleSplit();
   else if (c === 'KeyB' && !e.shiftKey) toggleSidebar();
+  else if (c === 'Comma' && !e.shiftKey) {
+    closePalette();
+    openSettings();
+  }
   else if (c === 'BracketLeft' && e.shiftKey) cycleTab(-1);
   else if (c === 'BracketRight' && e.shiftKey) cycleTab(1);
   else handled = false;
@@ -100,6 +105,7 @@ export default function App() {
       <AccountDialog />
       <SignInDialog />
       <HelpLayer />
+      <ZoomHud />
     </div>
   );
 }

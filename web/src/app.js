@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction,
+  refresh, refreshSpaces, agentById, windowAction, openSettings,
 } from './state.js';
 import { jumpToAgent } from './terminals.js';
 import { windowsOpen } from './lib.js';
@@ -171,6 +171,19 @@ function openFromUrl() {
 // Hooks the palette page sets (reset and focus when the panel is shown again).
 export const panelHooks = { show: () => {} };
 
+// ------------------------------------------------------------------ interface zoom (Real.app)
+
+// Ask the app to zoom: 'in' | 'out' | 'reset'. It answers with orbitApp.zoomChanged.
+export const zoomApp = (action) => post('zoom', { action });
+
+// orbitApp.zoomChanged: the app's zoom level (1 = 100 %). `announce`: the user just changed it (menu, keys):
+// show the level for a moment, like a browser does.
+function zoomChanged(level, opts = {}) {
+  const zoom = Number(level);
+  if (!Number.isFinite(zoom) || zoom <= 0) return;
+  setState({ zoom, zoomHud: opts.announce ? { level: zoom, at: Date.now() } : getState().zoomHud });
+}
+
 // Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
 // evaluateJavaScript never has to serialise a value.
 export function initBridge({ page = 'main' } = {}) {
@@ -192,6 +205,12 @@ export function initBridge({ page = 'main' } = {}) {
   window.orbitApp = {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
+    },
+    openSettings() {
+      whenBooted(() => openSettings());
+    },
+    zoomChanged(level, opts) {
+      zoomChanged(level, opts);
     },
     selectSpace(spaceId) {
       whenBooted(() => selectSpaceFromApp(spaceId));

@@ -56,6 +56,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
 | `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
+| `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
@@ -66,6 +67,8 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `openAgent(agentId, {draft})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). |
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
+| `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
+| `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
 | `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 
@@ -108,6 +111,13 @@ Measured: creating a desktop and switching to it takes about 1.1 s; removing one
 
 `spaceId → desktopId` is remembered only for desktops Orbit created. On close, a desktop is removed only if it still
 exists and has no ordinary windows left. All desktop operations run one at a time.
+
+## Interface zoom (`Zoom.swift`)
+
+View → Actual Size ⌘0, Zoom In ⌘+ (⌘= works too) and Zoom Out ⌘− set WebKit's `pageZoom`, as in Safari. The levels
+are 50–200 % in browser-like steps. One level applies to the main window and the palette panel (the panel grows with
+it), and it is kept in the app's defaults (`interfaceZoom`). The web page never handles these keys, so in a browser
+they stay the browser's own zoom.
 
 ## Menu bar
 

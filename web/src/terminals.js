@@ -9,7 +9,9 @@ import '@xterm/xterm/css/xterm.css';
 import { openTermSocket } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast } from './state.js';
 
-export const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+import { MONO, termFontFamily } from './settings.js';
+
+export { MONO };
 
 // What `claude attach` prints while it wakes a stopped session (see Session.waking).
 const WAKE_MARKERS = ['Waking session', 'Session is starting'];
@@ -48,6 +50,24 @@ const THEMES = {
 function currentFontSize() {
   const s = getState();
   return s.isMobile ? 12 : s.settings.fontSize || 13;
+}
+
+// The xterm options that come from Settings (Terminal section).
+function termOptions() {
+  const s = getState();
+  const t = s.settings;
+  return {
+    fontFamily: termFontFamily(t),
+    fontSize: currentFontSize(),
+    fontWeight: t.termFontWeight || 'normal',
+    fontWeightBold: t.termFontWeight === '600' ? '800' : 'bold',
+    lineHeight: Number(t.termLineHeight) || 1.15,
+    letterSpacing: Number(t.termLetterSpacing) || 0,
+    cursorStyle: t.termCursor || 'block',
+    cursorBlink: !!t.termCursorBlink,
+    scrollback: Number(t.termScrollback) || 5000,
+    macOptionIsMeta: !!t.termOptionMeta,
+  };
 }
 
 const sessions = new Map();
@@ -114,13 +134,13 @@ setOnTabClosed((key) => {
 });
 
 let lastTheme = null;
-let lastFont = null;
+let lastOptions = null;
 subscribeState(() => {
   const s = getState();
-  const font = currentFontSize();
-  if (s.resolvedTheme === lastTheme && font === lastFont) return;
+  const options = JSON.stringify(termOptions());
+  if (s.resolvedTheme === lastTheme && options === lastOptions) return;
   lastTheme = s.resolvedTheme;
-  lastFont = font;
+  lastOptions = options;
   for (const sess of sessions.values()) sess.applyOptions();
 });
 
@@ -130,11 +150,7 @@ class TermSession {
     this.host = document.createElement('div');
     this.host.className = 'term-host';
     this.term = new Terminal({
-      fontFamily: MONO,
-      fontSize: currentFontSize(),
-      lineHeight: 1.15,
-      scrollback: 5000,
-      cursorBlink: false,
+      ...termOptions(),
       allowProposedApi: false,
       drawBoldTextInBrightColors: false,
       macOptionClickForcesSelection: true,
@@ -180,8 +196,7 @@ class TermSession {
 
   applyOptions() {
     this.term.options.theme = THEMES[getState().resolvedTheme] || THEMES.dark;
-    const fs = currentFontSize();
-    if (this.term.options.fontSize !== fs) this.term.options.fontSize = fs;
+    for (const [k, v] of Object.entries(termOptions())) if (this.term.options[k] !== v) this.term.options[k] = v;
     this.scheduleFit();
   }
 
