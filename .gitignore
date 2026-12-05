@@ -14,3 +14,7 @@ demo/out/
 *.log
 .claude/settings.local.json
 private-patterns.txt
+CLAUDE.local.md
+*.bundle
+.vscode/
+.idea/

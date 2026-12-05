@@ -26,3 +26,6 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
   `~/.config/real/private-patterns.txt`, outside the repository. Never bypass a hook with `--no-verify`: change the
   text, or mark a line that is fine with `privacy-check: allow`.
 - Commit with the GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
+- Notes about your own machine, Spaces or data go to `CLAUDE.local.md` (ignored by git), never into this file.
+- Real-data screenshots and logs stay outside the repository (a scratch folder). New images and videos are accepted only
+  in `site/static`, `web/public`, `demo/assets` and `app/Resources`, and must come from the fixture worlds.
