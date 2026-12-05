@@ -25,7 +25,7 @@ export default {
     lede:
       'Real is a native Mac app that keeps every Claude Code session in one window — by Space, project and chat. See who is working, who needs you, and jump in from your Mac or your phone.',
     facts: 'macOS 13.3+ · Apple silicon · Phone over Wi‑Fi or Tailscale',
-    heroPhoneAlt: 'Real on a phone: the dark-mode chat asks a question with two answers',
+    heroPhoneAlt: 'Real on a phone: the dark-mode chat asks a question, then the same session in the terminal',
     heroAlt:
       'Real’s map: three Spaces (Acme, Side project, Personal) with their projects and chats; one chat is working, one needs input',
     legendWorking: 'working',
@@ -56,13 +56,15 @@ export default {
     phoneKicker: 'Remote',
     phoneTitle: 'Your agents, in your pocket.',
     phoneText:
-      'Pair your phone once. When an agent needs you, it buzzes — read the chat and answer with a tap. On Wi‑Fi at home, or anywhere through Tailscale.',
+      'Pair your phone once. When an agent needs you, it buzzes — answer in the chat with a tap, or open the real terminal. On Wi‑Fi at home, or anywhere through Tailscale.',
     step1T: 'Pair with a 6‑digit code',
     step1D: 'Or scan the QR in the Mac’s Remote panel.',
     step2T: 'Get a push when it matters',
     step2D: 'An agent needs input or finished its work.',
     step3T: 'Answer right in the chat',
     step3D: 'Messages, steps and questions. Tap an answer — it keeps going.',
+    step4T: 'Or open the terminal',
+    step4D: 'The real Claude Code session, with Esc, arrows and Tab on a key row.',
     chip1: 'Wi‑Fi',
     chip2: 'Tailscale · https',
     chip3: 'Home Screen app',
@@ -72,6 +74,7 @@ export default {
     phonePairAlt: 'The pairing screen on the phone with the code half typed',
     phoneChatAlt: 'The dark-mode chat on the phone asks whether dark mode should follow the system setting',
     phoneDoneAlt: 'The same chat after tapping “Yes, follow the system”: the agent is working again',
+    phoneTermAlt: 'The Terminal tab on the phone: the same session in Claude Code, working, with a row of keys below',
     lockDate: 'Saturday, December 5',
 
     bentoTitle: 'Made for working with many agents.',
@@ -116,7 +119,7 @@ export default {
     q6: 'Is Real made by Anthropic?',
     a6: 'No. Real is an independent app built on Claude Code. Claude and Claude Code are trademarks of Anthropic.',
     q7: 'Can I use Real from my phone?',
-    a7: 'Yes. Turn on Remote in Real on the Mac and pair the phone with the 6-digit code. It works over Wi‑Fi, or from anywhere through Tailscale. Push notifications need the Tailscale https address and, on iPhone, Real added to the Home Screen.',
+    a7: 'Yes. Turn on Remote in Real on the Mac and pair the phone with the 6-digit code. It works over Wi‑Fi, or from anywhere through Tailscale. Each chat has two views: the chat, where you answer with a tap, and the real terminal with a row of keys. Push notifications need the Tailscale https address and, on iPhone, Real added to the Home Screen.',
 
     endTitle: 'Bring order to your agents.',
     footNote: 'Real is an independent app, not affiliated with Anthropic.',
@@ -151,7 +154,7 @@ export default {
     lede:
       'Real — нативное приложение для Mac, которое держит все сессии Claude Code в одном окне: по пространствам, проектам и чатам. Видно, кто работает и кто ждёт вас, а войти в чат можно с Mac или с телефона.',
     facts: 'macOS 13.3+ · Apple silicon · Телефон по Wi‑Fi или через Tailscale',
-    heroPhoneAlt: 'Real на телефоне: чат dark-mode задаёт вопрос с двумя вариантами ответа',
+    heroPhoneAlt: 'Real на телефоне: чат dark-mode задаёт вопрос, затем та же сессия в терминале',
     heroAlt:
       'Карта Real: три пространства (Acme, Side project, Personal) с проектами и чатами; один чат работает, другой ждёт ответа',
     legendWorking: 'работает',
@@ -182,13 +185,15 @@ export default {
     phoneKicker: 'С телефона',
     phoneTitle: 'Агенты — у вас в кармане.',
     phoneText:
-      'Один раз свяжите телефон с Mac. Когда агент ждёт вас, придёт пуш: прочитайте чат и ответьте одним касанием. Дома по Wi‑Fi или откуда угодно через Tailscale.',
+      'Один раз свяжите телефон с Mac. Когда агент ждёт вас, придёт пуш: ответьте в чате одним касанием или откройте настоящий терминал. Дома по Wi‑Fi или откуда угодно через Tailscale.',
     step1T: 'Пара по 6-значному коду',
     step1D: 'Или отсканируйте QR в панели Remote на Mac.',
     step2T: 'Пуш, когда это важно',
     step2D: 'Агент ждёт ответа или закончил работу.',
     step3T: 'Ответ прямо в чате',
     step3D: 'Сообщения, шаги и вопросы. Нажмите ответ — работа продолжится.',
+    step4T: 'Или откройте терминал',
+    step4D: 'Настоящая сессия Claude Code и строка клавиш: Esc, стрелки, Tab.',
     chip1: 'Wi‑Fi',
     chip2: 'Tailscale · https',
     chip3: 'Приложение на экране «Домой»',
@@ -198,6 +203,7 @@ export default {
     phonePairAlt: 'Экран пары на телефоне, код набран наполовину',
     phoneChatAlt: 'Чат dark-mode на телефоне спрашивает, следовать ли тёмной теме за системой',
     phoneDoneAlt: 'Тот же чат после ответа «Yes, follow the system»: агент снова работает',
+    phoneTermAlt: 'Вкладка Terminal на телефоне: та же сессия в Claude Code работает, под ней строка клавиш',
     lockDate: 'суббота, 5 декабря',
 
     bentoTitle: 'Сделано для работы с многими агентами.',
@@ -242,7 +248,7 @@ export default {
     q6: 'Real сделан Anthropic?',
     a6: 'Нет. Real — независимое приложение поверх Claude Code. Claude и Claude Code — товарные знаки Anthropic.',
     q7: 'Можно пользоваться Real с телефона?',
-    a7: 'Да. Включите Remote в Real на Mac и свяжите телефон 6-значным кодом. Работает по Wi‑Fi или откуда угодно через Tailscale. Для пушей нужен https-адрес Tailscale, а на iPhone — Real на экране «Домой».',
+    a7: 'Да. Включите Remote в Real на Mac и свяжите телефон 6-значным кодом. Работает по Wi‑Fi или откуда угодно через Tailscale. У каждого чата два вида: чат, где вы отвечаете одним касанием, и настоящий терминал со строкой клавиш. Для пушей нужен https-адрес Tailscale, а на iPhone — Real на экране «Домой».',
 
     endTitle: 'Наведите порядок среди агентов.',
     footNote: 'Real — независимое приложение, не связанное с Anthropic.',

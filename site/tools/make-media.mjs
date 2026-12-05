@@ -174,7 +174,7 @@ if (part('shots') || part('phone')) {
         await page.screenshot({ path: path.join(tmp, 'mac-remote.png'), clip: { x: view.x, y: view.y, width: view.width, height: qr.y + qr.height + 18 - view.y } });
         await c.close();
       }
-      // phone: the chat that needs input, then the same chat right after tapping the first answer
+      // phone: the chat that needs input, the same chat right after tapping the first answer, then its terminal
       {
         const c = await context(PHONE);
         const page = await c.newPage();
@@ -188,12 +188,21 @@ if (part('shots') || part('phone')) {
         await wait(900);
         await page.screenshot({ path: path.join(tmp, 'phone-chat.png') });
         // where the first answer is, so the page can show a tap on it (fractions of the 390×844 screen)
+        const at = (b, dx) => ({ x: +((b.x + (dx ?? b.width / 2)) / 390).toFixed(4), y: +((b.y + b.height / 2) / 844).toFixed(4) });
         const opt = await page.locator('.c-question button').first().boundingBox();
-        await writeFile(path.join(media, 'phone.json'), JSON.stringify({ tap: { x: +((opt.x + 34) / 390).toFixed(4), y: +((opt.y + opt.height / 2) / 844).toFixed(4) } }) + '\n');
+        const termTab = page.locator('.m-seg-btn', { hasText: 'Terminal' });
+        const tab = await termTab.boundingBox();
+        await writeFile(path.join(media, 'phone.json'), JSON.stringify({ tap: at(opt, 34), term: at(tab) }) + '\n');
         await page.locator('.c-question button').first().click();
         await page.waitForSelector('.c-question.answered');
         await wait(1200);
         await page.screenshot({ path: path.join(tmp, 'phone-answered.png') });
+        // the same session as the real Claude Code terminal, with the key row (Esc, arrows, Tab…)
+        await termTab.click();
+        await page.waitForSelector('.m-term .xterm-rows');
+        await page.waitForFunction(() => /Working/.test(document.querySelector('.m-term .xterm-rows')?.textContent || ''));
+        await wait(900);
+        await page.screenshot({ path: path.join(tmp, 'phone-terminal.png') });
         await c.close();
       }
       // phone, not paired yet: the pairing screen with the Mac's code half typed (every API answers token_required)
@@ -214,9 +223,9 @@ if (part('shots') || part('phone')) {
         await c.close();
       }
       webp(path.join(tmp, 'mac-remote.png'), path.join(media, 'mac-remote'), [], 86);
-      for (const n of ['phone-chat', 'phone-answered', 'phone-pair']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [], 84, 780);
-      webp(path.join(tmp, 'phone-chat.png'), path.join(media, 'phone-chat'), [390], 82); // the small phone in the hero
-      log(`phone: chat, answered, pair (code ${code.slice(0, 4)}…), mac-remote`);
+      for (const n of ['phone-chat', 'phone-answered', 'phone-terminal', 'phone-pair']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [], 84, 780);
+      for (const n of ['phone-chat', 'phone-terminal']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [390], 82); // the small phone in the hero
+      log(`phone: chat, answered, terminal, pair (code ${code.slice(0, 4)}…), mac-remote`);
     }
   } finally {
     await browser.close();
