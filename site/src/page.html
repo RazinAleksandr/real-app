@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{url}}">
+<link rel="alternate" hreflang="en" href="{{enUrl}}">
+<link rel="alternate" hreflang="ru" href="{{ruUrl}}">
+<link rel="alternate" hreflang="x-default" href="{{enUrl}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Real">
+<meta property="og:url" content="{{url}}">
+<meta property="og:title" content="{{ogTitle}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:locale" content="{{locale}}">
+<meta property="og:locale:alternate" content="{{otherLocale}}">
+<meta property="og:image" content="{{siteUrl}}og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ogTitle}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0e">
+{{verify}}<link rel="icon" href="{{base}}favicon.ico" sizes="32x32">
+<link rel="icon" href="{{base}}icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{base}}apple-touch-icon.png">
+<link rel="preload" as="image" href="{{base}}media/hero-1440.webp" imagesrcset="{{base}}media/hero-720.webp 720w, {{base}}media/hero-1440.webp 1440w, {{base}}media/hero-2880.webp 2880w" imagesizes="(min-width: 1240px) 1160px, 94vw" fetchpriority="high">
+<link rel="stylesheet" href="{{base}}css/site.css?v={{v}}">
+<script>document.documentElement.classList.add('js')</script>
+<script defer src="{{base}}js/site.js?v={{v}}"></script>
+<script type="application/ld+json">{{ld}}</script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="{{base}}{{path}}" aria-label="Real">
+      <img src="{{base}}icon.svg" width="26" height="26" alt=""><span>Real</span>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#features">{{navFeatures}}</a>
+      <a href="#why">{{navCompare}}</a>
+      <a href="#faq">{{navFaq}}</a>
+    </nav>
+    <div class="nav-end">
+      <a class="lang" href="{{otherHref}}" hreflang="{{otherLang}}" lang="{{otherLang}}" title="{{navOtherLabel}}">{{navOther}}</a>
+      <button class="btn btn-sm" type="button" data-demo>{{watch}}</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="grid"></i></div>
+    <div class="wrap hero-text">
+      <p class="eyebrow reveal"><span class="dot dot-blue pulse"></span>{{eyebrow}}</p>
+      <h1 class="reveal">{{h1}}</h1>
+      <p class="lede reveal">{{lede}}</p>
+      <div class="ctas reveal">
+        <button class="btn btn-primary" type="button" data-demo>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>
+          {{watchLong}}
+        </button>
+        {{cta}}
+      </div>
+      <p class="facts reveal">{{facts}}</p>
+    </div>
+    <div class="wrap-wide">
+      <figure class="window hero-shot reveal">
+        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="window-body">
+          <img src="{{base}}media/hero-1440.webp" srcset="{{base}}media/hero-720.webp 720w, {{base}}media/hero-1440.webp 1440w, {{base}}media/hero-2880.webp 2880w" sizes="(min-width: 1240px) 1160px, 94vw" width="1440" height="900" alt="{{heroAlt}}" fetchpriority="high" decoding="async">
+          {{heroDots}}
+        </div>
+      </figure>
+      <ul class="legend reveal" aria-label="Status colours">
+        <li><span class="dot dot-blue pulse"></span>{{legendWorking}}</li>
+        <li><span class="dot dot-amber pulse-fast"></span>{{legendNeeds}}</li>
+        <li><span class="dot dot-green"></span>{{legendOpen}}</li>
+        <li><span class="dot dot-ring"></span>{{legendIdle}}</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <article class="feature">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f1Eyebrow}}</p>
+        <h2>{{f1Title}}</h2>
+        <p>{{f1Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/map.webp" data-src="{{base}}media/map.mp4" aria-label="{{f1Cap}}"></video>
+        <figcaption>{{f1Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f2Eyebrow}}</p>
+        <h2>{{f2Title}}</h2>
+        <p>{{f2Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/session.webp" data-src="{{base}}media/session.mp4" aria-label="{{f2Cap}}"></video>
+        <figcaption>{{f2Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature">
+      <div class="feature-text reveal">
+        <p class="kicker"><kbd>⌥</kbd><kbd>Space</kbd></p>
+        <h2>{{f3Title}}</h2>
+        <p>{{f3Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/palette.webp" data-src="{{base}}media/palette.mp4" aria-label="{{f3Cap}}"></video>
+        <figcaption>{{f3Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f4Eyebrow}}</p>
+        <h2>{{f4Title}}</h2>
+        <p>{{f4Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/space.webp" data-src="{{base}}media/space.mp4" aria-label="{{f4Cap}}"></video>
+        <figcaption>{{f4Cap}}</figcaption>
+      </figure>
+    </article>
+  </section>
+
+  <section class="bento-sec wrap">
+    <h2 class="sec-title reveal">{{bentoTitle}}</h2>
+    <div class="bento">
+      <article class="card c-account reveal">
+        <div class="card-vis vis-account"><img src="{{base}}media/account.webp" width="612" height="480" alt="" loading="lazy" decoding="async"></div>
+        <h3>{{b1Title}}</h3><p>{{b1Text}}</p>
+      </article>
+      <article class="card c-phone reveal">
+        <div class="card-vis vis-phone">
+          <div class="phone"><img src="{{base}}media/phone.webp" width="1170" height="2532" alt="{{b2Alt}}" loading="lazy" decoding="async"></div>
+        </div>
+        <h3>{{b2Title}}</h3><p>{{b2Text}}</p>
+      </article>
+      <article class="card c-note reveal">
+        <div class="card-vis vis-note" aria-hidden="true">
+          <div class="note">
+            <img src="{{base}}icon.svg" width="34" height="34" alt="">
+            <div><b>Real</b><span class="note-t">{{b3NoteTitle}}</span><span class="note-x">{{b3NoteText}}</span></div>
+            <time>{{b3Now}}</time>
+          </div>
+          <div class="note note-back"></div>
+        </div>
+        <h3>{{b3Title}}</h3><p>{{b3Text}}</p>
+      </article>
+      <article class="card c-menu reveal">
+        <div class="card-vis vis-menu" aria-hidden="true">
+          <div class="menubar"><span class="mb-r">R<i></i></span><span class="mb-time">9:41</span></div>
+          <div class="menu">
+            <p class="menu-h">{{b4Waiting}}</p>
+            <p><span class="dot dot-amber pulse-fast"></span>dark-mode <em>Acme</em></p>
+            <hr>
+            <p class="menu-h">{{b4Spaces}}</p>
+            <p><span class="sq" style="--c:#2fbf9b"></span>Acme <em>open</em></p>
+            <p><span class="sq" style="--c:#8b7bff"></span>Side project <em>1 working</em></p>
+            <p><span class="sq" style="--c:#ff6fa3"></span>Personal <em>closed</em></p>
+          </div>
+        </div>
+        <h3>{{b4Title}}</h3><p>{{b4Text}}</p>
+      </article>
+      <article class="card c-code reveal">
+        <div class="card-vis vis-code" aria-hidden="true">
+          <div class="term">
+            <p class="t-tab"><span>TERMINAL</span><span>Claude Code</span></p>
+            <p><span class="t-acc">✻</span> <b>Welcome to Claude Code</b></p>
+            <p class="t-dim">you@acme.example · Acme</p>
+            <p class="t-dim">cwd: ~/work/acme/website</p>
+            <p>&gt; <i class="caret"></i></p>
+          </div>
+        </div>
+        <h3>{{b5Title}}</h3><p>{{b5Text}}</p>
+      </article>
+      <article class="card c-local reveal">
+        <div class="card-vis vis-local" aria-hidden="true">
+          <div class="mac">
+            <svg viewBox="0 0 120 80" width="120" height="80"><rect x="14" y="6" width="92" height="58" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M4 70h112l-6 6H10z" fill="currentColor"/></svg>
+            <span class="lock">127.0.0.1</span>
+          </div>
+        </div>
+        <h3>{{b6Title}}</h3><p>{{b6Text}}</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="why wrap" id="why">
+    <h2 class="sec-title reveal">{{cmpTitle}}</h2>
+    <p class="sec-lede reveal">{{cmpLede}}</p>
+    <div class="cmp reveal" role="table" aria-label="{{cmpTitle}}">
+      <div class="cmp-row cmp-head" role="row"><span role="columnheader">{{cmpThem}}</span><span role="columnheader"><img src="{{base}}icon.svg" width="20" height="20" alt="">{{cmpUs}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp1Them}}</span><span role="cell" class="yes">{{cmp1Us}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp2Them}}</span><span role="cell" class="yes">{{cmp2Us}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp3Them}}</span><span role="cell" class="yes">{{cmp3Us}}</span></div>
+    </div>
+  </section>
+
+  <section class="faq wrap" id="faq">
+    <h2 class="sec-title reveal">{{faqTitle}}</h2>
+    <div class="faq-grid">
+      <div class="qa reveal"><h3>{{q1}}</h3><p>{{a1}}</p></div>
+      <div class="qa reveal"><h3>{{q2}}</h3><p>{{a2}}</p></div>
+      <div class="qa reveal"><h3>{{q3}}</h3><p>{{a3}}</p></div>
+      <div class="qa reveal"><h3>{{q4}}</h3><p>{{a4}}</p></div>
+      <div class="qa reveal"><h3>{{q5}}</h3><p>{{a5}}</p></div>
+      <div class="qa reveal"><h3>{{q6}}</h3><p>{{a6}}</p></div>
+    </div>
+  </section>
+
+  <section class="end">
+    <div class="hero-bg" aria-hidden="true"><i class="orb o3"></i></div>
+    <div class="wrap end-in reveal">
+      <img class="end-icon" src="{{base}}media/app-icon-512.png" width="112" height="112" alt="Real app icon" loading="lazy">
+      <h2>{{endTitle}}</h2>
+      <div class="ctas">
+        <button class="btn btn-primary" type="button" data-demo>{{watchLong}}</button>
+        {{cta}}
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span class="brand brand-sm"><img src="{{base}}icon.svg" width="18" height="18" alt=""><span>Real</span></span>
+    <span class="foot-note">{{footNote}}</span>
+    <a class="lang" href="{{otherHref}}" hreflang="{{otherLang}}" lang="{{otherLang}}">{{navOtherLabel}}</a>
+  </div>
+</footer>
+
+<dialog class="demo" id="demo" aria-label="{{demoTitle}}">
+  <form method="dialog"><button class="demo-close" aria-label="{{close}}">✕</button></form>
+  <video controls playsinline preload="none" width="1920" height="1200" poster="{{base}}media/guide-{{lang}}.webp" data-src="{{base}}media/guide-{{lang}}.mp4"></video>
+</dialog>
+</body>
+</html>

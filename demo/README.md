@@ -24,7 +24,8 @@ node demo/record.mjs --lang ru             # just the RU video, poster and GIF (
 node demo/record.mjs --lang en --stills 3.6,11,16.9,21,23.8   # PNG stills to demo/out/stills/
 ```
 
-Other options are `--scale 2` (device scale; frames are downscaled by ffmpeg), `--poster 29` and `--no-gif`. One render
+`--clean` renders without captions (`real-guide-30s-<lang>-clean.mp4`, not copied to `web/public/demo/`): the
+website's clips are cut from it (`site/tools/make-media.mjs`). Other options are `--scale 2` (device scale; frames are downscaled by ffmpeg), `--poster 29` and `--no-gif`. One render
 takes about 40 s and runs one headless Chromium and one ffmpeg process. The languages render one after the other.
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
