@@ -7,6 +7,7 @@ and no web fonts. Every fact is in the HTML text itself, so search engines and A
 node site/build.mjs           # → site/dist/ (no dependencies)
 node site/tools/serve.mjs     # preview at http://127.0.0.1:47830/real-app/ (the same path as on GitHub Pages)
 node site/tools/make-media.mjs [--record]   # re-make the clips, screenshots, icons and og.png (fake data only)
+node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # some parts, from another checkout's web build
 ```
 
 | Path | What |
@@ -27,7 +28,13 @@ All pictures come from the real UI with fake data (`?fixtures=1&demo=simple`):
   Mac screen at 1280×800. Each is H.264, has no audio, and is 70–400 KB.
 - The hero is the whole window with the Map, at 720, 1440 and 2880 px. `media/hero.json` holds the positions of the
   working and waiting status dots; the page pulses a halo over each.
-- The account dialog and the phone layout are screenshots.
+- The account dialog is a screenshot.
+- Remote: the Mac's Remote panel (`mac-remote.webp`) and three phone screens at 390×844 @3x: the pairing code
+  (`phone-pair`), a chat with a question (`phone-chat`, plus a 390 px copy for the hero) and the answered chat
+  (`phone-answered`). `media/phone.json` holds where the answer button is; the page draws the tap there. The status
+  bar, the lock screen with the push and the phone frame are HTML and CSS. The `#remote` section plays the four screens
+  in a 14 s loop, in step with the three steps beside it, only while it is on screen (a still chat frame with reduced
+  motion).
 
 ## Checks
 

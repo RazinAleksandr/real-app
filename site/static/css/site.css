@@ -96,8 +96,9 @@ kbd {
 .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
 .facts { margin-top: 18px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
 
+.hero-stage { position: relative; margin: 64px 0 0; }
 .window {
-  position: relative; margin: 64px 0 0; border-radius: 16px; overflow: hidden; background: #0d0f13;
+  position: relative; margin: 0; border-radius: 16px; overflow: hidden; background: #0d0f13;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 50px 120px -20px rgba(0, 0, 0, 0.8), 0 0 120px -30px rgba(59, 155, 255, 0.45);
 }
 .window-bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #16181d; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
@@ -117,6 +118,76 @@ kbd {
 @keyframes ring { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
 .legend { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 28px; margin: 26px 0 0; padding: 0; font-size: 14px; color: var(--muted); }
 .legend li { display: inline-flex; align-items: center; gap: 9px; }
+
+/* ------------------------------------------------------------ phone frame (any size: the screen is a container, sizes in cqw) */
+.iphone { position: relative; border-radius: 15.5% / 7.2%; padding: 3.2%; background: linear-gradient(145deg, #2a2d34, #15171b); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 40px 90px -20px rgba(0, 0, 0, 0.85); }
+.iphone-screen { position: relative; container-type: inline-size; text-align: left; aspect-ratio: 390 / 892.8; border-radius: 12.4% / 5.6%; overflow: hidden; background: #181818; }
+.iphone-screen > img, .scene > img { position: absolute; left: 0; top: 12.5cqw; width: 100%; height: auto; }
+.sbar { position: absolute; inset: 0 0 auto; height: 12.5cqw; display: flex; align-items: center; justify-content: space-between; padding: 1.2cqw 7.5cqw 0 9cqw; background: #181818; color: #fff; font: 600 4.1cqw/1 var(--text); z-index: 2; }
+.island { position: absolute; left: 50%; top: 2.6cqw; width: 30cqw; height: 8.6cqw; transform: translateX(-50%); border-radius: 99px; background: #000; }
+.sbar-r { display: flex; align-items: center; gap: 1.4cqw; }
+.sbar-r svg { height: 3cqw; width: auto; fill: currentColor; }
+.sbar-r svg:last-child { height: 3.1cqw; }
+
+/* hero: the phone stands in front of the window, bottom right */
+.hero-phone { position: absolute; right: -3.5%; bottom: -10%; width: 18.5%; z-index: 3; }
+.js .hero-phone.reveal { transform: translateY(60px); transition-duration: 1.1s; transition-delay: 0.55s; }
+.js .hero-phone.reveal.in { transform: none; }
+
+/* ------------------------------------------------------------ remote (phone) */
+.remote { position: relative; padding: 150px 0 30px; isolation: isolate; }
+.remote::before { content: ''; position: absolute; inset: 8% 0 0; z-index: -1; background: radial-gradient(45% 55% at 72% 50%, rgba(139, 123, 255, 0.16), transparent 70%), radial-gradient(35% 45% at 60% 60%, rgba(59, 155, 255, 0.14), transparent 70%); }
+.remote-in { width: min(1160px, 100% - 40px); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
+.remote h2 { font-size: clamp(34px, 4.4vw, 58px); line-height: 1.04; letter-spacing: -0.032em; }
+.remote-lede { margin-top: 20px; color: var(--muted); font-size: 18.5px; max-width: 30em; }
+.steps { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 8px; }
+.step { display: flex; gap: 14px; align-items: flex-start; padding: 13px 16px; border-radius: 14px; border: 1px solid transparent; }
+.step b { display: block; font-size: 16.5px; }
+.step span:not(.step-n) { display: block; color: var(--muted); font-size: 15px; margin-top: 2px; }
+.step-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 var(--text); background: rgba(255, 255, 255, 0.08); color: var(--fg); margin-top: 1px; }
+.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 0; padding: 0; }
+.chips li { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 13px; color: #c9d0d9; background: rgba(255, 255, 255, 0.03); }
+.remote-vis { position: relative; display: flex; justify-content: center; padding: 10px 0 20px; }
+.iphone.big { width: 318px; margin-left: 150px; z-index: 2; }
+.mac-card { position: absolute; left: 0; top: 64px; width: 230px; margin: 0; z-index: 1; }
+.mac-card img { border-radius: 14px; box-shadow: 0 0 0 1px var(--line-2), 0 30px 60px -12px rgba(0, 0, 0, 0.75); }
+.mac-card figcaption { margin-top: 10px; font-size: 13px; color: var(--dim); text-align: center; }
+
+/* the loop inside the phone: pair → push on the lock screen → the chat → answered (14 s), synced with the steps */
+.scene { position: absolute; inset: 0; opacity: 0; background: #181818; }
+.sc-chat { opacity: 1; } /* the still frame without JS or with reduced motion */
+.remote .scene, .remote .step, .remote .push, .remote .tap, .remote .mac-card { animation-duration: 14s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused; }
+.remote.play .scene, .remote.play .step, .remote.play .push, .remote.play .tap, .remote.play .mac-card { animation-play-state: running; }
+.remote.play .sc-chat { opacity: 0; }
+.sc-pair { animation-name: sc-pair; }
+.sc-lock { animation-name: sc-lock; }
+.sc-chat { animation-name: sc-chat; }
+.sc-done { animation-name: sc-done; }
+@keyframes sc-pair { 0%, 21% { opacity: 1; } 23.5%, 97.5% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes sc-lock { 0%, 21% { opacity: 0; } 23.5%, 45% { opacity: 1; } 47.5%, 100% { opacity: 0; } }
+@keyframes sc-chat { 0%, 45% { opacity: 0; transform: translateY(4%); } 48% { opacity: 1; transform: none; } 71% { opacity: 1; } 73.5%, 100% { opacity: 0; } }
+@keyframes sc-done { 0%, 71% { opacity: 0; } 73.5%, 97.5% { opacity: 1; } 100% { opacity: 0; } }
+.st1 { animation-name: st1; } .st2 { animation-name: st2; } .st3 { animation-name: st3; }
+@keyframes st1 { 0%, 22% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 24%, 97.5% { opacity: 0.5; background: transparent; border-color: transparent; } 100% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } }
+@keyframes st2 { 0%, 22% { opacity: 0.5; background: transparent; border-color: transparent; } 24%, 46% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 48%, 100% { opacity: 0.5; background: transparent; border-color: transparent; } }
+@keyframes st3 { 0%, 46% { opacity: 0.5; background: transparent; border-color: transparent; } 48%, 97.5% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 100% { opacity: 0.5; background: transparent; border-color: transparent; } }
+.mac-card { animation-name: mac; }
+@keyframes mac { 0%, 21% { opacity: 1; transform: none; } 24%, 97% { opacity: 0.5; transform: scale(0.97); } 100% { opacity: 1; transform: none; } }
+.sc-lock { background: radial-gradient(90% 55% at 20% 20%, #3a4f8f 0%, transparent 60%), radial-gradient(80% 60% at 90% 80%, #5b3a8c 0%, transparent 65%), linear-gradient(170deg, #1a2547, #120f24 70%); }
+.sc-lock .sbar { background: transparent; }
+.lock-date { position: absolute; top: 21cqw; width: 100%; text-align: center; font: 600 4.8cqw/1 var(--text); color: rgba(255, 255, 255, 0.86); margin: 0; }
+.lock-time { position: absolute; top: 26cqw; width: 100%; text-align: center; font: 700 23cqw/1 var(--display); letter-spacing: -0.02em; color: rgba(255, 255, 255, 0.94); margin: 0; }
+.push { position: absolute; left: 3.6cqw; right: 3.6cqw; top: 66cqw; display: grid; grid-template-columns: 10cqw 1fr; gap: 3cqw; padding: 3.4cqw 3.8cqw; border-radius: 6cqw; background: rgba(36, 38, 48, 0.62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 2cqw 6cqw rgba(0, 0, 0, 0.35); animation-name: push; }
+.push img { width: 10cqw; height: 10cqw; border-radius: 2.4cqw; }
+.push p { margin: 0; }
+.push-top { display: flex; justify-content: space-between; font-size: 3.5cqw; color: rgba(255, 255, 255, 0.92); }
+.push-top span { color: rgba(255, 255, 255, 0.5); }
+.push-t { font: 600 3.7cqw/1.3 var(--text); margin-top: 0.6cqw !important; }
+.push-x { font-size: 3.5cqw; line-height: 1.3; color: rgba(255, 255, 255, 0.8); }
+@keyframes push { 0%, 26% { opacity: 0; transform: translateY(-30%) scale(0.95); } 30%, 100% { opacity: 1; transform: none; } }
+.home-bar { position: absolute; left: 50%; bottom: 2.2cqw; width: 35cqw; height: 1.3cqw; transform: translateX(-50%); border-radius: 99px; background: rgba(255, 255, 255, 0.85); }
+.tap { position: absolute; width: 13cqw; height: 13cqw; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.8); transform: translate(-50%, -50%) scale(0.4); opacity: 0; animation-name: tap; }
+@keyframes tap { 0%, 64% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } 66.5% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); } 71% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); } 100% { opacity: 0; } }
 
 /* ------------------------------------------------------------ features */
 .features { padding: 120px 0 40px; display: grid; gap: 140px; }
@@ -147,14 +218,9 @@ kbd {
 .card p { margin-top: 6px; color: var(--muted); font-size: 15.5px; }
 .card-vis { flex: 1; min-height: 220px; display: grid; place-items: center; margin: 0 -26px; padding: 26px 26px 0; position: relative; }
 .c-account { grid-column: span 4; }
-.c-phone { grid-column: span 2; grid-row: span 2; }
-.c-note, .c-menu { grid-column: span 2; }
-.c-code, .c-local { grid-column: span 3; }
+.c-note, .c-menu, .c-code, .c-local { grid-column: span 2; }
 .vis-account { background: radial-gradient(70% 90% at 50% 100%, rgba(59, 155, 255, 0.16), transparent 70%); }
 .vis-account img { width: min(430px, 92%); border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), 0 30px 60px -10px rgba(0, 0, 0, 0.7); }
-.vis-phone { padding-top: 34px; align-items: start; overflow: hidden; max-height: 470px; background: radial-gradient(80% 60% at 50% 70%, rgba(139, 123, 255, 0.16), transparent 70%); }
-.phone { width: min(250px, 80%); border-radius: 40px; padding: 9px; background: #1d2026; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 40px 80px -20px rgba(0, 0, 0, 0.8); }
-.vis-phone::after { content: ''; position: absolute; inset: auto 0 0; height: 70px; background: linear-gradient(transparent, #111317); }
 .phone img { border-radius: 32px; }
 .vis-note { gap: 0; align-content: center; }
 .note {
@@ -248,8 +314,15 @@ kbd {
   .features { gap: 110px; }
   .bento { grid-template-columns: repeat(2, 1fr); }
   .c-account { grid-column: span 2; }
-  .c-phone { grid-column: span 1; grid-row: span 2; }
   .c-note, .c-menu, .c-code, .c-local { grid-column: span 1; }
+  /* one column: title, then the phone, then the steps it plays through */
+  .remote-in { display: flex; flex-direction: column; align-items: center; gap: 0; text-align: center; }
+  .remote-text { display: contents; }
+  .remote-text > * { order: 1; max-width: 36em; }
+  .remote-vis { order: 2; margin-top: 40px; }
+  .steps, .chips { order: 3; }
+  .steps { text-align: left; width: min(460px, 100%); margin-top: 28px; }
+  .chips { justify-content: center; }
 }
 @media (max-width: 720px) {
   body { font-size: 16px; }
@@ -258,9 +331,12 @@ kbd {
   .window { margin-top: 44px; border-radius: 12px; }
   .window-bar { height: 26px; } .window-bar i { width: 9px; height: 9px; }
   .bento { grid-template-columns: 1fr; }
-  .c-account, .c-phone, .c-note, .c-menu, .c-code, .c-local { grid-column: span 1; grid-row: auto; }
-  .vis-phone { max-height: 380px; }
-  .phone { width: 210px; }
+  .c-account, .c-note, .c-menu, .c-code, .c-local { grid-column: span 1; grid-row: auto; }
+  .hero-phone { width: 27%; right: -1%; bottom: -14%; }
+  .legend { margin-top: 56px; }
+  .remote { padding-top: 110px; }
+  .mac-card { display: none; }
+  .iphone.big { width: min(300px, 78vw); margin: 0 auto; }
   .cmp-row { grid-template-columns: 1fr; }
   .cmp-row span + span { border-left: 0; border-top: 1px dashed var(--line); }
   .cmp-head { display: none; }
@@ -272,4 +348,5 @@ kbd {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .js .reveal { opacity: 1; transform: none; }
+  .remote.play .sc-chat { opacity: 1; }
 }

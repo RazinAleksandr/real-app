@@ -44,6 +44,12 @@
     clips.forEach((v) => play.observe(v));
   }
 
+  // the phone loop starts when its section comes into view (and pauses when it leaves)
+  const remote = document.getElementById('remote');
+  if (remote && !reduced) {
+    new IntersectionObserver(([e]) => remote.classList.toggle('play', e.isIntersecting), { threshold: 0.25 }).observe(remote);
+  }
+
   // the 30-second demo
   const dlg = document.getElementById('demo');
   const video = dlg.querySelector('video');
