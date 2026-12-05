@@ -458,6 +458,29 @@ try {
     await page.waitForSelector('.new-form', { state: 'detached' });
   });
 
+  await check('new chat form ("+"): typed keys stay in the form, not in Filter chats; Space and Enter open nothing', async () => {
+    const tabs = await page.locator('.tab').count();
+    await page.hover('.row-project:has-text("Atlas")');
+    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.waitForSelector('.new-form');
+    await page.keyboard.type('fix login bug');
+    await page.click('.new-form textarea');
+    await page.keyboard.type('add tests for login');
+    await page.keyboard.press('ArrowLeft'); // moves the caret, not the tree cursor
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('then run them');
+    const name = await page.locator('.new-form input').inputValue();
+    const prompt = await page.locator('.new-form textarea').inputValue();
+    const filter = await page.locator('.filter-box input').inputValue();
+    expect(name === 'fix login bug', `name = ${JSON.stringify(name)}`);
+    expect(prompt === 'add tests for login\nthen run them', `prompt = ${JSON.stringify(prompt)}`);
+    expect(filter === '', `filter = ${JSON.stringify(filter)}`);
+    expect((await page.locator('.tab').count()) === tabs, 'a tab opened while typing');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.new-form', { state: 'detached' });
+  });
+
   await check('Save (secondary) shows a result toast', async () => {
     await page.click('.sw-save');
     await page.waitForSelector('.toast:has-text("Save windows")');

@@ -265,6 +265,9 @@ function SpaceView() {
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
 
   const onTreeKey = (e) => {
+    // The New chat form sits inside the tree: its keys are its own (typing, Space, Enter, arrows).
+    const t = e.target;
+    if (t.closest?.('.new-form') || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (!navRows.length) return;
     let i = navRows.findIndex((r) => r.key === cursor);
     const cur = navRows[i];
