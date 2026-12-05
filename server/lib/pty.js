@@ -1,4 +1,9 @@
-// PTYs running `claude attach <id8>`: one per /ws/term socket, plus a pooled one per agent for /send.
+// PTYs running `claude attach <id8>`: one per /ws/term socket (a viewer), plus a pooled one per agent for /send.
+//
+// A background session has ONE screen size for all its attach clients: the client that attached or resized last
+// sets it for everyone, and the others get lines laid out for a different width (garbled). So /send types into an
+// open viewer instead of attaching another client, a pooled sender is closed when a viewer opens, and a viewer
+// that is shown again takes the size back (refit).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -83,6 +88,41 @@ export function waitReady(p, { quietMs = 700, maxMs = 30000 } = {}) {
   });
 }
 
+// ---- viewer PTYs (/ws/term) --------------------------------------------------------------------
+
+const viewers = new Map(); // sessionId -> Set<{p, tail, chain}>
+
+// Register a /ws/term PTY; returns the function that unregisters it.
+export function addViewer(agentId, p) {
+  const v = { p, tail: '', chain: Promise.resolve() };
+  p.onData((d) => { v.tail = (v.tail + d).slice(-20000); });
+  let set = viewers.get(agentId);
+  if (!set) viewers.set(agentId, (set = new Set()));
+  set.add(v);
+  closeSenderWhenIdle(agentId); // its size would fight the viewer's
+  return () => {
+    set.delete(v);
+    if (!set.size && viewers.get(agentId) === set) viewers.delete(agentId);
+  };
+}
+
+// The newest viewer whose TUI shows its real prompt (input typed while it wakes is lost).
+function readyViewer(agentId) {
+  const set = viewers.get(agentId);
+  return set ? [...set].reverse().find((v) => promptReady(v.tail)) || null : null;
+}
+
+// Make this PTY's size the session's size again, so its TUI redraws for it. A resize to the same size sends no
+// SIGWINCH, so step one row and back.
+export function refit(p, cols, rows) {
+  try {
+    p.resize(cols, rows > 5 ? rows - 1 : rows + 1);
+  } catch {
+    return;
+  }
+  setTimeout(() => { try { p.resize(cols, rows); } catch {} }, 60);
+}
+
 // ---- pooled sender PTYs (POST /api/agents/:id/send) ----------------------------------------
 
 const senders = new Map(); // sessionId -> {p, timer, ready, chain, alive}
@@ -114,22 +154,37 @@ function getSender(agent) {
   return s;
 }
 
+function closeSenderWhenIdle(id) {
+  const s = senders.get(id);
+  if (s) s.chain.then(() => { if (senders.get(id) === s) closeSender(id); });
+}
+
 // Multi-line text goes in as a bracketed paste so newlines do not submit early.
 function encodeText(text) {
   return text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text;
 }
 
+async function typeInto(p, text, submit) {
+  if (text) p.write(encodeText(text));
+  if (submit) {
+    await sleep(400);
+    p.write('\r');
+  }
+  await sleep(150);
+}
+
 export function sendText(agent, text, submit) {
+  const v = readyViewer(agent.id);
+  if (v) {
+    const job = v.chain.then(() => typeInto(v.p, text, submit));
+    v.chain = job.catch(() => {});
+    return job;
+  }
   const s = getSender(agent);
   const job = s.chain.then(async () => {
     await s.ready;
     if (!s.alive) throw new Error('attach exited before input could be sent');
-    if (text) s.p.write(encodeText(text));
-    if (submit) {
-      await sleep(400);
-      s.p.write('\r');
-    }
-    await sleep(150);
+    await typeInto(s.p, text, submit);
   });
   s.chain = job.catch(() => {});
   clearTimeout(s.timer);
