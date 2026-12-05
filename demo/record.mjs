@@ -48,6 +48,7 @@ const LANGS = (() => {
 const STILLS = opt('stills', null) ? String(opt('stills')).split(',').map(Number).filter((x) => x >= 0 && x < DURATION) : null;
 const SCALE = Number(opt('scale', 2)) || 2;
 const POSTER_T = Number(opt('poster', 29));
+const CLEAN = !!opt('clean', false); // no captions: footage for the website (site/), not for the app's player
 const FPS = 30;
 const FRAMES = DURATION * FPS;
 const W = 1920;
@@ -139,7 +140,7 @@ async function render(browser, base, lang) {
     if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !u.protocol.startsWith('data')) problems.push(`external request: ${r.url()}`);
   });
 
-  await page.goto(`${base}/demo/stage.html?lang=${lang}`);
+  await page.goto(`${base}/demo/stage.html?lang=${lang}${CLEAN ? '&clean=1' : ''}`);
   const t0 = Date.now();
   while (!(await page.evaluate(() => !!window.stage && window.stage.isReady()))) {
     if (Date.now() - t0 > 30000) throw new Error('the stage did not get ready in 30 s');
@@ -161,7 +162,7 @@ async function render(browser, base, lang) {
   const stillFrames = STILLS ? new Set(STILLS.map((s) => Math.min(FRAMES - 1, Math.round(s * FPS)))) : null;
   const lastFrame = stillFrames ? Math.max(...stillFrames) : FRAMES - 1;
   const posterFrame = Math.min(FRAMES - 1, Math.round(POSTER_T * FPS));
-  const mp4 = path.join(outDir, `${NAME}-${lang}.mp4`);
+  const mp4 = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}.mp4`);
   const tmp = path.join(outDir, `.tmp-${lang}`);
   await mkdir(tmp, { recursive: true });
   if (stillFrames) await mkdir(path.join(outDir, 'stills'), { recursive: true });
@@ -211,7 +212,7 @@ async function render(browser, base, lang) {
 
     if (stillFrames) {
       if (stillFrames.has(f)) {
-        const name = path.join(outDir, 'stills', `${lang}-${t.toFixed(2)}`);
+        const name = path.join(outDir, 'stills', `${lang}${CLEAN ? '-clean' : ''}-${t.toFixed(2)}`);
         await writeFile(`${name}.jpg`, await shot());
         run('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${name}.jpg`, '-vf', `scale=${W}:${H}:flags=lanczos`, `${name}.png`]);
         await rm(`${name}.jpg`);
@@ -230,13 +231,15 @@ async function render(browser, base, lang) {
     ff.stdin.end();
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}`);
-    const poster = path.join(outDir, `${NAME}-${lang}-poster.png`);
+    const poster = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}-poster.png`);
     run('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(tmp, 'poster.png'), '-vf', `scale=${W}:${H}:flags=lanczos`, poster]);
     log(`wrote ${mp4}`);
     log(`wrote ${poster}`);
-    await mkdir(publicDemo, { recursive: true });
-    for (const f of [mp4, poster]) await copyFile(f, path.join(publicDemo, path.basename(f)));
-    log(`copied to ${publicDemo}`);
+    if (!CLEAN) {
+      await mkdir(publicDemo, { recursive: true });
+      for (const f of [mp4, poster]) await copyFile(f, path.join(publicDemo, path.basename(f)));
+      log(`copied to ${publicDemo}`);
+    }
   }
   await rm(tmp, { recursive: true, force: true });
   log(`bridge messages: ${bridge.join(', ') || 'none'}`);
@@ -264,7 +267,7 @@ const browser = await chromium.launch({ args: ['--font-render-hinting=none', '--
 try {
   for (const lang of LANGS) {
     const mp4 = await render(browser, base, lang); // one browser context at a time, one encode at a time
-    if (!STILLS && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
+    if (!STILLS && !CLEAN && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
   }
 } finally {
   await browser.close();

@@ -5,3 +5,5 @@ web/dist/
 web/screenshots/
 app/build/
 demo/out/
+site/dist/
+site/.media-tmp/

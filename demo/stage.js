@@ -31,6 +31,7 @@ const CAPS = [
 $('#tagline').textContent = L.tagline;
 L.endLines.forEach((s, i) => ($(`#end${i}`).textContent = s));
 document.documentElement.lang = LANG;
+if (new URLSearchParams(location.search).get('clean') === '1') document.documentElement.classList.add('clean'); // no captions
 
 // ------------------------------------------------------------------ the web UI (fixtures, simple demo world)
 const APP = '/?fixtures=1&demo=simple';
