@@ -18,7 +18,9 @@ node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # s
 | `site.config.json` | `siteUrl` (absolute, ends with `/`), `downloadUrl` (empty shows "Coming soon"), `googleVerification` (the Search Console HTML-tag token). |
 | `tools/make-media.mjs` | Builds `static/media/*` from the real UI in fixtures mode. Commit what it writes. |
 
-The build also writes `sitemap.xml` (with hreflang), `llms.txt` and `404.html`. The 30-second guide videos are copied
+The build also writes `sitemap.xml` (with hreflang), `llms.txt` and `404.html`. The Space → Project → Chat columns
+(`#model`) are HTML that `build.mjs` makes from `WORLD`, the fixture world of the screenshots; CSS plays them in a 15 s
+loop while they are on screen. The 30-second guide videos are copied
 from `web/public/demo/`, so the repo keeps only one copy.
 
 ## Media

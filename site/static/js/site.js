@@ -44,10 +44,10 @@
     clips.forEach((v) => play.observe(v));
   }
 
-  // the phone loop starts when its section comes into view (and pauses when it leaves)
-  const remote = document.getElementById('remote');
-  if (remote && !reduced) {
-    new IntersectionObserver(([e]) => remote.classList.toggle('play', e.isIntersecting), { threshold: 0.25 }).observe(remote);
+  // the loops (Spaces columns, phone) run while their section is on screen
+  if (!reduced) {
+    const loops = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('play', e.isIntersecting)), { threshold: 0.25 });
+    document.querySelectorAll('#remote, #model').forEach((el) => loops.observe(el));
   }
 
   // the 30-second demo
