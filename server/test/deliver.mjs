@@ -9,6 +9,7 @@ import path from 'node:path';
 import Module, { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -158,6 +159,8 @@ try {
   server?.kill('SIGTERM');
   await sleep(300);
   fs.rmSync(TMP, { recursive: true, force: true });
+  // the interactive test chat and its resumed copy leave transcripts; Real would list them as chats
+  console.log(`cleanup: transcript folders removed=${removeSandboxTranscripts(path.dirname(DEMO))}`);
   console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed`);
   process.exit(results.every(Boolean) ? 0 : 1);
 }
