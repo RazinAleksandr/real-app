@@ -119,6 +119,24 @@ const P = {
   check: <path d="m3.5 8.5 3 3 6-7" />,
   menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   bell: <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3ZM6.5 14h3" />,
+  arrowUp: <path d="M8 13V3.5M3.5 7.5 8 3l4.5 4.5" />,
+  arrowDown: <path d="M8 3v9.5M3.5 8.5 8 13l4.5-4.5" />,
+  file: <path d="M4 2h5.5L12.5 5v9h-8.5ZM9.5 2v3h3" />,
+  pencil: <path d="m10.5 2.5 3 3-8 8H2.5v-3ZM9 4l3 3" />,
+  globe: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M2.5 8h11M8 2.5c-2 2.8-2 8.2 0 11M8 2.5c2 2.8 2 8.2 0 11" />
+    </>
+  ),
+  tool: <path d="M10 2.5a3.5 3.5 0 0 0-3.3 4.6L2.5 11.3l2.2 2.2 4.2-4.2A3.5 3.5 0 0 0 13.5 6l-2 .5-1.9-1.9.4-2.1Z" />,
+  x: <path d="m4 4 8 8M12 4l-8 8" />,
+  keyboard: (
+    <>
+      <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
+      <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 10h6" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 16, className, title, strokeWidth = 1.25 }) {

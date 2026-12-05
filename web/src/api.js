@@ -101,6 +101,12 @@ export const api = {
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
+  // the chat as normalized messages (phone chat view): { limit } | { after: cursor } | { before: messageId, limit }
+  messages: (id, params = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+    return request('GET', `/api/agents/${encodeURIComponent(id)}/messages${qs.size ? '?' + qs : ''}`);
+  },
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),

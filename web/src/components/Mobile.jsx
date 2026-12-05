@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
@@ -10,6 +10,7 @@ import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, pr
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
+import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
@@ -18,7 +19,7 @@ const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } })
 
 export default function Mobile() {
   const m = useApp((s) => s.mobile);
-  if (m.screen === 'agent' && m.agentId) return <MobileAgent id={m.agentId} />;
+  if (m.screen === 'agent' && m.agentId) return <MobileAgent key={m.agentId} id={m.agentId} />;
   if (m.screen === 'map') return <MobileMap />;
   if (m.screen === 'space' && m.spaceId) return <MobileSpace id={m.spaceId} />;
   return <MobileHome />;
@@ -291,25 +292,20 @@ function MobileMap() {
   );
 }
 
-const KEYS = [
-  ['Esc', '\x1b'],
-  ['Enter', '\r'],
-  ['↑', '\x1b[A'],
-  ['↓', '\x1b[B'],
-  ['Tab', '\t'],
-  ['⇧Tab', '\x1b[Z'],
-  ['^C', '\x03'],
-];
-
 function MobileAgent({ id }) {
   const agent = useApp((s) => agentById(id, s));
+  const space = useApp((s) => (agent ? s.spaces.find((sp) => sp.id === agent.spaceId) : null));
+  const canTerm = !!agent?.attachable;
+  const [mode, setMode] = useState('chat');
+  const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
+  const chat = useChat(id, view === 'chat');
   const [text, setText] = useState('');
-  const inputRef = useRef(null);
   const back = () => {
     const s = peekSession(id);
     if (s && findTab(`agent:${id}`) < 0) s.disposeWhenDetached = true;
     go({ screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null });
   };
+  // the terminal: keys and text go straight over its socket
   const sendKey = (seq) => getSession(id).send(seq);
   const submit = () => {
     if (!text) {
@@ -319,7 +315,8 @@ function MobileAgent({ id }) {
     getSession(id).submitText(text);
     setText('');
   };
-  const live = agent && agent.attachable;
+  const where = chat.loaded ? viaLabel(chat.sendVia) : null;
+  const sub = agent ? [STATUS_LABEL[agent.status], agent.projectId ? projectTitle(space, agent.projectId) : space?.title, where].filter(Boolean).join(' · ') : '';
   return (
     <div className="m-screen m-agent">
       <TopBar
@@ -328,7 +325,7 @@ function MobileAgent({ id }) {
             {agent && <StatusDot agent={agent} />} {agent ? agent.name : id.slice(0, 8)}
           </>
         }
-        sub={agent ? `${STATUS_LABEL[agent.status]}${agent.projectId ? ' · ' + agent.projectId : ''}` : ''}
+        sub={sub}
         onBack={back}
         right={
           agent ? (
@@ -346,11 +343,37 @@ function MobileAgent({ id }) {
           ) : null
         }
       />
-      <div className="m-term">
-        <AgentView id={id} active mobile />
+      <div className="m-seg-bar">
+        <div className="m-seg" role="tablist" aria-label="View">
+          <button type="button" role="tab" aria-selected={view === 'chat'} className={cx('m-seg-btn', view === 'chat' && 'on')} onClick={() => setMode('chat')}>
+            Chat
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'terminal'}
+            className={cx('m-seg-btn', view === 'terminal' && 'on')}
+            disabled={!canTerm}
+            title={canTerm ? undefined : 'Only chats running in the background have a terminal here'}
+            onClick={() => setMode('terminal')}
+          >
+            Terminal
+          </button>
+        </div>
       </div>
-      {live && (
+      {view === 'chat' ? (
+        agent ? (
+          <ChatView agent={agent} chat={chat} />
+        ) : (
+          <div className="m-term">
+            <AgentView id={id} active mobile />
+          </div>
+        )
+      ) : (
         <>
+          <div className="m-term">
+            <AgentView id={id} active mobile />
+          </div>
           <div className="m-keys">
             {KEYS.map(([label, seq]) => (
               <button key={label} type="button" className="m-key" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey(seq)}>
@@ -366,7 +389,6 @@ function MobileAgent({ id }) {
             }}
           >
             <input
-              ref={inputRef}
               className={cx('input', 'm-text')}
               value={text}
               onChange={(e) => setText(e.target.value)}

@@ -17,6 +17,7 @@ import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
+import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 
 const config = loadConfig();
@@ -246,6 +247,10 @@ async function api(req, res, url) {
     if (m === 'GET') return agents.require(id);
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
   }
+  if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
+    const q = url.searchParams;
+    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
@@ -368,7 +373,8 @@ function onUpgrade(req, socket, head) {
   if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.isExternal = !isLoopback(req.socket.remoteAddress);
-    if (url.pathname === '/ws/events') eventsSocket(ws);
+    if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
+    else if (url.pathname === '/ws/events') eventsSocket(ws);
     else termSocket(ws, url);
   });
 }
