@@ -30,7 +30,7 @@ const SECRET_RULES = [
 ];
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
 const OK_EMAIL = /(@|\.)example(\.(com|org|net))?$|@users\.noreply\.github\.com$|^noreply@anthropic\.com$|^git@github\.com$/i;
-const HOME_PATH = /\/(Users|home)\/(?!(dev|Shared|runner|user|username|you|me|example|name)\b)[A-Za-z0-9._-]+/;
+const HOME_PATH = /(?<![A-Za-z0-9_.~-])\/(Users|home)\/(?!(dev|Shared|runner|user|username|you|me|example|name)\b)[A-Za-z0-9._-]+/;
 const OK_IDENTITY = /@users\.noreply\.github\.com$/i;
 
 function git(args, input) {
