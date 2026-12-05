@@ -1,7 +1,7 @@
 // App state: a tiny external store (useSyncExternalStore) plus actions.
 
 import { useSyncExternalStore } from 'react';
-import { api, ApiError, initToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
 import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
@@ -45,7 +45,8 @@ function loadGroups() {
 }
 
 let state = {
-  boot: 'loading',
+  boot: 'loading', // loading · pair (this device needs the pairing code) · ready
+  pairError: null, // the error code that brought up the pairing screen (remote_disabled)
   fixtures: false,
   fixturesReason: '',
   version: '',
@@ -218,16 +219,35 @@ export async function boot({ palette = false } = {}) {
   }
   setFixtures(fixtures);
   setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  await loadAll(palette);
+}
 
+// An unpaired device (no or stale token) gets the pairing screen instead of an empty app.
+const needsPairing = (e) => e instanceof ApiError && ((e.status === 401 && e.code === 'token_required') || e.code === 'remote_disabled');
+
+async function loadAll(palette) {
   try {
     await refresh();
   } catch (e) {
+    if (!palette && needsPairing(e)) {
+      setState({ boot: 'pair', pairError: e.code === 'remote_disabled' ? e.code : null });
+      return;
+    }
     errorToast(e, 'Could not load agents');
   }
-  setState({ boot: 'ready' });
+  setState({ boot: 'ready', pairError: null });
   if (palette) return;
   loadRemote();
   startEvents();
+}
+
+// The pairing screen: trade the 6-digit code for the token, keep it like `#token=`, then load the app.
+// Errors (bad_code, code_expired, remote_disabled) are thrown to the screen.
+export async function pairWithCode(code) {
+  const res = await api.pair(code);
+  if (!res || !res.token) throw new ApiError(500, { error: 'no_token', message: 'The server sent no token.' });
+  setToken(res.token);
+  await loadAll(false);
 }
 
 export async function refresh() {

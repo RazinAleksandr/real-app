@@ -50,7 +50,8 @@ which the existing `ctx` tool already handles.
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
   `{ agents: { [sessionId]: { pinned?, archived?, role?: "orchestrator"|"agent", parent?: sessionId } }, settings: {...}, routerExamples: [...] }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], activeDays: 21, remote: {enabled:false, token:"..."} }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
+- `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - Orchestrator prompt template: `server/orchestrator-prompt.md`, rendered per Space to `~/.config/orbit/prompts/<spaceId>.md`.
 
 ## Data model (JSON over the API)
@@ -83,7 +84,13 @@ Status mapping:
 
 ## HTTP API (server on 127.0.0.1:47800; JSON)
 
-Auth: requests from loopback need no token. Any other request needs header `x-orbit-token: <token>` or `?token=`.
+Auth: requests from loopback with a local Host need no token. Any other request, including a loopback request with
+a foreign Host (DNS rebinding, or `tailscale serve` proxying `https://<mac>.<tailnet>.ts.net`), needs remote to be on
+and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie.
+
+Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
+every subscription while remote is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
+`remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
 |---|---|---|---|
@@ -98,8 +105,13 @@ Auth: requests from loopback need no token. Any other request needs header `x-or
 | POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
-| GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg}` |
+| GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
+| POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
+| GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
+| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
+| POST | `/api/push/unsubscribe` | `{endpoint}` | |
+| POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription |
 | GET | `/api/health` | | `{ok, version}` |
 | GET | `/api/accounts` | | `{accounts: Account[]}` with cached `claude auth status` (refreshed every 5 min in the background) |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new"}` | `{ok, account}`: runs `ctx account`; broadcasts `{type:"spaces"}` |
@@ -169,7 +181,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
 - **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent view has xterm on top, a text input with Send
   at the bottom, and a key row (Esc, Enter, ↑, ↓, Tab, Shift+Tab, Ctrl+C), because phone keyboards lack those keys.
-- Remote panel: toggle, URLs, QR code, warning that LAN means plain HTTP and Tailscale is preferred.
+  Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
+  Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
+  `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
+  Real and opens the agent (`open-agent` message), or opens `./?agent=<id>`. Registered only on a live server.
+- **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
+  "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
+  token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).
+- Remote panel: toggle; when on, the pairing code with a countdown (re-fetched when it expires), the QR code, the URLs
+  (the https Tailscale one marked "recommended: notifications work"), a Tailscale hint when it is missing or has no
+  `tailscale serve`, the warning that LAN means plain HTTP, the token, and the subscribed phones with a test button.
 
 ## Non-goals for v1
 

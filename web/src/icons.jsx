@@ -144,6 +144,7 @@ const P = {
   ),
   check: <path d="m3.5 8.5 3 3 6-7" />,
   menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
+  bell: <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3ZM6.5 14h3" />,
 };
 
 export default function Icon({ name, size = 16, className, title, strokeWidth = 1.25 }) {
