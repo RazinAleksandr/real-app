@@ -1,0 +1,996 @@
+// Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
+// so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
+
+import { slugify } from './lib.js';
+
+const HOME = '/Users/dev';
+// `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
+const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+let seed = 7;
+function rnd() {
+  seed = (seed * 16807) % 2147483647;
+  return (seed - 1) / 2147483646;
+}
+function uuid() {
+  const hex = () => Math.floor(rnd() * 16).toString(16);
+  const part = (n) => Array.from({ length: n }, hex).join('');
+  return `${part(8)}-${part(4)}-4${part(3)}-a${part(3)}-${part(12)}`;
+}
+
+const SPACE_DEFS = [
+  {
+    id: 'northwind', title: 'Northwind', root: `${HOME}/work/northwind`, chromeProfile: 'Default',
+    projects: ['atlas', 'ledger', 'agent-evals', 'aiops', 'design-system'],
+    titles: { atlas: 'Atlas', aiops: 'AIOps' },
+    windows: { chromeWindows: 3, vscodeOpen: true },
+  },
+  {
+    id: 'research', title: 'Research', root: `${HOME}/work/fabrikam`, chromeProfile: 'Profile 2',
+    projects: ['voice-agents', 'proposals', 'lab-dashboard', 'wiki'],
+    titles: {},
+    windows: { chromeWindows: 1, vscodeOpen: false },
+  },
+  {
+    id: 'personal', title: 'Personal', root: `${HOME}/work/projects`, chromeProfile: 'Profile 1',
+    projects: ['orbit', 'dotfiles', 'home-lab', 'blog', 'contexts', 'recipe-box', 'plant-monitor'],
+    titles: {},
+    windows: { chromeWindows: 0, vscodeOpen: false },
+  },
+];
+
+// [spaceId, projectId|null, name, status, ageMinutes, lastPrompt, extra]
+// extra.run: 'root' = runs in the Space root (default: in the project folder when projectId is set).
+// extra.src: 'inferred' | 'manual' for root-run chats that belong to a project (default 'inferred').
+// extra.uc: userCount; extra.reply: last reply.
+const H = 60;
+const D = 24 * 60;
+const AGENT_DEFS = [
+  // Northwind: most chats run in the root and are about atlas; a few run inside atlas/.
+  ['northwind', 'atlas', 'atlas-main', 'working', 2, 'Wire the new doc-search tool into the atlas tool router and add tests', { pinned: true, uc: 64, reply: 'Router tests pass locally. Now adding the schema snapshot for doc_search and checking the streaming path.' }],
+  ['northwind', 'atlas', 'atlas-evals', 'needs_input', 6, 'Run the eval suite against the staging model and compare with last week', { run: 'root', uc: 31, reply: 'Staging scores 0.81 vs 0.84 last week; the drop is all in multi-tool questions. Should I rerun with the old system prompt to confirm?' }],
+  ['northwind', 'atlas', 'atlas-ui-polish', 'idle', 95, 'Make the chat panel scroll position stick when new messages stream in', { run: 'root', src: 'manual', uc: 18, reply: 'Done. Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.' }],
+  ['northwind', 'atlas', 'query-helper', 'working', 3, 'Explain and fix errors in user SQL queries before sending them to the model', { run: 'root', uc: 55, reply: 'Collected 40 real query errors from the logs; grouping them by cause before writing the fixer prompt.' }],
+  ['northwind', 'atlas', 'doc-search-tool', 'idle', 5 * H, 'Design the doc_search tool: inputs, ranking, how to rank near-duplicate pages', { run: 'root', uc: 40, reply: 'Spec is in docs/tools/doc_search.md: recency-aware ranking, returns top 5 with snippets.' }],
+  ['northwind', 'atlas', 'atlas-streaming', 'idle', 3 * H, 'Fix the SSE stream dropping the last token on slow connections', { uc: 22, reply: 'The proxy buffered the final chunk. Flushing on [DONE] fixes it; added a regression test.' }],
+  ['northwind', 'atlas', 'atlas-latency-trace', 'failed', 7 * H, 'Trace where the first-token latency goes for long chats', { run: 'root', uc: 12 }],
+  ['northwind', 'atlas', 'atlas-context-window', 'idle', 26 * H, 'Summarise old turns when a chat gets close to the context limit', { run: 'root', uc: 27 }],
+  ['northwind', 'atlas', 'chat-panel-scroll', 'dormant', 1 * D + 3 * H, 'Reproduce the scroll jump on Safari', { run: 'root', uc: 8 }],
+  ['northwind', 'atlas', 'news-summary-tool', 'dormant', 2 * D, 'Add a news summary tool that cites sources', { run: 'root', uc: 19 }],
+  ['northwind', 'atlas', 'reminders-tool-schema', 'dormant', 2 * D + 5 * H, 'Let atlas create reminders: tool schema and confirmation step', { run: 'root', uc: 15 }],
+  ['northwind', 'atlas', 'atlas-rate-limits', 'dormant', 3 * D, 'Per-user rate limits with a friendly message', { run: 'root', uc: 6 }],
+  ['northwind', 'atlas', 'atlas-tool-schemas', 'dormant', 4 * D, 'Validate every tool schema in CI', { uc: 9 }],
+  ['northwind', 'atlas', 'shortlist-tool', 'dormant', 4 * D + 6 * H, 'Read and edit shortlists from atlas', { run: 'root', uc: 11 }],
+  ['northwind', 'atlas', 'atlas-feedback-buttons', 'dormant', 5 * D, 'Thumbs up/down with a reason picker', { run: 'root', src: 'manual', uc: 5 }],
+  ['northwind', 'atlas', 'atlas-markdown-tables', 'dormant', 6 * D, 'Render markdown tables in the chat panel', { run: 'root', uc: 7 }],
+  ['northwind', 'atlas', 'atlas-i18n', 'dormant', 8 * D, 'Answer in the user locale; check the Russian and Japanese prompts', { run: 'root', uc: 14 }],
+  ['northwind', 'atlas', 'atlas-auth-refresh', 'dormant', 9 * D, 'Token refresh breaks long streams', { run: 'root', uc: 4 }],
+  ['northwind', 'atlas', 'atlas-e2e-tests', 'dormant', 9 * D + 4 * H, 'Playwright e2e for the chat panel', { uc: 14 }],
+  ['northwind', 'atlas', 'tool-call-retries', 'dormant', 10 * D, 'Retry failed tool calls once with backoff', { run: 'root', uc: 9 }],
+  ['northwind', 'atlas', 'atlas-release-notes', 'dormant', 11 * D, 'Draft release notes for atlas 1.8', { run: 'root', uc: 3 }],
+  ['northwind', 'atlas', 'metrics-tool', 'dormant', 12 * D, 'Metrics tool: revenue, churn, margins', { run: 'root', uc: 21 }],
+  ['northwind', 'atlas', 'atlas-a11y', 'dormant', 13 * D, 'Keyboard and screen reader pass over the chat panel', { run: 'root', uc: 6 }],
+  ['northwind', 'atlas', 'page-snapshot-tool', 'dormant', 14 * D, 'Attach a page snapshot to answers', { run: 'root', uc: 17 }],
+  ['northwind', 'atlas', 'session-memory', 'dormant', 15 * D, 'Remember user preferences across chats', { run: 'root', uc: 10 }],
+  ['northwind', 'atlas', 'atlas-error-states', 'dormant', 16 * D, 'Design the error states for tool failures', { run: 'root', uc: 4 }],
+  ['northwind', 'atlas', 'system-prompt-v3', 'dormant', 17 * D, 'Rewrite the system prompt, keep evals green', { run: 'root', uc: 33 }],
+  ['northwind', 'atlas', 'atlas-telemetry', 'dormant', 18 * D, 'Which tools are used, how often they fail', { run: 'root', uc: 5 }],
+  ['northwind', 'atlas', 'prompt-cache-spike', 'dormant', 19 * D, 'Spike: prompt caching for the system prompt', { run: 'root', uc: 8 }],
+  ['northwind', 'atlas', 'atlas-old-spike', 'dormant', 12 * D, 'Spike: streaming tool calls over SSE', { archived: true, uc: 6 }],
+  ['northwind', 'ledger', 'ledger-perf', 'working', 4, 'Profile the ledger table render with 5k rows and remove the layout thrash', { uc: 26, reply: 'Found it: column auto-size measures every cell. Switching to sampled measurement.' }],
+  ['northwind', 'ledger', 'ledger-filters', 'live_elsewhere', 12, 'Add the "overdue invoices" filter end to end', { pid: 48211, uc: 13 }],
+  ['northwind', 'ledger', 'ledger-flaky-tests', 'failed', 300, 'Find out why sort.test.ts fails on CI only', { run: 'root', uc: 9 }],
+  ['northwind', 'ledger', 'ledger-export-csv', 'dormant', 6 * D, 'Export the current ledger view to CSV', { run: 'root', uc: 5 }],
+  ['northwind', 'agent-evals', 'evals-swebench', 'working', 9, 'Run the SWE-bench lite subset with the new harness and report the pass rate', { uc: 29, reply: 'Batch 3/5 done: 41% so far, up from 37%.' }],
+  ['northwind', 'agent-evals', 'evals-report', 'dormant', 3 * D, 'Write the weekly harness comparison report', { run: 'root', uc: 7 }],
+  ['northwind', 'agent-evals', 'evals-cost-table', 'dormant', 7 * D, 'Cost per solved task for each harness', { run: 'root', uc: 4 }],
+  ['northwind', 'aiops', 'aiops-mcp-tools', 'needs_input', 18, 'Add pagination to search_logs and update the tool schema', { uc: 16, reply: 'Cursor or page number? The logs backend supports both; cursors are stable under new writes.' }],
+  ['northwind', 'aiops', 'aiops-docs', 'idle', 240, 'Regenerate the tool reference docs from the schemas', { uc: 6 }],
+  ['northwind', null, 'weekly-notes', 'idle', 26 * H, 'Summarise this week in Northwind: merged PRs, incidents, decisions', { uc: 12, reply: 'Draft in notes/2026-w49.md: 23 merged PRs, one incident (queue delay), two decisions.' }],
+  ['northwind', null, 'slack-digest', 'idle', 8 * H, 'Digest the #atlas and #ledger channels since Monday', { uc: 9 }],
+  ['northwind', null, 'standup-summary', 'dormant', 1 * D + 2 * H, 'Write my standup from yesterday’s commits', { uc: 30 }],
+  ['northwind', null, 'jira-triage', 'dormant', 3 * D, 'Triage the new Jira tickets assigned to me', { uc: 11 }],
+  ['northwind', null, 'oncall-handoff', 'dormant', 5 * D, 'Prepare the on-call handoff notes', { uc: 4 }],
+  ['northwind', null, 'perf-review-notes', 'dormant', 10 * D, 'Collect what I shipped this half', { uc: 8 }],
+
+  // Research
+  ['research', null, 'research-orchestrator', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { role: 'orchestrator', uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
+  ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
+  ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-orchestrator', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
+  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
+  ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
+  ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
+  ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
+  ['research', 'proposals', 'proposal-budget', 'dormant', 5 * D, 'Recompute the budget table with the new GPU-hour rates', { run: 'root', uc: 7 }],
+  ['research', 'proposals', 'proposal-related-work', 'dormant', 9 * D, 'Related work for the speech section', { run: 'root', uc: 12 }],
+  ['research', 'lab-dashboard', 'dash-gpu-usage', 'idle', 50, 'Add a per-team GPU usage panel with a 7-day trend', { parent: 'research-orchestrator', uc: 11, reply: 'Panel added with a 7-day trend per team; deployed to staging.' }],
+  ['research', 'lab-dashboard', 'dash-alerts', 'failed', 130, 'Route node-down alerts to the on-call channel', { run: 'root', uc: 6 }],
+  ['research', 'wiki', 'wiki-cleanup', 'dormant', 9 * D, 'Merge the duplicate onboarding pages and fix broken links', { run: 'root', src: 'manual', uc: 5 }],
+  ['research', null, 'research-inbox-triage', 'idle', 7 * H, 'Triage the shared inbox and draft replies for the urgent ones', { uc: 10 }],
+  ['research', null, 'reading-group-notes', 'dormant', 4 * D, 'Notes for Thursday’s reading group', { uc: 6 }],
+  ['research', null, 'travel-reimbursement', 'dormant', 12 * D, 'Fill in the reimbursement form from my receipts', { uc: 3 }],
+
+  // Personal: mostly folder chats
+  ['personal', 'orbit', 'orbit-web', 'working', 0, 'Build the Real web UI against SPEC.md', { uc: 70, reply: 'Map view is in; now checking the sidebar grouping against real data.' }],
+  ['personal', 'orbit', 'orbit-server', 'live_elsewhere', 2, 'Build the Real server against SPEC.md', { pid: 60311, uc: 52 }],
+  ['personal', 'orbit', 'orbit-map-design', 'idle', 40, 'How should the Map show chats that run in the Space root?', { run: 'root', uc: 15 }],
+  ['personal', 'orbit', 'orbit-spec-review', 'dormant', 1 * D, 'Review SPEC.md for contradictions', { run: 'root', uc: 6 }],
+  ['personal', 'dotfiles', 'dotfiles-zsh', 'idle', 20 * H, 'Speed up zsh startup, it takes 900 ms', { uc: 9, reply: 'Down to 140 ms: lazy-load nvm and pyenv, cache compinit.' }],
+  ['personal', 'home-lab', 'homelab-backup', 'dormant', 6 * D, 'Set up restic backups of the NAS to B2', { run: 'root', pinned: true, uc: 18 }],
+  ['personal', 'contexts', 'contexts-menubar', 'dormant', 3 * D, 'Menu bar item that switches contexts', { uc: 16 }],
+  ['personal', 'contexts', 'contexts-vscode-ext', 'dormant', 8 * D, 'VS Code extension: remember Claude terminals per context', { uc: 24 }],
+  ['personal', 'recipe-box', 'recipe-box-ingest', 'dormant', 2 * D, 'Import recipes from saved links and pull out the ingredients', { uc: 13 }],
+  ['personal', 'recipe-box', 'recipe-box-ui', 'dormant', 10 * D, 'Two-pane view with a shopping-list sidebar', { uc: 9 }],
+  ['personal', 'plant-monitor', 'plant-prototype', 'dormant', 11 * D, 'Prototype soil-moisture alerts on an ESP32', { run: 'root', uc: 7 }],
+  ['personal', 'blog', 'blog-draft', 'dormant', 15 * D, 'Draft a post about background agents', { archived: true, uc: 4 }],
+  ['personal', null, 'laptop-cleanup', 'idle', 5 * H, 'What is using 80 GB in ~/Library?', { uc: 8 }],
+  ['personal', null, 'weekend-plans', 'dormant', 2 * D, 'Plan a weekend in the mountains', { uc: 5 }],
+  ['personal', null, 'tax-docs-checklist', 'dormant', 9 * D, 'Checklist of documents for the tax return', { uc: 4 }],
+];
+
+const FILLER_WORDS = ['cache', 'flags', 'retry', 'schema', 'metrics', 'docs', 'review', 'export', 'tests', 'perf', 'auth', 'ui', 'logs', 'deploy', 'notes', 'spike'];
+
+function defaultReply(status, prompt) {
+  if (status === 'failed' || !prompt) return null;
+  const topic = prompt.replace(/[.:].*$/, '').toLowerCase();
+  if (status === 'needs_input') return `Before I continue with "${topic}": which option do you prefer?`;
+  if (status === 'working') return `Working on it: reading the relevant code for "${topic}" first.`;
+  return `Done: ${topic}. Changes are committed on a branch; tests pass.`;
+}
+
+// The video guide's world (?demo=simple): three made-up Spaces, nine chats, one of each state that matters.
+const DEMO_SPACE_DEFS = [
+  { id: 'acme', title: 'Acme', root: `${HOME}/work/acme`, chromeProfile: 'Profile 1', projects: ['website', 'api'], titles: {}, windows: { chromeWindows: 0, vscodeOpen: false } },
+  { id: 'side', title: 'Side project', root: `${HOME}/side-project`, chromeProfile: 'Default', projects: ['mobile-app', 'landing'], titles: {}, windows: { chromeWindows: 0, vscodeOpen: false } },
+  { id: 'personal', title: 'Personal', root: `${HOME}/personal`, chromeProfile: 'Default', projects: ['blog'], titles: {}, windows: { chromeWindows: 0, vscodeOpen: false } },
+];
+const DEMO_AGENT_DEFS = [
+  ['acme', 'website', 'fix-login-bug', 'idle', 35, 'Users get logged out after a page refresh. Find out why', { uc: 6, reply: 'Fixed: the session cookie expired too early. Added a test for it.' }],
+  ['acme', 'website', 'dark-mode', 'needs_input', 2, 'Add a dark mode toggle to the header', { uc: 4, reply: 'The toggle is ready. Should dark mode follow the system setting by default?' }],
+  ['acme', 'api', 'write-tests', 'idle', 50, 'Write API tests for signup, orders and login', { uc: 5, reply: 'Signup and orders are covered: 9 tests, all pass. Login is next.' }],
+  ['acme', 'api', 'rate-limits', 'dormant', 26 * H, 'Add rate limits to the public API', { uc: 7, reply: 'Done: 100 requests a minute per key, with a clear error message.' }],
+  ['side', 'mobile-app', 'onboarding-flow', 'working', 1, 'Build the three onboarding screens', { uc: 8, reply: 'Screens 1 and 2 are done. Now the last one, with the sign-up button.' }],
+  ['side', 'mobile-app', 'push-notifications', 'dormant', 2 * D, 'Send a push notification when someone replies', { uc: 3 }],
+  ['side', 'landing', 'pricing-page', 'idle', 3 * H, 'Make a simple pricing page with three plans', { uc: 5, reply: 'Done: Free, Pro and Team, with a monthly or yearly switch.' }],
+  ['personal', 'blog', 'next-post', 'dormant', 20 * H, 'Outline my next post about learning to cook', { uc: 3 }],
+  ['personal', null, 'weekly-plan', 'dormant', 2 * D, 'Plan my week: gym, groceries and the dentist', { uc: 2 }],
+];
+const DEMO_SPACE_ACCOUNT = { acme: 'acme', side: 'default', personal: 'default' };
+
+function buildState() {
+  seed = 7;
+  const now = Date.now();
+  const spaces = (DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
+    id: s.id,
+    title: s.title,
+    root: s.root,
+    chromeProfile: s.chromeProfile,
+    folders: [s.root],
+    windows: { ...s.windows },
+    projects: s.projects.map((p) => ({
+      id: p,
+      title: s.titles[p] || p,
+      path: `${s.root}/${p}`,
+      agentCount: 0,
+      lastActive: null,
+    })),
+  }));
+  const byName = {};
+  const inferred = new Map(); // id -> project the "automatic" mode picks
+  const makeAgent = ([spaceId, projectId, name, status, age, lastPrompt, extra = {}]) => {
+    const space = spaces.find((s) => s.id === spaceId);
+    const id = uuid();
+    const root = !projectId || extra.run === 'root';
+    const a = {
+      id,
+      short: id.slice(0, 8),
+      name,
+      spaceId,
+      projectId,
+      runsIn: root ? 'root' : 'project',
+      projectSource: !projectId ? null : root ? extra.src || 'inferred' : 'folder',
+      cwd: root ? space.root : `${space.root}/${projectId}`,
+      role: extra.role || 'agent',
+      parent: null,
+      status,
+      attachable: !['live_elsewhere', 'dormant'].includes(status),
+      pid: status === 'dormant' ? null : extra.pid || 40000 + Math.floor(rnd() * 20000),
+      // the account whose background service knows the chat (running or stopped); null = plain history.
+      // Everything here started before Northwind got its own account.
+      account: status === 'dormant' ? null : DEMO ? DEMO_SPACE_ACCOUNT[spaceId] : 'default',
+      lastActive: now - age * MIN - Math.floor(rnd() * 40) * 1000,
+      lastPrompt,
+      lastReply: extra.reply || defaultReply(status, lastPrompt),
+      userCount: extra.uc ?? 2 + Math.floor(rnd() * 20),
+      pinned: !!extra.pinned,
+      archived: !!extra.archived,
+      _parentName: extra.parent || null,
+    };
+    if (root && projectId) inferred.set(id, projectId);
+    byName[name] = a;
+    return a;
+  };
+  const agents = (DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
+  // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
+  const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
+  for (let i = 0; agents.length < scale; i++) {
+    const sp = spaces[i % spaces.length];
+    const proj = rnd() < 0.8 ? sp.projects[Math.floor(rnd() * Math.min(3, sp.projects.length))].id : null;
+    const w = FILLER_WORDS[i % FILLER_WORDS.length];
+    agents.push(
+      makeAgent([sp.id, proj, `${proj || 'misc'}-${w}-${i}`, 'dormant', Math.floor(rnd() * 20 * D), `Look into ${w} for ${proj || sp.title}`, { run: rnd() < 0.75 ? 'root' : undefined, uc: 2 + Math.floor(rnd() * rnd() * 120) }]),
+    );
+  }
+  agents.forEach((a) => {
+    if (a._parentName) a.parent = byName[a._parentName].id;
+    delete a._parentName;
+  });
+  return {
+    spaces,
+    agents,
+    remote: {
+      enabled: false,
+      token: 'f3c9a1d27b6e4c0d9a8b51e2',
+      urls: [],
+    },
+    trusted: new Set(),
+    feedback: [],
+    inferred,
+    // Claude accounts (CLAUDE_CONFIG_DIR): the default ~/.claude is signed in to Fabrikam; Northwind has its own,
+    // signed out (just created with "Separate account for this Space").
+    // label = orgName || email || dir name (computed in accountView)
+    accounts: DEMO
+      ? [
+          { id: 'default', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
+          { id: 'acme', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
+        ]
+      : [
+          { id: 'default', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgName: 'Fabrikam', authMethod: 'claude.ai' },
+          { id: 'northwind', configDir: `${HOME}/.claude-accounts/northwind`, path: '~/.claude-accounts/northwind', loggedIn: false, email: null, orgName: null, authMethod: null },
+        ],
+    spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
+    logins: new Map(),
+    loginSeq: 0,
+  };
+}
+
+let db = null;
+function getDb() {
+  if (!db) db = buildState();
+  return db;
+}
+
+// ---------------------------------------------------------------- events
+
+const listeners = new Set();
+function emit(msg) {
+  listeners.forEach((fn) => fn(msg));
+}
+function emitAgents() {
+  emit({ type: 'agents', agents: getDb().agents.map((a) => ({ ...a })) });
+}
+
+let simTimer = null;
+export function subscribeFixtureEvents(fn) {
+  listeners.add(fn);
+  setTimeout(() => fn({ type: 'agents', agents: getDb().agents.map((a) => ({ ...a })) }), 50);
+  if (!simTimer && !DEMO) {
+    // Gentle life: every ~25 s one agent changes state, starting 40 s after load.
+    simTimer = setTimeout(function tick() {
+      simulateStep();
+      simTimer = setTimeout(tick, 20000 + rnd() * 15000);
+    }, 40000);
+  }
+  return () => listeners.delete(fn);
+}
+
+function simulateStep() {
+  const d = getDb();
+  const working = d.agents.filter((a) => a.status === 'working' && !a.archived);
+  const idle = d.agents.filter((a) => a.status === 'idle' && !a.archived);
+  if (working.length && (rnd() < 0.6 || !idle.length)) {
+    const a = working[Math.floor(rnd() * working.length)];
+    const kind = rnd() < 0.5 ? 'needs_input' : 'done';
+    a.status = kind === 'needs_input' ? 'needs_input' : 'idle';
+    a.lastActive = Date.now();
+    emitAgents();
+    emit({ type: 'notify', agentId: a.id, kind, name: a.name });
+  } else if (idle.length) {
+    const a = idle[Math.floor(rnd() * idle.length)];
+    a.status = 'working';
+    a.lastActive = Date.now();
+    emitAgents();
+  }
+}
+
+// ---------------------------------------------------------------- API
+
+export class FixtureHttpError extends Error {
+  constructor(status, body) {
+    super(body?.message || body?.error || `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+// ---------------------------------------------------------------- Claude accounts
+
+const labelOf = (a) => a.orgName || a.email || a.path.split('/').pop().replace(/^\./, '');
+const accountView = (a) => ({ id: a.id, configDir: a.configDir, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgName: a.orgName });
+function accountOfSpace(spaceId) {
+  const d = getDb();
+  const id = d.spaceAccount[spaceId] || 'default';
+  return d.accounts.find((a) => a.id === id) || d.accounts[0];
+}
+function accountsView() {
+  const d = getDb();
+  return {
+    accounts: d.accounts.map((a) => ({
+      ...a,
+      label: labelOf(a),
+      isDefault: a.id === 'default',
+      spaces: d.spaces.filter((s) => accountOfSpace(s.id).id === a.id).map((s) => s.id),
+    })),
+  };
+}
+
+// Sign-in: starting → waiting (with a url, then needsCode after ~2 s) → done when a code is submitted or after
+// ~4.5 s. An email containing "fail", or a code containing "wrong", fails instead; DELETE cancels.
+// Advanced lazily on each GET.
+const LOGIN_WAIT_MS = 600;
+const LOGIN_CODE_MS = 1800;
+const LOGIN_DONE_MS = 4500;
+function advanceLogin(l) {
+  if (['done', 'failed', 'cancelled'].includes(l.state)) return;
+  const t = Date.now() - l.startedAt;
+  const head = 'Opening browser to sign in…\n';
+  const urlText = `Browser didn't open? Use the url below to sign in:\n\n${l.urlValue}\n`;
+  if (l.failing && t >= LOGIN_CODE_MS) {
+    l.state = 'failed';
+    l.needsCode = false;
+    l.output = `${head}${urlText}\nOAuth error: access_denied. ${l.email} is not allowed to sign in with this method; your organization may require SSO.\n`;
+  } else if (l.code && /wrong|bad|invalid/i.test(l.code)) {
+    l.state = 'failed';
+    l.needsCode = false;
+    l.output = `${head}${urlText}\nPaste code here if prompted > ********\nOAuth error: Invalid code. Please make sure the full code was copied.\n`;
+  } else if (l.code || t >= LOGIN_DONE_MS) {
+    const d = getDb();
+    const acc = d.accounts.find((a) => a.id === l.accountId);
+    const firstSpace = d.spaces.find((s) => accountOfSpace(s.id).id === acc.id);
+    acc.loggedIn = true;
+    acc.email = l.email || (acc.id === 'default' ? 'user@fabrikam.example' : `user@${slugify(firstSpace?.title || acc.id) || 'personal'}.example`);
+    acc.orgName = acc.id === 'default' ? 'Fabrikam' : firstSpace?.title || 'Personal';
+    acc.authMethod = l.sso ? 'sso' : 'claude.ai';
+    l.state = 'done';
+    l.needsCode = false;
+    l.output = `${head}${urlText}${l.code ? '\nPaste code here if prompted > ********\n' : ''}\nLogin successful.\n`;
+  } else if (t >= LOGIN_WAIT_MS) {
+    l.state = 'waiting';
+    l.url = l.urlValue;
+    l.needsCode = t >= LOGIN_CODE_MS;
+    l.output = `${head}${urlText}${l.needsCode ? '\nPaste code here if prompted > ' : ''}`;
+  } else {
+    l.output = head;
+  }
+}
+function loginView(l) {
+  advanceLogin(l);
+  const acc = getDb().accounts.find((a) => a.id === l.accountId);
+  return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
+}
+
+// POST /api/agents and resumes in a Space whose account is signed out.
+function requireSignedIn(spaceId) {
+  const acc = accountOfSpace(spaceId);
+  if (acc.loggedIn === false) {
+    throw new FixtureHttpError(401, {
+      error: 'not_signed_in',
+      account: acc.id,
+      message: `Claude account ${acc.path} is not signed in. Sign in from the Space header first.`,
+    });
+  }
+}
+
+function spacesView() {
+  const d = getDb();
+  // autosave: the server snapshots each Space's windows every 15 s (savedAt = last snapshot)
+  const tick = Math.floor(Date.now() / 15000) * 15000;
+  return d.spaces.map((s, i) => ({
+    ...s,
+    windows: s.windows ? { ...s.windows } : null,
+    savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
+    autosave: s.id === 'other' ? null : { everySec: 15 },
+    account: accountView(accountOfSpace(s.id)),
+    projects: s.projects.map((p) => {
+      const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
+      return {
+        ...p,
+        agentCount: list.length,
+        lastActive: list.length ? Math.max(...list.map((a) => a.lastActive)) : null,
+      };
+    }),
+  }));
+}
+
+function graphView(spaceId) {
+  const d = getDb();
+  const nodes = [];
+  const edges = [];
+  const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
+  for (const s of spaces) {
+    nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null, role: null });
+    for (const p of s.projects) {
+      nodes.push({ id: `project:${s.id}/${p.id}`, type: 'project', label: p.title, spaceId: s.id, projectId: p.id, status: null, role: null });
+      edges.push({ source: `space:${s.id}`, target: `project:${s.id}/${p.id}`, type: 'contains' });
+    }
+    for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
+      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, role: a.role, runsIn: a.runsIn, projectSource: a.projectSource });
+      edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
+      if (a.parent && d.agents.some((x) => x.id === a.parent && !x.archived)) {
+        edges.push({ source: a.parent, target: a.id, type: 'delegates' });
+      }
+    }
+  }
+  return { nodes, edges };
+}
+
+const STOP = new Set('the a an and or to of in on for with from into is it this that be by at as please can you we i me my our run make add fix check'.split(' '));
+
+function route({ text, spaceId, mode }) {
+  const d = getDb();
+  const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
+  const candidates = d.agents.filter((a) => !a.archived && (!spaceId || a.spaceId === spaceId || true));
+  const scored = candidates
+    .map((a) => {
+      const hay = `${a.name} ${a.projectId || ''} ${a.lastPrompt || ''}`.toLowerCase();
+      let s = 0;
+      const hits = [];
+      for (const w of words) {
+        if (a.name.includes(w)) { s += 3; hits.push(w); }
+        else if ((a.projectId || '').includes(w)) { s += 2; hits.push(w); }
+        else if (hay.includes(w)) { s += 1; hits.push(w); }
+      }
+      if (spaceId && a.spaceId === spaceId) s += 0.5;
+      if (a.role === 'orchestrator') s -= 0.5;
+      return { a, s, hits };
+    })
+    .sort((x, y) => y.s - x.s || y.a.lastActive - x.a.lastActive);
+
+  const space = d.spaces.find((s) => s.id === spaceId) || d.spaces[0];
+  if (mode === 'orchestrator') {
+    return {
+      target: { kind: 'orchestrator', spaceId: space.id },
+      alternatives: scored.filter((x) => x.a.role !== 'orchestrator').slice(0, 3).map((x) => x.a.id),
+      confidence: 1,
+      reason: `Orchestrator mode: ${space.title} orchestrator handles new requests`,
+    };
+  }
+  const top = scored[0];
+  if (!top || top.s < 2) {
+    const project = space.projects.find((p) => words.some((w) => p.id.includes(w))) || null;
+    const name = slugify(words.slice(0, 3).join(' ')) || 'new-task';
+    return {
+      target: { kind: 'new', spaceId: space.id, projectId: project ? project.id : null, name },
+      alternatives: scored.slice(0, 3).map((x) => x.a.id),
+      confidence: 0.42,
+      reason: 'No existing agent covers this; suggest a new agent',
+    };
+  }
+  const uniq = [...new Set(top.hits)];
+  return {
+    target: { kind: 'agent', id: top.a.id },
+    alternatives: scored.slice(1, 4).map((x) => x.a.id),
+    confidence: Math.min(0.97, 0.45 + top.s * 0.08),
+    reason: `Matches ${uniq.map((w) => `"${w}"`).join(', ')} in ${top.a.name}${top.a.projectId ? ` (${top.a.projectId})` : ''}`,
+  };
+}
+
+function fakeQr(text) {
+  // Deterministic QR-like pattern (fixtures only, not scannable).
+  const n = 29;
+  let h = 0;
+  for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const cells = [];
+  const finder = (x, y) => {
+    const r = [];
+    r.push(`<rect x="${x}" y="${y}" width="7" height="7"/>`);
+    r.push(`<rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/>`);
+    r.push(`<rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`);
+    return r.join('');
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+      if (inFinder) continue;
+      h = (h * 1103515245 + 12345) >>> 0;
+      if ((h >>> 16) & 1) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#000">${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}${cells.join('')}</g></svg>`;
+}
+
+function remoteView() {
+  const r = getDb().remote;
+  const urls = r.enabled
+    ? [
+        `http://orbit-mac.tail4f2a.ts.net:47800/#token=${r.token}`,
+        `http://192.168.1.23:47800/#token=${r.token}`,
+      ]
+    : [];
+  return { enabled: r.enabled, token: r.token, urls, qrSvg: r.enabled ? fakeQr(urls[0]) : '' };
+}
+
+const delay = (ms) => new Promise((res) => setTimeout(res, ms));
+
+export async function fixtureRequest(method, rawPath, body) {
+  const d = getDb();
+  const url = new URL(rawPath, 'http://fixtures.local');
+  const path = url.pathname;
+  const q = url.searchParams;
+  // test hook: scripts/smoke.mjs checks which actions the UI asked for
+  if (method !== 'GET') {
+    (globalThis.__orbitFixtureCalls ||= []).push(`${method} ${path}`);
+    (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+  }
+  await delay(method === 'GET' ? 40 : 160);
+
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/spaces') return spacesView();
+  if (method === 'GET' && path === '/api/agents') {
+    const space = q.get('space');
+    return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
+  }
+  if (method === 'GET' && path === '/api/graph') return graphView(q.get('space'));
+  if (method === 'GET' && path === '/api/remote') return remoteView();
+  if (method === 'POST' && path === '/api/remote') {
+    d.remote.enabled = !!body?.enabled;
+    return remoteView();
+  }
+  if (method === 'POST' && path === '/api/trust') {
+    d.trusted.add(body?.path);
+    return { ok: true };
+  }
+  if (method === 'POST' && path === '/api/route') {
+    await delay(DEMO ? 60 : 650);
+    return route(body || {});
+  }
+  if (method === 'POST' && path === '/api/route/feedback') {
+    d.feedback.push(body);
+    return { ok: true };
+  }
+  if (method === 'GET' && path === '/api/accounts') return accountsView();
+  let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
+  if (m && method === 'PUT') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
+    const choice = body?.account;
+    if (choice === 'new') {
+      // a separate config dir for this Space: settings, skills, plugins, memory and history are shared with
+      // the default; only the login and org policies differ. It starts signed out.
+      let id = slugify(s.id) || 'space';
+      for (let i = 2; d.accounts.some((a) => a.id === id) || id === 'default' || id === 'new'; i++) id = `${slugify(s.id)}-${i}`;
+      d.accounts.push({ id, configDir: `${HOME}/.claude-accounts/${id}`, path: `~/.claude-accounts/${id}`, loggedIn: false, email: null, orgName: null, authMethod: null });
+      d.spaceAccount[s.id] = id;
+    } else if (typeof choice === 'string' && d.accounts.some((a) => a.id === choice)) {
+      d.spaceAccount[s.id] = choice;
+    } else {
+      throw new FixtureHttpError(400, { error: 'bad_account', message: `Unknown account ${choice}` });
+    }
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { ok: true, account: accountView(accountOfSpace(s.id)) };
+  }
+  m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
+  if (m && method === 'POST') {
+    const acc = d.accounts.find((a) => a.id === m[1]);
+    if (!acc) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown account ${m[1]}` });
+    for (const l of d.logins.values()) if (l.accountId === acc.id && ['starting', 'waiting'].includes(l.state)) l.state = 'cancelled';
+    const email = typeof body?.email === 'string' && body.email.trim() ? body.email.trim() : null;
+    const loginId = `login-${++d.loginSeq}`;
+    d.logins.set(loginId, {
+      id: loginId, accountId: acc.id, email, sso: !!body?.sso, failing: !!email && email.includes('fail'), startedAt: Date.now(),
+      state: 'starting', url: null, needsCode: false, output: '', code: null,
+      urlValue: `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
+    });
+    return { loginId };
+  }
+  m = path.match(/^\/api\/logins\/([^/]+)(\/code)?$/);
+  if (m) {
+    const l = d.logins.get(m[1]);
+    if (!l) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown login ${m[1]}` });
+    if (method === 'GET' && !m[2]) return loginView(l);
+    if (method === 'DELETE' && !m[2]) {
+      if (!['done', 'failed'].includes(l.state)) l.state = 'cancelled';
+      return { ok: true };
+    }
+    if (method === 'POST' && m[2]) {
+      advanceLogin(l);
+      if (!body?.code || !String(body.code).trim()) throw new FixtureHttpError(400, { error: 'bad_request', message: 'code is required' });
+      if (l.state !== 'waiting') throw new FixtureHttpError(409, { error: 'not_waiting', message: `The sign-in is ${l.state}` });
+      l.code = String(body.code).trim();
+      return { ok: true };
+    }
+  }
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/);
+  if (m && method === 'POST') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
+    await delay(500);
+    const action = m[2];
+    if (action === 'open') s.windows = { chromeWindows: Math.max(1, s.windows?.chromeWindows || 0), vscodeOpen: true };
+    if (action === 'close') s.windows = { chromeWindows: 0, vscodeOpen: false };
+    const out = {
+      open: `ctx open ${s.id}\nChrome (${s.chromeProfile}): restored ${s.windows.chromeWindows} window(s)\nVS Code: opened ${s.root.replace(HOME, '~')}`,
+      close: `ctx close ${s.id}\nsaved session, closed Chrome windows and VS Code`,
+      save: `ctx save ${s.id}\nsaved ${s.windows?.chromeWindows || 0} Chrome window(s), 14 tabs`,
+      focus: `ctx focus ${s.id}\nraised ${s.windows?.chromeWindows || 0} Chrome window(s)${s.windows?.vscodeOpen ? ' and VS Code' : ''}`,
+    }[action];
+    return { ok: true, output: out };
+  }
+  if (method === 'POST' && path === '/api/agents') {
+    const { spaceId, projectId = null, name, role = 'agent', prompt } = body || {};
+    const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
+    const s = d.spaces.find((x) => x.id === spaceId);
+    if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
+    if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
+    if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
+    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
+      throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
+    }
+    requireSignedIn(spaceId);
+    const inRoot = !projectId || runIn === 'root';
+    const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
+    // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
+    if (projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
+      throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
+    }
+    const id = uuid();
+    const a = {
+      id, short: id.slice(0, 8), name, spaceId, projectId, cwd, role, parent: null,
+      runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
+      status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: accountOfSpace(spaceId).id,
+      lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
+    };
+    d.agents.push(a);
+    emitAgents();
+    if (prompt) finishLater(a);
+    return { ...a };
+  }
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send))?$/);
+  if (m) {
+    const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
+    if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
+    const action = m[2];
+    if (method === 'PATCH' && !action) {
+      for (const k of ['pinned', 'archived', 'role']) if (body && k in body) a[k] = body[k];
+      if (body && 'projectId' in body) {
+        const space = d.spaces.find((x) => x.id === a.spaceId);
+        const v = body.projectId;
+        if (v !== null && v !== 'auto' && !space.projects.some((p) => p.id === v)) {
+          throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${v}` });
+        }
+        if (a.runsIn !== 'project') {
+          if (v === 'auto') {
+            a.projectId = d.inferred.get(a.id) || null;
+            a.projectSource = a.projectId ? 'inferred' : null;
+          } else {
+            a.projectId = v;
+            a.projectSource = 'manual';
+          }
+        }
+      }
+      emitAgents();
+      return { ...a };
+    }
+    if (method === 'POST' && action === 'resume') {
+      requireSignedIn(a.spaceId);
+      await delay(400);
+      a.status = 'idle';
+      a.attachable = true;
+      a.account = accountOfSpace(a.spaceId).id;
+      a.pid = 40000 + Math.floor(rnd() * 20000);
+      a.lastActive = Date.now();
+      emitAgents();
+      return { ...a };
+    }
+    if (method === 'POST' && action === 'vscode') {
+      await delay(300);
+      return { ok: true, output: `VS Code: attached ${a.name}` };
+    }
+    if (method === 'POST' && action === 'stop') {
+      a.status = 'dormant';
+      a.attachable = false;
+      a.pid = null; // a stopped chat stays known to its account's service: account is kept
+      emitAgents();
+      return { ok: true };
+    }
+    if (method === 'POST' && action === 'send') {
+      if (a.status === 'live_elsewhere') {
+        throw new FixtureHttpError(409, { error: 'not_attachable', message: `${a.name} runs in another terminal; use /bg there first` });
+      }
+      const resumes = !a.attachable || a.status === 'dormant' || a.status === 'failed';
+      if (resumes) requireSignedIn(a.spaceId);
+      a.lastPrompt = body?.text || a.lastPrompt;
+      if (body?.submit) {
+        if (resumes) a.account = accountOfSpace(a.spaceId).id;
+        a.userCount = (a.userCount || 0) + 1;
+        a.status = 'working';
+        a.attachable = true;
+        a.lastActive = Date.now();
+        emitAgents();
+        finishLater(a);
+      }
+      return { ok: true };
+    }
+  }
+  throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
+}
+
+function finishLater(a) {
+  setTimeout(() => {
+    if (a.status !== 'working') return;
+    a.status = 'idle';
+    a.lastActive = Date.now();
+    a.lastReply = '(fixtures) Done. In a live session this is the last thing Claude said.';
+    emitAgents();
+    emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
+  }, 9000);
+}
+
+// ---------------------------------------------------------------- fake terminal
+
+const ESC = '\x1b[';
+const rgb = (r, g, b) => `${ESC}38;2;${r};${g};${b}m`;
+const ORANGE = rgb(215, 119, 87);
+const GREY = rgb(136, 136, 136);
+const GREEN = rgb(78, 186, 101);
+const RED = rgb(235, 87, 87);
+const BLUE = rgb(87, 160, 235);
+const AMBER = rgb(229, 181, 52);
+const BOLD = `${ESC}1m`;
+const RESET = `${ESC}0m`;
+
+function wrap(text, width) {
+  const out = [];
+  let line = '';
+  for (const w of String(text).split(/\s+/)) {
+    if ((line + ' ' + w).trim().length > width) {
+      out.push(line);
+      line = w;
+    } else line = (line + ' ' + w).trim();
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+const visLen = (s) => s.replace(/\x1b\[[0-9;]*m/g, '').length;
+
+function box(lines, width, color) {
+  const inner = width - 4;
+  const out = [`${color}╭${'─'.repeat(width - 2)}╮${RESET}`];
+  for (let l of lines) {
+    if (visLen(l) > inner) l = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, inner - 1) + '…';
+    out.push(`${color}│${RESET} ${l}${' '.repeat(Math.max(0, inner - visLen(l)))} ${color}│${RESET}`);
+  }
+  out.push(`${color}╰${'─'.repeat(width - 2)}╯${RESET}`);
+  return out;
+}
+
+function banner(agent, cols) {
+  const w = Math.max(24, Math.min(cols - 1, 60));
+  const cwd = agent.cwd.replace(HOME, '~');
+  return [
+    ...box(
+      [
+        `${ORANGE}✻${RESET} ${BOLD}Welcome to Claude Code${RESET}`,
+        '',
+        `${GREY}  /help for help, /status for your current setup${RESET}`,
+        '',
+        `${GREY}  cwd: ${cwd}${RESET}`,
+      ],
+      w,
+      ORANGE,
+    ),
+    '',
+    ...(DEMO ? [] : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`, '']),
+  ].join('\r\n');
+}
+
+// The video guide's chats: the prompt, at most one tool call, the reply, and the question or spinner.
+const said = (text, w) => wrap(text, w).map((l, i) => `${i ? '  ' : '⏺ '}${l}`);
+const tool = (name, arg, result) => [`${GREEN}⏺${RESET} ${BOLD}${name}${RESET}(${arg})`, `  ${GREY}⎿${RESET}  ${result}`];
+const DEMO_TOOL = {
+  'dark-mode': ['Update', 'src/components/Header.tsx', 'Added a toggle next to the profile menu'],
+  'write-tests': ['Bash', 'npm test', `${GREEN}9 passing${RESET}`],
+  'onboarding-flow': ['Write', 'src/screens/Welcome.tsx', 'Wrote 64 lines'],
+  'fix-login-bug': ['Update', 'src/auth/session.ts', 'Cookie now lasts 30 days'],
+};
+function demoTranscript(agent, w, cols) {
+  const L = [];
+  wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+  L.push('');
+  if (DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
+  if (agent.status === 'needs_input') {
+    L.push(...said('The toggle is ready. One question first:', w), '');
+    L.push(...box([`${BOLD}Should dark mode follow the system setting?${RESET}`, '', `${BLUE}❯${RESET} 1. Yes, follow the system`, '  2. No, start in light mode'], Math.max(24, Math.min(cols - 1, 52)), BLUE));
+    return L;
+  }
+  if (agent.lastReply) L.push(...said(agent.lastReply, w), '');
+  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} ${AMBER}Working…${RESET} ${GREY}(12s · esc to interrupt)${RESET}`, '');
+  return L;
+}
+
+function transcript(agent, cols) {
+  const w = Math.max(30, cols - 4);
+  const L = [];
+  if (DEMO) return demoTranscript(agent, w, cols).join('\r\n');
+  if (agent.lastPrompt) {
+    wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+    L.push('');
+  }
+  L.push(`${'⏺'} I'll start by looking at the relevant code and the current test status.`);
+  L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(src/index.ts)`);
+  L.push(`  ${GREY}⎿  Read 214 lines (ctrl+r to expand)${RESET}`);
+  L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Bash${RESET}(npm test -- --reporter=dot)`);
+  L.push(`  ${GREY}⎿  ${RESET}${GREEN}128 passing${RESET} ${GREY}(4s)${RESET}`);
+  if (agent.status === 'failed') L.push(`     ${RED}2 failing${RESET}`);
+  L.push(`     ${GREY}… +12 lines (ctrl+r to expand)${RESET}`);
+  L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Update${RESET}(src/index.ts)`);
+  L.push(`  ${GREY}⎿  Updated src/index.ts with 6 additions and 2 removals${RESET}`);
+  L.push('');
+  if (agent.status === 'needs_input') {
+    const bw = Math.max(24, Math.min(cols - 1, 60));
+    L.push(
+      ...box(
+        [
+          `${BOLD}Bash command${RESET}`,
+          '',
+          '  npm run deploy:staging -- --service atlas',
+          `  ${GREY}Deploy the branch to staging${RESET}`,
+          '',
+          'Do you want to proceed?',
+          `${BLUE}❯${RESET} 1. Yes`,
+          "  2. Yes, and don't ask again for npm run commands",
+          `  3. No, and tell Claude what to do differently ${GREY}(esc)${RESET}`,
+        ],
+        bw,
+        BLUE,
+      ),
+    );
+  } else if (agent.status === 'working') {
+    L.push(`${ORANGE}✻${RESET} ${AMBER}Pondering…${RESET} ${GREY}(38s · ↓ 2.1k tokens · esc to interrupt)${RESET}`);
+    L.push('');
+  } else if (agent.status === 'failed') {
+    L.push(`${RED}⏺${RESET} Session ended unexpectedly. Resume it to continue.`);
+    L.push('');
+  } else {
+    L.push(`${'⏺'} Done. The change is in place and the tests pass.`);
+    L.push('');
+  }
+  return L.join('\r\n');
+}
+
+function inputBox(cols) {
+  const rule = `${GREY}${'─'.repeat(Math.max(10, cols))}${RESET}`;
+  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}⏵⏵ bypass permissions on (shift+tab to cycle)${RESET}${ESC}2A\r${ESC}3G`;
+}
+
+function exchange(text, cols) {
+  let out = '';
+  wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
+  out += '\r\n';
+  out += `⏺ ${GREY}(fixtures)${RESET} Got it. In a live session Claude Code would now work on this.\r\n`;
+  out += `  Start the Real server to attach to real background agents.\r\n\r\n`;
+  return out;
+}
+
+export class FakeTermSocket {
+  constructor(agent, cols, rows) {
+    this.agent = agent;
+    this.cols = cols || 100;
+    this.rows = rows || 30;
+    this.readyState = 0;
+    this.binaryType = 'arraybuffer';
+    this.buf = '';
+    this.history = [];
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+    this.onerror = null;
+    this._t = setTimeout(() => {
+      this.readyState = 1;
+      this.onopen && this.onopen({});
+      this._redraw();
+    }, 120);
+  }
+  _out(data) {
+    if (this.readyState !== 1) return;
+    this.onmessage && this.onmessage({ data });
+  }
+  // Like a real TUI, repaint everything for the current width.
+  _redraw() {
+    const c = this.cols;
+    this._out(
+      `${ESC}H${ESC}2J${ESC}3J` +
+        banner(this.agent, c) + '\r\n' + transcript(this.agent, c) + '\r\n' +
+        this.history.map((t) => exchange(t, c)).join('') +
+        inputBox(c) + this.buf,
+    );
+  }
+  send(data) {
+    if (this.readyState !== 1) return;
+    if (typeof data === 'string' && data.startsWith('{"type":"resize"')) {
+      try {
+        const m = JSON.parse(data);
+        // test hook: lets scripts/smoke.mjs check that layout changes send resize frames
+        (globalThis.__orbitFakeResizes ||= []).push({ agent: this.agent.name, cols: m.cols, rows: m.rows });
+        if (m.cols !== this.cols || m.rows !== this.rows) {
+          this.cols = m.cols;
+          this.rows = m.rows;
+          clearTimeout(this._rt);
+          this._rt = setTimeout(() => this._redraw(), 120);
+        }
+      } catch { /* not JSON */ }
+      return;
+    }
+    let s = String(data);
+    // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
+    s = s.replace(/\x1b\[[0-9;?]*[A-Za-z~]/g, '').replace(/\x1b\r/g, '\n').replace(/\x1b./g, '').replace(/\x1b/g, '');
+    for (const ch of s) {
+      if (ch === '\r') this._submit();
+      else if (ch === '\x7f' || ch === '\b') {
+        if (this.buf.length) {
+          this.buf = this.buf.slice(0, -1);
+          this._out('\b \b');
+        }
+      } else if (ch === '\x03') {
+        this.buf = '';
+        this._out(`\r${ESC}2K> `);
+      } else if (ch === '\t' || ch === '\n') {
+        // ignore
+      } else if (ch >= ' ') {
+        this.buf += ch;
+        this._out(ch);
+      }
+    }
+  }
+  _submit() {
+    const text = this.buf;
+    this.buf = '';
+    let out = `\r${ESC}1A${ESC}J`;
+    if (text.trim()) {
+      this.history.push(text);
+      out += exchange(text, this.cols);
+    }
+    out += inputBox(this.cols);
+    this._out(out);
+  }
+  close() {
+    clearTimeout(this._t);
+    clearTimeout(this._rt);
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose && this.onclose({ code: 1000, reason: 'closed' });
+  }
+}
+
+export function fixtureAgent(id) {
+  return getDb().agents.find((a) => a.id === id) || null;
+}
+
+// Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.
+if (DEMO) {
+  globalThis.__realDemo = {
+    setWindows(spaceId, windows) {
+      const s = getDb().spaces.find((x) => x.id === spaceId);
+      if (s) s.windows = windows ? { ...windows } : null;
+      emit({ type: 'spaces' });
+    },
+    agentId: (name) => getDb().agents.find((x) => x.name === name)?.id || null,
+  };
+}

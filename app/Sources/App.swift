@@ -1,0 +1,388 @@
+// Orbit.app entry point and composition root: builds the parts, wires them together and owns the app lifecycle.
+// See APP.md for the design; each part lives in its own file.
+import AppKit
+
+@main
+@MainActor
+enum OrbitMain {
+    static func main() {
+        let options = LaunchOptions.parse(CommandLine.arguments)
+        let app = NSApplication.shared
+        let delegate: NSApplicationDelegate
+        if options.selfTest {
+            delegate = HeadlessRunner { await SelfTest(options: options).run() }
+        } else if options.desktopsDump {
+            delegate = HeadlessRunner {
+                print(await Desktops().dumpMissionControl())
+                return true
+            }
+        } else {
+            delegate = AppDelegate(options: options)
+        }
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let options: LaunchOptions
+    private let paths: AppPaths
+    private let endpoint: ServerEndpoint
+    private let client: OrbitClient
+    private let state = AppState()
+    private let server: ServerController
+    private let events: EventStream
+    private let desktops = Desktops()
+    private let spaceController: SpaceController
+    private let notifications = NotificationController()
+    private let loginItem = LoginItem()
+    private let mainWindow: MainWindowController
+    private let palette: PaletteController
+    private var statusMenu: StatusMenuController?
+    private var hotKey: HotKey?
+    private var spacesPoll: Task<Void, Never>?
+    private var hasReachedServer = false
+    private var launchedAsLoginItem = false
+
+    init(options: LaunchOptions) {
+        self.options = options
+        let environment = ProcessInfo.processInfo.environment
+        paths = AppPaths(environment: environment)
+        endpoint = ServerEndpoint.resolve(override: options.port, environment: environment, configFile: paths.configFile)
+        client = OrbitClient(endpoint: endpoint)
+        server = ServerController(client: client, paths: paths)
+        events = EventStream(endpoint: endpoint)
+        spaceController = SpaceController(api: client, desktops: desktops)
+        mainWindow = MainWindowController(endpoint: endpoint)
+        palette = PaletteController(endpoint: endpoint)
+        super.init()
+    }
+
+    // MARK: Lifecycle
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        launchedAsLoginItem = Self.isLoginItemLaunch()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = MainMenu.build(reload: #selector(reloadPage))
+        wire()
+        statusMenu = makeStatusMenu()
+        hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
+        hotKey?.register()
+        if options.uiSmokeSeconds == nil { notifications.activate() }
+
+        if options.uiSmokeSeconds != nil {
+            NSApp.setActivationPolicy(.accessory)
+            mainWindow.showBehindOtherWindows() // a test run must not take the keyboard
+        } else if launchedAsLoginItem {
+            NSApp.setActivationPolicy(.accessory) // start quietly in the menu bar
+        } else {
+            showMainWindow()
+        }
+        Task { await startServer() }
+        if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow() // Dock icon, Finder, `open -a Orbit`
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        hotKey?.unregister()
+        events.stop()
+        guard server.managesProcess else { return .terminateNow }
+        Task {
+            await server.stop(grace: 3)
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    // MARK: Wiring
+
+    private func wire() {
+        server.onStateChange = { [weak self] state in self?.serverStateChanged(state) }
+        server.onReachable = { [weak self] in self?.serverReachable() }
+
+        events.onEvent = { [weak self] event in self?.handle(event) }
+
+        mainWindow.onVisibilityChange = { [weak self] in self?.updateActivationPolicy() }
+        mainWindow.bridge.onMessage = { [weak self] message in self?.handle(message, from: .main) }
+        palette.bridge.onMessage = { [weak self] message in self?.handle(message, from: .palette) }
+
+        spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
+        spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+
+        notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.shouldPresentWhileActive = { [weak self] in
+            guard let self else { return true }
+            return !(NSApp.isActive && self.mainWindow.isKey)
+        }
+    }
+
+    private func makeStatusMenu() -> StatusMenuController {
+        let actions = StatusMenuController.Actions(
+            openOrbit: { [weak self] in self?.showMainWindow() },
+            togglePalette: { [weak self] in self?.palette.toggle() },
+            enterSpace: { [weak self] id in self?.enterSpace(id) },
+            closeSpace: { [weak self] id in self?.closeSpace(id) },
+            showSpace: { [weak self] id in
+                self?.showMainWindow()
+                self?.mainWindow.bridge.call(.selectSpace(id))
+            },
+            openAgent: { [weak self] id in self?.openAgent(id) },
+            refresh: { [weak self] in self?.refreshSpaces() },
+            toggleLaunchAtLogin: { [weak self] in self?.loginItem.toggle() },
+            grantAccessibility: { [weak self] in self?.desktops.requestAccess() },
+            openServerLog: { [weak self] in
+                guard let self else { return }
+                NSWorkspace.shared.open(self.paths.serverLog)
+            },
+            quit: { NSApp.terminate(nil) })
+        return StatusMenuController(state: state, actions: actions) { [weak self] in
+            StatusMenuController.Settings(
+                hotKeyName: self?.hotKey?.displayName ?? "⌥Space",
+                hotKeyRegistered: self?.hotKey?.isRegistered ?? false,
+                launchAtLogin: self?.loginItem.state ?? .disabled,
+                launchAtLoginError: self?.loginItem.lastError,
+                accessibilityGranted: self?.desktops.isAvailable ?? false)
+        }
+    }
+
+    // MARK: Server
+
+    private func startServer() async {
+        let ok = await server.start()
+        guard !ok, !hasReachedServer, case .failed(let message) = server.state else { return }
+        presentStartFailure(message)
+    }
+
+    private func serverStateChanged(_ newState: ServerController.State) {
+        state.server = newState
+        switch newState {
+        case .failed(let message):
+            mainWindow.showServerProblem(message, logPath: paths.serverLog.path)
+        case .restarting(let seconds):
+            mainWindow.showServerProblem("The Real server stopped. Restarting in \(seconds) s…",
+                                         logPath: paths.serverLog.path)
+        default:
+            break
+        }
+    }
+
+    private func serverReachable() {
+        hasReachedServer = true
+        mainWindow.loadAppIfNeeded()
+        palette.preload()
+        events.reconnectNow()
+        refreshSpaces()
+        startSpacesPoll()
+    }
+
+    /// The only modal alert: the server could not be started at all.
+    private func presentStartFailure(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Real could not start its server"
+        alert.informativeText = "\(message)\n\nLog: \(paths.serverLog.path)"
+        alert.addButton(withTitle: "Try Again")
+        alert.addButton(withTitle: "Open Log")
+        alert.addButton(withTitle: "Quit")
+        NSApp.activateApp()
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: Task { await startServer() }
+        case .alertSecondButtonReturn: NSWorkspace.shared.open(paths.serverLog)
+        default: NSApp.terminate(nil)
+        }
+    }
+
+    // MARK: Data
+
+    /// /api/spaces every 10 s while a server answers (APP.md "Menu bar").
+    private func startSpacesPoll() {
+        guard spacesPoll == nil else { return }
+        spacesPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard let self else { return }
+                if self.state.server.isUsable { self.refreshSpaces() }
+            }
+        }
+    }
+
+    private func refreshSpaces() {
+        Task {
+            do {
+                state.setSpaces(try await client.spaces())
+            } catch {
+                state.setSpacesError(error.localizedDescription)
+            }
+        }
+    }
+
+    private func handle(_ event: ServerEvent) {
+        switch event {
+        case .agents(let agents):
+            notifications.withdraw(agentIds: state.setAgents(agents))
+        case .notify(let notice):
+            if state.record(notice) { notifications.post(notice) }
+        }
+    }
+
+    // MARK: Bridge and Spaces
+
+    private enum Page { case main, palette }
+
+    private func handle(_ message: BridgeMessage, from page: Page) {
+        switch message {
+        case .enterSpace(let id): enterSpace(id)
+        case .closeSpace(let id): closeSpace(id)
+        case .openAgent(let id, let draft):
+            palette.hide(restoreFocus: false)
+            openAgent(id, draft: draft)
+        case .closePalette:
+            palette.hide(restoreFocus: true)
+        case .ready(let name):
+            Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
+        }
+    }
+
+    private func enterSpace(_ id: String) {
+        spaceController.enter(id)
+    }
+
+    private func closeSpace(_ id: String) {
+        spaceController.close(id)
+    }
+
+    /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.
+    private func spaceEvent(_ event: SpaceController.Event) {
+        state.setPhase(event.phase, for: event.spaceId)
+        let call = BridgeCall.spaceEvent(spaceId: event.spaceId, phase: event.phase, message: event.message)
+        mainWindow.bridge.call(call)
+        palette.bridge.call(call)
+        if !event.phase.isBusy { refreshSpaces() }
+    }
+
+    // MARK: Windows and activation
+
+    /// Shows the main window and opens the agent there (palette, menu, notification).
+    private func openAgent(_ agentId: String, draft: String? = nil) {
+        showMainWindow()
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+    }
+
+    private func showMainWindow() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.unhide(nil)
+        mainWindow.show()
+    }
+
+    /// A Dock icon only while the main window is on screen or minimised.
+    private func updateActivationPolicy() {
+        let shown = mainWindow.isShown
+        let policy: NSApplication.ActivationPolicy = shown ? .regular : .accessory
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        // With no window left, give the keyboard back to the app below instead of keeping an invisible focus.
+        if !shown, NSApp.isActive, !palette.isVisible { NSApp.hide(nil) }
+    }
+
+    @objc private func reloadPage() {
+        mainWindow.reload()
+    }
+
+    /// True when launchd started the app as a login item.
+    private static func isLoginItemLaunch() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication,
+              let property = event.paramDescriptor(forKeyword: keyAEPropData) else { return false }
+        return property.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    // MARK: UI smoke test
+
+    /// `--ui-smoke N`: run normally for N seconds, print what is up, quit (stopping a bundled server).
+    private func scheduleSmokeReport(after seconds: Double) {
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            let report: [(String, String)] = [
+                ("server.state", "\(server.state)"),
+                ("server.managesProcess", "\(server.managesProcess)"),
+                ("server.childPid", server.childPid.map(String.init) ?? "-"),
+                ("endpoint", endpoint.origin.absoluteString),
+                ("mainWindow.shown", "\(mainWindow.isShown)"),
+                ("mainWindow.url", mainWindow.currentURL?.absoluteString ?? "-"),
+                ("mainWindow.bridge", mainWindow.bridge.readiness ?? "not ready"),
+                ("palette.bridge", palette.bridge.readiness ?? "not ready"),
+                ("events.connected", "\(events.isConnected)"),
+                ("state.spaces", "\(state.visibleSpaces.map(\.id))"),
+                ("state.agents", "\(state.agents.count)"),
+                ("statusItem", "\(statusMenu?.isInstalled ?? false)"),
+                ("hotKey.registered", "\(hotKey?.isRegistered ?? false) (status \(hotKey?.lastStatus ?? 0))"),
+                ("activationPolicy", "\(NSApp.activationPolicy().rawValue)"),
+            ]
+            for (key, value) in report { print("ui-smoke \(key) = \(value)") }
+            fflush(stdout)
+            NSApp.terminate(nil)
+        }
+    }
+}
+
+/// The app's main menu. No ⌘W, ⌘N, ⌘K or ⌘1…9: the web UI uses those keys.
+enum MainMenu {
+    @MainActor
+    static func build(reload: Selector) -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            holder.submenu = menu
+            main.addItem(holder)
+            return menu
+        }
+        func item(_ title: String, _ action: Selector?, _ key: String = "",
+                  _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            return item
+        }
+
+        _ = submenu("Real", [
+            item("About Real", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            item("Hide Real", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+            .separator(),
+            item("Quit Real", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        _ = submenu("View", [
+            item("Reload", reload, "r"),
+            .separator(),
+            item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+        ])
+        let window = submenu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
+        ])
+        NSApp.windowsMenu = window
+        return main
+    }
+}

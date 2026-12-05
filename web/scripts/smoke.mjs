@@ -1,0 +1,954 @@
+// Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
+import { preview } from 'vite';
+import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 47811;
+const server = await preview({ root, preview: { host: '127.0.0.1', port: PORT, strictPort: true }, logLevel: 'warn' });
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+const results = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function check(name, fn) {
+  try {
+    await fn();
+    results.push(`PASS ${name}`);
+  } catch (e) {
+    results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `fail-${results.length}.png`) });
+  }
+}
+const expect = (cond, msg) => {
+  if (!cond) throw new Error(msg);
+};
+
+try {
+  await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+  await page.waitForSelector('.activity-bar');
+
+  // map helpers (window.__orbitMap is a fixtures-only test hook)
+  const mapIdle = () => page.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
+  const mapPoint = async (idOrName) => {
+    await mapIdle();
+    return page.evaluate((k) => {
+      const m = window.__orbitMap;
+      return m.point(m.idOf(k) || k);
+    }, idOrName);
+  };
+  const crumbs = () => page.locator('.map-crumbs').innerText();
+
+  await check('main screen at launch (no saved tabs): the guide is open beside the start keys', async () => {
+    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+    expect((await page.locator('.welcome-guide .guide-steps li').count()) === 5, 'the guide should have five steps');
+    await page.waitForSelector('.welcome-guide .guide-demo');
+    expect((await page.locator('.tab').count()) === 0, 'no tab should be open at launch');
+  });
+
+  await check('"?" opens the guide; RU/EN switches both; Esc closes', async () => {
+    await page.click('.titlebar .help-btn');
+    await page.waitForSelector('.guide-modal h2:has-text("How Real works")');
+    await page.click('.guide-modal .guide-lang button:has-text("RU")');
+    await page.waitForSelector('.guide-modal h2:has-text("Как устроен Real")');
+    await page.waitForSelector('.welcome-guide .guide-demo:has-text("Смотреть демо")');
+    await page.click('.guide-modal .guide-lang button:has-text("EN")');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.guide-modal', { state: 'detached' });
+  });
+
+  await check('Watch the demo: the player loads the 30 s video for the language; Esc returns to the guide', async () => {
+    await page.click('.titlebar .help-btn');
+    await page.click('.guide-modal .guide-demo');
+    await page.waitForSelector('.demo-player video');
+    expect(!(await page.locator('.guide-modal').count()), 'the guide should hide behind the player');
+    const v = await page.evaluate(async () => {
+      const el = document.querySelector('.demo-player video');
+      const r = await fetch(el.currentSrc || el.src, { headers: { Range: 'bytes=0-15' } });
+      const poster = await fetch(el.poster);
+      return { src: el.getAttribute('src'), status: r.status, type: r.headers.get('content-type'), poster: poster.status };
+    });
+    expect(/demo\/real-guide-30s-en\.mp4$/.test(v.src), `video src ${v.src}`);
+    expect([200, 206].includes(v.status) && /video\/mp4/.test(v.type || ''), `video: ${v.status} ${v.type}`);
+    expect(v.poster === 200, `poster: ${v.poster}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.demo-player', { state: 'detached' });
+    await page.waitForSelector('.guide-modal');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.guide-modal', { state: 'detached' });
+  });
+
+  await check('the Map button on the main screen opens the Map tab', async () => {
+    await page.click('.welcome .watermark-row:has-text("Map")');
+    await page.waitForSelector('.tab.active:has-text("Map")');
+    await page.waitForSelector('.welcome', { state: 'detached' });
+  });
+
+  await check('the Map is the first tab and draws every Space', async () => {
+    await page.waitForSelector('.tab.active:has-text("Map")');
+    await page.waitForSelector('.map-canvas canvas');
+    await mapIdle();
+    const n = await page.evaluate(() => window.__orbitMap.count());
+    expect(n > 50, `only ${n} chats on the map`);
+    for (const t of ['Northwind', 'Research', 'Personal']) await page.waitForSelector(`.ml-space:has-text("${t}")`);
+    await page.waitForSelector('.ml-root:has-text("northwind/")');
+  });
+
+  await check('status: open, working, needs input and not running look different; one clock blinks', async () => {
+    await page.waitForSelector('.row-agent:has-text("atlas-ui-polish") .dot-open');
+    await page.waitForSelector('.row-agent:has-text("atlas-main") .dot-working');
+    await page.waitForSelector('.row-agent:has-text("atlas-evals") .dot-needs_input');
+    await page.waitForSelector('.row-agent:has-text("ledger-filters") .dot-elsewhere');
+    await page.waitForSelector('.row-agent:has-text("standup-summary") .dot-off');
+    const sb = (await page.locator('.sb-counts').innerText()).replace(/\s+/g, ' ').trim();
+    expect(/^\d+ open · \d+ working · \d+ need input$/.test(sb), `status bar: "${sb}"`);
+    const lg = (await page.locator('.map-legend').innerText()).toLowerCase();
+    for (const w of ['open', 'working', 'needs input', 'not running']) expect(lg.includes(w), `legend lacks "${w}"`);
+    // the shared clock flips the body classes and the Map's working dot; busy() ignores the endless blinking
+    const ids = await page.evaluate(() => ['atlas-main', 'atlas-ui-polish'].map((n) => window.__orbitMap.idOf(n)));
+    const seen = new Set();
+    const body = new Set();
+    for (let i = 0; i < 16; i++) {
+      const [blink, cls, busy, openBlinks] = await page.evaluate(([w, o]) => {
+        const m = window.__orbitMap;
+        return [m.blinkOn(w), document.body.classList.contains('blink-work'), m.busy(), m.blinkOn(o)];
+      }, ids);
+      seen.add(blink);
+      body.add(cls);
+      expect(!busy, 'busy() is true while only the status dots blink');
+      expect(!openBlinks, 'an open chat blinks');
+      await wait(110);
+    }
+    expect(seen.size === 2 && body.size === 2, `no blinking: map ${[...seen]}, body ${[...body]}`);
+  });
+
+  await check('Map: the newest chats are labelled chips in reading order, older ones are dots', async () => {
+    await mapIdle();
+    const b = await page.evaluate(() => window.__orbitMap.block('P:northwind/atlas'));
+    expect(b.chips.length === 6, `Atlas chips: ${b.chips.join(', ')}`);
+    expect(b.dots.length > 10, `Atlas dots: ${b.dots.length}`);
+    expect(b.times.every((t, i) => !i || b.times[i - 1] >= t), 'Atlas is not newest first');
+    const g = await page.evaluate(() => window.__orbitMap.block('G:northwind'));
+    expect(g.chips.length > 0 && g.chips.length <= 4, `General chips: ${g.chips.join(', ')}`);
+    expect(g.times.every((t, i) => !i || g.times[i - 1] >= t), 'General is not newest first');
+    const t = await page.evaluate(() => window.__orbitMap.chipText(window.__orbitMap.idOf('atlas-main')));
+    expect(t && t.name === 'atlas-main' && /^(now|\d+[mhdw])$/.test(t.age), `chip text: ${JSON.stringify(t)}`);
+    expect(!t.quiet, 'chip labels hidden at the overview zoom');
+  });
+
+  await check('Space header shows the window state and when it was saved', async () => {
+    const txt = (await page.locator('.space-windows .sw-state').innerText()).replace(/\s+/g, ' ').trim();
+    expect(/^Open · Chrome 3 · VS Code · saved (just now|\d+s ago|\d+[mh] ago)$/.test(txt), `state: ${txt}`);
+    expect(await page.locator('.sw-enter.primary:has-text("Enter")').isEnabled(), 'Enter is not a primary button');
+    expect((await page.locator('.mini-btn').count()) === 0, 'old Open/Close/Save mini buttons still shown');
+  });
+
+  // ---------------------------------------------------------------- Claude accounts (one per Space)
+  // Fixtures: the default ~/.claude (Fabrikam) serves Research and Personal; Northwind has its own, signed out.
+  // These run early: they sign Northwind in, so the later checks can create and resume chats there.
+  const reqs = () => page.evaluate(() => globalThis.__orbitFixtureRequests || []);
+  const lastReq = async (method, re) => (await reqs()).filter((r) => r.method === method && re.test(r.path)).pop() || null;
+  const chip = '.space-meta .acct-chip';
+  const chipText = async () => (await page.locator(chip).innerText()).replace(/\s+/g, ' ').trim();
+  const showSpace = async (id, title) => {
+    if (!(await page.locator(`.space-view .pane-title:has-text("${title}")`).count())) await page.click(`.ab-space[data-space="${id}"]`);
+    await page.waitForSelector(`.space-view .pane-title:has-text("${title}")`);
+  };
+  const accountDialog = async () => {
+    await page.click('.space-menu-btn');
+    await page.click('.cm-item:has-text("Claude Account")');
+    await page.waitForSelector('.acct-dialog');
+  };
+
+  await check('account: the Space header chip shows the account; signed out shows Sign in', async () => {
+    await showSpace('research', 'Research');
+    let t = await chipText();
+    expect(t === 'Claude · user@fabrikam.example · Fabrikam', `chip: ${t}`);
+    const tip = await page.locator(chip).getAttribute('title');
+    expect(tip.includes('default account, ~/.claude'), `tooltip: ${tip}`);
+    await showSpace('northwind', 'Northwind');
+    await page.waitForSelector(`${chip}.signed-out`);
+    t = await chipText();
+    expect(t === 'Not signed in · Sign in', `signed-out chip: ${t}`);
+    expect((await page.locator(chip).getAttribute('title')).includes('~/.claude-accounts/northwind'), 'tooltip lacks the account dir');
+  });
+
+  await check('account: a new chat in a signed-out Space offers sign-in (code), then creates the chat; the chip refreshes', async () => {
+    await page.evaluate(() => {
+      window.__opened = [];
+      window.open = (u) => (window.__opened.push(u), null);
+    });
+    await page.hover('.row-section:has-text("General")');
+    await page.click('.row-section:has-text("General") .row-action');
+    await page.waitForSelector('.new-form .nf-account.signed-out');
+    const line = (await page.locator('.new-form .nf-account').innerText()).replace(/\s+/g, ' ').trim();
+    expect(line === 'Account: northwind · not signed in · Sign in', `account line: ${line}`);
+    await page.fill('.new-form input', 'acct-first-chat');
+    await page.keyboard.press('Enter');
+    // POST /api/agents → 401 not_signed_in → the sign-in dialog for Northwind's account
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+    await page.fill('.si-email', 'me@northwind.example');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-wait:has-text("Finish signing in in your browser")', { timeout: 3000 });
+    await page.click('.si-open');
+    const opened = await page.evaluate(() => window.__opened);
+    expect(opened.length === 1 && /^https:\/\//.test(opened[0]), `window.open: ${opened}`);
+    await page.waitForSelector('.si-code input', { timeout: 4000 });
+    await page.fill('.si-code input', 'fixture-code-123');
+    await page.click('.si-code button[type="submit"]');
+    await page.waitForSelector('.si-done:has-text("me@northwind.example")', { timeout: 4000 });
+    await page.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+    await page.waitForSelector(`${chip}:not(.signed-out)`);
+    const t = await chipText();
+    expect(t === 'Claude · me@northwind.example · Northwind', `chip after sign-in: ${t}`);
+    // the create was retried after the sign-in
+    await page.waitForSelector('.tab.active:has-text("acct-first-chat")', { timeout: 4000 });
+    const login = await lastReq('POST', /^\/api\/accounts\/northwind\/login$/);
+    expect(login && login.body.email === 'me@northwind.example' && !login.body.sso, `login body: ${JSON.stringify(login?.body)}`);
+    const code = await lastReq('POST', /^\/api\/logins\/[^/]+\/code$/);
+    expect(code && code.body.code === 'fixture-code-123', `code body: ${JSON.stringify(code?.body)}`);
+    const creates = (await reqs()).filter((r) => r.method === 'POST' && r.path === '/api/agents' && r.body?.name === 'acct-first-chat');
+    expect(creates.length === 2, `create attempts: ${creates.length}`);
+    await page.keyboard.press('Meta+w'); // later checks count tabs
+    await page.waitForSelector('.tab:has-text("acct-first-chat")', { state: 'detached' });
+  });
+
+  await check('account: the dialog switches the Space account (PUT body) and back to the default', async () => {
+    await showSpace('research', 'Research');
+    await accountDialog();
+    const def = page.locator('.acct-opt[data-acct="default"]');
+    const dt = await def.innerText();
+    expect(dt.includes('Fabrikam') && dt.includes('used by: Research, Personal') && dt.includes('~/.claude'), `default option: ${dt}`);
+    expect((await def.locator('.tag:has-text("default")').count()) === 1, 'default not marked');
+    expect((await page.locator('.acct-note').innerText()).includes('Chats already running in the background keep the account they started with'), 'explainer');
+    expect(await page.locator('.acct-apply').isDisabled(), 'Apply enabled without a change');
+    await page.click('.acct-opt[data-acct="northwind"]');
+    await page.click('.acct-apply');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+    let put = await lastReq('PUT', /^\/api\/spaces\/research\/account$/);
+    expect(put && JSON.stringify(put.body) === '{"account":"northwind"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    expect((await page.locator('.sign-in').count()) === 0, 'sign-in opened for a signed-in account');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('me@northwind.example'), chip);
+    await page.waitForSelector('.toast:has-text("Research now uses Northwind")');
+    await accountDialog();
+    await page.click('.acct-opt[data-acct="default"]');
+    await page.click('.acct-apply');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+    put = await lastReq('PUT', /^\/api\/spaces\/research\/account$/);
+    expect(put && JSON.stringify(put.body) === '{"account":"default"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('user@fabrikam.example'), chip);
+  });
+
+  await check('account: "+ Separate account for this Space" sends new and goes straight to sign-in', async () => {
+    await showSpace('personal', 'Personal');
+    await accountDialog();
+    await page.click('.acct-new');
+    expect((await page.locator('.acct-apply').innerText()).trim() === 'Apply and sign in', 'Apply does not say it signs in');
+    await page.click('.acct-apply');
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Personal")');
+    const put = await lastReq('PUT', /^\/api\/spaces\/personal\/account$/);
+    expect(put && JSON.stringify(put.body) === '{"account":"new"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    const sub = await page.locator('.si-sub').innerText();
+    expect(sub.includes('~/.claude-accounts/personal'), `sign-in subtitle: ${sub}`);
+    const before = (await reqs()).length;
+    await page.click('.sign-in .btn:has-text("Cancel")');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    expect(!(await reqs()).slice(before).some((r) => r.method === 'DELETE'), 'DELETE sent without a login');
+    await page.waitForSelector(`${chip}.signed-out`);
+    await accountDialog();
+    const n = await page.locator('.acct-opt:not(.acct-new)').count();
+    expect(n === 3, `accounts listed: ${n}`);
+    expect((await page.locator('.acct-opt[data-acct="personal"]').innerText()).includes('Not signed in'), 'new account not signed out');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+  });
+
+  await check('account: Cancel while the browser sign-in waits sends DELETE (SSO body)', async () => {
+    await page.click(chip);
+    await page.waitForSelector('.sign-in');
+    await page.click('.sign-in .acct-opt:has-text("SSO")');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-wait');
+    await page.click('.si-cancel');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    const login = await lastReq('POST', /^\/api\/accounts\/personal\/login$/);
+    expect(login && JSON.stringify(login.body) === '{"sso":true}', `login body: ${JSON.stringify(login?.body)}`);
+    await page.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/logins\/[^/]+$/.test(r.path)));
+  });
+
+  await check('account: a wrong code fails with the CLI output; Try again starts a new login; Esc cancels it', async () => {
+    await page.click(chip);
+    await page.click('.si-start');
+    await page.waitForSelector('.si-code input', { timeout: 4000 });
+    await page.fill('.si-code input', 'wrong-code');
+    await page.click('.si-code button[type="submit"]');
+    await page.waitForSelector('.si-result.failed', { timeout: 4000 });
+    const out = await page.locator('.sign-in .si-output').innerText();
+    expect(out.includes('Invalid code'), `output: ${out}`);
+    const logins = async () => (await reqs()).filter((r) => r.method === 'POST' && r.path === '/api/accounts/personal/login').length;
+    const n = await logins();
+    const deletes = async () => (await reqs()).filter((r) => r.method === 'DELETE').length;
+    const d0 = await deletes();
+    await page.click('.sign-in .btn:has-text("Try again")');
+    await page.waitForSelector('.si-wait');
+    expect((await logins()) === n + 1, 'Try again did not start a new login');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    await page.waitForFunction((d) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'DELETE').length === d + 1, d0);
+  });
+
+  await check('account: chats on another account say so (sidebar, Map); the Map header names the account', async () => {
+    await showSpace('northwind', 'Northwind');
+    const tipOf = (name) => page.locator(`.row-agent:has-text("${name}")`).first().getAttribute('title');
+    let tip = await tipOf('atlas-main');
+    expect(tip.includes('Runs on account Fabrikam'), `atlas-main tooltip: ${tip}`);
+    tip = await tipOf('acct-first-chat'); // created after the switch: on the Space's account
+    expect(!tip.includes('Runs on account'), `acct-first-chat tooltip: ${tip}`);
+    tip = await tipOf('standup-summary'); // plain history (account null)
+    expect(!tip.includes('Runs on account'), `standup-summary tooltip: ${tip}`);
+    await page.keyboard.press('Meta+g');
+    await page.waitForSelector('.tab.active:has-text("Map")');
+    const head = await page.locator('.ml-space[data-rid="S:northwind"]').getAttribute('title');
+    expect(head.includes('Claude: me@northwind.example · Northwind'), `Map header tooltip: ${head}`);
+    const rhead = await page.locator('.ml-space[data-rid="S:personal"]').getAttribute('title');
+    expect(rhead.includes('Claude: not signed in'), `Personal header tooltip: ${rhead}`);
+    await page.click('.ml-region:has-text("Atlas")');
+    await mapIdle();
+    const p = await mapPoint('atlas-main');
+    await page.mouse.move(p.x, p.y);
+    await page.waitForSelector('.map-tip:has-text("Runs on account Fabrikam")');
+    await page.mouse.move(5, 300);
+    await page.click('.map-crumbs .crumb:has-text("All")');
+    await mapIdle();
+  });
+
+  await check('open agent attaches a terminal', async () => {
+    await page.click('.row-agent:has-text("atlas-main")');
+    await page.waitForSelector('.xterm-rows');
+    await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('Welcome to Claude Code'));
+  });
+
+  await check('Cmd+K works while xterm has focus', async () => {
+    await page.click('.term-container');
+    const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+    expect(inXterm, 'xterm textarea not focused');
+    await page.keyboard.press('Meta+k');
+    await page.waitForSelector('.palette');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.palette', { state: 'detached' });
+    await wait(100);
+    const back = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+    expect(back, 'focus did not return to the terminal');
+  });
+
+  await check('layout change sends a resize frame', async () => {
+    const before = await page.evaluate(() => (globalThis.__orbitFakeResizes || []).length);
+    await page.keyboard.press('Meta+b'); // hide sidebar -> wider terminal
+    await wait(400);
+    const after = await page.evaluate(() => globalThis.__orbitFakeResizes || []);
+    expect(after.length > before, 'no resize frame after toggling the sidebar');
+    await page.keyboard.press('Meta+b');
+    await wait(300);
+  });
+
+  await check('Cmd+1 switches tabs, Cmd+W closes the active tab', async () => {
+    await page.keyboard.press('Meta+1');
+    await page.waitForSelector('.tab.active:has-text("Map")');
+    await page.keyboard.press('Meta+2');
+    await page.waitForSelector('.tab.active:has-text("atlas-main")');
+    await page.click('.row-agent:has-text("atlas-ui-polish")');
+    await page.waitForSelector('.tab.active:has-text("atlas-ui-polish")');
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.tab:has-text("atlas-ui-polish")', { state: 'detached' });
+  });
+
+  await check('Cmd+\\ moves the tab to a second group', async () => {
+    await page.keyboard.press('Meta+2');
+    await page.keyboard.press('Meta+Backslash');
+    await page.waitForFunction(() => document.querySelectorAll('.group').length === 2);
+    await page.waitForSelector('.group:nth-of-type(2) .tab.active:has-text("atlas-main")');
+    // terminal survived the move without reconnecting
+    await page.waitForFunction(() => document.querySelector('.group:nth-of-type(2) .xterm-rows')?.textContent.includes('Welcome'));
+    await page.keyboard.press('Meta+Backslash');
+    await page.waitForFunction(() => document.querySelectorAll('.group').length === 1);
+  });
+
+  await check('palette Cmd+Enter sends in the background', async () => {
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('profile the ledger table render again');
+    await page.waitForSelector('.pal-item.route.top');
+    await page.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+    await page.keyboard.press('Meta+Enter');
+    await page.waitForSelector('.toast:has-text("Sent to")');
+  });
+
+  await check('route "new" suggestion creates an agent and jumps', async () => {
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('write a haiku about databases');
+    await page.waitForSelector('.pal-item.route.top:has-text("New chat")');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("haiku")', { timeout: 4000 });
+    await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('write a haiku about databases'), null, { timeout: 6000 });
+  });
+
+  await check('picking an alternative opens it (and posts feedback)', async () => {
+    // fixtures do not hit the network; assert through the UI that the alternative opens that agent
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('fix the flaky sort test on ledger');
+    await page.waitForSelector('.pal-item.route.top');
+    await page.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+    const altName = await page.locator('.pal-item.route:not(.top) .pal-label').first().textContent();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`.tab.active:has-text("${altName}")`);
+  });
+
+  await check('no mode switch; a Space without an orchestrator hides the section', async () => {
+    expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
+    expect((await page.locator('.row-section:has-text("Orchestrators")').count()) === 0, 'empty Orchestrators section shown');
+    const order = await page.locator('.row-section .row-label').allTextContents();
+    expect(order.join(',').startsWith('Pinned,Projects,General'), `sections: ${order.join(',')}`);
+    // New orchestrator lives in the Space header menu
+    await page.click('.space-menu-btn');
+    await page.waitForSelector('.cm-item:has-text("New Orchestrator")');
+    await page.keyboard.press('Escape');
+  });
+
+  await check('palette offers "Send to orchestrator" when the Space has one', async () => {
+    await page.click('.ab-space[title^="Research"]');
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('what is blocking the voice latency work');
+    await page.waitForSelector('.pal-item.route.top');
+    await page.waitForSelector('.pal-item:has-text("Send to orchestrator")');
+    const top = await page.locator('.pal-item.route.top .pal-label').innerText();
+    expect(!top.includes('orchestrator'), `orchestrator is the default target: ${top}`);
+    await page.keyboard.press('Escape');
+    await page.click('.ab-space[title^="Northwind"]');
+  });
+
+  await check('context menu Pin toggles the pin', async () => {
+    await page.click('.row-agent:has-text("atlas-evals")', { button: 'right' });
+    await page.click('.cm-item:has-text("Pin")');
+    await page.waitForSelector('.row-agent:has-text("atlas-evals") .pin');
+    await page.click('.row-agent:has-text("atlas-evals")', { button: 'right' });
+    await page.click('.cm-item:has-text("Unpin")');
+    await page.waitForSelector('.row-agent:has-text("atlas-evals") .pin', { state: 'detached' });
+  });
+
+  await check('dormant agent: Resume then attach', async () => {
+    await page.click('.row-agent:has-text("evals-report")');
+    await page.waitForSelector('.agent-panel:has-text("is not running")');
+    await page.click('.agent-panel .btn.primary');
+    await page.waitForSelector('.xterm-rows', { timeout: 4000 });
+  });
+
+  await check('Cmd+N opens the new-agent form in the current project', async () => {
+    await page.click('.row-agent:has-text("ledger-perf")');
+    await page.keyboard.press('Meta+n');
+    await page.waitForSelector('.new-form');
+    const proj = await page.locator('.new-form select').inputValue();
+    expect(proj === 'ledger', `project preselected = ${proj}`);
+    const runIn = await page.locator('.run-in button[aria-checked="true"] code').innerText();
+    expect(runIn === 'northwind/', `default run in = ${runIn} (most Northwind chats run in the root)`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.new-form', { state: 'detached' });
+  });
+
+  await check('Save (secondary) shows a result toast', async () => {
+    await page.click('.sw-save');
+    await page.waitForSelector('.toast:has-text("Save windows")');
+  });
+
+  await check('browser: Enter focuses open windows, opens closed ones; Close closes (windows API)', async () => {
+    const calls = () => page.evaluate(() => globalThis.__orbitFixtureCalls || []);
+    // Northwind is open: Enter = POST .../windows/focus, with a spinner on the header meanwhile
+    await page.click('.sw-enter');
+    await page.waitForSelector('.space-view .pane-title .pane-title-busy');
+    await page.waitForSelector('.toast:has-text("Entering Northwind")');
+    await page.waitForSelector('.toast:has-text("Entered Northwind")', { timeout: 4000 });
+    await page.waitForSelector('.space-view .pane-title .pane-title-busy', { state: 'detached' });
+    expect((await calls()).includes('POST /api/spaces/northwind/windows/focus'), `calls: ${(await calls()).join(', ')}`);
+    // Personal is closed: Close is disabled, Enter = POST .../windows/open
+    await page.click('.ab-space[data-space="personal"]');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed")');
+    expect(await page.locator('.sw-close').isDisabled(), 'Close enabled for a closed Space');
+    await page.click('.sw-enter');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Open")', { timeout: 4000 });
+    expect((await calls()).includes('POST /api/spaces/personal/windows/open'), `calls: ${(await calls()).join(', ')}`);
+    await page.click('.sw-close');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed")', { timeout: 4000 });
+    expect((await calls()).includes('POST /api/spaces/personal/windows/close'), `calls: ${(await calls()).join(', ')}`);
+    await page.click('.ab-space[data-space="northwind"]');
+    await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+  });
+
+  await check('notify event raises a toast and fills the inbox', async () => {
+    // fixtures send() finishes after ~9 s with a "done" notify; no toast for the agent you are looking at
+    await page.keyboard.press('Meta+1');
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('profile the ledger table render again');
+    await page.waitForSelector('.pal-item.route.top');
+    await page.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+    await page.keyboard.press('Meta+Enter');
+    await page.waitForSelector('.toast:has-text("finished")', { timeout: 15000 });
+    await page.keyboard.press('Meta+i');
+    await page.waitForSelector('.inbox-item .tag-done');
+  });
+
+  await check('tree keyboard navigation opens an agent', async () => {
+    await page.click('.ab-space[title^="Research"]');
+    await page.click('.row-section:has-text("Orchestrators")');
+    await page.click('.row-section:has-text("Orchestrators")'); // collapse + expand, leaves focus in the tree
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("research-orchestrator")');
+    await page.click('.ab-space[title^="Northwind"]');
+  });
+
+  await check('root-run chats in a project carry the house mark, folder chats do not', async () => {
+    await page.waitForSelector('.row-agent.root-run:has-text("atlas-evals") .root-mark');
+    expect((await page.locator('.row-agent:has-text("atlas-streaming") .root-mark').count()) === 0, 'folder chat has a root mark');
+    const tip = await page.locator('.row-agent.root-run:has-text("atlas-evals") .root-mark').getAttribute('title');
+    expect(tip.includes('northwind/') && tip.includes('automatically'), `tooltip: ${tip}`);
+  });
+
+  await check('Move to project: General chat → Atlas, then back to Automatic', async () => {
+    await page.click('.row-agent:has-text("slack-digest")', { button: 'right' });
+    await page.click('.cm-item:has-text("Move to Project")');
+    await page.waitForSelector('.quick-pick');
+    await page.keyboard.type('atlas');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.quick-pick', { state: 'detached' });
+    await page.waitForSelector('.row-agent.root-run:has-text("slack-digest")'); // now inside Atlas, runs in the root
+    await page.waitForSelector('.toast:has-text("slack-digest → Atlas")');
+    await page.click('.row-agent:has-text("slack-digest")', { button: 'right' });
+    await page.click('.cm-item:has-text("Move to Project")');
+    await page.click('.qp-item:has-text("Automatic")');
+    await page.waitForSelector('.row-agent:not(.root-run):has-text("slack-digest")'); // nothing inferred: back in General
+    // a chat that runs inside the project folder cannot move
+    await page.click('.row-agent:has-text("atlas-streaming")', { button: 'right' });
+    expect(await page.locator('.cm-item:has-text("Move to Project")').isDisabled(), 'Move enabled for a folder chat');
+    await page.keyboard.press('Escape');
+  });
+
+  await check('new chat: Run in sends runIn and is remembered per Space', async () => {
+    await page.hover('.row-project:has-text("Atlas")');
+    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.waitForSelector('.new-form');
+    const labels = await page.locator('.run-in button code').allInnerTexts();
+    expect(labels[0] === 'northwind/' && labels[1] === 'northwind/atlas/', `labels: ${labels}`);
+    await page.selectOption('.new-form select', '');
+    expect(await page.locator('.run-in button').nth(1).isDisabled(), 'project folder enabled for General');
+    await page.selectOption('.new-form select', 'atlas');
+    await page.click('.run-in button:has-text("northwind/atlas/")');
+    await page.fill('.new-form input', 'runin-folder');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("runin-folder")');
+    await page.waitForSelector('.row-agent:not(.root-run):has-text("runin-folder")');
+    // remembered: the next form in Northwind defaults to the project folder
+    await page.hover('.row-project:has-text("Atlas")');
+    await page.click('.row-project:has-text("Atlas") .row-action');
+    const def = await page.locator('.run-in button[aria-checked="true"] code').innerText();
+    expect(def === 'northwind/atlas/', `remembered run in = ${def}`);
+    await page.click('.run-in button:has-text("northwind/")');
+    await page.fill('.new-form input', 'runin-root');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("runin-root")');
+    await page.waitForSelector('.row-agent.root-run:has-text("runin-root")'); // belongs to Atlas, runs in the root
+  });
+
+  await check('Map: click a project region zooms in with a breadcrumb, Esc steps out', async () => {
+    await page.keyboard.press('Meta+g');
+    await page.waitForSelector('.tab.active:has-text("Map")');
+    await page.click('.map-crumbs .crumb:has-text("All")');
+    await mapIdle();
+    const z0 = await page.evaluate(() => window.__orbitMap.zoom());
+    // click inside the Atlas region, away from its dots
+    const r = await page.evaluate(() => window.__orbitMap.rect('P:northwind/atlas'));
+    await page.mouse.click(r.x2 - 5, r.y2 - 5);
+    await mapIdle();
+    const z1 = await page.evaluate(() => window.__orbitMap.zoom());
+    expect(z1 > z0 * 1.3, `zoom ${z0} -> ${z1}`);
+    let c = await crumbs();
+    expect(c.includes('Northwind') && c.includes('Atlas'), `crumbs: ${c}`);
+    await page.keyboard.press('Escape');
+    await mapIdle();
+    c = await crumbs();
+    expect(c.includes('Northwind') && !c.includes('Atlas'), `after Esc: ${c}`);
+    await page.keyboard.press('Escape');
+    await mapIdle();
+    c = await crumbs();
+    expect(!c.includes('Northwind'), `after 2nd Esc: ${c}`);
+    // wheel zoom
+    const p = await mapPoint('P:northwind/atlas');
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.wheel(0, -300);
+    await mapIdle();
+    const z2 = await page.evaluate(() => window.__orbitMap.zoom());
+    expect(z2 > z0 * 1.2, `wheel zoom ${z0} -> ${z2}`);
+  });
+
+  await check('Map: hover shows a tooltip, click opens the card, Open opens the tab', async () => {
+    await page.click('.map-crumbs .crumb:has-text("All")');
+    await mapIdle();
+    await page.click('.ml-region:has-text("Atlas")');
+    await mapIdle();
+    const p = await mapPoint('atlas-evals');
+    await page.mouse.move(p.x, p.y);
+    await page.waitForSelector('.map-tip:has-text("atlas-evals")');
+    const tip = await page.locator('.map-tip').innerText();
+    expect(tip.includes('northwind/') && tip.includes('Atlas (automatic)'), `tooltip: ${tip}`);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForSelector('.map-card:has-text("atlas-evals")');
+    await page.fill('.mc-send input', 'rerun with the old prompt');
+    await page.click('.mc-send button[type="submit"]');
+    await page.waitForSelector('.toast:has-text("Sent to atlas-evals")');
+    await page.click('.map-card .btn:has-text("Open")');
+    await page.waitForSelector('.tab.active:has-text("atlas-evals")');
+  });
+
+  await check('Map: double-click opens a chat; search highlights matches', async () => {
+    await page.keyboard.press('Meta+g');
+    await mapIdle();
+    const p = await mapPoint('atlas-ui-polish');
+    await page.mouse.dblclick(p.x, p.y);
+    await page.waitForSelector('.tab.active:has-text("atlas-ui-polish")');
+    await page.keyboard.press('Meta+g');
+    await page.fill('.map-search', 'tool');
+    await page.waitForSelector('.map-search-count');
+    const n = Number(await page.locator('.map-search-count').innerText());
+    expect(n >= 3, `matches: ${n}`);
+    await page.fill('.map-search', '');
+  });
+
+  await check('Map: a chat that becomes active moves to the first chip, animated', async () => {
+    await page.keyboard.press('Meta+g');
+    await page.click('.map-crumbs .crumb:has-text("All")');
+    await mapIdle();
+    await page.click('.ml-region:has-text("Atlas")');
+    await mapIdle();
+    const rid = 'P:northwind/atlas';
+    const before = await page.evaluate((r) => window.__orbitMap.block(r), rid);
+    const name = before.dots[before.dots.length - 1]; // the oldest chat in the block
+    const id = await page.evaluate((n) => window.__orbitMap.idOf(n), name);
+    const p = await mapPoint(id);
+    await page.mouse.click(p.x, p.y);
+    await page.waitForSelector(`.map-card:has-text("${name}")`);
+    await page.fill('.mc-send input', 'pick this up again');
+    await page.click('.mc-send button[type="submit"]');
+    const at = await page.waitForFunction(
+      ([i, r]) => {
+        const m = window.__orbitMap;
+        return m.kindOf(i) === 'chip' && { busy: m.busy(), placed: m.block(r).placed };
+      },
+      [id, rid],
+      { timeout: 4000 },
+    );
+    const moment = await at.jsonValue();
+    expect(moment.busy && !moment.placed, `no move animation: ${JSON.stringify(moment)}`);
+    await mapIdle();
+    const after = await page.evaluate((r) => window.__orbitMap.block(r), rid);
+    expect(after.chips[0] === name, `first chip: ${after.chips[0]}, expected ${name}`);
+    expect(after.chips.length === 6 && after.placed, `chips ${after.chips.length}, placed ${after.placed}`);
+    await page.keyboard.press('Escape'); // close the card
+  });
+
+  await check('Map: drag a root chat onto another project reassigns it', async () => {
+    await page.click('.map-crumbs .crumb:has-text("All")');
+    await page.click('.ml-space:has-text("Northwind")');
+    await mapIdle();
+    const id = await page.evaluate(() => window.__orbitMap.idOf('chat-panel-scroll'));
+    const from = await mapPoint(id);
+    const to = await mapPoint('P:northwind/ledger');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction((i) => window.__orbitMap.regionOf(i) === 'P:northwind/ledger', id, { timeout: 3000 });
+    await page.waitForSelector('.toast:has-text("chat-panel-scroll → ledger")');
+  });
+
+  await check('mobile: Map, tap a region to zoom, tap a chat for the sheet', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await m.click('.m-mode:has-text("Map")');
+    await m.waitForSelector('.map-view.mobile .map-canvas canvas');
+    await m.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
+    const r = await m.evaluate(() => window.__orbitMap.rect('P:northwind/atlas'));
+    await m.touchscreen.tap(r.x2 - 4, r.y2 - 4);
+    await m.waitForFunction(() => document.querySelector('.map-crumbs').innerText.includes('Atlas'));
+    await m.waitForFunction(() => !window.__orbitMap.busy());
+    const p = await m.evaluate(() => window.__orbitMap.point(window.__orbitMap.idOf('atlas-main')));
+    await m.touchscreen.tap(p.x, p.y);
+    await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
+    await ctx.close();
+  });
+  // ---------------------------------------------------------------- Orbit.app bridge (stubbed)
+  const appBridge = () => {
+    window.__posted = [];
+    window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+  };
+  const watch = (pg) => {
+    pg.on('pageerror', (e) => errors.push(e.message));
+    pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+  };
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready'));
+  const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
+
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(appBridge);
+    const a = await ctx.newPage();
+    watch(a);
+    try {
+      await a.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+
+      await check('app: opens on the main screen with the guide (no browser-only key note)', async () => {
+        await a.waitForSelector('.welcome .welcome-guide .guide-demo');
+        expect(!(await a.locator('.welcome-guide .guide-note').count()), 'the browser key note shows in the app');
+        await a.click('.welcome .watermark-row:has-text("Map")');
+      });
+      await a.waitForSelector('.map-canvas canvas');
+      await a.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
+
+      await check('app: registers window.orbitApp and posts ready after boot', async () => {
+        await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
+        const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
+        expect(api === 'openAgent,openMap,openPalette,selectSpace,spaceEvent', `orbitApp: ${api}`);
+      });
+
+      await check('app: Spaces switch in place (no Space windows)', async () => {
+        await a.click('.ab-space[data-space="research"]');
+        await a.waitForSelector('.space-view .pane-title:has-text("Research")');
+        expect((await a.locator('.crumb-window, .ab-home, .home-view').count()) === 0, 'Space-window controls still shown');
+        const p = await posted(a);
+        expect(p.length === 0, `bridge messages: ${JSON.stringify(p)}`);
+        await a.click('.ab-space[data-space="northwind"]');
+        await a.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+      });
+
+      await check('app: Enter posts enterSpace; spaceEvent drives the spinner and the toast', async () => {
+        await a.click('.sw-enter');
+        const [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'enterSpace' && m.spaceId === 'northwind', `posted: ${JSON.stringify(m)}`);
+        await a.waitForSelector('.space-view .pane-title-busy');
+        await a.waitForSelector('.ml-space[data-rid="S:northwind"] .ml-win.busy');
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entering', message: 'Creating a desktop' }));
+        await a.waitForSelector('.toast:has-text("Entering Northwind") .spinner');
+        await a.waitForSelector('.space-windows .sw-state:has-text("Creating a desktop")');
+        expect(await a.locator('.sw-enter').isDisabled(), 'Enter enabled while entering');
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entered', message: 'Chrome 3 · VS Code' }));
+        await a.waitForSelector('.toast:has-text("Entered Northwind")');
+        await a.waitForSelector('.space-view .pane-title-busy', { state: 'detached' });
+        expect((await a.locator('.toast:has-text("Entering Northwind")').count()) === 0, 'the progress toast was not replaced');
+        const calls = await a.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.includes('/windows/')));
+        expect(calls.length === 0, `the app called the windows API itself: ${calls}`);
+      });
+
+      await check('app: Close posts closeSpace', async () => {
+        await a.click('.sw-close');
+        const [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'closeSpace' && m.spaceId === 'northwind', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'closed', message: '' }));
+        await a.waitForSelector('.toast:has-text("Closed Northwind")');
+      });
+
+      await check('app: the Map label shows window state; Enter, and Close in its menu, post to the app', async () => {
+        await a.waitForSelector('.ml-space[data-rid="S:northwind"] .ml-win.open');
+        await a.waitForSelector('.ml-space[data-rid="S:personal"] .ml-win.closed');
+        expect((await a.locator('.ml-space[data-rid="S:personal"] .ml-close').count()) === 0, 'Close shown for a closed Space');
+        await a.click('.ml-space[data-rid="S:personal"] .ml-enter');
+        let [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'enterSpace' && m.spaceId === 'personal', `posted: ${JSON.stringify(m)}`);
+        expect(!(await a.locator('.map-crumbs').innerText()).includes('Personal'), 'Enter also zoomed the Map');
+        // progress the app reports for a Space entered from the menu bar shows on the Map too
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'research', phase: 'entering', message: 'Creating a desktop' }));
+        await a.waitForSelector('.ml-space[data-rid="S:research"] .ml-win.busy .spinner');
+        expect(await a.locator('.ml-space[data-rid="S:research"] .ml-enter').isDisabled(), 'Map Enter enabled while entering');
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'research', phase: 'failed', message: 'Accessibility is off' }));
+        await a.waitForSelector('.ml-space[data-rid="S:research"] .ml-win.failed');
+        await a.waitForSelector('.toast:has-text("Could not enter Research")');
+        await a.click('.ml-space[data-rid="S:northwind"] .ml-title', { button: 'right' });
+        await a.click('.cm-item:has-text("Close Space")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'closeSpace' && m.spaceId === 'northwind', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'closed' }));
+      });
+
+      await check('app: orbitApp.openAgent with a draft opens the tab and types the draft (no Enter)', async () => {
+        const id = await a.evaluate(() => window.__orbitMap.idOf('atlas-evals'));
+        await a.evaluate((i) => window.orbitApp.openAgent(i, { draft: 'check the eval diff first' }), id);
+        await a.waitForSelector('.tab.active:has-text("atlas-evals")');
+        await a.waitForFunction(() => document.querySelector('.group .xterm-rows')?.textContent.includes('check the eval diff first'), null, { timeout: 6000 });
+        await wait(500);
+        const t = await a.evaluate(() => document.querySelector('.group .xterm-rows').textContent);
+        expect(!t.includes('(fixtures) Got it'), 'the draft was submitted');
+      });
+
+      await check('app: orbitApp.selectSpace, openMap and openPalette', async () => {
+        await a.evaluate(() => window.orbitApp.selectSpace('research'));
+        await a.waitForSelector('.space-view .pane-title:has-text("Research")');
+        await a.evaluate(() => window.orbitApp.openMap('personal'));
+        await a.waitForSelector('.tab.active:has-text("Map")');
+        await a.waitForFunction(() => document.querySelector('.map-crumbs')?.innerText.includes('Personal'), null, { timeout: 4000 });
+        await a.evaluate(() => window.orbitApp.openPalette());
+        await a.waitForSelector('.palette:not(.panel) .pal-input');
+        await a.keyboard.press('Escape');
+        await a.waitForSelector('.palette', { state: 'detached' });
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // ---------------------------------------------------------------- palette panel page (/?palette=1)
+  {
+    const ctx = await browser.newContext({ viewport: { width: 680, height: 440 }, colorScheme: 'dark' });
+    await ctx.addInitScript(appBridge);
+    const p = await ctx.newPage();
+    watch(p);
+    const input = () => p.evaluate(() => ({ value: document.querySelector('.pal-input').value, focused: document.activeElement?.classList.contains('pal-input') }));
+    const routed = async (text) => {
+      await p.fill('.pal-input', '');
+      await p.keyboard.type(text);
+      await p.waitForSelector('.pal-item.route.top');
+      await p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?palette=1&fixtures=1`);
+      await p.waitForSelector('.palette.panel .pal-input:not([disabled])');
+
+      await check('palette page: only the card, transparent page, input focused, ready posted', async () => {
+        for (const sel of ['.activity-bar', '.sidebar', '.tabs', '.statusbar', '.titlebar']) expect((await p.locator(sel).count()) === 0, `${sel} shown`);
+        const bg = await p.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor]);
+        expect(bg.every((c) => c === 'rgba(0, 0, 0, 0)'), `page background: ${bg}`);
+        const box = await p.locator('.palette.panel').boundingBox();
+        expect(box.width === 680 && box.height === 440, `card ${box.width}x${box.height}`);
+        await p.waitForFunction(() => document.activeElement?.classList.contains('pal-input'));
+        await p.waitForFunction(() => window.__posted.some((m) => m.type === 'ready' && m.page === 'palette'));
+        await p.waitForSelector('.pal-section-title:has-text("Spaces")');
+      });
+
+      await check('palette page: Esc posts closePalette', async () => {
+        await p.keyboard.type('abc');
+        await p.keyboard.press('Escape');
+        const [m] = await lastPosted(p, 1);
+        expect(m && m.type === 'closePalette', `posted: ${JSON.stringify(m)}`);
+        await p.waitForFunction(() => document.querySelector('.pal-input').value === '');
+      });
+
+      await check('palette page: Enter on a suggestion posts openAgent with the draft, then closePalette', async () => {
+        const text = 'fix the flaky sort test on ledger';
+        await routed(text);
+        await p.keyboard.press('Enter');
+        const [o, c] = await lastPosted(p, 2);
+        expect(o && o.type === 'openAgent' && typeof o.agentId === 'string' && o.agentId && o.draft === text, `posted: ${JSON.stringify(o)}`);
+        expect(c && c.type === 'closePalette', `then: ${JSON.stringify(c)}`);
+      });
+
+      await check('palette page: "new chat" in a signed-out Space says so inline (no dialog, no openAgent)', async () => {
+        // fixtures: Northwind (the selected Space) has its own account, signed out → POST /api/agents answers 401
+        const text = 'write a haiku about databases';
+        const before = (await posted(p)).length;
+        await p.fill('.pal-input', '');
+        await p.keyboard.type(text);
+        await p.waitForSelector('.pal-item.route.top:has-text("New chat")');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.pal-status-error:has-text("not signed in")', { timeout: 4000 });
+        expect((await posted(p)).length === before, `posted: ${JSON.stringify((await posted(p)).slice(before))}`);
+        expect((await p.locator('.sign-in').count()) === 0, 'sign-in dialog on the palette page');
+        // a signed-in Space creates the chat (the panel uses the main window's selected Space)
+        await p.evaluate(() => localStorage.setItem('orbit.selectedSpace', '"research"'));
+        await p.reload();
+        await p.waitForSelector('.palette.panel .pal-input:not([disabled])');
+      });
+
+      await check('palette page: Enter on "new chat" creates it through the API, then posts openAgent', async () => {
+        const text = 'write a haiku about databases';
+        await p.fill('.pal-input', '');
+        await p.keyboard.type(text);
+        await p.waitForSelector('.pal-item.route.top:has-text("New chat")');
+        await p.keyboard.press('Enter');
+        await p.waitForFunction(() => window.__posted.filter((m) => m.type === 'openAgent').length === 1, null, { timeout: 4000 });
+        const [o, c] = await lastPosted(p, 2);
+        expect(o.type === 'openAgent' && o.agentId && o.draft === text, `posted: ${JSON.stringify(o)}`);
+        expect(c && c.type === 'closePalette', `then: ${JSON.stringify(c)}`);
+        const calls = await p.evaluate(() => globalThis.__orbitFixtureCalls || []);
+        expect(calls.includes('POST /api/agents'), `calls: ${calls}`);
+      });
+
+      await check('palette page: Cmd+Enter sends through the API, shows "Sent to X ✓", then closes', async () => {
+        await routed('profile the ledger table render again');
+        const before = (await posted(p)).length;
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector('.pal-status-ok:has-text("Sent to")');
+        expect((await p.locator('.pal-status-ok').innerText()).includes('✓'), 'no check mark');
+        await p.waitForFunction((n) => window.__posted.filter((m) => m.type !== 'ready').length > n, before, { timeout: 3000 });
+        const after = (await posted(p)).slice(before);
+        expect(after.length === 1 && after[0].type === 'closePalette', `posted: ${JSON.stringify(after)}`);
+        const calls = await p.evaluate(() => globalThis.__orbitFixtureCalls || []);
+        expect(calls.some((x) => /^POST \/api\/agents\/[^/]+\/send$/.test(x)), `calls: ${calls}`);
+      });
+
+      await check('palette page: a Space suggestion posts enterSpace', async () => {
+        await p.fill('.pal-input', 'Personal');
+        await p.click('.pal-item:has-text("Personal"):has-text("Space")');
+        const [e, c] = await lastPosted(p, 2);
+        expect(e && e.type === 'enterSpace' && e.spaceId === 'personal', `posted: ${JSON.stringify(e)}`);
+        expect(c && c.type === 'closePalette', `then: ${JSON.stringify(c)}`);
+      });
+
+      await check('palette page: shown again = cleared and focused (orbitApp.openPalette, focus)', async () => {
+        await p.fill('.pal-input', 'half-typed request');
+        await p.evaluate(() => window.orbitApp.openPalette());
+        await p.waitForFunction(() => document.querySelector('.pal-input').value === '');
+        expect((await input()).focused, 'input not focused after openPalette');
+        await p.fill('.pal-input', 'another half-typed request');
+        await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await wait(450);
+        await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await p.waitForFunction(() => document.querySelector('.pal-input').value === '');
+        expect((await input()).focused, 'input not focused after focus');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  await check('palette page in a browser: Enter opens the main page with the agent and the draft', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?palette=1&fixtures=1`);
+      await p.waitForSelector('.palette.panel .pal-input:not([disabled])');
+      const text = 'fix the flaky sort test on ledger';
+      await p.keyboard.type(text);
+      await p.waitForSelector('.pal-item.route.top');
+      await p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+      const name = (await p.locator('.pal-item.route.top .pal-label').innerText()).trim();
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.activity-bar', { timeout: 6000 });
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+      await p.waitForFunction((t) => document.querySelector('.group .xterm-rows')?.textContent.includes(t), text, { timeout: 6000 });
+      const url = new URL(p.url());
+      expect(!url.searchParams.has('agent') && !url.searchParams.has('draft') && url.searchParams.get('fixtures') === '1', `url: ${p.url()}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+} finally {
+  await browser.close();
+  await new Promise((r) => server.httpServer.close(r));
+}
+console.log(results.join('\n'));
+if (errors.length) console.log('Console errors:\n' + errors.join('\n'));
+process.exit(results.some((r) => r.startsWith('FAIL')) || errors.length ? 1 : 0);

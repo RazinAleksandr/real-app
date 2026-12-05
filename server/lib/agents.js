@@ -1,0 +1,278 @@
+// Write-path actions on agents: create, resume, stop, send, patch, orchestrator prompts, trust.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createBackground, resumeBackground, stopSession } from './claude.js';
+import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
+import { requireSignedIn } from './accounts.js';
+import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
+import { GENERAL } from './registry.js';
+import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, ORBIT_HOME, SERVER_DIR, claudeEnv, isUnder, readJson, relTime, run, sleep, stripAnsi } from './util.js';
+
+const TEMPLATE = path.join(SERVER_DIR, 'orchestrator-prompt.md');
+const PLACEHOLDER_TEMPLATE = `# Orchestrator of {{SPACE_TITLE}}
+
+Space id: {{SPACE_ID}} · root: {{ROOT}} · your name: {{SELF_NAME}}
+
+## Projects
+{{PROJECTS}}
+
+## Agents
+{{AGENTS}}
+
+Use \`orbit agents\`, \`orbit send\`, \`orbit tail\`, \`orbit new\` and \`orbit spaces\` to coordinate agents.
+`;
+
+export class Agents {
+  constructor({ registry, config }) {
+    this.registry = registry;
+    this.config = config;
+    this.resuming = new Map(); // sessionId -> Promise
+  }
+
+  require(id) {
+    const a = this.registry.get(id);
+    if (!a) throw new HttpError(404, { error: 'not_found', message: `unknown agent ${id}` });
+    return a;
+  }
+
+  // Render server/orchestrator-prompt.md for a Space into ORBIT_HOME/prompts/<spaceId>.md.
+  renderOrchestratorPrompt(space, selfName) {
+    if (!fs.existsSync(TEMPLATE)) fs.writeFileSync(TEMPLATE, PLACEHOLDER_TEMPLATE);
+    const tpl = fs.readFileSync(TEMPLATE, 'utf8');
+    const projects = discoverProjects(space);
+    const agents = this.registry.list({ space: space.id }).filter((a) => !a.archived).slice(0, 40);
+    const vars = {
+      SPACE_TITLE: space.title,
+      SPACE_ID: space.id,
+      ROOT: space.root || '',
+      SELF_NAME: selfName,
+      PROJECTS: projects.length ? projects.map((p) => `- \`${p.id}\` ${p.title}: ${p.path}`).join('\n') : '- (no projects yet)',
+      AGENTS: agents.length
+        ? agents.map((a) => `- \`${a.name}\` (${a.projectId || 'space-level'}, ${a.status}, last active ${relTime(a.lastActive)})`).join('\n')
+        : '- (no agents yet)',
+    };
+    const out = tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
+    const file = path.join(ORBIT_HOME, 'prompts', `${space.id}.md`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, out);
+    return file;
+  }
+
+  async create({ spaceId, projectId = null, name, role, prompt, parent, from, runIn }) {
+    const space = getSpace(spaceId);
+    if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
+    name = String(name || '').trim();
+    if (!name) throw new HttpError(400, { error: 'bad_name', message: 'name is required' });
+    let cwd = space.root;
+    let project = null;
+    if (projectId) {
+      project = findProject(space, projectId);
+      if (!project || !project.path || !fs.existsSync(project.path)) {
+        throw new HttpError(400, { error: 'bad_project', message: `unknown project ${projectId} in ${space.id}` });
+      }
+      // runIn "root": run in the Space root but belong to the project (the user's usual way of working).
+      if (runIn !== 'root') cwd = project.path;
+    }
+    if (runIn && runIn !== 'root' && runIn !== 'project') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "root" or "project"' });
+    if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: `Space root ${cwd} does not exist` });
+    const clash = this.registry.list({ space: space.id, all: true }).find((a) => a.name === name && !a.archived);
+    if (clash) throw new HttpError(409, { error: 'name_taken', message: `agent "${name}" already exists in ${space.id}`, id: clash.id });
+
+    let parentId = null;
+    if (!parent && from) parentId = this.registry.resolve(from).agent?.id || null;
+    if (parent) {
+      const r = this.registry.resolve(parent);
+      if (!r.agent) throw new HttpError(400, { error: 'bad_parent', message: `parent ${parent} ${r.matches.length ? 'is ambiguous' : 'not found'}` });
+      parentId = r.agent.id;
+    }
+    const isOrch = role === 'orchestrator';
+    const promptFile = isOrch ? this.renderOrchestratorPrompt(space, name) : undefined;
+    // New chats run on the Space's Claude account.
+    await requireSignedIn(space.claudeConfigDir);
+    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, promptFile, prompt: prompt || undefined,
+      configDir: space.claudeConfigDir });
+    this.registry.setFlags(entry.sessionId, {
+      role: isOrch ? 'orchestrator' : undefined,
+      parent: parentId || undefined,
+      projectSet: project && runIn === 'root' ? project.id : undefined,
+    });
+    await this.registry.refresh(true);
+    return this.require(entry.sessionId);
+  }
+
+  // Bring a non-running agent back as a background session (no-op if it already runs).
+  async resume(id) {
+    const a = this.require(id);
+    if (a.attachable) return a;
+    if (a.status === 'live_elsewhere') {
+      throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
+    }
+    if (this.resuming.has(a.id)) return this.resuming.get(a.id);
+    const job = (async () => {
+      const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
+      const known = this.registry.meta.get(a.id)?.kind === 'background';
+      let promptFile;
+      if (a.role === 'orchestrator' && !known) {
+        const space = getSpace(a.spaceId);
+        if (space) promptFile = this.renderOrchestratorPrompt(space, a.name);
+      }
+      // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
+      // resumes on its Space's current account.
+      const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+      await requireSignedIn(configDir);
+      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, promptFile, known, configDir });
+      await this.registry.refresh(true);
+      return this.require(a.id);
+    })().finally(() => this.resuming.delete(a.id));
+    this.resuming.set(a.id, job);
+    return job;
+  }
+
+  // Make the agent attachable. Stopped background sessions are woken by `claude attach` itself;
+  // failed ones and plain transcripts need `claude --resume --bg` first.
+  async ensureAttachable(id) {
+    const a = this.require(id);
+    if (a.attachable) return a;
+    if (a.status === 'live_elsewhere') {
+      throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
+    }
+    const meta = this.registry.meta.get(a.id);
+    if (meta?.kind === 'background' && a.status !== 'failed') return a;
+    return this.resume(a.id);
+  }
+
+  // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
+  async openInVscode(id) {
+    const a = await this.ensureAttachable(id);
+    if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
+    const args = ['attach', a.spaceId, a.id, '--agent-name', a.name, '--cwd', a.cwd];
+    if (a.configDir) args.push('--config-dir', a.configDir);
+    const r = await run(CTX_BIN, args, { timeout: 45000 });
+    const output = (r.stdout + r.stderr).trim();
+    if (r.code !== 0) throw new HttpError(502, { error: 'vscode_failed', message: output || 'ctx attach failed' });
+    return { ok: true, output };
+  }
+
+  async stop(id) {
+    const a = this.require(id);
+    if (a.status === 'live_elsewhere') {
+      throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is an interactive session; stop it in its terminal` });
+    }
+    closeSenderFor(a.id);
+    const r = await stopSession(a.short, a.pid, a.configDir);
+    await this.registry.refresh(true);
+    return { ok: r.ok, output: r.output };
+  }
+
+  async send(id, text, submit, from) {
+    if (typeof text !== 'string') throw new HttpError(400, { error: 'bad_text', message: 'text must be a string' });
+    // A stopped background session is woken by the attach PTY itself.
+    const a = await this.ensureAttachable(id);
+    await sendText(a, text, !!submit);
+    if (from) {
+      const r = this.registry.resolve(from);
+      if (r.agent) this.registry.addLink(r.agent.id, a.id);
+    }
+    return { ok: true };
+  }
+
+  async patch(id, body) {
+    const a = this.require(id);
+    const patch = {};
+    if ('pinned' in body) patch.pinned = !!body.pinned;
+    if ('archived' in body) patch.archived = !!body.archived;
+    if ('role' in body) {
+      if (body.role !== 'orchestrator' && body.role !== 'agent') throw new HttpError(400, { error: 'bad_role' });
+      patch.role = body.role === 'orchestrator' ? 'orchestrator' : null;
+    }
+    if ('projectId' in body) {
+      // A project id or null ("General") is the user's choice; "auto" goes back to folder / inference.
+      if (body.projectId === 'auto') patch.projectSet = null;
+      else if (body.projectId === null || body.projectId === '') patch.projectSet = GENERAL;
+      else {
+        const space = getSpace(a.spaceId);
+        const p = space && findProject(space, body.projectId);
+        if (!p) throw new HttpError(400, { error: 'bad_project', message: `unknown project ${body.projectId} in ${a.spaceId}` });
+        patch.projectSet = p.id;
+      }
+    }
+    if ('parent' in body) {
+      if (!body.parent) patch.parent = null;
+      else {
+        const r = this.registry.resolve(body.parent);
+        if (!r.agent) throw new HttpError(400, { error: 'bad_parent' });
+        patch.parent = r.agent.id;
+      }
+    }
+    const out = this.registry.setFlags(a.id, patch);
+    if (!('projectSet' in patch)) return out;
+    await this.registry.refresh(true); // projectId is derived in build()
+    return this.require(a.id);
+  }
+}
+
+// ---- trust (explicit, user-confirmed only) ---------------------------------------------------
+
+// Trust is kept per account, in <config dir>/.claude.json (the default account: ~/.claude.json).
+function isTrusted(dir, configDir) {
+  const file = configDir && path.resolve(configDir) !== CLAUDE_DIR ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json');
+  const cfg = readJson(file, {});
+  const projects = cfg.projects || {};
+  return Object.entries(projects).some(([p, v]) => v && v.hasTrustDialogAccepted && isUnder(dir, p) && (p === dir || isGitRootOf(p, dir)));
+}
+
+function isGitRootOf(root, dir) {
+  // Trust is recorded per git root: the folder counts as trusted when root is its enclosing repository.
+  let cur = dir;
+  while (cur && cur !== path.dirname(cur)) {
+    if (fs.existsSync(path.join(cur, '.git'))) return cur === root;
+    cur = path.dirname(cur);
+  }
+  return false;
+}
+
+// Run interactive `claude` in a PTY in `dir`, accept the workspace trust prompt, then exit it.
+export async function trustFolder(dir) {
+  dir = path.resolve(String(dir || ''));
+  let st;
+  try { st = fs.statSync(dir); } catch {}
+  if (!st || !st.isDirectory()) throw new HttpError(400, { error: 'bad_path', message: `${dir} is not a directory` });
+  const space = loadSpaces().find((s) => [s.root, ...s.folders].some((r) => r && isUnder(dir, r)));
+  if (!space) throw new HttpError(400, { error: 'outside_spaces', message: `${dir} is not inside any Space folder` });
+  const configDir = space.claudeConfigDir;
+
+  const p = spawnPty(CLAUDE_BIN, [], { cwd: dir, cols: 120, rows: 40, env: claudeEnv(configDir) });
+  let buf = '';
+  let exited = false;
+  p.onData((d) => { buf += d; if (buf.length > 200000) buf = buf.slice(-100000); });
+  p.onExit(() => { exited = true; });
+  const screen = () => stripAnsi(buf).replace(/\s+/g, '');
+  let accepted = false;
+  let already = false;
+  try {
+    const until = Date.now() + 20000;
+    while (Date.now() < until && !exited) {
+      await sleep(300);
+      const s = screen();
+      if (/Itrustthisfolder/i.test(s)) {
+        // Let the dialog settle first: keys sent while it initialises are dropped, and Enter on the
+        // default choice ("No, exit") would quit. Then move down to "Yes, I trust this folder".
+        await waitQuiet(p, { quietMs: 1000, maxMs: 5000 });
+        await sleep(500);
+        p.write('\x1b[B');
+        await sleep(800);
+        p.write('\r');
+        accepted = true;
+        buf = '';
+        await waitQuiet(p, { quietMs: 1200, maxMs: 8000 });
+        break;
+      }
+      if (/bypasspermissions|fortheshortcuts|\?forshortcuts|Try"/i.test(s)) { already = true; break; }
+    }
+  } finally {
+    try { p.write('\x03'); await sleep(300); p.write('\x03'); await sleep(800); } catch {}
+    try { p.kill(); } catch {}
+  }
+  const ok = isTrusted(dir, configDir) || already;
+  return { ok, alreadyTrusted: already && !accepted, output: ok ? undefined : stripAnsi(buf).replace(/\s+/g, ' ').trim().slice(-500) };
+}

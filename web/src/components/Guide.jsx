@@ -1,0 +1,190 @@
+// The guide: a short "how Real works" card (always open on the main screen, also behind the "?" button) and the
+// 30-second demo video. English and Russian; the language follows the system and can be switched in the card.
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import Icon from '../icons.jsx';
+import { openMapAt } from '../state.js';
+import { isApp } from '../app.js';
+import { MOD, cx } from '../lib.js';
+
+const BASE = import.meta.env.BASE_URL;
+const LANG_KEY = 'real.guideLang';
+
+const TEXT = {
+  en: {
+    title: 'How Real works',
+    lead: 'All your Claude Code agents in one place.',
+    steps: [
+      ['graph', 'Map', 'Spaces → projects → chats. See who is working and who needs you.'],
+      ['terminal', 'Open a chat', 'Click a chat: you are in a real Claude Code session, not a copy.'],
+      ['search', '⌥Space anywhere', 'Type a task. Real opens the right chat with your text typed.'],
+      ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and Claude terminals as you left them.'],
+      ['user', 'Account per Space', 'Each Space signs in to its own Claude account.'],
+    ],
+    legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
+    demo: 'Watch the demo',
+    secs: '30 s',
+    help: 'Guide',
+    close: 'Close',
+    keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
+  },
+  ru: {
+    title: 'Как устроен Real',
+    lead: 'Все твои агенты Claude Code — в одном месте.',
+    steps: [
+      ['graph', 'Карта', 'Пространства → проекты → чаты. Видно, кто работает, а кто ждёт тебя.'],
+      ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии Claude Code, а не в копии.'],
+      ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом.'],
+      ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы Claude — как оставил.'],
+      ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт Claude.'],
+    ],
+    legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
+    demo: 'Смотреть демо',
+    secs: '30 с',
+    help: 'Гайд',
+    close: 'Закрыть',
+    keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
+  },
+};
+
+// ---- tiny store: language, guide dialog, demo player --------------------------------------------------------
+
+function initialLang() {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === 'en' || saved === 'ru') return saved;
+  } catch { /* storage may be off */ }
+  return (navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
+let store = { lang: initialLang(), guide: false, demo: false };
+const subs = new Set();
+const set = (patch) => {
+  store = { ...store, ...patch };
+  subs.forEach((f) => f());
+};
+const useHelp = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => store);
+
+export const openGuide = () => set({ guide: true });
+export const openDemo = () => set({ demo: true });
+const closeGuide = () => set({ guide: false });
+const closeDemo = () => set({ demo: false });
+function setLang(lang) {
+  try { localStorage.setItem(LANG_KEY, lang); } catch { /* ignore */ }
+  set({ lang });
+}
+
+// ---- pieces ---------------------------------------------------------------------------------------------------
+
+function LangSwitch({ lang }) {
+  return (
+    <span className="guide-lang" role="group" aria-label="Language">
+      {['en', 'ru'].map((l) => (
+        <button type="button" key={l} className={cx(l === lang && 'on')} aria-pressed={l === lang} onClick={() => setLang(l)}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** The guide body: steps, the status legend and the demo button. */
+export function GuideCard({ className }) {
+  const { lang } = useHelp();
+  const t = TEXT[lang];
+  return (
+    <section className={cx('guide', className)} aria-labelledby="guide-title">
+      <header className="guide-head">
+        <h2 id="guide-title">{t.title}</h2>
+        <LangSwitch lang={lang} />
+      </header>
+      <p className="guide-lead">{t.lead}</p>
+      <ol className="guide-steps">
+        {t.steps.map(([icon, title, body], i) => (
+          <li key={title}>
+            <span className="guide-ico"><Icon name={icon} size={14} /></span>
+            <span>
+              <b>{title}</b>
+              <span className="guide-body">{body}</span>
+              {i === 0 && (
+                <button type="button" className="guide-link" onClick={() => openMapAt()}>
+                  {lang === 'ru' ? 'Открыть карту' : 'Open the Map'} <span className="muted">{MOD}G</span>
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="guide-legend">
+        {t.legend.map(([k, label]) => (
+          <span key={k}><i className={`gl-dot gl-${k}`} />{label}</span>
+        ))}
+      </div>
+      {!isApp() && <p className="guide-note muted small">{t.keysInBrowser}</p>}
+      <button type="button" className="btn primary guide-demo" onClick={openDemo}>
+        <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>
+      </button>
+    </section>
+  );
+}
+
+/** The "?" button for the title bar. */
+export function HelpButton() {
+  const { lang } = useHelp();
+  return (
+    <button type="button" className="help-btn" onClick={openGuide} title={TEXT[lang].help} aria-label={TEXT[lang].help}>
+      ?
+    </button>
+  );
+}
+
+function useEsc(active, onEsc) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const h = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onEsc(); } };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [active, onEsc]);
+}
+
+/** Guide dialog and demo player; mounted once in App. */
+export function HelpLayer() {
+  const { lang, guide, demo } = useHelp();
+  const video = useRef(null);
+  useEsc(guide && !demo, closeGuide);
+  useEsc(demo, closeDemo);
+  useEffect(() => {
+    if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
+  }, [demo, lang]);
+  return (
+    <>
+      {guide && !demo && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeGuide()}>
+          <div className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
+            <GuideCard />
+            <div className="guide-modal-foot">
+              <button type="button" className="btn" onClick={closeGuide}>{TEXT[lang].close}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {demo && (
+        <div className="demo-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDemo()}>
+          <div className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
+            <video
+              ref={video}
+              key={lang}
+              src={`${BASE}demo/real-guide-30s-${lang}.mp4`}
+              poster={`${BASE}demo/real-guide-30s-${lang}-poster.png`}
+              controls
+              playsInline
+              autoPlay
+            />
+            <button type="button" className="demo-close" onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

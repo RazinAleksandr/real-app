@@ -1,0 +1,290 @@
+// Small shared helpers: time, fuzzy matching, status, storage, platform.
+
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const MOD = isMac ? '⌘' : 'Ctrl+';
+
+export function cx(...parts) {
+  return parts.filter(Boolean).join(' ');
+}
+
+export function relTime(ms, now = Date.now()) {
+  if (!ms) return '';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 45) return 'now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.round(h / 24);
+  if (d < 14) return `${d}d`;
+  const w = Math.round(d / 7);
+  if (w < 9) return `${w}w`;
+  return `${Math.round(d / 30)}mo`;
+}
+
+export function fullTime(ms) {
+  if (!ms) return '';
+  return new Date(ms).toLocaleString();
+}
+
+export const STATUS_LABEL = {
+  working: 'Working',
+  needs_input: 'Needs input',
+  idle: 'Open',
+  failed: 'Failed',
+  live_elsewhere: 'Open in another terminal',
+  dormant: 'Not running',
+};
+
+// What a status dot shows. "Open" means the process runs and waits: an idle background session, or a chat
+// running in another terminal (VS Code). Everything without a process is "off" (not running).
+export function stateOf(a) {
+  if (!a) return 'off';
+  switch (a.status) {
+    case 'working':
+      return 'working';
+    case 'needs_input':
+      return 'needs_input';
+    case 'failed':
+      return 'failed';
+    case 'live_elsewhere':
+      return 'elsewhere';
+    case 'idle':
+      return a.attachable === false ? 'off' : 'open';
+    default:
+      return 'off';
+  }
+}
+export const STATE_LABEL = {
+  working: 'Working',
+  needs_input: 'Needs input',
+  failed: 'Failed',
+  open: 'Open (running, idle)',
+  elsewhere: 'Open in another terminal (VS Code)',
+  off: 'Not running',
+};
+export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
+
+export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
+
+export function sortAgents(list) {
+  return [...list].sort((a, b) => {
+    if (!!b.pinned - !!a.pinned) return !!b.pinned - !!a.pinned;
+    return (b.lastActive || 0) - (a.lastActive || 0);
+  });
+}
+
+// Fuzzy subsequence score. Returns -1 when the query does not match.
+export function fuzzyScore(query, text) {
+  if (!query) return 0;
+  if (!text) return -1;
+  const q = query.toLowerCase();
+  const t = text.toLowerCase();
+  const direct = t.indexOf(q);
+  if (direct >= 0) {
+    // contiguous match: strong, extra for word start / prefix
+    const atStart = direct === 0 || /[\s\-_/.]/.test(t[direct - 1]);
+    return 100 + (atStart ? 40 : 0) + (direct === 0 ? 20 : 0) - t.length * 0.1;
+  }
+  let score = 0;
+  let ti = 0;
+  let prev = -2;
+  for (let qi = 0; qi < q.length; qi++) {
+    const ch = q[qi];
+    if (ch === ' ') continue;
+    let found = -1;
+    while (ti < t.length) {
+      if (t[ti] === ch) { found = ti; break; }
+      ti++;
+    }
+    if (found < 0) return -1;
+    const wordStart = found === 0 || /[\s\-_/.]/.test(t[found - 1]);
+    score += 1 + (found === prev + 1 ? 4 : 0) + (wordStart ? 6 : 0);
+    prev = found;
+    ti = found + 1;
+  }
+  return score - t.length * 0.05;
+}
+
+export function bestScore(query, fields) {
+  let best = -1;
+  fields.forEach((f, i) => {
+    const s = fuzzyScore(query, f);
+    if (s >= 0) best = Math.max(best, s - i * 8);
+  });
+  return best;
+}
+
+export const store = {
+  get(key, fallback) {
+    try {
+      const v = localStorage.getItem('orbit.' + key);
+      return v == null ? fallback : JSON.parse(v);
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem('orbit.' + key, JSON.stringify(value));
+    } catch {
+      /* ignore quota / private mode */
+    }
+  },
+};
+
+export function initials(title) {
+  const words = String(title || '?').replace(/[^\p{L}\p{N}\s-]/gu, '').split(/[\s-]+/).filter(Boolean);
+  if (words.length === 1) {
+    const w = words[0];
+    // GitHub -> GH, ACME -> AC
+    const caps = w.match(/[A-Z]/g);
+    if (caps && caps.length >= 2 && caps.length < w.length) return (caps[0] + caps[1]).toUpperCase();
+    return w.slice(0, 2).toUpperCase();
+  }
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+export function shortPath(p) {
+  if (!p) return '';
+  return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+}
+
+export function debounce(fn, ms) {
+  let t;
+  const d = (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), ms);
+  };
+  d.cancel = () => clearTimeout(t);
+  return d;
+}
+
+export function slugify(text, max = 24) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, max)
+    .replace(/-+$/g, '');
+}
+
+// ---------------------------------------------------------------- chat placement (server contract v2)
+// projectId is the LOGICAL project; runsIn says where the process runs. Older servers lack runsIn and
+// projectSource: then a chat with a projectId runs in that project folder, otherwise in the Space root.
+export function runsInOf(a) {
+  if (!a) return 'root';
+  if (a.runsIn === 'root' || a.runsIn === 'project') return a.runsIn;
+  return a.projectId ? 'project' : 'root';
+}
+export function projectSourceOf(a) {
+  if (!a || !a.projectId) return null;
+  if (a.projectSource) return a.projectSource;
+  return runsInOf(a) === 'project' ? 'folder' : 'manual';
+}
+
+function baseName(p) {
+  const s = String(p || '').replace(/\/+$/, '');
+  return s.slice(s.lastIndexOf('/') + 1) || s;
+}
+// "northwind/" for the Space root, "northwind/atlas/" for a project folder.
+export function rootLabel(space) {
+  return space?.root ? `${baseName(space.root)}/` : `${space?.id || 'root'}/`;
+}
+export function projectFolderLabel(space, project) {
+  const p = typeof project === 'string' ? project : project?.id;
+  return `${rootLabel(space)}${p}/`;
+}
+// Where a chat runs, in the short form above.
+export function runsInLabel(a, space) {
+  if (runsInOf(a) === 'project' && a.projectId) return projectFolderLabel(space, a.projectId);
+  if (a.cwd && space?.root && a.cwd !== space.root && a.cwd.startsWith(space.root + '/')) {
+    return `${rootLabel(space)}${a.cwd.slice(space.root.length + 1)}/`;
+  }
+  return rootLabel(space);
+}
+
+export function projectTitle(space, projectId) {
+  if (!projectId) return 'General';
+  return space?.projects?.find((p) => p.id === projectId)?.title || projectId;
+}
+
+// One accent per Space (soft regions on the Map, small marks elsewhere). Chosen to stay clear of the
+// status colours (blue working, amber needs input, red failed, grey idle).
+const ACCENTS = [
+  { dark: '#35c4a8', light: '#2aa198' }, // teal
+  { dark: '#a990ff', light: '#6c71c4' }, // violet
+  { dark: '#f2789f', light: '#d33682' }, // rose
+  { dark: '#9ccc58', light: '#859900' }, // green
+  { dark: '#f0a35e', light: '#cb4b16' }, // orange
+  { dark: '#62c3e8', light: '#2c8fbf' }, // sky
+];
+export function spaceAccent(spaces, spaceId, theme = 'dark') {
+  const i = Math.max(0, (spaces || []).findIndex((s) => s.id === spaceId));
+  const a = spaceId === 'other' ? { dark: '#a0a0a0', light: '#839496' } : ACCENTS[i % ACCENTS.length];
+  return theme === 'light' ? a.light : a.dark;
+}
+
+// ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
+// A Space can be entered when it is a real context (not the virtual "Other").
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other';
+// true / false, or null when the server does not know (no ctx state).
+export function windowsOpen(space) {
+  const w = space?.windows;
+  if (!w) return null;
+  return (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
+}
+// "Open · Chrome 2 · VS Code", "Closed", or "Window state unknown".
+export function windowsSummary(space) {
+  const open = windowsOpen(space);
+  if (open === null) return 'Window state unknown';
+  if (!open) return 'Closed';
+  const w = space.windows;
+  const parts = ['Open'];
+  if (w.chromeWindows) parts.push(w.chromeWindows > 1 ? `Chrome ${w.chromeWindows}` : 'Chrome');
+  if (w.vscodeOpen) parts.push('VS Code');
+  return parts.join(' · ');
+}
+// "just now", "15s ago", "52m ago"; '' when unknown.
+export function savedAgoText(savedAt, now = Date.now()) {
+  const t = savedAt ? Date.parse(savedAt) : NaN;
+  if (!Number.isFinite(t)) return '';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  return s < 5 ? 'just now' : s < 60 ? `${s - (s % 5)}s ago` : `${relTime(t, now)} ago`;
+}
+
+// ---------------------------------------------------------------- Claude accounts (one per Space, CLAUDE_CONFIG_DIR)
+// Space.account = { id, configDir, label, loggedIn, email, orgName }; configDir null = the default ~/.claude,
+// loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
+// ("~/.claude-accounts/northwind"), authMethod and spaces. Older servers send no account: nothing shows then.
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.isDefault === true);
+export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : '~/.claude');
+export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
+export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
+// "user@fabrikam.example · Fabrikam" (email plus org when known), or the label.
+export function accountWho(acc) {
+  if (!acc) return '';
+  const parts = [acc.email, acc.orgName].filter(Boolean);
+  return parts.length ? parts.join(' · ') : accountLabel(acc);
+}
+// The account list's second line: what the label does not say yet ("user@fabrikam.example" under "Fabrikam").
+export function accountDetail(acc) {
+  if (!acc) return '';
+  const label = accountLabel(acc);
+  return [acc.email, acc.orgName].filter((x) => x && x !== label).join(' · ') || 'Signed in';
+}
+// Multi-line tooltip for the account chip and the Map header.
+export function accountTooltip(acc) {
+  if (!acc) return '';
+  const lines = [`Claude account: ${accountLabel(acc)}`];
+  if (acc.loggedIn === false) lines.push('Not signed in');
+  else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
+  else if (acc.email || acc.orgName) lines.push([acc.email, acc.orgName].filter(Boolean).join(' · '));
+  lines.push(isDefaultAccount(acc) ? 'default account, ~/.claude' : `separate account, ${accountDir(acc)}`);
+  return lines.join('\n');
+}
+// The agent runs on another account than its Space uses now (it started before a switch).
+export function agentOtherAccount(a, space) {
+  const cur = space?.account?.id;
+  return a?.account && cur && a.account !== cur ? a.account : null;
+}

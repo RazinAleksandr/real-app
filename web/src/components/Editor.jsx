@@ -1,0 +1,462 @@
+import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
+import Icon from '../icons.jsx';
+import { GuideCard } from './Guide.jsx';
+import {
+  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, focusGroup, moveTab, moveTabToOtherGroup,
+  openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+} from '../state.js';
+import { getSession } from '../terminals.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
+import { agentMenuItems, copy } from '../menus.js';
+import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
+
+const MapView = lazy(() => import('./MapView.jsx'));
+
+const DND = 'application/x-orbit-tab';
+
+export default function Editor() {
+  const groups = useApp((s) => s.groups);
+  const activeGroup = useApp((s) => s.activeGroup);
+  const ratio = useApp((s) => s.splitRatio);
+  const ref = useRef(null);
+  return (
+    <div className="editor" ref={ref}>
+      {groups.map((g, gi) => (
+        <Fragment key={gi}>
+          {gi === 1 && <SplitSash containerRef={ref} />}
+          <EditorGroup gi={gi} group={g} active={gi === activeGroup} count={groups.length} flex={groups.length === 2 ? (gi === 0 ? ratio : 1 - ratio) : 1} />
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+function SplitSash({ containerRef }) {
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-col');
+    const rect = containerRef.current.getBoundingClientRect();
+    const move = (ev) => setSplitRatio((ev.clientX - rect.left) / rect.width);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing-col');
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  return <div className="sash sash-split" onPointerDown={onPointerDown} onDoubleClick={() => setSplitRatio(0.5)} />;
+}
+
+function readDrag(e) {
+  try {
+    return JSON.parse(e.dataTransfer.getData(DND));
+  } catch {
+    return null;
+  }
+}
+
+function EditorGroup({ gi, group, active, count, flex }) {
+  const [zone, setZone] = useState(null); // 'center' | 'right'
+  const hasMap = group.tabs.includes('map');
+
+  const onDragOver = (e) => {
+    if (!e.dataTransfer.types.includes(DND)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const r = e.currentTarget.getBoundingClientRect();
+    setZone(count === 1 && e.clientX > r.left + r.width / 2 ? 'right' : 'center');
+  };
+  const onDrop = (e) => {
+    const d = readDrag(e);
+    const z = zone;
+    setZone(null);
+    if (!d) return;
+    e.preventDefault();
+    if (z === 'right') {
+      if (getState().groups[0].tabs.length <= 1) moveTabToOtherGroup(d.gi, d.key);
+      else moveTab(d.gi, d.key, 1);
+    } else if (d.gi !== gi) moveTab(d.gi, d.key, gi);
+  };
+
+  return (
+    <section className={cx('group', active && 'active', count === 2 && 'split')} style={{ flex }} onMouseDownCapture={() => focusGroup(gi)}>
+      <TabStrip gi={gi} group={group} count={count} />
+      <div
+        className="group-body"
+        onDragOver={onDragOver}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setZone(null);
+        }}
+        onDrop={onDrop}
+      >
+        {hasMap && (
+          <div className="tab-pane" style={{ display: group.active === 'map' ? 'flex' : 'none' }}>
+            <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
+              <MapView visible={group.active === 'map'} />
+            </Suspense>
+          </div>
+        )}
+        {group.active && group.active !== 'map' && (
+          <div className="tab-pane" key={group.active}>
+            {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
+          </div>
+        )}
+        {!group.active && <EmptyEditor />}
+        {zone && <div className={cx('drop-zone', zone)} />}
+      </div>
+    </section>
+  );
+}
+
+function tabInfo(key, agents) {
+  if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
+  const id = key.slice(6);
+  const a = agents.find((x) => x.id === id);
+  return {
+    label: a ? a.name : id.slice(0, 8),
+    agent: a,
+    icon: <StatusDot agent={a} />,
+    title: a ? `${a.name} — ${STATUS_LABEL[a.status]}\n${shortPath(a.cwd)}` : id,
+  };
+}
+
+function TabStrip({ gi, group, count }) {
+  const agents = useApp((s) => s.agents);
+  const stripRef = useRef(null);
+  useEffect(() => {
+    const el = stripRef.current?.querySelector('.tab.active');
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [group.active]);
+
+  const menu = (key, x, y) => {
+    const info = tabInfo(key, agents);
+    const items = [
+      { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
+      { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: group.tabs.length < 2 },
+      { separator: true },
+      { label: 'Move to Other Group', kbd: `${MOD}\\`, run: () => moveTabToOtherGroup(gi, key) },
+    ];
+    if (info.agent) {
+      items.push({ separator: true });
+      items.push(...agentMenuItems(info.agent).filter((i) => !['Open', 'Open to the Side'].includes(i.label)));
+    }
+    openContextMenu(x, y, items);
+  };
+
+  return (
+    <div className="tabs" role="tablist" ref={stripRef}>
+      <div className="tabs-scroll">
+        {group.tabs.map((key, i) => {
+          const info = tabInfo(key, agents);
+          const isActive = key === group.active;
+          return (
+            <div
+              key={key}
+              role="tab"
+              aria-selected={isActive}
+              className={cx('tab', isActive && 'active')}
+              title={info.title || info.label}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(DND, JSON.stringify({ gi, key }));
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes(DND)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              onDrop={(e) => {
+                const d = readDrag(e);
+                if (!d) return;
+                e.preventDefault();
+                e.stopPropagation();
+                moveTab(d.gi, d.key, gi, i);
+              }}
+              onMouseDown={(e) => {
+                if (e.button === 0) activateTab(gi, key);
+              }}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  closeTab(gi, key);
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                menu(key, e.clientX, e.clientY);
+              }}
+            >
+              {info.icon}
+              <span className="tab-label">{info.label}</span>
+              {i < 9 && <span className="tab-index">{i + 1}</span>}
+              <button
+                type="button"
+                className="tab-close"
+                title={`Close (${MOD}W)`}
+                aria-label="Close tab"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTab(gi, key);
+                }}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          );
+        })}
+        <div
+          className="tabs-fill"
+          onDoubleClick={() => openPalette()}
+          onDragOver={(e) => e.dataTransfer.types.includes(DND) && e.preventDefault()}
+          onDrop={(e) => {
+            const d = readDrag(e);
+            if (d) moveTab(d.gi, d.key, gi);
+          }}
+        />
+      </div>
+      <div className="tabs-actions">
+        {group.active && (
+          <IconButton
+            icon={<Icon name="split" size={14} />}
+            title={count === 2 ? `Move to other group (${MOD}\\)` : `Split right (${MOD}\\)`}
+            onClick={() => moveTabToOtherGroup(gi, group.active)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EmptyEditor() {
+  return (
+    <div className="watermark">
+      <div className="welcome">
+        <div className="welcome-start">
+          <div className="watermark-logo">
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="watermark-mark" />
+            Real
+          </div>
+          <div className="watermark-keys">
+            {[
+              [['Mod', 'K'], 'Command palette', () => openPalette()],
+              [['Mod', 'N'], 'New chat', () => newAgentHere()],
+              [['Mod', 'G'], 'Map', () => openMapAt()],
+              [['Mod', 'I'], 'Inbox', () => showSidebarView('inbox', { toggle: false })],
+            ].map(([k, label, run]) => (
+              <button type="button" key={label} className="watermark-row" onClick={run}>
+                <span>{label}</span>
+                <Kbd>{k}</Kbd>
+              </button>
+            ))}
+          </div>
+        </div>
+        <GuideCard className="welcome-guide" />
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- agent tab
+
+export function AgentView({ id, active, mobile }) {
+  const agent = useApp((s) => agentById(id, s));
+  if (!agent) {
+    return (
+      <div className="agent-panel">
+        <h2>Chat not found</h2>
+        <p className="muted">
+          Session <code>{id.slice(0, 8)}</code> is not in the chat list. It may have been removed, or it is older than the
+          active window (enable "Show older dormant chats" in Settings).
+        </p>
+      </div>
+    );
+  }
+  if (!agent.attachable && agent.status === 'live_elsewhere') return <LiveElsewherePanel agent={agent} />;
+  if (!agent.attachable) return <DormantPanel agent={agent} />;
+  return <TerminalView agent={agent} active={active} mobile={mobile} />;
+}
+
+function AgentFacts({ agent }) {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === agent.spaceId));
+  return (
+    <div className="kv facts">
+      <span>Space</span>
+      <span>
+        {space?.title || agent.spaceId} / {projectTitle(space, agent.projectId)}
+        {projectSourceOf(agent) === 'inferred' ? ' (automatic)' : projectSourceOf(agent) === 'manual' ? ' (moved by you)' : ''}
+      </span>
+      <span>Runs in</span>
+      <span>
+        <code>{runsInLabel(agent, space)}</code> <span className="muted">{shortPath(agent.cwd)}</span>
+      </span>
+      <span>Session</span>
+      <span>
+        <code>{agent.id}</code>
+      </span>
+      <span>Last active</span>
+      <span>{agent.lastActive ? `${relTime(agent.lastActive)} ago` : '—'}</span>
+      {agent.lastPrompt && (
+        <>
+          <span>Last prompt</span>
+          <span className="last-prompt">{agent.lastPrompt}</span>
+        </>
+      )}
+      {agent.lastReply && (
+        <>
+          <span>Last reply</span>
+          <span className="last-prompt">{agent.lastReply}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function LiveElsewherePanel({ agent }) {
+  return (
+    <div className="agent-panel">
+      <h2>
+        <StatusDot state="elsewhere" /> {agent.name} is running in another terminal
+      </h2>
+      <p>
+        It is an interactive Claude Code session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
+      </p>
+      <p>
+        To make it attachable, type <code>/bg</code> in that terminal. The session moves to the background under the same id, and
+        this tab connects as soon as Real sees it.
+      </p>
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
+          Copy /bg
+        </button>
+      </div>
+      <AgentFacts agent={agent} />
+    </div>
+  );
+}
+
+function DormantPanel({ agent }) {
+  const [busy, setBusy] = useState(false);
+  const btn = useRef(null);
+  useEffect(() => {
+    btn.current?.focus({ preventScroll: true });
+  }, []);
+  const resume = async () => {
+    setBusy(true);
+    await resumeAgent(agent.id);
+    setBusy(false);
+  };
+  return (
+    <div className="agent-panel">
+      <h2>
+        <StatusDot agent={agent} /> {agent.name} is not running
+      </h2>
+      <p>The transcript is stored. Resuming starts it as a background session with the same id, then this tab attaches to it.</p>
+      <div className="btn-row">
+        <button type="button" ref={btn} className="btn primary" onClick={resume} disabled={busy}>
+          {busy ? <Spinner size={10} /> : <Icon name="play" size={12} />} Resume
+        </button>
+        <button type="button" className="btn" onClick={() => copy(`claude --resume ${agent.id}`, 'Resume command copied')}>
+          Copy resume command
+        </button>
+      </div>
+      <AgentFacts agent={agent} />
+    </div>
+  );
+}
+
+function TerminalView({ agent, active, mobile }) {
+  const ref = useRef(null);
+  const [session] = useState(() => getSession(agent.id));
+  const [, force] = useReducer((x) => x + 1, 0);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    session.attach(el);
+    const off = session.on(force);
+    if (session.status === 'closed') session.reconnect();
+    return () => {
+      off();
+      session.detach(el);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (active && !mobile && !getState().palette) {
+      const t = setTimeout(() => session.focus(), 0);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [active, session, mobile]);
+
+  const st = session.status;
+  const info = session.info;
+  const failedEarly = st === 'closed' && info && info.lived < 1500 && info.code !== 1000;
+  const unauthorized = info && (info.code === 4401 || info.code === 1008);
+  // The server closes with code 4409 / reason "untrusted" when resuming needs a folder trust first.
+  const untrusted = info && info.reason === 'untrusted';
+  // ... and with reason "not_signed_in" when the Space's Claude account is signed out.
+  const notSignedIn = info && info.reason === 'not_signed_in';
+
+  return (
+    <div className="term-wrap">
+      <div className="term-container" ref={ref} />
+      {st === 'connecting' && (
+        <div className="term-status">
+          <Spinner size={10} /> Attaching to {agent.name}…
+        </div>
+      )}
+      {st === 'closed' && (
+        <div className="term-overlay">
+          <div className="term-overlay-box">
+            <b>{failedEarly ? `Could not attach to ${agent.name}` : `Detached from ${agent.name}`}</b>
+            <p className="muted small">
+              {unauthorized
+                ? 'The server rejected the token. Open the pairing URL again.'
+                : untrusted
+                  ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
+                  : notSignedIn
+                    ? "This Space's Claude account is not signed in. Sign in, then Real attaches again."
+                    : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
+            </p>
+            <div className="btn-row">
+              {notSignedIn && (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => openSignIn(agent.spaceId, undefined, { resolve: (ok) => ok && session.reconnect() })}
+                >
+                  Sign in…
+                </button>
+              )}
+              <button type="button" className={cx('btn', !notSignedIn && 'primary')} onClick={() => session.reconnect()}>
+                Reconnect
+              </button>
+              {(untrusted || agent.status === 'failed' || agent.status === 'dormant') && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const a = await resumeAgent(agent.id);
+                    setBusy(false);
+                    if (a) session.reconnect();
+                  }}
+                >
+                  {busy ? <Spinner size={10} /> : null} {untrusted ? 'Trust folder and resume' : 'Resume'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

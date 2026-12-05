@@ -1,0 +1,182 @@
+// Paths, config/state persistence and small helpers shared by the server and the CLI.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const HOME = os.homedir();
+export const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+// Orbit.app bundles the UI next to the server and passes its path.
+export const WEB_DIST = process.env.ORBIT_WEB_DIST || path.join(SERVER_DIR, '..', 'web', 'dist');
+export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf8')).version;
+
+// ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
+export const REAL_ORBIT_HOME = path.join(HOME, '.config', 'orbit');
+export const ORBIT_HOME = process.env.ORBIT_HOME ? path.resolve(process.env.ORBIT_HOME) : REAL_ORBIT_HOME;
+export const CONTEXTS_FILE = process.env.ORBIT_CONTEXTS_FILE
+  ? path.resolve(process.env.ORBIT_CONTEXTS_FILE)
+  : path.join(HOME, '.config', 'contexts', 'contexts.json');
+export const CLAUDE_DIR = path.join(HOME, '.claude');
+
+// Environment for a `claude` command run with one account: its CLAUDE_CONFIG_DIR, or none for the default.
+export function claudeEnv(configDir, base = process.env) {
+  const env = { ...base };
+  delete env.CLAUDE_CONFIG_DIR;
+  if (configDir && path.resolve(configDir) !== CLAUDE_DIR) env.CLAUDE_CONFIG_DIR = configDir;
+  return env;
+}
+export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
+export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
+export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
+export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
+
+// A daemon started outside a login shell may lack these on PATH.
+for (const dir of [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
+  const parts = (process.env.PATH || '').split(':');
+  if (!parts.includes(dir)) process.env.PATH = [...parts, dir].filter(Boolean).join(':');
+}
+
+export class HttpError extends Error {
+  constructor(status, body) {
+    super(typeof body === 'string' ? body : body?.message || body?.error || `HTTP ${status}`);
+    this.status = status;
+    this.body = typeof body === 'string' ? { error: body } : body;
+  }
+}
+
+export function expandHome(p) {
+  if (!p) return p;
+  if (p === '~') return HOME;
+  if (p.startsWith('~/')) return path.join(HOME, p.slice(2));
+  return path.resolve(p);
+}
+
+export function isUnder(child, parent) {
+  if (!child || !parent) return false;
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+export function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+
+export function writeJsonAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
+
+// ---- config.json -------------------------------------------------------------------------
+
+const CONFIG_DEFAULTS = {
+  port: 47800,
+  claudeArgs: ['--dangerously-skip-permissions'],
+  activeDays: 21,
+  autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
+  remote: { enabled: false, token: null },
+};
+
+export function loadConfig() {
+  const file = readJson(CONFIG_FILE, {});
+  const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
+  if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
+  if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
+  return cfg;
+}
+
+// Persist only the remote section, so env overrides (e.g. ORBIT_PORT) never leak into the file.
+export function saveRemoteConfig(remote) {
+  const file = readJson(CONFIG_FILE, {});
+  file.remote = { ...(file.remote || {}), ...remote };
+  writeJsonAtomic(CONFIG_FILE, file);
+}
+
+export function newToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+// ---- state.json --------------------------------------------------------------------------
+
+export function loadState() {
+  const s = readJson(STATE_FILE, {});
+  return {
+    agents: s.agents && typeof s.agents === 'object' ? s.agents : {},
+    settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
+    routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
+    links: s.links && typeof s.links === 'object' ? s.links : {},
+  };
+}
+
+export function saveState(state) {
+  writeJsonAtomic(STATE_FILE, state);
+}
+
+// ---- processes ---------------------------------------------------------------------------
+
+// Run a command without a shell; stdin is /dev/null unless `input` is given.
+export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {}) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let done = false;
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        cwd,
+        env: env || process.env,
+        stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      resolve({ code: -1, stdout: '', stderr: String(e), timedOut: false });
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (done) return;
+      try { child.kill('SIGKILL'); } catch {}
+      finish(-1, true);
+    }, timeout);
+    function finish(code, timedOut = false) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr, timedOut });
+    }
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => { stderr += String(e); finish(-1); });
+    child.on('close', (code) => finish(code ?? -1));
+    if (input !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    }
+  });
+}
+
+export function pidAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function relTime(ms, now = Date.now()) {
+  if (!ms) return 'never';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+}
+
+export function stripAnsi(s) {
+  return String(s)
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, ' ')
+    .replace(/\x1b[@-_]/g, '');
+}

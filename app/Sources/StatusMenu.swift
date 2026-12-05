@@ -1,0 +1,271 @@
+// The menu-bar item (APP.md "Menu bar"). The menu is rebuilt from AppState each time it opens, so opening it never
+// waits for the network; the icon shows how many agents need input.
+import AppKit
+
+@MainActor
+final class StatusMenuController: NSObject, NSMenuDelegate {
+    struct Actions {
+        var openOrbit: () -> Void
+        var togglePalette: () -> Void
+        var enterSpace: (String) -> Void
+        var closeSpace: (String) -> Void
+        var showSpace: (String) -> Void
+        var openAgent: (String) -> Void
+        var refresh: () -> Void
+        var toggleLaunchAtLogin: () -> Void
+        var grantAccessibility: () -> Void
+        var openServerLog: () -> Void
+        var quit: () -> Void
+    }
+
+    /// Read when the menu opens.
+    struct Settings {
+        var hotKeyName: String
+        var hotKeyRegistered: Bool
+        var launchAtLogin: LoginItem.State
+        var launchAtLoginError: String?
+        var accessibilityGranted: Bool
+    }
+
+    private let statusItem: NSStatusItem
+    private let menu = NSMenu()
+    private let state: AppState
+    private let actions: Actions
+    private let settings: () -> Settings
+    private var shownBadge: (waiting: Int, usable: Bool)?
+
+    init(state: AppState, actions: Actions, settings: @escaping () -> Settings) {
+        self.state = state
+        self.actions = actions
+        self.settings = settings
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+        statusItem.button?.imagePosition = .imageLeading
+        updateButton()
+        state.observe { [weak self] in self?.updateButton() }
+    }
+
+    var isInstalled: Bool { statusItem.button != nil }
+
+    /// Template icon (adapts to light/dark menu bars); filled with a count while agents need input.
+    func updateButton() {
+        guard let button = statusItem.button else { return }
+        let waiting = state.needsInput.count
+        let usable = state.server.isUsable
+        if let shown = shownBadge, shown == (waiting, usable) { return }
+        shownBadge = (waiting, usable)
+        button.image = Self.markImage(filledDot: waiting > 0)
+        button.title = waiting > 0 ? " \(waiting)" : ""
+        button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        button.imagePosition = waiting > 0 ? .imageLeading : .imageOnly
+        button.appearsDisabled = !usable
+        button.toolTip = waiting > 0 ? "Real: \(waiting) waiting for input" : "Real"
+    }
+
+    /// The app's mark for the menu bar: a rounded heavy "R" and its dot (filled while agents wait, a ring otherwise),
+    /// drawn as a template image so it follows the menu bar's light/dark appearance.
+    static func markImage(filledDot: Bool) -> NSImage {
+        let size = NSSize(width: 20, height: 16)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let base = NSFont.systemFont(ofSize: 15, weight: .heavy)
+            let font = NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: 15) ?? base
+            let r = NSAttributedString(string: "R", attributes: [.font: font, .foregroundColor: NSColor.black])
+            let line = CTLineCreateWithAttributedString(r)
+            let bounds = CTLineGetImageBounds(line, nil)
+            let ctx = NSGraphicsContext.current!.cgContext
+            ctx.textPosition = CGPoint(x: 1 - bounds.minX, y: (size.height - bounds.height) / 2 - bounds.minY)
+            CTLineDraw(line, ctx)
+            let d: CGFloat = 4.2
+            let dot = NSRect(x: 1 + bounds.width + 1.6, y: (size.height - bounds.height) / 2, width: d, height: d)
+            NSColor.black.set()
+            if filledDot { NSBezierPath(ovalIn: dot).fill() }
+            else { let ring = NSBezierPath(ovalIn: dot.insetBy(dx: 0.6, dy: 0.6)); ring.lineWidth = 1.2; ring.stroke() }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Real"
+        return image
+    }
+
+    // MARK: NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        rebuild()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        actions.refresh() // fresher data for the next time; this one shows the cache (≤ 10 s old)
+    }
+
+    // MARK: Building
+
+    private func rebuild() {
+        menu.removeAllItems()
+        let now = Date()
+        let settings = settings()
+
+        if let problem = state.server.problem {
+            menu.addItem(note(problem, symbol: "exclamationmark.triangle"))
+            menu.addItem(action("Open Server Log", #selector(openServerLog)))
+            menu.addItem(.separator())
+        }
+
+        addSpaces(now: now)
+        addAgents(now: now)
+
+        menu.addItem(action("Open Real", #selector(openOrbit), key: "o"))
+        let palette = action("Palette", #selector(togglePalette), key: " ", modifiers: .option)
+        if !settings.hotKeyRegistered {
+            palette.toolTip = "\(settings.hotKeyName) is taken by another app; this item still opens the palette."
+        }
+        menu.addItem(palette)
+        menu.addItem(.separator())
+
+        let login = action("Launch at Login", #selector(toggleLaunchAtLogin))
+        login.state = settings.launchAtLogin == .enabled ? .on : .off
+        if settings.launchAtLogin == .requiresApproval { login.state = .mixed }
+        menu.addItem(login)
+        if settings.launchAtLogin == .requiresApproval {
+            menu.addItem(note("Allow Real in System Settings → Login Items"))
+        }
+        if let error = settings.launchAtLoginError { menu.addItem(note(error.clipped(70))) }
+        if !settings.accessibilityGranted {
+            let grant = action("Grant Accessibility…", #selector(grantAccessibility))
+            grant.toolTip = "Lets Real give each Space its own desktop (Mission Control)."
+            menu.addItem(grant)
+        }
+        menu.addItem(.separator())
+        menu.addItem(action("Quit Real", #selector(quit), key: "q"))
+    }
+
+    private func addSpaces(now: Date) {
+        menu.addItem(header("Spaces"))
+        let spaces = state.visibleSpaces
+        if spaces.isEmpty {
+            menu.addItem(note(state.spacesError.map { "Unavailable: \($0.clipped(60))" } ?? "No Spaces yet"))
+        }
+        for space in spaces {
+            let phase = state.spacePhases[space.id]
+            let item = NSMenuItem(title: space.title, action: nil, keyEquivalent: "")
+            item.attributedTitle = twoPart(space.title, Self.windowState(of: space, phase: phase, now: now))
+            item.image = symbol(space.hasOpenWindows ? "circle.inset.filled" : "circle")
+            let submenu = NSMenu()
+            submenu.autoenablesItems = false
+            let enter = action("Enter", #selector(enterSpace(_:)), value: space.id)
+            enter.isEnabled = phase == nil
+            let close = action("Close", #selector(closeSpace(_:)), value: space.id)
+            close.isEnabled = phase == nil && space.hasOpenWindows
+            submenu.addItem(enter)
+            submenu.addItem(close)
+            submenu.addItem(.separator())
+            submenu.addItem(action("Show in Real", #selector(showSpace(_:)), value: space.id))
+            item.submenu = submenu
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+    }
+
+    private func addAgents(now: Date) {
+        let waiting = state.needsInput
+        let finished = state.recentlyFinished(now: now)
+        guard !waiting.isEmpty || !finished.isEmpty else { return }
+        if !waiting.isEmpty {
+            menu.addItem(header("Needs Input"))
+            for agent in waiting.prefix(8) {
+                let item = action(agent.name, #selector(openAgent(_:)), value: agent.id)
+                item.attributedTitle = twoPart(agent.name.clipped(40), state.spaceTitle(agent.spaceId) ?? "")
+                item.image = symbol("exclamationmark.bubble.fill", color: .systemOrange)
+                menu.addItem(item)
+            }
+        }
+        if !finished.isEmpty {
+            menu.addItem(header("Recently Finished"))
+            for agent in finished {
+                let item = action(agent.name, #selector(openAgent(_:)), value: agent.agentId)
+                item.attributedTitle = twoPart(agent.name.clipped(40), RelativeTime.ago(agent.at, now: now))
+                item.image = symbol("checkmark.circle.fill", color: .systemGreen)
+                menu.addItem(item)
+            }
+        }
+        menu.addItem(.separator())
+    }
+
+    /// "open · saved 12s ago", "closed · saved 3h ago", "entering…".
+    static func windowState(of space: Space, phase: SpacePhase?, now: Date) -> String {
+        if let phase, phase.isBusy { return "\(phase.rawValue)…" }
+        var parts = [space.hasOpenWindows ? "open" : "closed"]
+        if let saved = space.lastSaved { parts.append("saved \(RelativeTime.ago(saved, now: now))") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Item helpers
+
+    private func action(_ title: String, _ selector: Selector, key: String = "",
+                        modifiers: NSEvent.ModifierFlags = .command, value: String? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        item.target = self
+        item.representedObject = value
+        return item
+    }
+
+    private func header(_ title: String) -> NSMenuItem {
+        if #available(macOS 14.0, *) { return .sectionHeader(title: title) }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    private func note(_ text: String, symbol name: String? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        if let name { item.image = symbol(name) }
+        return item
+    }
+
+    private func twoPart(_ title: String, _ detail: String) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        guard !detail.isEmpty else { return text }
+        text.append(NSAttributedString(string: "  \(detail)", attributes: [
+            .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]))
+        return text
+    }
+
+    private func symbol(_ name: String, color: NSColor? = nil) -> NSImage? {
+        var configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+        if let color { configuration = configuration.applying(.init(paletteColors: [color])) }
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+        image?.isTemplate = color == nil
+        return image
+    }
+
+    // MARK: Actions
+
+    @objc private func openOrbit() { actions.openOrbit() }
+    @objc private func togglePalette() { actions.togglePalette() }
+    @objc private func toggleLaunchAtLogin() { actions.toggleLaunchAtLogin() }
+    @objc private func grantAccessibility() { actions.grantAccessibility() }
+    @objc private func openServerLog() { actions.openServerLog() }
+    @objc private func quit() { actions.quit() }
+
+    @objc private func enterSpace(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { actions.enterSpace(id) }
+    }
+
+    @objc private func closeSpace(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { actions.closeSpace(id) }
+    }
+
+    @objc private func showSpace(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { actions.showSpace(id) }
+    }
+
+    @objc private func openAgent(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { actions.openAgent(id) }
+    }
+}

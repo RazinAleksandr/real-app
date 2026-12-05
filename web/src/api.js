@@ -1,0 +1,185 @@
+// Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
+
+import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+
+const TOKEN_KEY = 'orbit.token';
+let token = null;
+let fixtures = false;
+
+// Read `#token=...` from the URL on first load, keep it in localStorage and strip it from the address bar.
+export function initToken() {
+  try {
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const fromHash = hash.get('token');
+    if (fromHash) {
+      localStorage.setItem(TOKEN_KEY, fromHash);
+      hash.delete('token');
+      const rest = hash.toString();
+      history.replaceState(null, '', location.pathname + location.search + (rest ? '#' + rest : ''));
+    }
+    token = localStorage.getItem(TOKEN_KEY);
+  } catch {
+    token = null;
+  }
+  return token;
+}
+
+export function setFixtures(on) {
+  fixtures = on;
+}
+export function isFixtures() {
+  return fixtures;
+}
+
+const FRIENDLY = {
+  token_required: 'This device needs the Real token: open the pairing URL or scan the QR code from the Remote panel on the Mac.',
+  remote_disabled: 'Remote access is turned off on the Real server.',
+  bad_host: 'The server rejected this host name. Open Real via 127.0.0.1 or localhost.',
+  bad_origin: 'The server rejected this page origin.',
+};
+
+export class ApiError extends Error {
+  constructor(status, body, fallback) {
+    super((body && (body.message || FRIENDLY[body.error] || body.error)) || fallback || `HTTP ${status}`);
+    this.status = status;
+    this.body = body || {};
+    this.code = this.body.error || null;
+  }
+}
+
+export async function request(method, path, body) {
+  if (fixtures) {
+    try {
+      return await fixtureRequest(method, path, body);
+    } catch (e) {
+      if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
+      throw e;
+    }
+  }
+  const headers = { accept: 'application/json' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { message: text.slice(0, 300) };
+    }
+  }
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
+export const api = {
+  health: () => request('GET', '/api/health'),
+  spaces: () => request('GET', '/api/spaces'),
+  agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
+  graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
+  createAgent: (body) => request('POST', '/api/agents', body),
+  resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
+  stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
+  vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
+  send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
+  patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
+  route: (body) => request('POST', '/api/route', body),
+  feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
+  windows: (spaceId, action) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`),
+  remote: () => request('GET', '/api/remote'),
+  setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
+  trust: (path) => request('POST', '/api/trust', { path }),
+  // Claude accounts (one per Space) and their sign-in (`claude auth login` in a server PTY)
+  accounts: () => request('GET', '/api/accounts'),
+  setSpaceAccount: (spaceId, account) => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account }),
+  login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
+  loginStatus: (loginId) => request('GET', `/api/logins/${encodeURIComponent(loginId)}`),
+  loginCode: (loginId, code) => request('POST', `/api/logins/${encodeURIComponent(loginId)}/code`, { code }),
+  cancelLogin: (loginId) => request('DELETE', `/api/logins/${encodeURIComponent(loginId)}`),
+};
+
+export async function probeServer(timeoutMs = 1500) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const headers = token ? { 'x-orbit-token': token } : {};
+    const res = await fetch('/api/health', { headers, signal: ctrl.signal });
+    if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
+    const data = await res.json();
+    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
+  } catch (e) {
+    return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export function wsUrl(path, params = {}) {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+  if (token) qs.set('token', token);
+  const s = qs.toString();
+  return `${proto}//${location.host}${path}${s ? '?' + s : ''}`;
+}
+
+export function openTermSocket(agentId, cols, rows) {
+  if (fixtures) {
+    const a = fixtureAgent(agentId);
+    return new FakeTermSocket(a || { id: agentId, name: agentId, cwd: '~', status: 'idle', lastPrompt: null }, cols, rows);
+  }
+  const ws = new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
+  ws.binaryType = 'arraybuffer';
+  return ws;
+}
+
+// /ws/events with exponential backoff. Returns a stop function.
+export function connectEvents({ onMessage, onState }) {
+  if (fixtures) {
+    onState && onState('open');
+    return subscribeFixtureEvents(onMessage);
+  }
+  let ws = null;
+  let stopped = false;
+  let attempt = 0;
+  let timer = null;
+  const open = () => {
+    if (stopped) return;
+    onState && onState(attempt ? 'reconnecting' : 'connecting');
+    ws = new WebSocket(wsUrl('/ws/events'));
+    ws.onopen = () => {
+      const wasRetry = attempt > 0;
+      attempt = 0;
+      onState && onState('open', { reconnected: wasRetry });
+    };
+    ws.onmessage = (ev) => {
+      try {
+        onMessage(JSON.parse(ev.data));
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+    ws.onclose = () => {
+      if (stopped) return;
+      attempt++;
+      const wait = Math.min(15000, 500 * 2 ** Math.min(attempt, 5)) + Math.random() * 300;
+      onState && onState('closed', { retryIn: wait });
+      timer = setTimeout(open, wait);
+    };
+    ws.onerror = () => {
+      /* onclose follows */
+    };
+  };
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    if (ws) ws.close();
+  };
+}

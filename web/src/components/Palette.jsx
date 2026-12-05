@@ -1,0 +1,772 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Icon from '../icons.jsx';
+import { api } from '../api.js';
+import {
+  useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
+  setRemote, setTheme, refresh, closeActiveTab, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
+  orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  openMapAt, syncTheme,
+} from '../state.js';
+import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
+import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
+import { bestScore, fuzzyScore, relTime, cx, MOD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { StatusDot, Spinner } from './common.jsx';
+import { Dialog } from './Overlays.jsx';
+
+export default function Palette() {
+  const palette = useApp((s) => s.palette);
+  if (!palette) return null;
+  return <PaletteInner key={palette.nonce} initial={palette.text || ''} />;
+}
+
+// ---------------------------------------------------------------- palette panel page (/?palette=1)
+// Orbit.app shows this page in a floating panel (⌥Space): only the palette card, on a transparent page.
+// Enter hands the chat to the main window (openAgent with the text as a draft), Cmd+Enter sends it from here.
+
+export function PalettePage() {
+  const boot = useApp((s) => s.boot);
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => {
+    let lastShow = 0;
+    let blurAt = 0;
+    // shown again: fresh input, fresh data, the theme the main window may have changed
+    const show = () => {
+      if (Date.now() - lastShow < 300) return;
+      lastShow = Date.now();
+      setNonce((n) => n + 1);
+      syncTheme();
+      refresh().catch(() => {});
+    };
+    panelHooks.show = show;
+    const onVisibility = () => document.visibilityState === 'visible' && show();
+    const onBlur = () => {
+      blurAt = Date.now();
+    };
+    const onFocus = () => {
+      if (blurAt && Date.now() - blurAt > 300) show();
+      else document.querySelector('.pal-input')?.focus();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      panelHooks.show = () => {};
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+  // Hide the panel; in a browser (no bridge) start over instead.
+  const done = () => {
+    post('closePalette');
+    setNonce((n) => n + 1);
+  };
+  return (
+    <>
+      {boot === 'ready' ? (
+        <PaletteInner key={nonce} initial="" panel onDone={done} />
+      ) : (
+        <div className="palette panel" role="dialog" aria-label="Real palette">
+          <div className="pal-input-row">
+            <input className="pal-input" disabled placeholder="Connecting to Real…" />
+          </div>
+          <div className="pal-status">
+            <Spinner size={10} />
+          </div>
+        </div>
+      )}
+      <Dialog />
+    </>
+  );
+}
+
+// The main window takes over: Orbit.app gets openAgent; a browser opens the main page with the agent.
+function openInMain(agentId, draft, done) {
+  if (post('openAgent', draft ? { agentId, draft } : { agentId })) {
+    done();
+    return;
+  }
+  const q = new URLSearchParams();
+  if (getState().fixtures) q.set('fixtures', '1');
+  q.set('agent', agentId);
+  if (draft) q.set('draft', draft);
+  location.assign(`${location.pathname}?${q}`);
+}
+
+// Commands that make sense outside the main window: enter or close a Space.
+function panelCommands(s) {
+  return visibleSpaces(s)
+    .filter(hasWindows)
+    .flatMap((sp) => [
+      { id: `enter:${sp.id}`, label: `Enter ${sp.title}`, run: () => enterSpace(sp.id) },
+      { id: `close:${sp.id}`, label: `Close ${sp.title}`, run: () => closeSpace(sp.id) },
+      { id: `save:${sp.id}`, label: `Save ${sp.title} Windows`, run: () => saveSpace(sp.id) },
+    ]);
+}
+
+function close({ refocus = true } = {}) {
+  closePalette();
+  if (refocus) {
+    const a = activeAgent();
+    if (a) setTimeout(() => peekSession(a.id)?.focus(), 0);
+  }
+}
+
+async function jump(agent, text) {
+  close({ refocus: false });
+  await jumpToAgent(agent.id, text);
+}
+
+async function send(agent, text) {
+  close();
+  await sendToAgent(agent.id, text, { submit: true });
+}
+
+async function createFrom(target, text, submit) {
+  close({ refocus: !!submit });
+  try {
+    const a = await createAgent({
+      spaceId: target.spaceId,
+      projectId: target.projectId || null,
+      name: target.name,
+      role: target.role || 'agent',
+      prompt: submit ? text : undefined,
+    });
+    if (!a || !a.id) return;
+    if (submit) {
+      toast({ kind: 'success', title: `Created ${a.name}`, body: text, actions: [{ label: 'Open', run: () => openAgent(a.id) }] });
+    } else {
+      if (text) queueInput(a.id, text);
+      openAgent(a.id);
+    }
+  } catch (e) {
+    errorToast(e, `Could not create ${target.name}`);
+  }
+}
+
+function buildCommands(s) {
+  const sp = s.spaces.find((x) => x.id === s.selectedSpaceId);
+  const cmds = [
+    { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
+    { id: 'new-orch', label: 'New Orchestrator', run: () => openNewForm({ spaceId: s.selectedSpaceId, role: 'orchestrator' }) },
+    { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
+    { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
+    { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
+    { id: 'close', label: 'Close Tab', kbd: `${MOD}W`, run: closeActiveTab },
+    { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
+  ];
+  if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
+  if (hasWindows(sp)) {
+    cmds.push(
+      { id: 'w-enter', label: `Space: Enter ${sp.title}`, run: () => enterSpace(sp.id) },
+      { id: 'w-close', label: `Space: Close ${sp.title}`, run: () => closeSpace(sp.id) },
+      { id: 'w-save', label: `Space: Save ${sp.title} Windows`, run: () => saveSpace(sp.id) },
+    );
+  }
+  cmds.push(
+    { id: 'remote', label: s.remote?.enabled ? 'Remote: Turn Off' : 'Remote: Turn On', run: () => setRemote(!s.remote?.enabled) },
+    { id: 'remote-p', label: 'Remote: Show Panel', run: () => showSidebarView('remote', { toggle: false }) },
+    { id: 'theme-d', label: 'Theme: Dark', run: () => setTheme('dark') },
+    { id: 'theme-l', label: 'Theme: Light (Solarized)', run: () => setTheme('light') },
+    { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
+    { id: 'settings', label: 'Open Settings', run: () => showSidebarView('settings', { toggle: false }) },
+    { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
+  );
+  return cmds;
+}
+
+let routeCache = new Map();
+
+function PaletteInner({ initial, panel = false, onDone }) {
+  const [text, setText] = useState(initial);
+  const [sel, setSel] = useState(0);
+  const [route, setRoute] = useState({ status: 'idle' });
+  const [retry, setRetry] = useState(0);
+  const [status, setStatus] = useState(null); // panel: { kind: busy|ok|error, text }
+  const pendingAct = useRef(null);
+  const seq = useRef(0);
+  const inputRef = useRef(null);
+  const listRef = useRef(null);
+  const agents = useApp((s) => s.agents);
+  const spaces = useApp((s) => s.spaces);
+  const showOther = useApp((s) => s.settings.showOther);
+  const spaceId = useApp((s) => s.selectedSpaceId);
+  const remote = useApp((s) => s.remote);
+
+  const trimmed = text.trim();
+  const isCommand = trimmed.startsWith('>');
+  const query = isCommand ? trimmed.slice(1).trim() : trimmed;
+  const words = query.split(/\s+/).filter(Boolean);
+  const routeEligible = !isCommand && (words.length >= 3 || query.length >= 24);
+  const routeKey = `${spaceId}|${query}`;
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    const len = inputRef.current?.value.length || 0;
+    inputRef.current?.setSelectionRange(len, len);
+  }, []);
+
+  // Debounced routing for free text.
+  useEffect(() => {
+    if (!routeEligible) {
+      setRoute({ status: 'idle' });
+      return undefined;
+    }
+    if (routeCache.has(routeKey)) {
+      setRoute({ status: 'done', key: routeKey, result: routeCache.get(routeKey) });
+      return undefined;
+    }
+    setRoute((r) => ({ status: 'loading', key: routeKey, result: null, prev: r.result || r.prev || null }));
+    const my = ++seq.current;
+    const t = setTimeout(async () => {
+      try {
+        const a = activeAgent();
+        const result = await api.route({ text: query, spaceId, agentId: a ? a.id : undefined, mode: 'auto' });
+        if (routeCache.size > 50) routeCache = new Map();
+        routeCache.set(routeKey, result);
+        if (my === seq.current) setRoute({ status: 'done', key: routeKey, result });
+      } catch (e) {
+        if (my === seq.current) setRoute({ status: 'error', key: routeKey, error: e.message });
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [routeKey, routeEligible, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const sections = useMemo(() => {
+    const st = getState();
+    const out = [];
+    const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
+    const visibleIds = new Set(visibleSpaces({ spaces, settings: { showOther } }).map((s) => s.id));
+    const live = agents.filter((a) => visibleIds.has(a.spaceId));
+
+    if (routeEligible) {
+      const items = [];
+      const result = route.status === 'done' ? route.result : null;
+      const resolve = (target) => {
+        if (!target) return null;
+        if (target.kind === 'agent') {
+          const a = agentById(target.id, st);
+          return a ? { type: 'route', agent: a } : null;
+        }
+        if (target.kind === 'orchestrator') {
+          const o = orchestratorFor(target.spaceId, st);
+          if (o) return { type: 'route', agent: o, orchestrator: true };
+          return {
+            type: 'route-new',
+            target: { spaceId: target.spaceId, projectId: null, name: `${target.spaceId}-orchestrator`, role: 'orchestrator' },
+          };
+        }
+        if (target.kind === 'new') return { type: 'route-new', target: { ...target, role: 'agent' } };
+        return null;
+      };
+      const top = result ? resolve(result.target) : null;
+      if (top) {
+        items.push({ ...top, rank: 0, key: 'r0', confidence: result?.confidence, reason: result?.reason });
+      } else if (route.status === 'loading') {
+        items.push({ type: 'route-pending', key: 'rp' });
+      }
+      const seen = new Set(top && top.agent ? [top.agent.id] : []);
+      if (result) {
+        (result.alternatives || [])
+          .map((id) => agentById(id, st))
+          .filter((a) => a && a.role !== 'orchestrator' && !seen.has(a.id) && (seen.add(a.id), true))
+          .slice(0, 3)
+          .forEach((a, i) => items.push({ type: 'route', agent: a, rank: i + 1, key: `r${i + 1}` }));
+      }
+      // The orchestrator is optional: when the Space has one, it is always one of the choices.
+      const orch = orchestratorFor(spaceId, st);
+      if (orch && !seen.has(orch.id) && (result || route.status === 'error')) {
+        items.push({ type: 'route', agent: orch, orchestrator: true, viaOrchestrator: true, rank: items.length || 1, key: 'ro' });
+      }
+      if (route.status === 'error') items.push({ type: 'route-error', key: 're', error: route.error });
+      out.push({ title: 'Send to', loading: route.status === 'loading', items });
+    }
+
+    const allCommands = () => (panel ? panelCommands(st) : buildCommands({ ...st, remote }));
+    const spaceItems = (list) => list.map((sp) => ({ type: 'space', space: sp, key: `s:${sp.id}` }));
+
+    if (isCommand) {
+      const cmds = allCommands()
+        .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
+        .filter((x) => x.s >= 0)
+        .sort((a, b) => b.s - a.s)
+        .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
+      out.push({ title: 'Commands', items: cmds });
+      return out;
+    }
+
+    if (!query) {
+      const recent = [...live]
+        .filter((a) => !a.archived)
+        .sort((a, b) => (b.status === 'needs_input') - (a.status === 'needs_input') || (b.lastActive || 0) - (a.lastActive || 0))
+        .slice(0, panel ? 6 : 8)
+        .map((a) => ({ type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId) }));
+      out.push({ title: 'Recent chats', items: recent });
+      if (panel) {
+        out.push({ title: 'Spaces', hint: 'Enter opens its desktop', items: spaceItems(spaces.filter((sp) => visibleIds.has(sp.id) && hasWindows(sp))) });
+        return out;
+      }
+      out.push({
+        title: 'Commands',
+        hint: 'type > for all',
+        items: buildCommands({ ...st, remote })
+          .slice(0, 5)
+          .map((c) => ({ type: 'command', cmd: c, key: `c:${c.id}` })),
+      });
+      return out;
+    }
+
+    const ag = live
+      .map((a) => ({ a, s: bestScore(query, [a.name, `${a.projectId || ''} ${a.name}`, spaceTitle(a.spaceId)]) }))
+      .filter((x) => x.s >= 0)
+      .sort((x, y) => y.s - x.s || (y.a.lastActive || 0) - (x.a.lastActive || 0))
+      .slice(0, routeEligible ? 4 : 8)
+      .map(({ a }) => ({ type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId) }));
+    if (ag.length) out.push({ title: 'Chats', items: ag });
+
+    const projects = [];
+    for (const sp of spaces) {
+      if (!visibleIds.has(sp.id)) continue;
+      for (const p of sp.projects) {
+        const s = bestScore(query, [p.title, p.id]);
+        if (s >= 0) projects.push({ s, sp, p });
+      }
+    }
+    projects.sort((a, b) => b.s - a.s);
+    if (projects.length && !routeEligible && !panel)
+      out.push({
+        title: 'Projects',
+        items: projects.slice(0, 5).map(({ sp, p }) => ({ type: 'project', space: sp, project: p, key: `p:${sp.id}/${p.id}` })),
+      });
+
+    const sps = spaces
+      .filter((sp) => visibleIds.has(sp.id) && (!panel || hasWindows(sp)))
+      .map((sp) => ({ sp, s: bestScore(query, [sp.title, sp.id]) }))
+      .filter((x) => x.s >= 0)
+      .sort((a, b) => b.s - a.s);
+    if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
+
+    const cmds = allCommands()
+      .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
+      .filter((x) => x.s >= 0)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, routeEligible ? 2 : 4)
+      .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
+    if (cmds.length) out.push({ title: 'Commands', items: cmds });
+    return out;
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, spaceId, remote, panel]);
+
+  const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
+
+  useEffect(() => {
+    setSel(0);
+  }, [query]);
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector('.pal-item.sel');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }, [selIndex]);
+
+  // Panel: the main window does the work (openAgent), or the panel sends and says so inline, then hides.
+  const finish = (st, ms = 900) => {
+    setStatus(st);
+    setTimeout(() => onDone(), ms);
+  };
+  const panelSend = async (agent, t) => {
+    setStatus({ kind: 'busy', text: `Sending to ${agent.name}…` });
+    try {
+      await deliverText(agent.id, t, true);
+      finish({ kind: 'ok', text: `Sent to ${agent.name} ✓` });
+    } catch (e) {
+      if (!e.cancelled) setStatus({ kind: 'error', text: `Send to ${agent.name} failed: ${e.message}` });
+      else setStatus(null);
+    }
+  };
+  const panelCreate = async (target, t, submit) => {
+    setStatus({ kind: 'busy', text: `Creating ${target.name}…` });
+    try {
+      const a = await createAgent({
+        spaceId: target.spaceId,
+        projectId: target.projectId || null,
+        name: target.name,
+        role: target.role || 'agent',
+        prompt: submit ? t : undefined,
+      });
+      if (!a || !a.id) throw new Error('the server returned no agent');
+      if (submit) finish({ kind: 'ok', text: `Created ${a.name} and sent the request ✓` });
+      else openInMain(a.id, t, onDone);
+    } catch (e) {
+      if (!e.cancelled) setStatus({ kind: 'error', text: `Could not create ${target.name}: ${e.message}` });
+      else setStatus(null);
+    }
+  };
+  const activatePanel = (item, how) => {
+    if (status?.kind === 'busy') return;
+    switch (item.type) {
+      case 'route':
+        if (item.rank > 0 && !item.viaOrchestrator) api.feedback(query, item.agent.id).catch(() => {});
+        if (how === 'send') panelSend(item.agent, query);
+        else openInMain(item.agent.id, query, onDone);
+        return;
+      case 'route-new':
+        panelCreate(item.target, query, how === 'send');
+        return;
+      case 'agent':
+        openInMain(item.agent.id, '', onDone);
+        return;
+      case 'space':
+        enterSpace(item.space.id);
+        onDone();
+        return;
+      case 'command':
+        item.cmd.run();
+        onDone();
+        return;
+      default:
+    }
+  };
+
+  const activate = (item, how) => {
+    if (!item) return;
+    const st = getState();
+    if (panel && !['route-pending', 'route-error'].includes(item.type)) {
+      activatePanel(item, how);
+      return;
+    }
+    switch (item.type) {
+      case 'route':
+        if (item.rank > 0 && !item.viaOrchestrator) api.feedback(query, item.agent.id).catch(() => {});
+        if (how === 'send') send(item.agent, query);
+        else jump(item.agent, query);
+        return;
+      case 'route-new':
+        createFrom(item.target, query, how === 'send');
+        return;
+      case 'route-pending':
+        pendingAct.current = how;
+        return;
+      case 'route-error':
+        routeCache.delete(routeKey);
+        setRetry((r) => r + 1);
+        return;
+      case 'agent':
+        close({ refocus: false });
+        openAgent(item.agent.id, { side: how === 'send' });
+        return;
+      case 'project':
+        close();
+        selectSpace(item.space.id);
+        setState({ lastProject: { spaceId: item.space.id, projectId: item.project.id } });
+        toggleCollapsed(`p:${item.space.id}/${item.project.id}`, false);
+        if (how === 'send') openNewForm({ spaceId: item.space.id, projectId: item.project.id, role: 'agent' });
+        return;
+      case 'space':
+        close();
+        selectSpace(item.space.id);
+        return;
+      case 'command':
+        close({ refocus: !['new-agent', 'new-orch'].includes(item.cmd.id) });
+        item.cmd.run(st);
+        return;
+      default:
+    }
+  };
+
+  // When the user pressed Enter while routing was still in flight, act on the result as soon as it lands.
+  useEffect(() => {
+    if (pendingAct.current && route.status === 'done') {
+      const how = pendingAct.current;
+      pendingAct.current = null;
+      const top = flat.find((i) => i.type === 'route' || i.type === 'route-new');
+      if (top) activate(top, how);
+    } else if (pendingAct.current && route.status === 'error') {
+      pendingAct.current = null;
+    }
+  }, [route, flat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onKey = (e) => {
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (panel) onDone();
+      else close();
+    } else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
+      e.preventDefault();
+      setSel((selIndex + 1) % Math.max(1, flat.length));
+    } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
+      e.preventDefault();
+      setSel((selIndex - 1 + flat.length) % Math.max(1, flat.length));
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      activate(flat[selIndex], mod ? 'send' : 'jump');
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+    }
+  };
+
+  let idx = -1;
+  const sel0 = flat[selIndex];
+  const card = (
+    <div className={cx('palette', panel && 'panel')} role="dialog" aria-label={panel ? 'Real palette' : 'Command palette'}>
+      <div className="pal-input-row">
+        <input
+          ref={inputRef}
+          className="pal-input"
+          value={text}
+          placeholder={
+            panel
+              ? 'Type a request to route it to the right chat, or search chats and Spaces'
+              : 'Search chats, projects, Spaces, or type a request to route it ( > for commands)'
+          }
+          onChange={(e) => {
+            setText(e.target.value);
+            if (status && status.kind !== 'busy') setStatus(null);
+          }}
+          onKeyDown={onKey}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </div>
+      {panel && status && (
+        <div className={cx('pal-status', `pal-status-${status.kind}`)} role="status">
+          {status.kind === 'busy' && <Spinner size={10} />}
+          <span>{status.text}</span>
+        </div>
+      )}
+      <div className="pal-list" ref={listRef}>
+        {sections.map((sec) => (
+          <div key={sec.title} className="pal-section">
+            <div className="pal-section-title">
+              <span>{sec.title}</span>
+              {sec.loading && <Spinner size={10} />}
+              {sec.hint && <span className="muted">{sec.hint}</span>}
+            </div>
+            {sec.items.map((item) => {
+              idx++;
+              const i = idx;
+              return (
+                <PaletteItem
+                  key={item.key}
+                  item={item}
+                  selected={i === selIndex}
+                  spaces={spaces}
+                  onHover={() => setSel(i)}
+                  onClick={(e) => activate(item, (isMac ? e.metaKey : e.ctrlKey) ? 'send' : 'jump')}
+                />
+              );
+            })}
+            {!sec.items.length && <div className="pal-empty muted">{sec.loading ? 'Routing…' : 'No suggestions'}</div>}
+          </div>
+        ))}
+        {!flat.length && !sections.length && <div className="pal-empty muted">No matches. Type a longer request to route it to a chat.</div>}
+      </div>
+      <div className="pal-footer muted">
+        {sel0 && (sel0.type === 'route' || sel0.type === 'route-new' || sel0.type === 'route-pending') ? (
+          <>
+            <span>
+              <kbd>⏎</kbd> {panel ? 'open in Real and type' : 'jump and type'}
+            </span>
+            <span>
+              <kbd>{MOD.replace('+', '')}⏎</kbd> send in background
+            </span>
+          </>
+        ) : sel0 && sel0.type === 'agent' ? (
+          <>
+            <span>
+              <kbd>⏎</kbd> {panel ? 'open in Real' : 'open'}
+            </span>
+            {!panel && (
+              <span>
+                <kbd>{MOD.replace('+', '')}⏎</kbd> open to the side
+              </span>
+            )}
+          </>
+        ) : sel0 && sel0.type === 'space' && panel ? (
+          <span>
+            <kbd>⏎</kbd> enter Space
+          </span>
+        ) : (
+          <span>
+            <kbd>⏎</kbd> run
+          </span>
+        )}
+        <span>
+          <kbd>↑↓</kbd> select
+        </span>
+        <span>
+          <kbd>esc</kbd> close
+        </span>
+        {!(panel && sel0 && sel0.type.startsWith('route')) && <span className="pal-footer-right">routes to the chat that has the context</span>}
+      </div>
+    </div>
+  );
+  if (panel) return card;
+  return (
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      {card}
+    </div>
+  );
+}
+
+function PaletteItem({ item, selected, spaces, onHover, onClick }) {
+  const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
+  const common = {
+    className: cx('pal-item', selected && 'sel', item.type.startsWith('route') && 'route', item.rank === 0 && 'top'),
+    onMouseMove: onHover,
+    onMouseDown: (e) => e.preventDefault(),
+    onClick,
+  };
+  if (item.type === 'route' && item.viaOrchestrator) {
+    const a = item.agent;
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <Icon name="orchestrator" size={14} />
+          <span className="pal-label">Send to orchestrator</span>
+          <span className="pal-sub muted">
+            <StatusDot agent={a} /> {a.name} decides which chat gets it
+          </span>
+          <span className="pal-right muted small">alternative</span>
+        </div>
+      </div>
+    );
+  }
+  if (item.type === 'route') {
+    const a = item.agent;
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <StatusDot agent={a} />
+          <span className="pal-label">{a.name}</span>
+          {item.orchestrator && <span className="tag">orchestrator</span>}
+          {!item.orchestrator && a.projectId && runsInOf(a) === 'root' && (
+            <span className="pal-root muted" title="Runs in the Space root">
+              <Icon name="home" size={11} />
+            </span>
+          )}
+          <span className="pal-sub muted">
+            {spaceTitle(a.spaceId)}
+            {a.projectId ? ` / ${a.projectId}` : ''}
+          </span>
+          <span className="pal-right">
+            {item.rank === 0 && item.confidence != null && <span className="conf">{Math.round(item.confidence * 100)}%</span>}
+            {item.rank === 0 ? <span className="tag tag-accent">top</span> : <span className="muted small">alternative</span>}
+          </span>
+        </div>
+        {item.rank === 0 && item.reason && <div className="pal-reason muted">{item.reason}</div>}
+        {item.rank === 0 && !a.attachable && (
+          <div className="pal-reason muted">{a.status === 'live_elsewhere' ? 'Runs in another terminal: /bg there first.' : 'Dormant: will be resumed first.'}</div>
+        )}
+      </div>
+    );
+  }
+  if (item.type === 'route-new') {
+    const t = item.target;
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <Icon name="plus" size={14} />
+          <span className="pal-label">
+            New {t.role === 'orchestrator' ? 'orchestrator' : 'chat'} <b>{t.name}</b>
+          </span>
+          <span className="pal-sub muted">
+            {spaceTitle(t.spaceId)}
+            {t.projectId ? ` / ${t.projectId}` : ''}
+          </span>
+          <span className="pal-right">
+            {item.confidence != null && <span className="conf">{Math.round(item.confidence * 100)}%</span>}
+            <span className="tag tag-accent">top</span>
+          </span>
+        </div>
+        {item.reason && <div className="pal-reason muted">{item.reason}</div>}
+      </div>
+    );
+  }
+  if (item.type === 'route-pending')
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <Spinner size={11} />
+          <span className="pal-label muted">Finding the best chat…</span>
+        </div>
+      </div>
+    );
+  if (item.type === 'route-error')
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <span className="pal-label">Routing failed: {item.error}</span>
+          <span className="pal-right muted small">Enter to retry</span>
+        </div>
+      </div>
+    );
+  if (item.type === 'agent') {
+    const a = item.agent;
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <StatusDot agent={a} />
+          <span className="pal-label">{a.name}</span>
+          {a.role === 'orchestrator' && <span className="tag">orchestrator</span>}
+          <span className="pal-sub muted">
+            {item.sub}
+            {a.projectId ? ` / ${a.projectId}` : ''}
+          </span>
+          <span className="pal-right muted small">{relTime(a.lastActive)}</span>
+        </div>
+      </div>
+    );
+  }
+  if (item.type === 'project')
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <Icon name="folder" size={14} />
+          <span className="pal-label">{item.project.title}</span>
+          <span className="pal-sub muted">
+            {item.space.title} · {shortPath(item.project.path)}
+          </span>
+          <span className="pal-right muted small">{item.project.agentCount || 0} chats</span>
+        </div>
+      </div>
+    );
+  if (item.type === 'space') return <SpaceItem item={item} common={common} />;
+  if (item.type === 'command')
+    return (
+      <div {...common}>
+        <div className="pal-line">
+          <Icon name="terminal" size={14} />
+          <span className="pal-label">{item.cmd.label}</span>
+          {item.cmd.kbd && <span className="pal-right muted small">{item.cmd.kbd}</span>}
+        </div>
+      </div>
+    );
+  return null;
+}
+
+function SpaceItem({ item, common }) {
+  const sp = item.space;
+  const op = useApp((s) => s.spaceOps[sp.id]);
+  const busy = isBusyOp(op);
+  return (
+    <div {...common}>
+      <div className="pal-line">
+        <Icon name="home" size={14} />
+        <span className="pal-label">{sp.title}</span>
+        <span className="pal-sub muted">Space · {shortPath(sp.root)}</span>
+        {hasWindows(sp) && (
+          <span className="pal-right muted small">
+            {busy ? (
+              <>
+                <Spinner size={9} /> {op.phase === 'entering' ? 'Entering…' : 'Closing…'}
+              </>
+            ) : (
+              windowsSummary(sp)
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

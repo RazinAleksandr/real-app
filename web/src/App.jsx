@@ -1,0 +1,105 @@
+import { useEffect } from 'react';
+import {
+  useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, newAgentHere, openMapAt,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab,
+} from './state.js';
+import { isMac } from './lib.js';
+import ActivityBar from './components/ActivityBar.jsx';
+import Sidebar from './components/Sidebar.jsx';
+import Editor from './components/Editor.jsx';
+import Palette from './components/Palette.jsx';
+import Mobile from './components/Mobile.jsx';
+import { TitleBar, StatusBar } from './components/Chrome.jsx';
+import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
+import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
+import { HelpLayer } from './components/Guide.jsx';
+import { Spinner } from './components/common.jsx';
+
+// App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
+// Uses e.code so they work with any keyboard layout (e.g. Russian).
+function onGlobalKey(e) {
+  const st = getState();
+  if (st.isMobile || st.dialog || st.accountDialog || st.signIn) return;
+  const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || e.altKey) return;
+  const c = e.code;
+  let handled = true;
+  if (c === 'KeyK' && !e.shiftKey) (st.palette ? closePalette() : openPalette());
+  else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
+  else if (c === 'KeyW' && !e.shiftKey) closeActiveTab();
+  else if (c === 'KeyN' && !e.shiftKey) {
+    closePalette();
+    newAgentHere();
+  } else if (c === 'KeyG' && !e.shiftKey) openMapAt();
+  else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
+  else if (c === 'Backslash') toggleSplit();
+  else if (c === 'KeyB' && !e.shiftKey) toggleSidebar();
+  else if (c === 'BracketLeft' && e.shiftKey) cycleTab(-1);
+  else if (c === 'BracketRight' && e.shiftKey) cycleTab(1);
+  else handled = false;
+  if (handled) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+
+export default function App() {
+  const boot = useApp((s) => s.boot);
+  const isMobile = useApp((s) => s.isMobile);
+  const sidebarVisible = useApp((s) => s.sidebarVisible);
+  useEffect(() => {
+    // Show tab numbers while the modifier is held (hint for Cmd+1..9).
+    const modKey = isMac ? 'Meta' : 'Control';
+    const down = (e) => {
+      if (e.key === modKey) document.body.classList.add('mod-held');
+    };
+    const up = (e) => {
+      if (e.key === modKey || !(isMac ? e.metaKey : e.ctrlKey)) document.body.classList.remove('mod-held');
+    };
+    const blur = () => document.body.classList.remove('mod-held');
+    window.addEventListener('keydown', onGlobalKey, true);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', onGlobalKey, true);
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+
+  if (boot !== 'ready') {
+    return (
+      <div className="splash">
+        <Spinner size={14} /> <span>Connecting to Real…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={isMobile ? 'app mobile' : 'app'}>
+      {isMobile ? (
+        <Mobile />
+      ) : (
+        <>
+          <TitleBar />
+          <div className="main">
+            <ActivityBar />
+            {sidebarVisible && <Sidebar />}
+            <Editor />
+          </div>
+          <StatusBar />
+          <Palette />
+        </>
+      )}
+      <ContextMenu />
+      <QuickPick />
+      <Toasts />
+      <Dialog />
+      <AccountDialog />
+      <SignInDialog />
+      <HelpLayer />
+    </div>
+  );
+}

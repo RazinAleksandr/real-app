@@ -1,0 +1,521 @@
+#!/usr/bin/env node
+// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import {
+  HttpError, VERSION, WEB_DIST, isUnder, loadConfig, loadState, newToken, run, saveRemoteConfig,
+} from './lib/util.js';
+import { Registry } from './lib/registry.js';
+import { Agents, trustFolder } from './lib/agents.js';
+import { Router } from './lib/router.js';
+import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, startAutosave } from './lib/spaces.js';
+import { closeAllSenders, spawnAttach } from './lib/pty.js';
+import { flushCache } from './lib/transcripts.js';
+import { flushTopics } from './lib/topics.js';
+import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
+import { isLoopback, localIPv4, remoteInfo, requestToken } from './lib/remote.js';
+
+const config = loadConfig();
+const state = loadState();
+const registry = new Registry({ config, state });
+const agents = new Agents({ registry, config });
+const router = new Router({ registry, config, state });
+startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
+const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
+registry.start(2000);
+
+// ---- auth -----------------------------------------------------------------------------------
+
+const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function hostname(hostHeader) {
+  if (!hostHeader) return '';
+  const h = String(hostHeader).toLowerCase();
+  if (h.startsWith('[')) return h.slice(0, h.indexOf(']') + 1);
+  return h.split(':')[0];
+}
+
+function tokenOk(tok) {
+  const want = config.remote.token;
+  if (!tok || !want || tok.length !== want.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(want));
+}
+
+// Loopback requests need no token, but their Host must be local (blocks DNS rebinding).
+// Every other request needs the token (header, ?token= or cookie) and remote must be enabled.
+function authorize(req, url) {
+  const addr = req.socket.remoteAddress;
+  const host = hostname(req.headers.host);
+  if (isLoopback(addr)) {
+    if (LOCAL_NAMES.has(host) || host.endsWith('.localhost') || localIPv4().includes(host)) return { ok: true };
+    if (tokenOk(requestToken(req, url))) return { ok: true };
+    return { ok: false, status: 403, error: 'bad_host' };
+  }
+  if (!config.remote.enabled) return { ok: false, status: 403, error: 'remote_disabled' };
+  if (tokenOk(requestToken(req, url))) return { ok: true, viaQuery: !!url.searchParams.get('token') };
+  return { ok: false, status: 401, error: 'token_required' };
+}
+
+// Browsers always send Origin on cross-site POSTs and WebSockets: allow only local or same-origin pages.
+function originOk(req) {
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return !origin;
+  try {
+    const o = new URL(origin);
+    const h = o.hostname.toLowerCase();
+    return LOCAL_NAMES.has(h) || LOCAL_NAMES.has(`[${h}]`) || o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+// ---- helpers --------------------------------------------------------------------------------
+
+function sendJson(res, status, body, extraHeaders = {}) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extraHeaders });
+  res.end(data);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1024 * 1024) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) return resolve({});
+      try { resolve(JSON.parse(raw)); } catch { reject(new HttpError(400, 'invalid JSON body')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function spaceAccount(spaceId) {
+  const a = accountForSpace(spaceId);
+  return { id: a.id, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName };
+}
+
+function spacesPayload(windows) {
+  const listed = registry.list().filter((a) => !a.archived);
+  const out = loadSpaces().map((s) => {
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    for (const a of listed) {
+      if (a.spaceId !== s.id || !a.projectId) continue;
+      let p = projects.get(a.projectId);
+      if (!p) { p = { id: a.projectId, title: a.projectId, path: path.join(s.root, a.projectId), agentCount: 0, lastActive: null }; projects.set(p.id, p); }
+      p.agentCount++;
+      p.lastActive = Math.max(p.lastActive || 0, a.lastActive);
+    }
+    const sorted = [...projects.values()].sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0) || x.title.localeCompare(y.title));
+    return {
+      id: s.id, title: s.title, root: s.root, chromeProfile: s.chromeProfile, folders: s.folders, projects: sorted,
+      windows: windows?.get(s.id) || null,
+      savedAt: windows?.get(s.id)?.savedAt || null,
+      autosave: { everySec: config.autosaveSeconds || 0 },
+      account: spaceAccount(s.id),
+    };
+  });
+  out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
+  return out;
+}
+
+function graphPayload(spaceFilter) {
+  const nodes = [];
+  const edges = [];
+  let list = registry.list(spaceFilter ? { space: spaceFilter } : {}).filter((a) => !a.archived);
+  if (!spaceFilter) list = list.filter((a) => a.spaceId !== OTHER_SPACE);
+  const spaces = loadSpaces().filter((s) => !spaceFilter || s.id === spaceFilter);
+  if (spaceFilter === OTHER_SPACE) spaces.push({ id: OTHER_SPACE, title: 'Other' });
+  const ids = new Set(list.map((a) => a.id));
+  for (const s of spaces) {
+    const sid = `space:${s.id}`;
+    nodes.push({ id: sid, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null, role: null });
+    const titles = new Map((s.root ? discoverProjects(s) : []).map((p) => [p.id, p.title]));
+    const seen = new Set();
+    for (const a of list.filter((x) => x.spaceId === s.id)) {
+      let parentNode = sid;
+      if (a.projectId) {
+        const pid = `project:${s.id}/${a.projectId}`;
+        if (!seen.has(pid)) {
+          seen.add(pid);
+          nodes.push({ id: pid, type: 'project', label: titles.get(a.projectId) || a.projectId, spaceId: s.id, projectId: a.projectId, status: null, role: null });
+          edges.push({ source: sid, target: pid, type: 'contains' });
+        }
+        parentNode = pid;
+      }
+      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: a.spaceId, projectId: a.projectId, runsIn: a.runsIn, projectSource: a.projectSource, status: a.status, role: a.role });
+      edges.push({ source: parentNode, target: a.id, type: 'contains' });
+    }
+  }
+  const seenEdge = new Set();
+  const delegate = (from, to) => {
+    if (!ids.has(from) || !ids.has(to) || seenEdge.has(`${from}>${to}`)) return;
+    seenEdge.add(`${from}>${to}`);
+    edges.push({ source: from, target: to, type: 'delegates' });
+  };
+  for (const a of list) if (a.parent) delegate(a.parent, a.id);
+  for (const [from, to] of registry.links()) delegate(from, to);
+  return { nodes, edges };
+}
+
+// ---- static files ---------------------------------------------------------------------------
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+  '.map': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.gif': 'image/gif',
+};
+
+const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>Real</title>
+<style>body{font:14px -apple-system,system-ui,sans-serif;margin:3rem;color:#586e75;background:#fdf6e3}code{background:#eee8d5;padding:2px 4px}</style>
+<h1>Real server ${VERSION}</h1><p>The web UI is not built yet (no <code>web/dist</code>). The API is up: try <code>/api/health</code>, <code>/api/spaces</code>, <code>/api/agents</code>.</p>`;
+
+function serveStatic(req, res, url) {
+  const index = path.join(WEB_DIST, 'index.html');
+  if (!fs.existsSync(index)) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(PLACEHOLDER);
+  }
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); } catch { rel = '/'; }
+  let file = path.join(WEB_DIST, rel);
+  if (!isUnder(file, WEB_DIST)) { res.writeHead(403); return res.end(); }
+  let st = null;
+  try { st = fs.statSync(file); } catch {}
+  if (st && st.isDirectory()) { file = path.join(file, 'index.html'); try { st = fs.statSync(file); } catch { st = null; } }
+  if (!st) {
+    if (path.extname(rel)) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found'); }
+    file = index; // SPA fallback
+  }
+  const ext = path.extname(file).toLowerCase();
+  const immutable = /[/\\]assets[/\\]/.test(file) && ext !== '.html';
+  const headers = {
+    'content-type': MIME[ext] || 'application/octet-stream',
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'accept-ranges': 'bytes',
+  };
+  // Byte ranges: WebKit plays <video> only from servers that answer Range requests.
+  const size = (st && file !== index) ? st.size : fs.statSync(file).size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+    let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start >= size || start > end) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      return res.end();
+    }
+    res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...headers, 'content-length': size });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+
+// ---- API ------------------------------------------------------------------------------------
+
+async function api(req, res, url) {
+  const m = req.method;
+  const p = url.pathname.replace(/\/+$/, '');
+  const q = url.searchParams;
+  let mm;
+
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
+  await ready;
+
+  if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
+  if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
+  if (m === 'POST' && p === '/api/agents') {
+    const b = await readBody(req);
+    return agents.create({ spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn });
+  }
+  if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return agents.require(id);
+    if (m === 'PATCH') return agents.patch(id, await readBody(req));
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (mm[2] === 'vscode') return agents.openInVscode(id);
+    if (mm[2] === 'resume') return agents.resume(id);
+    if (mm[2] === 'stop') return agents.stop(id);
+    const b = await readBody(req);
+    return agents.send(id, b.text, b.submit, b.from);
+  }
+  if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
+  if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
+    const space = getSpace(decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    return ctxAction(space.id, mm[2]);
+  }
+  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts() };
+  if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
+    const b = await readBody(req);
+    if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
+    const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account);
+    broadcast({ type: 'spaces' });
+    return { ok: true, account };
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/accounts\/([^/]+)\/login$/))) {
+    const b = await readBody(req);
+    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso });
+  }
+  if ((mm = p.match(/^\/api\/logins\/([^/]+)(\/code)?$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET' && !mm[2]) return getLogin(id);
+    if (m === 'POST' && mm[2]) return sendLoginCode(id, (await readBody(req)).code || '');
+    if (m === 'DELETE' && !mm[2]) return cancelLogin(id);
+  }
+  if (p === '/api/remote') {
+    if (m === 'GET') return remoteInfo(config);
+    if (m === 'POST') {
+      const b = await readBody(req);
+      return setRemote(!!b.enabled, res);
+    }
+  }
+  if (m === 'POST' && p === '/api/trust') {
+    const b = await readBody(req);
+    return trustFolder(b.path);
+  }
+  throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
+}
+
+const CORS_HEADERS = {
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'access-control-allow-headers': 'content-type, x-orbit-token',
+  'access-control-allow-credentials': 'true',
+};
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://orbit.local');
+  const isApi = url.pathname.startsWith('/api/');
+  if (!originOk(req)) return sendJson(res, 403, { error: 'bad_origin' });
+  const cors = req.headers.origin ? { 'access-control-allow-origin': req.headers.origin, vary: 'Origin', ...CORS_HEADERS } : {};
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  if (!isApi) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' });
+    // The UI shell itself is public; the API and WebSockets carry the auth.
+    return serveStatic(req, res, url);
+  }
+  const auth = authorize(req, url);
+  if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
+  const headers = { ...cors };
+  if (auth.viaQuery) headers['set-cookie'] = `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+  try {
+    const out = await api(req, res, url);
+    if (url.pathname === '/api/health') out.authed = auth.ok;
+    sendJson(res, 200, out, headers);
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    if (status >= 500) console.error('[orbit]', req.method, url.pathname, e.stack || e.message);
+    sendJson(res, status, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+  }
+}
+
+// ---- WebSockets -----------------------------------------------------------------------------
+
+const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+const eventClients = new Set();
+const termPtys = new Set();
+
+function onUpgrade(req, socket, head) {
+  const url = new URL(req.url, 'http://orbit.local');
+  const auth = authorize(req, url);
+  const deny = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+  if (!originOk(req)) return deny(403, 'Forbidden');
+  if (!auth.ok) return deny(auth.status, auth.status === 401 ? 'Unauthorized' : 'Forbidden');
+  if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.isExternal = !isLoopback(req.socket.remoteAddress);
+    if (url.pathname === '/ws/events') eventsSocket(ws);
+    else termSocket(ws, url);
+  });
+}
+
+function eventsSocket(ws) {
+  eventClients.add(ws);
+  ready.then(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'agents', agents: registry.list() })); });
+  ws.on('close', () => eventClients.delete(ws));
+  ws.on('error', () => {});
+}
+
+function broadcast(msg) {
+  const data = JSON.stringify(msg);
+  for (const ws of eventClients) if (ws.readyState === 1) ws.send(data);
+}
+
+registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+registry.on('notify', (ev) => {
+  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
+  if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
+    osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
+  }
+});
+
+function osNotify(title, body) {
+  if (process.env.ORBIT_NO_OSNOTIFY) return;
+  const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
+  const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
+  const subtitle = body ? ` subtitle ${s(title)}` : '';
+  run('osascript', ['-e', `display notification ${s(text)} with title "Orbit"${subtitle}`], { timeout: 5000 }).catch(() => {});
+}
+
+setInterval(() => {
+  for (const ws of wss.clients) { try { ws.ping(); } catch {} }
+}, 30000).unref();
+
+const CLOSE = { 404: 4404, 409: 4409, 400: 4400, 504: 4504 };
+
+async function termSocket(ws, url) {
+  const id = url.searchParams.get('agent');
+  let cols = Number(url.searchParams.get('cols')) || 120;
+  let rows = Number(url.searchParams.get('rows')) || 36;
+  let p = null;
+  let closed = false;
+  const pending = [];
+  ws.on('message', (data, isBinary) => {
+    const s = data.toString('utf8');
+    if (!isBinary && s.length < 200 && s.startsWith('{') && s.includes('"resize"')) {
+      try {
+        const msg = JSON.parse(s);
+        if (msg.type === 'resize') {
+          cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
+          rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
+          if (p) { try { p.resize(cols, rows); } catch {} }
+          return;
+        }
+      } catch {}
+    }
+    if (p) p.write(s);
+    else pending.push(s);
+  });
+  ws.on('close', () => {
+    closed = true;
+    if (p) { try { p.kill(); } catch {} }
+  });
+  ws.on('error', () => {});
+  let agent;
+  try {
+    await ready;
+    agent = agents.require(id);
+    const meta = registry.meta.get(agent.id);
+    if (!agent.attachable && (meta?.kind !== 'background' || agent.status === 'failed') && agent.status !== 'live_elsewhere') {
+      ws.send(`\r\n\x1b[2m[orbit] resuming ${agent.name}…\x1b[0m\r\n`);
+    }
+    agent = await agents.ensureAttachable(id);
+  } catch (e) {
+    if (ws.readyState === 1) {
+      ws.send(`\r\n\x1b[31m[orbit] ${e.message}\x1b[0m\r\n`);
+      ws.close(CLOSE[e.status] || 4500, String(e.body?.error || 'error').slice(0, 100));
+    }
+    return;
+  }
+  if (closed) return;
+  p = spawnAttach(agent, { cols, rows });
+  termPtys.add(p);
+  p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
+  p.onExit(() => {
+    termPtys.delete(p);
+    if (ws.readyState === 1) ws.close(1000, 'attach exited');
+  });
+  for (const s of pending) p.write(s);
+}
+
+// ---- listeners ------------------------------------------------------------------------------
+
+const handler = (req, res) => {
+  handle(req, res).catch((e) => {
+    console.error('[orbit] unhandled', e);
+    try { sendJson(res, 500, { error: 'internal' }); } catch {}
+  });
+};
+
+const local = http.createServer(handler);
+local.on('upgrade', onUpgrade);
+local.on('error', (e) => {
+  console.error(`[orbit] cannot listen on 127.0.0.1:${config.port}: ${e.message}`);
+  process.exit(1);
+});
+local.listen(config.port, '127.0.0.1', () => {
+  console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+});
+
+let external = null;
+
+function listenExternal() {
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer(handler);
+    srv.on('upgrade', onUpgrade);
+    srv.once('error', reject);
+    srv.listen(config.port, '0.0.0.0', () => {
+      srv.removeListener('error', reject);
+      srv.on('error', (e) => console.error('[orbit] remote listener:', e.message));
+      resolve(srv);
+    });
+  });
+}
+
+function closeExternal() {
+  if (!external) return;
+  const srv = external;
+  external = null;
+  srv.close();
+  srv.closeAllConnections?.();
+  for (const ws of wss.clients) if (ws.isExternal) ws.terminate();
+}
+
+async function setRemote(enabled, res) {
+  if (enabled) {
+    if (!config.remote.token) config.remote.token = newToken();
+    if (!external) external = await listenExternal();
+    config.remote.enabled = true;
+    saveRemoteConfig({ enabled: true, token: config.remote.token });
+    console.log(`[orbit] remote access on 0.0.0.0:${config.port}`);
+  } else {
+    config.remote.enabled = false;
+    saveRemoteConfig({ enabled: false, token: config.remote.token });
+    // Close after this response is flushed, in case it came through the remote listener.
+    if (res) res.once('finish', () => setTimeout(closeExternal, 50));
+    else closeExternal();
+    console.log('[orbit] remote access off');
+  }
+  return remoteInfo(config);
+}
+
+if (config.remote.enabled) {
+  setRemote(true).catch((e) => console.error('[orbit] remote listener failed:', e.message));
+}
+
+function shutdown() {
+  registry.stop();
+  flushCache();
+  flushTopics();
+  closeAllSenders();
+  stopAllLogins();
+  for (const p of termPtys) { try { p.kill(); } catch {} }
+  closeExternal();
+  local.close();
+  setTimeout(() => process.exit(0), 200).unref();
+}
+process.on('SIGINT', shutdown);
+// Started by Orbit.app: exit when the app is gone (killed or crashed), so no orphan server holds the port.
+const parentPid = Number(process.env.ORBIT_PARENT_PID) || 0;
+if (parentPid) {
+  setInterval(() => {
+    try { process.kill(parentPid, 0); } catch { console.error('[orbit] Orbit.app exited; stopping'); shutdown(); }
+  }, 5000).unref();
+}
+process.on('SIGTERM', shutdown);

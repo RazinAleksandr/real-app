@@ -1,0 +1,270 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Icon from '../icons.jsx';
+import { useApp, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
+import { cx, shortPath, fuzzyScore } from '../lib.js';
+import { Spinner } from './common.jsx';
+
+export function ContextMenu() {
+  const menu = useApp((s) => s.contextMenu);
+  if (!menu) return null;
+  return <ContextMenuInner key={`${menu.x},${menu.y}`} menu={menu} />;
+}
+
+function ContextMenuInner({ menu }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: menu.x, top: menu.y });
+  const items = menu.items.filter(Boolean);
+  const actionable = items.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
+  const [sel, setSel] = useState(-1);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4));
+    const top = Math.max(4, menu.y + r.height > window.innerHeight - 4 ? menu.y - r.height : menu.y);
+    setPos({ left, top });
+    el.focus();
+  }, [menu]);
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) closeContextMenu();
+    };
+    const onBlur = () => closeContextMenu();
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('resize', onBlur);
+    return () => {
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('resize', onBlur);
+    };
+  }, []);
+
+  const run = (it) => {
+    closeContextMenu();
+    if (it && it.run && !it.disabled) it.run();
+  };
+
+  const onKey = (e) => {
+    const pos = actionable.indexOf(sel);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeContextMenu();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSel(actionable[(pos + 1) % actionable.length]);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSel(actionable[(pos - 1 + actionable.length) % actionable.length]);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (sel >= 0) run(items[sel]);
+    }
+  };
+
+  return (
+    <div className="context-menu" ref={ref} style={pos} tabIndex={-1} role="menu" onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it, i) =>
+        it.separator ? (
+          i > 0 && i < items.length - 1 && !items[i - 1].separator ? <div key={i} className="cm-sep" /> : null
+        ) : (
+          <button
+            type="button"
+            role="menuitem"
+            key={i}
+            className={cx('cm-item', sel === i && 'sel')}
+            disabled={it.disabled}
+            title={it.hint}
+            onMouseEnter={() => setSel(i)}
+            onClick={() => run(it)}
+          >
+            <span>{it.label}</span>
+            {it.kbd && <span className="cm-kbd">{it.kbd}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+export function Toasts() {
+  const toasts = useApp((s) => s.toasts);
+  if (!toasts.length) return null;
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={cx('toast', `toast-${t.kind}`)}>
+          {t.spinner ? (
+            <span className="toast-spin">
+              <Spinner size={10} />
+            </span>
+          ) : (
+            <span className={cx('toast-mark', `mark-${t.kind}`)} />
+          )}
+          <div className="toast-body">
+            <div className="toast-title">{t.title}</div>
+            {t.body && <div className={cx('toast-text', t.mono && 'mono')}>{t.body}</div>}
+            {t.actions && (
+              <div className="toast-actions">
+                {t.actions.map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    className="btn small"
+                    onClick={() => {
+                      dismissToast(t.id);
+                      a.run();
+                    }}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button type="button" className="icon-btn toast-close" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Modal dialog for 409 {error:"untrusted"}: trust the folder, then the caller retries.
+export function Dialog() {
+  const dialog = useApp((s) => s.dialog);
+  const [busy, setBusy] = useState(false);
+  const okRef = useRef(null);
+  useEffect(() => {
+    setBusy(false);
+    if (dialog) setTimeout(() => okRef.current?.focus(), 0);
+  }, [dialog]);
+  if (!dialog) return null;
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      resolveDialog(false);
+    }
+  };
+  return (
+    <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
+      <div className="modal" role="alertdialog" aria-labelledby="dlg-title">
+        <h3 id="dlg-title">Claude has not trusted {shortPath(dialog.path) || 'this folder'} yet</h3>
+        <p className="muted">
+          Claude Code asks once per folder before it runs there. Trusting it records the folder as trusted for Claude Code (the same as
+          answering "Yes, proceed" in the terminal), then Real retries.
+        </p>
+        <code className="modal-path">{dialog.path}</code>
+        <div className="btn-row right">
+          <button type="button" className="btn" onClick={() => resolveDialog(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            ref={okRef}
+            className="btn primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              resolveDialog(true);
+            }}
+          >
+            {busy ? <Spinner size={10} /> : null} Trust folder and retry
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Palette-style single choice list (Move to project…). Type to filter, arrows + Enter, Esc closes.
+export function QuickPick() {
+  const qp = useApp((s) => s.quickPick);
+  if (!qp) return null;
+  return <QuickPickInner key={qp.nonce} qp={qp} />;
+}
+
+function QuickPickInner({ qp }) {
+  const [text, setText] = useState('');
+  const [sel, setSel] = useState(() => Math.max(0, qp.items.findIndex((i) => i.current)));
+  const inputRef = useRef(null);
+  const q = text.trim();
+  const items = q
+    ? qp.items
+        .map((it) => ({ it, s: Math.max(fuzzyScore(q, it.label), fuzzyScore(q, it.detail || '') - 30) }))
+        .filter((x) => x.s >= 0)
+        .sort((a, b) => b.s - a.s)
+        .map((x) => x.it)
+    : qp.items;
+  const idx = Math.min(sel, Math.max(0, items.length - 1));
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (q) setSel(0);
+  }, [q]);
+  const pick = (it) => {
+    if (!it) return;
+    closeQuickPick();
+    qp.onPick(it);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeQuickPick();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSel((idx + 1) % Math.max(1, items.length));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSel((idx - 1 + items.length) % Math.max(1, items.length));
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      pick(items[idx]);
+    }
+  };
+  return (
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeQuickPick()}>
+      <div className="palette quick-pick" role="dialog" aria-label={qp.title}>
+        <div className="qp-title">{qp.title}</div>
+        <div className="pal-input-row">
+          <input
+            ref={inputRef}
+            className="pal-input"
+            value={text}
+            placeholder={qp.placeholder || 'Type to filter'}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKey}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        <div className="pal-list">
+          {items.map((it, i) => (
+            <div
+              key={String(it.id)}
+              className={cx('pal-item', 'qp-item', i === idx && 'sel')}
+              onMouseMove={() => setSel(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(it)}
+            >
+              <div className="pal-line">
+                {it.icon && <Icon name={it.icon} size={14} />}
+                <span className="pal-label">{it.label}</span>
+                <span className="pal-sub muted">{it.detail}</span>
+                {it.current && <span className="pal-right muted small">current</span>}
+              </div>
+            </div>
+          ))}
+          {!items.length && <div className="pal-empty muted">No matches</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

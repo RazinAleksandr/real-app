@@ -1,0 +1,213 @@
+// Orbit.app bridge (APP.md, "Native ↔ web bridge") and the Space enter/close actions built on it.
+// In a browser there is no bridge: post() does nothing, and Enter/Close call the server's windows API.
+
+import { api } from './api.js';
+import {
+  getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
+  refresh, refreshSpaces, agentById, windowAction,
+} from './state.js';
+import { jumpToAgent } from './terminals.js';
+import { windowsOpen } from './lib.js';
+
+const handler = () => window.webkit?.messageHandlers?.orbit || null;
+
+// Running inside Orbit.app's WKWebView.
+export const isApp = () => !!handler();
+
+// Web → native. Returns false when there is no bridge (browser).
+export function post(type, payload = {}) {
+  const h = handler();
+  if (!h) return false;
+  try {
+    h.postMessage({ type, ...payload });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Run fn once the first data load is done (native calls may arrive before that).
+function whenBooted(fn) {
+  if (getState().boot === 'ready') {
+    fn();
+    return;
+  }
+  const off = subscribeState(() => {
+    if (getState().boot !== 'ready') return;
+    off();
+    fn();
+  });
+}
+
+// ------------------------------------------------------------------ Space progress
+
+const BUSY = new Set(['entering', 'closing']);
+const PHASES = new Set(['entering', 'entered', 'closing', 'closed', 'failed']);
+const opTimers = new Map();
+
+export const isBusyOp = (op) => !!op && BUSY.has(op.phase);
+
+function clearOp(spaceId) {
+  const op = getState().spaceOps[spaceId];
+  if (op?.toast && BUSY.has(op.phase)) dismissToast(op.toast);
+  const spaceOps = { ...getState().spaceOps };
+  delete spaceOps[spaceId];
+  setState({ spaceOps });
+}
+
+// orbitApp.spaceEvent: progress of entering / closing a Space. Shows a toast (one per Space, updated in
+// place) and the spinner on the Space header and the Map label while it is busy.
+export function spaceEvent(ev) {
+  const { spaceId, phase } = ev || {};
+  if (!spaceId || !PHASES.has(phase)) return;
+  const message = ev.message ? String(ev.message) : '';
+  const prev = getState().spaceOps[spaceId];
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  const busy = BUSY.has(phase);
+  const closingFailed = phase === 'failed' && prev?.phase === 'closing';
+  const title = {
+    entering: `Entering ${name}…`,
+    entered: `Entered ${name}`,
+    closing: `Closing ${name}…`,
+    closed: `Closed ${name}`,
+    failed: closingFailed ? `Could not close ${name}` : `Could not enter ${name}`,
+  }[phase];
+  const id = toast({
+    key: `space:${spaceId}`,
+    kind: phase === 'failed' ? 'error' : busy ? 'info' : 'success',
+    title,
+    body: message,
+    mono: message.includes('\n'),
+    spinner: busy,
+    timeout: busy ? 0 : phase === 'failed' ? 9000 : 4000,
+  });
+  setState((s) => ({ spaceOps: { ...s.spaceOps, [spaceId]: { phase, message, at: Date.now(), toast: id } } }));
+  // A busy phase ends by itself if the final event never comes; a final phase lingers briefly (failed: in red).
+  clearTimeout(opTimers.get(spaceId));
+  opTimers.set(spaceId, setTimeout(() => clearOp(spaceId), busy ? 120000 : phase === 'failed' ? 9000 : 1500));
+  if (!busy) refreshSpaces();
+}
+
+// ------------------------------------------------------------------ Enter / Close / Save
+
+// Enter a Space: in Orbit.app the native side opens (or switches to) the Space's desktop with its saved
+// windows. In a browser: focus the windows when they are open, else open them (ctx).
+export async function enterSpace(spaceId) {
+  if (isBusyOp(getState().spaceOps[spaceId])) return;
+  const space = getState().spaces.find((s) => s.id === spaceId);
+  if (isApp()) {
+    spaceEvent({ spaceId, phase: 'entering' });
+    post('enterSpace', { spaceId });
+    return;
+  }
+  const focus = windowsOpen(space) === true;
+  spaceEvent({ spaceId, phase: 'entering', message: focus ? 'Bringing the windows to the front' : 'Opening the saved windows' });
+  try {
+    let res;
+    try {
+      res = await api.windows(spaceId, focus ? 'focus' : 'open');
+    } catch (e) {
+      // a server without the focus action: open instead (ctx open raises what is already open)
+      if (!(focus && e.status === 404 && /windows\/focus/.test(e.message))) throw e;
+      res = await api.windows(spaceId, 'open');
+    }
+    if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
+    spaceEvent({ spaceId, phase: 'entered', message: (res && res.output) || '' });
+  } catch (e) {
+    spaceEvent({ spaceId, phase: 'failed', message: e.message });
+  }
+}
+
+// Close a Space: save, close its windows (and, in Orbit.app, remove the desktop Orbit made for it).
+export async function closeSpace(spaceId) {
+  if (isBusyOp(getState().spaceOps[spaceId])) return;
+  if (isApp()) {
+    spaceEvent({ spaceId, phase: 'closing' });
+    post('closeSpace', { spaceId });
+    return;
+  }
+  spaceEvent({ spaceId, phase: 'closing', message: 'Saving, then closing the windows' });
+  try {
+    const res = await api.windows(spaceId, 'close');
+    if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
+    spaceEvent({ spaceId, phase: 'closed', message: (res && res.output) || '' });
+  } catch (e) {
+    spaceEvent({ spaceId, phase: 'failed', message: e.message });
+  }
+}
+
+export const saveSpace = (spaceId) => windowAction(spaceId, 'save');
+
+// ------------------------------------------------------------------ native → web
+
+// orbitApp.openAgent: open the agent's tab; with a draft, type it once the terminal is quiet (no Enter).
+async function openAgentFromApp(agentId, opts) {
+  if (!agentId) return;
+  const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
+  closePalette(); // an open in-window palette would keep the focus away from the terminal
+  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
+  await jumpToAgent(agentId, draft);
+}
+
+async function selectSpaceFromApp(spaceId) {
+  if (!spaceId) return;
+  if (!getState().spaces.some((s) => s.id === spaceId)) await refreshSpaces();
+  if (getState().spaces.some((s) => s.id === spaceId)) selectSpace(spaceId);
+}
+
+// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
+function openFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const agentId = params.get('agent');
+  if (!agentId) return;
+  const draft = params.get('draft') || '';
+  params.delete('agent');
+  params.delete('draft');
+  const rest = params.toString();
+  history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  jumpToAgent(agentId, draft);
+}
+
+// Hooks the palette page sets (reset and focus when the panel is shown again).
+export const panelHooks = { show: () => {} };
+
+// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
+// evaluateJavaScript never has to serialise a value.
+export function initBridge({ page = 'main' } = {}) {
+  if (page === 'palette') {
+    window.orbitApp = {
+      openAgent() {},
+      selectSpace() {},
+      openMap() {},
+      openPalette() {
+        panelHooks.show();
+      },
+      spaceEvent(ev) {
+        spaceEvent(ev);
+      },
+    };
+    whenBooted(() => post('ready', { page: 'palette' }));
+    return;
+  }
+  window.orbitApp = {
+    openAgent(agentId, opts) {
+      whenBooted(() => openAgentFromApp(agentId, opts));
+    },
+    selectSpace(spaceId) {
+      whenBooted(() => selectSpaceFromApp(spaceId));
+    },
+    openMap(spaceId) {
+      whenBooted(() => openMapAt(spaceId || null));
+    },
+    openPalette() {
+      whenBooted(() => openPalette());
+    },
+    spaceEvent(ev) {
+      spaceEvent(ev);
+    },
+  };
+  whenBooted(() => {
+    post('ready');
+    openFromUrl();
+  });
+}

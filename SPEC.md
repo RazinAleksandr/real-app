@@ -1,0 +1,176 @@
+# Orbit — spec (contract between server and UI)
+
+Orbit is a VS Code-like desktop/web app for working through Claude Code agents, organised as
+**Space → Project → Agent**, with one orchestrator (or more) per Space, a graph view, a router,
+remote access from a phone, and a binding to the Space's open windows (Chrome profile + VS Code),
+which the existing `ctx` tool already handles.
+
+## Lessons from analogs (why it is built this way)
+
+| Analog | Its mistake | Orbit's answer |
+|---|---|---|
+| Happy (Chief of Staff) | Its own chat UI replaces Claude Code's TUI (features lost), the orchestrator relays/summarizes, less professional than VS Code | The **real Claude Code TUI** in xterm.js (full fidelity: slash commands, permissions, plan mode). The orchestrator is optional; you can always jump into any agent |
+| Claude agent view (`claude agents`) | TUI-only flat list: no Spaces/projects, no graph, no windows | Same native runtime underneath (background sessions), plus structure, graph and windows |
+| Paseo / AgentHub / Conductor | Remote panel or worktree-per-task focus; long-lived per-project conversations are second class | Long-lived named agents per project are the first-class unit; worktrees are not forced |
+| Agents tied to terminals/windows (our own v1) | Closing a window kills the agent; resume races with shell init | Agents are **Claude Code background sessions** run by Claude's own supervisor. Orbit and VS Code only `claude attach` to them, and several clients can attach at once (verified) |
+| Remote tools that expose daemons | Weak auth | Loopback by default, remote is opt-in, token auth, QR pairing |
+
+## Runtime facts (verified on this machine, Claude Code 2.1.337)
+
+- `claude --bg -n <name> [--append-system-prompt-file F] [prompt]` (run with cwd = the agent's folder) prints
+  `backgrounded · <id8> · <name> (...)`. `<id8>` is the first 8 hex digits of the sessionId.
+- `claude attach <id8>` in a PTY shows the live TUI. Two attaches at once both work. Killing the attach
+  process leaves the session running.
+- `claude agents --json [--all]` is a JSON array; fields include `id`, `pid`, `cwd`, `kind` (`background`|`interactive`),
+  `startedAt` (ms), `sessionId`, `name`, `status` (`busy`|`waiting`|`idle`, only while the process is alive),
+  `state` (`working`|`blocked`|`done`|`failed`|`stopped`, background only), and `waitingFor`.
+- `claude --resume <sessionId> --bg -n <name>` continues a stored session in the background under the same id.
+- `claude stop <id8>` stops it, `claude rm <id8>` removes it from the list (the transcript stays), `claude logs <id8>` prints recent output.
+- Idle background sessions stop by themselves about an hour after nobody is attached. After a reboot they show as `failed`.
+  In both cases the transcript stays and `--resume --bg` brings them back.
+- Transcripts live in `~/.claude/projects/<slug>/<sessionId>.jsonl`, one JSON object per line. Useful line types:
+  - `{"type":"custom-title","customTitle":...}` and `{"type":"agent-name","agentName":...}` give the session name; the last one wins.
+  - `{"type":"last-prompt", ...}` holds the user's last prompt (inspect the field name).
+  - `user`/`assistant` lines carry `cwd` and `timestamp`.
+- `claude -p --model haiku --output-format json --json-schema '<schema>' --no-session-persistence "<prompt>"` gives structured output and writes no transcript.
+- The user normally runs Claude with `--dangerously-skip-permissions`. Agents Orbit creates get the args from `config.claudeArgs`.
+
+## Files
+
+- `~/.config/contexts/contexts.json` is the Spaces config, shared with `ctx`:
+  ```json
+  {"contexts": {"northwind": {"title": "Northwind", "chrome_profile": "Default", "folders": ["~/work/northwind"],
+     "root": "~/work/northwind",            // optional, default folders[0]
+     "projects": {"atlas": {"title": "Atlas"}}, // optional overrides/titles
+     "ignore": ["aiops"]                       // optional
+  }}}
+  ```
+  **Projects** are auto-discovered as the non-hidden immediate subdirectories of `root`, merged with `projects` overrides.
+  An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
+  Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+- `~/.config/orbit/state.json` (server-owned):
+  `{ agents: { [sessionId]: { pinned?, archived?, role?: "orchestrator"|"agent", parent?: sessionId } }, settings: {...}, routerExamples: [...] }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], activeDays: 21, remote: {enabled:false, token:"..."} }`
+- Orchestrator prompt template: `server/orchestrator-prompt.md`, rendered per Space to `~/.config/orbit/prompts/<spaceId>.md`.
+
+## Data model (JSON over the API)
+
+```ts
+Space   = { id, title, root, chromeProfile, folders: string[], projects: Project[],
+            windows: { chromeWindows: number, vscodeOpen: boolean, savedAt } | null,  // from `ctx list --json`
+            savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
+            autosave: { everySec: number },  // 0 = autosave off
+            account: { id, configDir: string|null, label, loggedIn: boolean|null, email, orgName } } // Claude account
+Account = { id: "default"|string, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
+            email, orgName, authMethod, spaces: string[] }  // configDir null = ~/.claude
+Project = { id, title, path, agentCount, lastActive: number|null }
+Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
+            role: "orchestrator"|"agent", parent: string|null,
+            account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
+            status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
+            attachable: boolean,      // true when it is a running background session
+            pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
+            pinned: boolean, archived: boolean }
+```
+
+Status mapping:
+- Background session: `status:"busy"` gives `working`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
+  `state:"failed"` gives `failed`. Anything else gives `idle`. `attachable:true` for all of these.
+- Interactive session running in some terminal (kind interactive) gives `live_elsewhere`, `attachable:false`.
+- A transcript with no running process gives `dormant`. By default only agents active within `activeDays` are listed,
+  plus pinned and orchestrator agents; `?all=1` lists everything.
+- Ignore transcripts with fewer than 2 user messages (empty sessions), and anything under `~/.config/orbit`.
+
+## HTTP API (server on 127.0.0.1:47800; JSON)
+
+Auth: requests from loopback need no token. Any other request needs header `x-orbit-token: <token>` or `?token=`.
+
+| Method | Path | Body / query | Result |
+|---|---|---|---|
+| GET | `/api/spaces` | | `Space[]` |
+| GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
+| GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status,role}], edges:[{source,target,type:"contains"|"delegates"}]}` |
+| POST | `/api/agents` | `{spaceId, projectId|null, name, role?, prompt?}` | `Agent`: creates a background session in the project folder; orchestrators get the rendered prompt |
+| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>` |
+| POST | `/api/agents/:id/stop` | | `{ok}` |
+| POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok}`: types the text into the agent through a server-side attach PTY; `submit` adds Enter. Resumes it first if dormant |
+| PATCH | `/api/agents/:id` | `{pinned?, archived?, role?}` | `Agent` |
+| POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
+| POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
+| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
+| GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg}` |
+| POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
+| GET | `/api/health` | | `{ok, version}` |
+| GET | `/api/accounts` | | `{accounts: Account[]}` with cached `claude auth status` (refreshed every 5 min in the background) |
+| PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new"}` | `{ok, account}`: runs `ctx account`; broadcasts `{type:"spaces"}` |
+| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` in a PTY with that account |
+| GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
+| POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
+| DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
+
+Create and resume of history chats return `401 {error:"not_signed_in", account}` when the target account is signed out.
+Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
+attach use the account that runs the session.
+
+WebSocket:
+- `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
+  it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
+  Server→client frames are raw output. Closing the socket kills only the attach PTY.
+- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
+  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done.
+
+## CLI for orchestrators (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`)
+
+`orbit agents [--space S] [--json]` · `orbit new --space S [--project P] --name N [--prompt T]` (records `parent` = `$ORBIT_AGENT_ID`) ·
+`orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
+These are thin HTTP clients of the server. The orchestrator prompt tells the orchestrator to use them.
+
+## UI (web/, served by the server from web/dist)
+
+VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
+
+- **Activity bar** (left, 48px): one badge per Space (initials, plus a counter of agents needing input), then Map, Inbox and Remote/Settings.
+- **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
+  "…" menu (New Chat, New Orchestrator, windows, Show on Map). Sections:
+  - Pinned;
+  - Projects (collapsible; every chat whose `projectId` is the project, most recent first, with a status dot, name and relative
+    time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover);
+  - General (chats with no project);
+  - Orchestrators (only when the Space has one);
+  - Archived (collapsed).
+
+  Filter box. Context menu: Open, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
+  Archive, Stop, Resume, Make orchestrator.
+- **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
+  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run.
+- **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
+  The tab shows a status dot. Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
+- **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
+  Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
+  are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
+  log(`userCount`), opacity = recency, name on hover or zoom). When activity changes, chats glide to their new place.
+  Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
+  blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring; diamond = orchestrator,
+  dashed `delegates` edges. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
+  the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
+  steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
+  Send), double-click opens. Search and Today/Week/Month/All chips filter. Dragging a root chat onto a project reassigns it.
+  Live updates move only what changed.
+- **Command bar** (Cmd+K, VS Code palette style): fuzzy search over agents, projects, Spaces and commands. Free text goes to `/api/route`
+  and shows the top suggestion plus 3 alternatives.
+  - Enter = **jump**: open the agent tab and type the text without submitting.
+  - Cmd+Enter = send and submit in the background (toast plus notification later).
+  - When the Space has an orchestrator, "Send to orchestrator" is offered as an alternative.
+  - Choosing a non-top suggestion posts `/api/route/feedback`.
+- **Inbox**: agents with `needs_input` or just `done`, sorted by time; click to jump. A toast appears on each `notify` event.
+- **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
+- **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
+- **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
+- **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
+- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent view has xterm on top, a text input with Send
+  at the bottom, and a key row (Esc, Enter, ↑, ↓, Tab, Shift+Tab, Ctrl+C), because phone keyboards lack those keys.
+- Remote panel: toggle, URLs, QR code, warning that LAN means plain HTTP and Tailscale is preferred.
+
+## Non-goals for v1
+
+Multi-machine federation (later through Remote Control or a second Orbit server), our own chat UI, Codex/other agents.

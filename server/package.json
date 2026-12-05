@@ -1,0 +1,24 @@
+{
+  "name": "orbit-server",
+  "version": "0.1.0",
+  "description": "Orbit: a local daemon that manages Claude Code agents (Space → Project → Agent)",
+  "type": "module",
+  "private": true,
+  "main": "index.js",
+  "bin": {
+    "orbit": "bin/orbit.js"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "smoke": "node test/smoke.mjs",
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "node-pty": "^1.1.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
+  }
+}

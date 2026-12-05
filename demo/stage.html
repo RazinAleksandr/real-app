@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real — video guide stage</title>
+<link rel="stylesheet" href="stage.css">
+</head>
+<body>
+<!-- 1920×1200 frame. Everything moves from stage.js: window.stage.frame(t) sets the state for time t (seconds). -->
+<div id="frame">
+
+  <div id="caption">
+    <div class="cap" id="capA"><div class="cap-main"></div><div class="cap-sub"></div></div>
+    <div class="cap" id="capB"><div class="cap-main"></div><div class="cap-sub"></div></div>
+  </div>
+
+  <div id="screen">
+    <div id="viewport">
+      <div id="camera">
+        <div id="desktops">
+          <!-- Desktop 1: Real (and a Notes window for the ⌥Space beat) -->
+          <section class="desktop d1">
+            <div class="window real-win" id="realWin">
+              <iframe id="mainFrame" title="Real"></iframe>
+              <div class="lights"><i></i><i></i><i></i></div>
+            </div>
+            <div class="window notes-win" id="notesWin">
+              <div class="lights"><i></i><i></i><i></i></div>
+              <div class="nt-head">To do</div>
+              <div class="nt-item hl"><i></i>Add tests for login</div>
+              <div class="nt-item"><i></i>Update the pricing copy</div>
+              <div class="nt-item"><i class="on"></i>Fix the footer links</div>
+            </div>
+          </section>
+
+          <!-- Desktop 2: the Acme Space, its windows restored -->
+          <section class="desktop d2">
+            <div class="ghost" id="ghostBrowser"></div>
+            <div class="ghost" id="ghostCode"></div>
+
+            <div class="window browser-win" id="browserWin">
+              <div class="bw-tabs">
+                <div class="lights"><i></i><i></i><i></i></div>
+                <div class="bw-tab on"><span class="fav f1"></span>Sprint board · Acme<span class="x">×</span></div>
+                <div class="bw-tab"><span class="fav f2"></span>Staging · acme.example<span class="x">×</span></div>
+                <div class="bw-tab"><span class="fav f3"></span>API docs<span class="x">×</span></div>
+              </div>
+              <div class="bw-bar">
+                <span class="nav">‹</span><span class="nav">›</span>
+                <div class="omni"><span class="lock"></span>board.acme.example</div>
+                <span class="avatar">A</span>
+              </div>
+              <div class="bw-page">
+                <h1>Sprint 12</h1>
+                <div class="task"><i class="st doing"></i>Dark mode toggle</div>
+                <div class="task"><i class="st todo"></i>Tests for login</div>
+                <div class="task"><i class="st done"></i>Session cookie fix</div>
+              </div>
+            </div>
+
+            <div class="window code-win" id="codeWin">
+              <div class="vc-title"><div class="lights"><i></i><i></i><i></i></div><span>Header.tsx — website</span></div>
+              <div class="vc-tabs"><div class="vt on">Header.tsx</div></div>
+              <pre class="vc-code"><span class="ln">1</span><span class="k">export function</span> <span class="f">Header</span>() {
+<span class="ln">2</span>  <span class="k">return</span> (
+<span class="ln">3</span>    &lt;<span class="t">header</span>&gt;
+<span class="ln">4</span>      &lt;<span class="t">Logo</span> /&gt;
+<span class="ln">5</span>      &lt;<span class="t">ThemeToggle</span> /&gt;
+<span class="ln">6</span>    &lt;/<span class="t">header</span>&gt;
+<span class="ln">7</span>  );
+<span class="ln">8</span>}</pre>
+              <div class="vc-panel">
+                <div class="vp-tabs"><span class="on">TERMINAL</span><span class="vp-name"><span class="o">✻</span> Claude Code</span></div>
+                <pre class="vp-term"><span class="o">✻</span> <b>Welcome to Claude Code</b>
+  <span class="g">you@acme.example · Acme</span>
+  <span class="g">cwd: ~/work/acme/website</span>
+
+<span class="w">&gt;</span> <span class="caret"></span></pre>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="ring-hl" id="ringHl"></div>
+        <div id="palettePanel"><iframe id="paletteFrame" title="Real palette" allowtransparency="true"></iframe></div>
+
+        <div id="cursor"><div class="ring"></div><div class="ring r2"></div><svg viewBox="0 0 22 32" width="22" height="32"><path d="M2.2 1.6 L2.2 25.4 L7.9 19.9 L11.8 29 L15.6 27.4 L11.8 18.5 L19.6 18.5 Z" fill="#111" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div id="menubar">
+        <span class="mb-app" id="mbApp">Real</span>
+        <span class="mb-m">File</span><span class="mb-m">Edit</span><span class="mb-m">View</span><span class="mb-m">Window</span><span class="mb-m">Help</span>
+        <span class="mb-right">
+          <span class="mb-real"><svg viewBox="12 13 41 39" class="mb-mark"><path d="M17.86 50.72Q20.03 50.72 21.23 49.47Q22.42 48.21 22.42 45.95L22.42 37.58L27.67 37.58L32.98 47.14Q33.77 48.52 34.42 49.30Q35.06 50.08 35.820 50.40Q36.59 50.72 37.70 50.72Q39.68 50.72 40.96 49.540Q42.25 48.36 42.25 46.54Q42.25 45.73 42.07 45.06Q41.88 44.40 41.28 43.41L36.86 35.93Q39.62 34.54 41.04 31.88Q42.46 29.23 42.46 26.06Q42.46 22.35 40.88 19.70Q39.30 17.05 36.23 15.63Q33.16 14.21 28.67 14.21L17.86 14.21Q15.70 14.21 14.50 15.45Q13.30 16.69 13.30 18.98L13.30 45.95Q13.30 48.21 14.51 49.47Q15.71 50.72 17.86 50.72ZM22.42 31.32L22.42 21.11L27.75 21.11Q30.21 21.11 31.67 22.52Q33.14 23.94 33.14 26.23Q33.14 28.57 31.71 29.94Q30.29 31.32 27.78 31.32Z" fill="currentColor"/><circle cx="48.06" cy="47.15" r="3.57" fill="currentColor"/></svg><span id="mbSpace"></span></span>
+          <svg class="mb-ico" viewBox="0 0 20 14"><path d="M10 12.6l2.2-2.6a3.3 3.3 0 0 0-4.4 0zM5.6 7.4l1.4 1.6a4.6 4.6 0 0 1 6 0l1.4-1.6a6.8 6.8 0 0 0-8.8 0zM2.9 4.3l1.4 1.6a8.9 8.9 0 0 1 11.4 0l1.4-1.6a11 11 0 0 0-14.2 0z" fill="currentColor"/></svg>
+          <svg class="mb-ico bat" viewBox="0 0 26 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".55"/><rect x="2.5" y="2.5" width="15" height="8" rx="1.8" fill="currentColor"/><rect x="23.6" y="4.5" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".55"/></svg>
+          <span class="mb-clock">Sat 5 Dec&nbsp;&nbsp;9:41</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- screen level: does not zoom with the camera -->
+    <div id="keys"></div>
+  </div>
+
+  <div id="titleCard">
+    <img class="tc-icon" src="assets/app-icon.png" alt="">
+    <div class="tc-name">Real</div>
+    <div class="tc-tag" id="tagline"></div>
+  </div>
+
+  <div id="endCard">
+    <div class="ec-brand"><img src="assets/app-icon.png" alt=""><span>Real</span></div>
+    <div class="ec-lines">
+      <div class="ec-line"><i class="d-open"></i><span id="end0"></span></div>
+      <div class="ec-line"><i class="d-work"></i><span id="end1"></span></div>
+      <div class="ec-line"><i class="d-needs"></i><span id="end2"></span></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="stage.js"></script>
+</body>
+</html>

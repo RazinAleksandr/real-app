@@ -1,0 +1,131 @@
+# Real.app (formerly Orbit.app) — native application design
+
+Real.app (bundle id `local.orbit.app`) is a self-contained macOS application:
+- a Swift shell (AppKit + WebKit)
+- the Orbit server (Node), started and supervised by the app
+- the web UI
+
+It replaces both the old WKWebView wrapper and the separate Contexts menu-bar app.
+
+## Layers and ownership
+
+| Layer | Owns | Does not own |
+|---|---|---|
+| **Native shell** (`app/Sources/*.swift`) | Process lifecycle (server child), main window, menu-bar item, global hotkey + palette panel, macOS notifications, login item, desktops (Mission Control) and window placement via Accessibility | Agent logic, UI rendering of Spaces/agents |
+| **Server** (`server/`, bundled) | Agents, transcripts, router, PTYs, remote access, autosave, `ctx` calls | Anything that needs a macOS permission prompt in the UI |
+| **Web UI** (`web/dist`, bundled) | All Orbit screens; the palette page (`/?palette=1`) | Native windows, desktops |
+| **ctx** (`contexts/ctx`, bundled) | Saving/restoring Chrome tabs + bounds, VS Code window + Claude terminals | Desktops (native shell does that) |
+
+## Bundle layout
+
+```
+Real.app/Contents/
+  MacOS/Real                        Swift executable
+  Resources/node                    Node runtime (copied from the build machine, v22, links only system libs)
+  Resources/server/                 server/ incl. node_modules (node-pty built for the same Node ABI)
+  Resources/web/                    web/dist
+  Resources/ctx/                    ctx.py, chrome_snss.py + `ctx` wrapper (runs /usr/bin/python3 or python3)
+  Resources/Real.icns               the R mark (from app/Resources/AppIcon.png, made by app/tools/make-icon.swift)
+  Info.plist                        LSUIElement=false, local.orbit.app, OrbitVersion
+```
+
+The server is started as `Resources/node Resources/server/index.js` with this environment:
+- `PATH` taken from the user's login shell, so `claude`, `code` and `python3` resolve.
+- `ORBIT_WEB_DIST=Resources/web`
+- `ORBIT_CTX_BIN=Resources/ctx/ctx`
+- `ORBIT_NO_OSNOTIFY=1`: the app posts notifications itself.
+- `ORBIT_APP=1`
+- `ORBIT_PARENT_PID=<app pid>`: the server exits within 5 s if the app dies without stopping it.
+- `CLAUDE_CONFIG_DIR` is removed: each Space picks its own Claude account (see README, "Claude account per Space").
+
+Logs go to `~/.config/orbit/server.log`.
+
+If a healthy Orbit server already answers on the port (a dev server run from the repo), the app uses it and does not
+start its own. Otherwise the app starts the bundled server, restarts it with backoff if it exits, and stops it
+(SIGTERM) when the app quits.
+
+## Native ↔ web bridge
+
+Detect the app with `window.webkit?.messageHandlers?.orbit`.
+
+**Web → native**: `window.webkit.messageHandlers.orbit.postMessage(msg)`
+
+| msg | Effect |
+|---|---|
+| `{type:'enterSpace', spaceId}` | Native "enter Space" flow (see below). Progress comes back via `orbitApp.spaceEvent`. |
+| `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
+| `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
+| `{type:'closePalette'}` | Hides the palette panel. |
+| `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
+
+**Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
+`window.orbitApp` at boot with these methods:
+
+| method | Effect |
+|---|---|
+| `openAgent(agentId, {draft})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). |
+| `selectSpace(spaceId)` | Switch the sidebar to that Space. |
+| `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
+| `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
+| `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
+
+The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
+store with the main window, so the theme stays in sync. The server's `notify` frames carry `workedMs`, which the app
+uses for the "done only after 20 s of work" rule.
+
+## Enter / close a Space (native)
+
+`enterSpace(id)` runs these steps:
+1. If the Space's windows are open (`GET /api/spaces` → `windows`), focus them with `POST /api/spaces/:id/windows/focus`
+   (`ctx focus <id>`). macOS then switches
+   to their desktop.
+2. Otherwise:
+   1. Create a new desktop and switch to it. This uses Mission Control via the Accessibility API, and only runs when
+      Accessibility is granted; without it, the windows open on the current desktop.
+   2. `POST /api/spaces/:id/windows/open`, which runs ctx: Chrome windows with their saved tabs and bounds, the VS Code
+      window and the Claude terminals.
+   3. Remember the desktop's id for the Space.
+3. Call `orbitApp.selectSpace(id)` in the main window.
+
+`closeSpace(id)` runs `POST /api/spaces/:id/windows/close` (ctx saves first), then removes the Space's desktop if
+Orbit created it and it is empty.
+
+### Desktops (`Desktops.swift`)
+
+macOS has no public API for desktops. Orbit uses two techniques that work with SIP on:
+- **Reading** goes through SkyLight's read-only calls, loaded with `dlsym`: `CGSGetActiveSpace`,
+  `CGSCopyManagedDisplaySpaces` and `CGSCopySpacesForWindows`. They give the current desktop id, the desktop order and
+  the number of windows on a desktop. No permission is needed.
+- **Changing** drives Mission Control through the Accessibility API, using elements with non-localized identifiers:
+  - `mc.spaces.add` adds a desktop.
+  - Pressing a thumbnail in `mc.spaces.list` switches to that desktop.
+  - The thumbnail's `AXRemoveDesktop` action removes it.
+
+  Elements are looked up again on every attempt, because Mission Control rebuilds them while it animates. Desktops
+  may be reordered by recent use, so a desktop's position is read each time.
+
+Measured: creating a desktop and switching to it takes about 1.1 s; removing one takes about 1.0 s.
+
+`spaceId → desktopId` is remembered only for desktops Orbit created. On close, a desktop is removed only if it still
+exists and has no ordinary windows left. All desktop operations run one at a time.
+
+## Menu bar
+
+The menu-bar item lists:
+- Spaces, each with its window state (open/closed, saved Xs ago) and Enter / Close actions.
+- Agents that need input or just finished; clicking one opens it.
+- Open Orbit (⌘O in menu)
+- Palette ⌥Space
+- Launch at Login (toggle, off by default)
+- Quit
+
+The data comes from `/api/spaces`, polled every 10 s, and `/ws/events`.
+
+Closing the main window keeps the app running in the menu bar, with no Dock icon while no window is shown.
+
+## Signing
+
+Ad-hoc signatures change on every build, and macOS then forgets the Accessibility permission. The build therefore
+signs with a local self-signed identity "Orbit Local Signing" kept in its own keychain,
+`~/.config/orbit/signing/orbit-signing.keychain-db`. That keychain is created on the first build and never touches the
+login keychain. The certificate stays the same across builds, so permissions persist.

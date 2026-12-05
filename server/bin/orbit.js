@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// orbit: a thin HTTP client of the Orbit server, for people and for orchestrator agents.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const HOME = os.homedir();
+const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
+
+function baseUrl() {
+  if (process.env.ORBIT_URL) return process.env.ORBIT_URL.replace(/\/+$/, '');
+  let port = Number(process.env.ORBIT_PORT) || 0;
+  if (!port) {
+    try { port = JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')).port || 0; } catch {}
+  }
+  return `http://127.0.0.1:${port || 47800}`;
+}
+
+const USAGE = `usage:
+  orbit agents [--space S] [--all] [--json]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator]
+  orbit send <name|id> "text"
+  orbit tail <name|id>
+  orbit spaces [--json]`;
+
+function die(msg, code = 1) {
+  console.error(msg);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const flags = {};
+  const pos = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split(/=(.*)/s);
+      if (v !== undefined) flags[k] = v;
+      else if (['json', 'all', 'help'].includes(k)) flags[k] = true;
+      else flags[k] = argv[++i];
+    } else if (a === '-h') flags.help = true;
+    else pos.push(a);
+  }
+  return { flags, pos };
+}
+
+async function call(method, p, body) {
+  let res;
+  try {
+    res = await fetch(baseUrl() + p, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) {
+    die(`orbit: cannot reach the Orbit server at ${baseUrl()} (${e.cause?.code || e.message}). Start it with: node ${path.join(path.dirname(path.dirname(fs.realpathSync(process.argv[1]))), 'index.js')}`);
+  }
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { error: text }; }
+  if (!res.ok) die(`orbit: ${data.message || data.error || res.status}${data.path ? ` (${data.path})` : ''}`);
+  return data;
+}
+
+function rel(ms) {
+  if (!ms) return '-';
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  if (s < 172800) return `${Math.round(s / 3600)}h`;
+  return `${Math.round(s / 86400)}d`;
+}
+
+// exact name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error.
+async function resolveAgent(q) {
+  const list = await call('GET', '/api/agents?all=1');
+  const tiers = [
+    list.filter((a) => a.name === q),
+    /^[0-9a-f-]{4,}$/i.test(q) ? list.filter((a) => a.id.startsWith(q.toLowerCase())) : [],
+    list.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())),
+  ];
+  for (const t of tiers) {
+    if (t.length === 1) return t[0];
+    if (t.length > 1) {
+      const live = t.filter((a) => !a.archived);
+      if (live.length === 1) return live[0];
+      die(`orbit: "${q}" is ambiguous:\n${t.slice(0, 15).map((a) => `  ${a.short}  ${a.name}  (${a.spaceId}/${a.projectId || '-'}, ${a.status})`).join('\n')}`);
+    }
+  }
+  die(`orbit: no agent matches "${q}"`);
+}
+
+function pad(s, n) {
+  s = String(s ?? '');
+  return s.length > n ? s.slice(0, n - 1) + '…' : s.padEnd(n);
+}
+
+async function main() {
+  const [cmd, ...rest] = process.argv.slice(2);
+  const { flags, pos } = parseArgs(rest);
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h' || flags.help) return console.log(USAGE);
+
+  if (cmd === 'agents') {
+    const qs = new URLSearchParams();
+    if (flags.space) qs.set('space', flags.space);
+    if (flags.all) qs.set('all', '1');
+    const list = await call('GET', `/api/agents?${qs}`);
+    if (flags.json) return console.log(JSON.stringify(list, null, 2));
+    if (!list.length) return console.log('(no agents)');
+    for (const a of list) {
+      const flagsTxt = [a.role === 'orchestrator' ? 'orch' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
+      console.log(`${pad(a.status, 14)} ${pad(a.name, 36)} ${pad(`${a.spaceId}/${a.projectId || '-'}`, 30)} ${pad(rel(a.lastActive), 5)} ${a.short} ${flagsTxt}`);
+    }
+    return;
+  }
+
+  if (cmd === 'new') {
+    if (!flags.space || !flags.name) die(`orbit new: --space and --name are required\n${USAGE}`);
+    const parent = flags.parent || process.env.ORBIT_AGENT_ID || undefined;
+    // Inside a Claude session the caller is known; the server uses it as the parent when it is an agent it lists.
+    const from = process.env.CLAUDE_CODE_SESSION_ID || undefined;
+    const a = await call('POST', '/api/agents', {
+      spaceId: flags.space,
+      projectId: flags.project || null,
+      name: flags.name,
+      role: flags.role,
+      prompt: flags.prompt,
+      parent,
+      from,
+    });
+    if (flags.json) return console.log(JSON.stringify(a, null, 2));
+    return console.log(`created ${a.name} (${a.short}) in ${a.spaceId}/${a.projectId || '-'}, status ${a.status}`);
+  }
+
+  if (cmd === 'send') {
+    const [who, ...words] = pos;
+    const text = words.join(' ');
+    if (!who || !text) die('usage: orbit send <name|id> "text"');
+    const a = await resolveAgent(who);
+    const from = process.env.ORBIT_AGENT_ID || process.env.CLAUDE_CODE_SESSION_ID || undefined;
+    await call('POST', `/api/agents/${a.id}/send`, { text, submit: true, from });
+    return console.log(`sent to ${a.name} (${a.short})`);
+  }
+
+  if (cmd === 'tail') {
+    if (!pos[0]) die('usage: orbit tail <name|id>');
+    const a = await resolveAgent(pos[0]);
+    const child = spawn('claude', ['logs', a.short], { stdio: 'inherit' });
+    child.on('exit', (code) => process.exit(code ?? 0));
+    return;
+  }
+
+  if (cmd === 'spaces') {
+    const spaces = await call('GET', '/api/spaces');
+    if (flags.json) return console.log(JSON.stringify(spaces, null, 2));
+    for (const s of spaces) {
+      if (s.virtual) continue;
+      console.log(`${s.id}  ${s.title}  ${s.root}`);
+      for (const p of s.projects) console.log(`  ${pad(p.id, 32)} ${pad(`${p.agentCount} agents`, 10)} ${p.lastActive ? rel(p.lastActive) : ''}`);
+    }
+    return;
+  }
+
+  die(`orbit: unknown command ${cmd}\n${USAGE}`);
+}
+
+main();

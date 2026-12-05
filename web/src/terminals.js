@@ -1,0 +1,360 @@
+// Terminal sessions: one xterm.js instance + one /ws/term socket per open agent tab.
+// Sessions live outside React so a tab can move between editor groups (the host element is
+// re-parented) without reconnecting. Closing the tab disposes the session, which only closes the
+// attach socket; the agent keeps running on the server.
+
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
+import { openTermSocket } from './api.js';
+import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast } from './state.js';
+
+export const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+
+// What `claude attach` prints while it wakes a stopped session (see Session.waking).
+const WAKE_MARKERS = ['Waking session', 'Session is starting'];
+
+const THEMES = {
+  dark: {
+    background: '#1f1f1f',
+    foreground: '#cccccc',
+    cursor: '#aeafad',
+    cursorAccent: '#1f1f1f',
+    selectionBackground: '#264f78',
+    scrollbarSliderBackground: 'rgba(121, 121, 121, 0.35)',
+    scrollbarSliderHoverBackground: 'rgba(100, 100, 100, 0.7)',
+    scrollbarSliderActiveBackground: 'rgba(191, 191, 191, 0.4)',
+    black: '#000000', red: '#cd3131', green: '#0dbc79', yellow: '#e5e510',
+    blue: '#2472c8', magenta: '#bc3fbc', cyan: '#11a8cd', white: '#e5e5e5',
+    brightBlack: '#666666', brightRed: '#f14c4c', brightGreen: '#23d18b', brightYellow: '#f5f543',
+    brightBlue: '#3b8eea', brightMagenta: '#d670d6', brightCyan: '#29b8db', brightWhite: '#e5e5e5',
+  },
+  light: {
+    background: '#fdf6e3',
+    foreground: '#657b83',
+    cursor: '#657b83',
+    cursorAccent: '#fdf6e3',
+    selectionBackground: '#d9d2bd',
+    scrollbarSliderBackground: 'rgba(147, 161, 161, 0.35)',
+    scrollbarSliderHoverBackground: 'rgba(147, 161, 161, 0.55)',
+    scrollbarSliderActiveBackground: 'rgba(147, 161, 161, 0.7)',
+    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900',
+    blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
+    brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83',
+    brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
+  },
+};
+
+function currentFontSize() {
+  const s = getState();
+  return s.isMobile ? 12 : s.settings.fontSize || 13;
+}
+
+const sessions = new Map();
+
+export function getSession(agentId) {
+  let s = sessions.get(agentId);
+  if (!s) {
+    s = new TermSession(agentId);
+    sessions.set(agentId, s);
+  }
+  return s;
+}
+export function peekSession(agentId) {
+  return sessions.get(agentId) || null;
+}
+export function disposeSession(agentId) {
+  const s = sessions.get(agentId);
+  if (s) {
+    s.dispose();
+    sessions.delete(agentId);
+  }
+}
+
+// Queue text to be typed (not submitted) once the terminal is attached and has rendered.
+export function queueInput(agentId, text) {
+  getSession(agentId).queueInput(text);
+}
+
+// Palette "jump" (also Orbit.app's openAgent with a draft): open the agent's tab and type `text` once the
+// terminal is quiet, without Enter. A dormant agent is resumed first; one that runs in another terminal
+// cannot take input, so it only opens. An agent the store does not know yet (just created elsewhere) opens
+// directly: attaching resumes it on the server.
+export async function jumpToAgent(id, text = '') {
+  let a = agentById(id);
+  if (a && !a.attachable && a.status === 'live_elsewhere') {
+    openAgent(a.id);
+    if (text) {
+      toast({
+        kind: 'warn',
+        title: `${a.name} runs in another terminal`,
+        body: 'Type /bg in that terminal to make it attachable. Your text was not sent.',
+        timeout: 8000,
+      });
+    }
+    return;
+  }
+  if (a && !a.attachable) {
+    a = await resumeAgent(a.id);
+    if (!a) return;
+  }
+  const target = a ? a.id : id;
+  if (text) queueInput(target, text);
+  openAgent(target);
+}
+
+setOnTabClosed((key) => {
+  if (key.startsWith('agent:')) {
+    const id = key.slice(6);
+    // On mobile the same session may be in use; only dispose when no view holds it.
+    const s = sessions.get(id);
+    if (s && !s.container) disposeSession(id);
+    else if (s) s.disposeWhenDetached = true;
+  }
+});
+
+let lastTheme = null;
+let lastFont = null;
+subscribeState(() => {
+  const s = getState();
+  const font = currentFontSize();
+  if (s.resolvedTheme === lastTheme && font === lastFont) return;
+  lastTheme = s.resolvedTheme;
+  lastFont = font;
+  for (const sess of sessions.values()) sess.applyOptions();
+});
+
+class TermSession {
+  constructor(agentId) {
+    this.agentId = agentId;
+    this.host = document.createElement('div');
+    this.host.className = 'term-host';
+    this.term = new Terminal({
+      fontFamily: MONO,
+      fontSize: currentFontSize(),
+      lineHeight: 1.15,
+      scrollback: 5000,
+      cursorBlink: false,
+      allowProposedApi: false,
+      drawBoldTextInBrightColors: false,
+      macOptionClickForcesSelection: true,
+      theme: THEMES[getState().resolvedTheme] || THEMES.dark,
+    });
+    this.fit = new FitAddon();
+    this.term.loadAddon(this.fit);
+    this.opened = false;
+    this.ws = null;
+    this.status = 'idle'; // idle | connecting | open | closed
+    this.info = null;
+    this.listeners = new Set();
+    this.pending = null;
+    this.gotOutput = false;
+    this.tail = '';
+    this.decoder = new TextDecoder();
+    this.container = null;
+    this.disposeWhenDetached = false;
+
+    this.term.onData((d) => this.send(d));
+    this.term.onResize(({ cols, rows }) => this.sendResize(cols, rows));
+    this.term.attachCustomKeyEventHandler((e) => {
+      // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
+      if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.type === 'keydown') this.send('\x1b\r');
+        return false;
+      }
+      // App shortcuts (Cmd+K, Cmd+1..9, ...) are handled by the window listener; keep xterm out of them.
+      if (e.metaKey && !['c', 'v', 'a', 'x'].includes(String(e.key).toLowerCase())) return false;
+      return true;
+    });
+  }
+
+  on(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  setStatus(status, info = null) {
+    this.status = status;
+    this.info = info;
+    this.listeners.forEach((fn) => fn());
+  }
+
+  applyOptions() {
+    this.term.options.theme = THEMES[getState().resolvedTheme] || THEMES.dark;
+    const fs = currentFontSize();
+    if (this.term.options.fontSize !== fs) this.term.options.fontSize = fs;
+    this.scheduleFit();
+  }
+
+  attach(container) {
+    this.container = container;
+    if (this.host.parentNode !== container) container.appendChild(this.host);
+    if (!this.opened) {
+      this.term.open(this.host);
+      this.opened = true;
+    }
+    this.applyOptions();
+    if (this.ro) this.ro.disconnect();
+    this.ro = new ResizeObserver(() => this.scheduleFit());
+    this.ro.observe(container);
+    this.scheduleFit();
+  }
+
+  detach(container) {
+    if (this.container !== container) return;
+    if (this.ro) this.ro.disconnect();
+    this.ro = null;
+    if (this.host.parentNode === container) container.removeChild(this.host);
+    this.container = null;
+    if (this.disposeWhenDetached) disposeSession(this.agentId);
+  }
+
+  scheduleFit() {
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(() => this.doFit());
+  }
+
+  doFit() {
+    if (!this.opened || !this.host.isConnected) return;
+    const r = this.host.getBoundingClientRect();
+    if (r.width < 40 || r.height < 30) return; // hidden or collapsed
+    try {
+      this.fit.fit();
+    } catch {
+      /* renderer not ready */
+    }
+    if (this.status === 'idle') this.connect();
+  }
+
+  connect() {
+    this.closeSocket();
+    if (this.everConnected) this.term.write('\r\n\x1b[2m-- reconnecting --\x1b[0m\r\n');
+    this.everConnected = true;
+    this.gotOutput = false;
+    this.tail = '';
+    this.decoder = new TextDecoder();
+    this.setStatus('connecting');
+    const ws = openTermSocket(this.agentId, this.term.cols, this.term.rows);
+    this.ws = ws;
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.openedAt = Date.now();
+      this.setStatus('open');
+      // the size in the URL may be stale if layout changed while connecting
+      this.sendResize(this.term.cols, this.term.rows);
+      clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = setTimeout(() => this.flushPending(), 4000);
+    };
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
+      const d = ev.data;
+      if (typeof d === 'string') {
+        this.term.write(d);
+        this.noteOutput(d);
+      } else if (d instanceof ArrayBuffer) {
+        this.term.write(new Uint8Array(d));
+        this.noteOutput(this.decoder.decode(d, { stream: true }));
+      } else if (d && d.arrayBuffer) {
+        d.arrayBuffer().then((b) => {
+          this.term.write(new Uint8Array(b));
+          this.noteOutput(this.decoder.decode(b, { stream: true }));
+        });
+        return;
+      }
+    };
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      clearTimeout(this.fallbackTimer);
+      this.setStatus('closed', { code: ev.code, reason: ev.reason, lived: Date.now() - (this.openedAt || Date.now()) });
+    };
+    ws.onerror = () => {};
+  }
+
+  reconnect() {
+    this.connect();
+  }
+
+  closeSocket() {
+    const ws = this.ws;
+    this.ws = null;
+    clearTimeout(this.fallbackTimer);
+    if (ws) {
+      ws.onclose = null;
+      ws.onmessage = null;
+      try {
+        ws.close();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  send(data) {
+    const ws = this.ws;
+    if (ws && ws.readyState === 1) ws.send(data);
+  }
+
+  sendResize(cols, rows) {
+    if (cols > 0 && rows > 0) this.send(JSON.stringify({ type: 'resize', cols, rows }));
+  }
+
+  // Mobile "Send": type the text, then Enter as a separate frame so the TUI does not treat it as a paste.
+  submitText(text) {
+    if (text) this.send(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+    setTimeout(() => this.send('\r'), 60);
+  }
+
+  noteOutput(text) {
+    this.tail = (this.tail + text).slice(-8000);
+    this.gotOutput = true;
+    this.armQuiet();
+  }
+
+  // While a stopped session wakes, `claude attach` shows a transcript preview with a prompt of its own; text typed
+  // there is lost. The real prompt is a ❯ printed after the last wake marker.
+  waking() {
+    const i = Math.max(...WAKE_MARKERS.map((m) => this.tail.lastIndexOf(m)));
+    return i >= 0 && this.tail.indexOf('\u276f', i) < 0;
+  }
+
+  queueInput(text) {
+    this.pending = text;
+    if (this.status === 'open' && this.gotOutput) this.armQuiet();
+  }
+
+  armQuiet() {
+    if (!this.pending) return;
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => this.flushPending(), 350);
+  }
+
+  flushPending() {
+    if (!this.pending || !this.ws || this.ws.readyState !== 1) return;
+    if (this.waking()) return; // the next output arms the flush again
+    const text = this.pending;
+    this.pending = null;
+    this.send(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+    this.focus();
+  }
+
+  // Programmatic focus never steals from an open overlay (palette, dialog, new-agent form).
+  focus() {
+    const s = getState();
+    if (!this.opened || s.palette || s.dialog || s.newForm || s.contextMenu) return;
+    this.term.focus();
+  }
+
+  dispose() {
+    this.closeSocket();
+    clearTimeout(this.quietTimer);
+    cancelAnimationFrame(this.raf);
+    if (this.ro) this.ro.disconnect();
+    this.listeners.clear();
+    try {
+      this.term.dispose();
+    } catch {
+      /* ignore */
+    }
+    this.host.remove();
+  }
+}

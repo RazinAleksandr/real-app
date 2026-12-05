@@ -1,0 +1,287 @@
+// The agent registry: merges `claude agents --json --all`, ~/.claude/sessions/*.json and transcripts,
+// maps cwd → Space/Project, applies state.json flags, and emits changes and notify events.
+import { EventEmitter } from 'node:events';
+import path from 'node:path';
+import { listAgents, readSessionFiles } from './claude.js';
+import { accountDirs, accountIdForDir } from './accounts.js';
+import { readTranscript, scanTranscripts } from './transcripts.js';
+import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
+import { guessProject, updateTopics } from './topics.js';
+import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './util.js';
+
+const DAY = 86400000;
+export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
+
+function bgStatus(status, state) {
+  if (status === 'busy') return 'working';
+  if (status === 'waiting' || (state === 'blocked' && status !== 'idle')) return 'needs_input';
+  if (state === 'failed') return 'failed';
+  return 'idle';
+}
+
+// Explicit names (custom-title/agent-name, `-n`) beat Claude's derived names and AI titles.
+function pickName({ live, derived, t, cwd, short }) {
+  return t?.name || (live && !derived ? live : null) || t?.aiTitle || live || `${path.basename(cwd || '') || 'session'}-${short}`;
+}
+
+export class Registry extends EventEmitter {
+  constructor({ config, state }) {
+    super();
+    this.config = config;
+    this.state = state;
+    this.live = new Map(); // configDir|'' -> last good `claude agents` list of that account
+    this.agents = new Map(); // sessionId -> Agent (API shape)
+    this.meta = new Map(); // sessionId -> internal details
+    this.prev = new Map(); // sessionId -> {status, workingSince}
+    this.snapshot = '';
+    this.inflight = null;
+    this.timer = null;
+    this.lastScanMs = 0;
+  }
+
+  start(intervalMs = 2000) {
+    const tick = async () => {
+      try { await this.refresh(); } catch (e) { console.error('[orbit] refresh failed:', e.message); }
+      this.timer = setTimeout(tick, intervalMs);
+    };
+    tick();
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+  }
+
+  // Coalesces concurrent calls; `force` waits for a cycle that starts after this call.
+  async refresh(force = false) {
+    if (this.inflight) {
+      if (!force) return this.inflight;
+      await this.inflight.catch(() => {});
+      if (this.inflight) return this.inflight;
+    }
+    this.inflight = (async () => {
+      const t0 = Date.now();
+      const dirs = accountDirs();
+      const [lists, transcripts] = await Promise.all([Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts()]);
+      const keep = new Map();
+      dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
+      this.live = keep;
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts);
+      this.lastScanMs = Date.now() - t0;
+      this.updateTopicsInBackground();
+    })().finally(() => { this.inflight = null; });
+    return this.inflight;
+  }
+
+  build(live, sessions, transcripts) {
+    const now = Date.now();
+    const flags = this.state.agents;
+    const agents = new Map();
+    const meta = new Map();
+    // A session known to two accounts' services (moved between accounts) counts where it runs.
+    const byLife = (x) => (x.pid && pidAlive(x.pid) ? 1 : 0); // later entries win: live ones last
+    const sessByld = new Map([...sessions].sort((x, y) => byLife(x) - byLife(y)).map((s) => [s.sessionId, s]));
+    live = [...live].sort((x, y) => byLife(x) - byLife(y));
+    const excluded = (cwd) => cwd && (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME));
+
+    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir }) => {
+      if (excluded(cwd)) return;
+      const t = transcripts.get(id);
+      const s = sessByld.get(id);
+      const f = flags[id] || {};
+      const loc = locate(cwd);
+      const short = id.slice(0, 8);
+      // The account whose service knows the session; plain transcripts belong to none (null).
+      const known = kind !== 'transcript';
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const displayName = pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t, cwd, short });
+      // projectId is the logical project: manual choice > the folder it runs in > inferred from files it touched.
+      const runsIn = loc.projectId ? 'project' : 'root';
+      let projectId = loc.projectId;
+      let projectSource = loc.projectId ? 'folder' : null;
+      if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
+        projectId = f.projectSet === GENERAL ? null : f.projectSet;
+        projectSource = 'manual';
+      } else if (!projectId && loc.spaceId !== 'other') {
+        const space = getSpace(loc.spaceId);
+        const g = space && guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
+        if (g) { projectId = g.projectId; projectSource = 'inferred'; }
+      }
+      agents.set(id, {
+        id,
+        short,
+        name: displayName,
+        spaceId: loc.spaceId,
+        projectId,
+        runsIn,
+        projectSource,
+        cwd: cwd || null,
+        role: f.role === 'orchestrator' ? 'orchestrator' : 'agent',
+        parent: f.parent || null,
+        status,
+        attachable,
+        pid: pid || null,
+        lastActive: Math.max(t?.lastActive || 0, startedAt || 0, (pid && s?.statusUpdatedAt) || 0),
+        lastPrompt: t?.lastPrompt || null,
+        lastReply: t?.lastReply ? t.lastReply.slice(0, 300) : null,
+        userCount: t?.userCount ?? 0,
+        pinned: !!f.pinned,
+        archived: !!f.archived,
+        account: known ? accountIdForDir(dir) : null,
+        configDir: dir,
+      });
+      meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
+    };
+
+    for (const e of live) {
+      if (!e.sessionId) continue;
+      const alive = !!e.pid && pidAlive(e.pid);
+      if (e.kind === 'interactive') {
+        if (!alive) continue; // falls through to the transcript pass
+        add(e.sessionId, { ...e, status: 'live_elsewhere', attachable: false, kind: 'interactive', inAgentList: true });
+      } else {
+        const status = alive ? bgStatus(e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
+        add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true });
+      }
+    }
+    for (const s of sessions) {
+      if (agents.has(s.sessionId) || !pidAlive(s.pid)) continue;
+      if (s.kind === 'bg') {
+        add(s.sessionId, { ...s, status: bgStatus(s.status, null), attachable: true, kind: 'background' });
+      } else {
+        add(s.sessionId, { ...s, status: 'live_elsewhere', attachable: false, kind: 'interactive' });
+      }
+    }
+    for (const t of transcripts.values()) {
+      if (agents.has(t.sessionId)) continue;
+      if (t.userCount < 2 && !flags[t.sessionId]) continue;
+      add(t.sessionId, { cwd: t.cwd, name: t.name, status: 'dormant', attachable: false, kind: 'transcript' });
+    }
+
+    this.agents = agents;
+    this.meta = meta;
+    this.detectTransitions(now);
+    const list = this.list();
+    const snap = JSON.stringify(list);
+    if (snap !== this.snapshot) {
+      this.snapshot = snap;
+      this.emit('agents', list);
+    }
+  }
+
+  detectTransitions(now) {
+    const first = this.prev.size === 0;
+    const next = new Map();
+    for (const a of this.agents.values()) {
+      const p = this.prev.get(a.id);
+      const workingSince = a.status === 'working' ? (p?.status === 'working' ? p.workingSince : now) : null;
+      next.set(a.id, { status: a.status, workingSince });
+      if (first || !p || p.status !== 'working') continue;
+      if (a.status === 'needs_input') this.notify(a, 'needs_input', now - p.workingSince);
+      else if (a.status === 'idle' || a.status === 'dormant') this.notify(a, 'done', now - p.workingSince);
+    }
+    this.prev = next;
+  }
+
+  // The scan may not have the turn's last lines yet: re-read the transcript so the event carries the real
+  // prompt and the agent's last reply.
+  async notify(a, kind, workedMs) {
+    let prompt = a.lastPrompt || null;
+    let reply = null;
+    const file = this.meta.get(a.id)?.transcript;
+    if (file) {
+      try {
+        await new Promise((r) => setTimeout(r, 300));
+        const t = await readTranscript(file);
+        prompt = t.lastPrompt || prompt;
+        reply = t.lastReply || null;
+      } catch { /* keep what the scan had */ }
+    }
+    this.emit('notify', { type: 'notify', agentId: a.id, kind, name: a.name, workedMs, prompt, reply: reply ? reply.slice(0, 400) : null });
+  }
+
+  isListed(a, now = Date.now()) {
+    if (a.attachable || a.status === 'live_elsewhere' || a.pinned || a.role === 'orchestrator') return true;
+    return a.lastActive >= now - (this.config.activeDays || 21) * DAY;
+  }
+
+  // Agent[] sorted by lastActive desc. Archived agents are included (flagged); the UI groups them.
+  list({ space, all } = {}) {
+    const now = Date.now();
+    const out = [];
+    for (const a of this.agents.values()) {
+      if (space && a.spaceId !== space) continue;
+      if (!all && !this.isListed(a, now)) continue;
+      out.push(a);
+    }
+    return out.sort((x, y) => y.lastActive - x.lastActive);
+  }
+
+  // Exact sessionId, else unique id8/prefix match.
+  get(id) {
+    if (!id) return null;
+    if (this.agents.has(id)) return this.agents.get(id);
+    const hits = [...this.agents.values()].filter((a) => a.id.startsWith(id));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  // Name/id resolution used by the CLI-facing endpoints: exact name, id prefix, case-insensitive substring.
+  resolve(q) {
+    if (!q) return { agent: null, matches: [] };
+    const all = [...this.agents.values()];
+    const pick = (arr) => (arr.length === 1 ? { agent: arr[0], matches: arr } : arr.length > 1 ? { agent: null, matches: arr } : null);
+    return (
+      pick(all.filter((a) => a.name === q)) ||
+      (/^[0-9a-f-]{4,}$/i.test(q) && pick(all.filter((a) => a.id.startsWith(q.toLowerCase())))) ||
+      pick(all.filter((a) => a.name.toLowerCase().includes(q.toLowerCase()))) ||
+      { agent: null, matches: [] }
+    );
+  }
+
+  // Count project references in the transcripts of Space-root chats; the next refresh picks the results up.
+  updateTopicsInBackground() {
+    const roots = loadSpaces().map((s) => s.root).filter(Boolean);
+    if (!roots.length) return;
+    const files = [];
+    for (const a of this.agents.values()) {
+      if (a.runsIn !== 'root' || a.spaceId === 'other') continue;
+      const m = this.meta.get(a.id);
+      if (m?.transcript) files.push(m.transcript);
+    }
+    updateTopics(files, roots).catch(() => {});
+  }
+
+  // Remember that one agent sent work to another (orbit send from inside a session), for the graph.
+  addLink(from, to) {
+    if (!from || !to || from === to || !this.agents.has(from) || !this.agents.has(to)) return;
+    if (!this.state.links) this.state.links = {};
+    this.state.links[`${from}>${to}`] = Date.now();
+    saveState(this.state);
+  }
+
+  links() {
+    return Object.keys(this.state.links || {}).map((k) => k.split('>'));
+  }
+
+  setFlags(id, patch) {
+    const cur = { ...(this.state.agents[id] || {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      if (v === null || v === false) delete cur[k];
+      else cur[k] = v;
+    }
+    if (Object.keys(cur).length) this.state.agents[id] = cur;
+    else delete this.state.agents[id];
+    saveState(this.state);
+    const a = this.agents.get(id);
+    if (a) {
+      a.pinned = !!cur.pinned;
+      a.archived = !!cur.archived;
+      a.role = cur.role === 'orchestrator' ? 'orchestrator' : 'agent';
+      a.parent = cur.parent || null;
+      const list = this.list();
+      this.snapshot = JSON.stringify(list);
+      this.emit('agents', list);
+    }
+    return a;
+  }
+}

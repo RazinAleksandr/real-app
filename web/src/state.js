@@ -1,0 +1,868 @@
+// App state: a tiny external store (useSyncExternalStore) plus actions.
+
+import { useSyncExternalStore } from 'react';
+import { api, ApiError, initToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho } from './lib.js';
+
+const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
+const darkMq = mq('(prefers-color-scheme: dark)');
+const mobileMq = mq('(max-width: 767px)');
+
+// Layout keys carry an "@home" suffix (kept from the multi-window build so saved tabs survive).
+const wls = {
+  get: (k, fallback) => ls.get(`${k}@home`, ls.get(k, fallback)),
+  set: (k, v) => ls.set(`${k}@home`, v),
+};
+// Spaces shown on the Map.
+export function scopeSpaces(s = state) {
+  return visibleSpaces(s);
+}
+const saveSelected = (id) => {
+  ls.set('selectedSpace', id);
+};
+
+// The Map replaced both the Welcome and the Graph tabs: old saved layouts are migrated.
+const OLD_TABS = { welcome: 'map', graph: 'map' };
+function loadGroups() {
+  const g = wls.get('groups', null);
+  if (Array.isArray(g) && g.length >= 1 && g.length <= 2 && g.every((x) => Array.isArray(x.tabs))) {
+    const seen = new Set();
+    const groups = g
+      .map((x) => {
+        const tabs = x.tabs
+          .filter((t) => typeof t === 'string')
+          .map((t) => OLD_TABS[t] || t)
+          .filter((t) => !seen.has(t) && (seen.add(t), true));
+        const active = OLD_TABS[x.active] || x.active;
+        return { tabs, active: tabs.includes(active) ? active : tabs[0] || null };
+      })
+      .filter((x, i) => i === 0 || x.tabs.length);
+    return groups;
+  }
+  // Nothing saved (first launch) or every tab closed: the main screen, with the guide open.
+  return [{ tabs: [], active: null }];
+}
+
+let state = {
+  boot: 'loading',
+  fixtures: false,
+  fixturesReason: '',
+  version: '',
+  events: 'connecting',
+  spaces: [],
+  agents: [],
+  selectedSpaceId: ls.get('selectedSpace', null),
+  sidebarView: 'space',
+  sidebarVisible: wls.get('sidebarVisible', true),
+  sidebarWidth: wls.get('sidebarWidth', 290),
+  splitRatio: wls.get('splitRatio', 0.5),
+  collapsed: ls.get('collapsed', {}),
+  groups: loadGroups(),
+  activeGroup: 0,
+  palette: null, // { text }
+  newForm: null, // { spaceId, projectId, role }
+  quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  dialog: null, // { kind: 'trust', path, message, resolve }
+  accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
+  accountDialog: null, // { spaceId, nonce }: "Claude account…"
+  signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
+  contextMenu: null, // { x, y, items }
+  done: {}, // agentId -> ts of the last "done" notify
+  toasts: [],
+  remote: null,
+  theme: ls.get('theme', 'system'),
+  resolvedTheme: 'dark',
+  settings: { showAll: false, showOther: false, fontSize: 13, desktopNotify: false, ...ls.get('settings', {}) },
+  isMobile: mobileMq.matches,
+  mobile: { screen: 'home', spaceId: null, agentId: null },
+  lastProject: null, // { spaceId, projectId }
+  mapFocus: null, // { spaceId, projectId, nonce }: ask the Map to zoom to a region
+  focusTree: 0, // bump to focus the sidebar tree
+  spaceOps: {}, // spaceId -> { phase: entering|entered|closing|closed|failed, message, at } (app.js)
+  paletteMode: false, // the page is the palette panel (/?palette=1)
+};
+
+const subs = new Set();
+export const getState = () => state;
+export function setState(patch) {
+  const next = typeof patch === 'function' ? patch(state) : patch;
+  state = { ...state, ...next };
+  subs.forEach((fn) => fn());
+}
+function subscribe(fn) {
+  subs.add(fn);
+  return () => subs.delete(fn);
+}
+export function useApp(selector) {
+  return useSyncExternalStore(subscribe, () => selector(state));
+}
+export function subscribeState(fn) {
+  return subscribe(fn);
+}
+
+// ------------------------------------------------------------------ derived
+
+export function visibleSpaces(s = state) {
+  return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
+}
+export function agentById(id, s = state) {
+  return s.agents.find((a) => a.id === id) || null;
+}
+export function orchestratorFor(spaceId, s = state) {
+  const list = s.agents.filter((a) => a.spaceId === spaceId && a.role === 'orchestrator' && !a.archived);
+  return sortAgents(list)[0] || null;
+}
+export function activeTabKey(s = state) {
+  const g = s.groups[s.activeGroup] || s.groups[0];
+  return g ? g.active : null;
+}
+export function activeAgent(s = state) {
+  const k = activeTabKey(s);
+  return k && k.startsWith('agent:') ? agentById(k.slice(6), s) : null;
+}
+export function inboxItems(s = state) {
+  const items = [];
+  for (const a of s.agents) {
+    if (a.archived) continue;
+    if (a.status === 'needs_input') items.push({ agent: a, kind: 'needs_input', ts: a.lastActive || 0 });
+    else if (s.done[a.id]) items.push({ agent: a, kind: 'done', ts: s.done[a.id] });
+  }
+  return items.sort((x, y) => y.ts - x.ts);
+}
+// open = the process runs and waits (idle background session, or another terminal); see stateOf()
+export function counts(list) {
+  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, open: 0, total: 0 };
+  for (const a of list) {
+    if (a.archived) continue;
+    c[a.status] = (c[a.status] || 0) + 1;
+    if (isOpenState(stateOf(a))) c.open++;
+    c.total++;
+  }
+  return c;
+}
+
+// ------------------------------------------------------------------ toasts
+
+let toastSeq = 1;
+const toastTimers = new Map();
+// A toast with a `key` replaces the visible toast with the same key in place (progress updates).
+// timeout 0 keeps it until it is replaced or dismissed.
+export function toast(t) {
+  const prev = t.key ? state.toasts.find((x) => x.key === t.key) : null;
+  const id = prev ? prev.id : toastSeq++;
+  const item = { kind: 'info', timeout: 5000, ...t, id };
+  clearTimeout(toastTimers.get(id));
+  toastTimers.delete(id);
+  setState((s) => (prev ? { toasts: s.toasts.map((x) => (x.id === id ? item : x)) } : { toasts: [...s.toasts.slice(-4), item] }));
+  if (item.timeout) toastTimers.set(id, setTimeout(() => dismissToast(id), item.timeout));
+  return id;
+}
+export function dismissToast(id) {
+  clearTimeout(toastTimers.get(id));
+  toastTimers.delete(id);
+  setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+}
+export function errorToast(e, title) {
+  if (e && e.cancelled) return;
+  toast({ kind: 'error', title: title || 'Request failed', body: e?.message || String(e), timeout: 8000 });
+}
+
+// ------------------------------------------------------------------ theme
+
+function applyTheme() {
+  const resolved = state.theme === 'system' ? (darkMq.matches ? 'dark' : 'light') : state.theme;
+  document.documentElement.dataset.theme = resolved;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#181818' : '#eee8d5');
+  if (resolved !== state.resolvedTheme) setState({ resolvedTheme: resolved });
+}
+export function setTheme(theme) {
+  ls.set('theme', theme);
+  setState({ theme });
+  applyTheme();
+}
+// Pick up a theme chosen in another Orbit page (the main window and the palette panel share localStorage).
+export function syncTheme() {
+  const theme = ls.get('theme', 'system');
+  if (theme !== state.theme) setState({ theme });
+  applyTheme();
+}
+
+// ------------------------------------------------------------------ boot
+
+let stopEvents = null;
+
+// palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
+// it refreshes them each time the panel is shown.
+export async function boot({ palette = false } = {}) {
+  initToken();
+  if (palette) setState({ paletteMode: true, isMobile: false });
+  applyTheme();
+  darkMq.addEventListener?.('change', applyTheme);
+  window.addEventListener('storage', (e) => e.key === 'orbit.theme' && syncTheme());
+  if (!palette) mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+
+  const params = new URLSearchParams(location.search);
+  let fixtures = params.get('fixtures') === '1';
+  let reason = fixtures ? 'requested with ?fixtures=1' : '';
+  let version = '';
+  if (!fixtures) {
+    const probe = await probeServer();
+    if (!probe.ok) {
+      fixtures = true;
+      reason = `server unreachable (${probe.reason})`;
+    } else version = probe.version || '';
+  }
+  setFixtures(fixtures);
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+
+  try {
+    await refresh();
+  } catch (e) {
+    errorToast(e, 'Could not load agents');
+  }
+  setState({ boot: 'ready' });
+  if (palette) return;
+  loadRemote();
+  startEvents();
+}
+
+export async function refresh() {
+  const [spaces, agents] = await Promise.all([api.spaces(), api.agents(state.settings.showAll)]);
+  let selected = state.selectedSpaceId;
+  const vis = spaces.filter((sp) => sp.id !== 'other' || state.settings.showOther);
+  if (!vis.some((sp) => sp.id === selected)) selected = vis[0]?.id || null;
+  allSnapshot = state.settings.showAll ? agents : null;
+  setState({ spaces, agents, selectedSpaceId: selected });
+  saveSelected(selected);
+  if (!state.paletteMode) loadAccounts();
+}
+
+export async function refreshSpaces() {
+  try {
+    setState({ spaces: await api.spaces() });
+  } catch {
+    /* non-fatal */
+  }
+}
+
+let allSnapshot = null;
+
+function startEvents() {
+  if (stopEvents) stopEvents();
+  stopEvents = connectEvents({
+    onState: (st, info) => {
+      setState({ events: st });
+      if (st === 'open' && info?.reconnected) refresh().catch(() => {});
+    },
+    onMessage: (msg) => {
+      if (msg.type === 'agents' && Array.isArray(msg.agents)) {
+        let agents = msg.agents;
+        if (state.settings.showAll && allSnapshot) {
+          const byId = new Map(allSnapshot.map((a) => [a.id, a]));
+          for (const a of agents) byId.set(a.id, a);
+          agents = [...byId.values()];
+          allSnapshot = agents;
+        }
+        const done = { ...state.done };
+        let changed = false;
+        for (const a of agents) {
+          if (done[a.id] && (a.status === 'working' || a.status === 'needs_input')) {
+            delete done[a.id];
+            changed = true;
+          }
+        }
+        setState(changed ? { agents, done } : { agents });
+      } else if (msg.type === 'notify') {
+        onNotify(msg);
+      } else if (msg.type === 'spaces') {
+        refreshAccounts(); // a Space switched its Claude account
+      }
+    },
+  });
+}
+
+function onNotify(msg) {
+  const a = agentById(msg.agentId);
+  const name = msg.name || a?.name || 'Agent';
+  if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
+  const isOpenAndVisible = activeTabKey() === `agent:${msg.agentId}` && document.visibilityState === 'visible';
+  if (!isOpenAndVisible) {
+    toast({
+      kind: msg.kind === 'needs_input' ? 'warn' : 'success',
+      title: msg.kind === 'needs_input' ? `${name} needs input` : `${name} finished`,
+      body: msg.reply || msg.prompt || a?.lastPrompt || '',
+      timeout: 9000,
+      actions: [{ label: 'Open', run: () => openAgent(msg.agentId) }],
+    });
+  }
+  if (state.settings.desktopNotify && document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(msg.kind === 'needs_input' ? `${name} needs input` : `${name} finished`, {
+        body: msg.reply || msg.prompt || a?.lastPrompt || '',
+        tag: `orbit-${msg.agentId}`,
+      });
+      n.onclick = () => {
+        window.focus();
+        openAgent(msg.agentId);
+      };
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// ------------------------------------------------------------------ layout / tabs
+
+function saveGroups(groups) {
+  wls.set('groups', groups);
+}
+function setGroups(groups, activeGroup = state.activeGroup) {
+  // drop empty second group
+  let g = groups;
+  let ag = activeGroup;
+  if (g.length === 2 && g[1].tabs.length === 0) {
+    g = [g[0]];
+    ag = 0;
+  } else if (g.length === 2 && g[0].tabs.length === 0) {
+    g = [g[1]];
+    ag = 0;
+  }
+  if (ag >= g.length) ag = g.length - 1;
+  saveGroups(g);
+  setState({ groups: g, activeGroup: ag });
+}
+
+export function findTab(key, s = state) {
+  for (let i = 0; i < s.groups.length; i++) if (s.groups[i].tabs.includes(key)) return i;
+  return -1;
+}
+
+export function openTab(key, { group, focus = true } = {}) {
+  const existing = findTab(key);
+  const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
+  let gi = existing;
+  if (existing < 0) {
+    gi = group != null ? group : state.activeGroup;
+    if (gi >= groups.length) {
+      groups.push({ tabs: [], active: null });
+      gi = groups.length - 1;
+    }
+    const g = groups[gi];
+    const at = g.active ? g.tabs.indexOf(g.active) + 1 : g.tabs.length;
+    g.tabs.splice(at, 0, key);
+  }
+  groups[gi].active = key;
+  setGroups(groups, focus ? gi : state.activeGroup);
+  if (key.startsWith('agent:')) {
+    const id = key.slice(6);
+    if (state.done[id]) {
+      const done = { ...state.done };
+      delete done[id];
+      setState({ done });
+    }
+  }
+}
+
+// Open (or focus) the Map, optionally zoomed to a Space or a project region.
+export function openMapAt(spaceId = null, projectId = null) {
+  if (state.isMobile) {
+    setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
+    return;
+  }
+  setState({ mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
+  openTab('map');
+}
+
+export function openAgent(id, opts = {}) {
+  const a = agentById(id);
+  if (a && a.spaceId !== state.selectedSpaceId && !opts.keepSpace) {
+    setState({ selectedSpaceId: a.spaceId });
+    saveSelected(a.spaceId);
+  }
+  if (state.isMobile) {
+    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || state.mobile.spaceId, agentId: id } });
+    if (state.done[id]) {
+      const done = { ...state.done };
+      delete done[id];
+      setState({ done });
+    }
+    return;
+  }
+  let group = opts.group;
+  if (opts.side) group = state.groups.length === 2 ? 1 - state.activeGroup : 1;
+  openTab(`agent:${id}`, { group });
+}
+
+export function activateTab(gi, key) {
+  const groups = state.groups.map((g, i) => (i === gi ? { ...g, active: key } : g));
+  setGroups(groups, gi);
+}
+
+export function focusGroup(gi) {
+  if (gi !== state.activeGroup && gi < state.groups.length) setState({ activeGroup: gi });
+}
+
+let onTabClosed = () => {};
+export function setOnTabClosed(fn) {
+  onTabClosed = fn;
+}
+
+export function closeTab(gi, key) {
+  const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
+  const g = groups[gi];
+  if (!g) return;
+  const idx = g.tabs.indexOf(key);
+  if (idx < 0) return;
+  g.tabs.splice(idx, 1);
+  if (g.active === key) g.active = g.tabs[Math.min(idx, g.tabs.length - 1)] || null;
+  setGroups(groups, gi);
+  if (findTab(key) < 0) onTabClosed(key);
+}
+
+export function closeOtherTabs(gi, key) {
+  const g = state.groups[gi];
+  if (!g) return;
+  g.tabs.filter((t) => t !== key).forEach((t) => closeTab(gi, t));
+}
+
+export function closeActiveTab() {
+  const g = state.groups[state.activeGroup];
+  if (g && g.active) closeTab(state.activeGroup, g.active);
+}
+
+export function moveTab(fromGi, key, toGi, index) {
+  const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
+  if (toGi >= groups.length) {
+    if (groups.length === 2) toGi = 1;
+    else groups.push({ tabs: [], active: null });
+  }
+  const from = groups[fromGi];
+  const to = groups[toGi];
+  if (!from || !to) return;
+  const idx = from.tabs.indexOf(key);
+  if (idx < 0) return;
+  from.tabs.splice(idx, 1);
+  if (from.active === key) from.active = from.tabs[Math.min(idx, from.tabs.length - 1)] || null;
+  const at = index == null ? to.tabs.length : Math.min(index, to.tabs.length);
+  to.tabs.splice(at, 0, key);
+  to.active = key;
+  let target = toGi;
+  if (fromGi !== toGi && from.tabs.length === 0 && groups.length === 2 && fromGi === 0) target = 0;
+  setGroups(groups, target);
+}
+
+export function moveTabToOtherGroup(gi, key) {
+  const k = key || state.groups[gi]?.active;
+  if (!k) return;
+  if (state.groups.length === 1) {
+    if (state.groups[0].tabs.length <= 1) {
+      // splitting a single tab: open the Map on the left so both groups stay meaningful
+      if (k === 'map') return;
+      const groups = [{ tabs: ['map'], active: 'map' }, { tabs: [k], active: k }];
+      setGroups(groups, 1);
+      return;
+    }
+    moveTab(0, k, 1);
+  } else moveTab(gi, k, 1 - gi);
+}
+
+export function toggleSplit() {
+  // Cmd+\ : move the active tab to the other group (creating it when needed)
+  moveTabToOtherGroup(state.activeGroup);
+}
+
+export function cycleTab(delta) {
+  const g = state.groups[state.activeGroup];
+  if (!g || !g.tabs.length) return;
+  const i = g.tabs.indexOf(g.active);
+  const next = g.tabs[(i + delta + g.tabs.length) % g.tabs.length];
+  activateTab(state.activeGroup, next);
+}
+
+export function activateTabIndex(n) {
+  const g = state.groups[state.activeGroup];
+  if (!g) return;
+  const key = n === 9 ? g.tabs[g.tabs.length - 1] : g.tabs[n - 1];
+  if (key) activateTab(state.activeGroup, key);
+}
+
+export function setSidebarWidth(w) {
+  const width = Math.round(Math.max(180, Math.min(640, w)));
+  wls.set('sidebarWidth', width);
+  setState({ sidebarWidth: width });
+}
+export function setSplitRatio(r) {
+  const ratio = Math.max(0.2, Math.min(0.8, r));
+  wls.set('splitRatio', ratio);
+  setState({ splitRatio: ratio });
+}
+
+export function showSidebarView(view, { toggle = true } = {}) {
+  if (state.sidebarView === view && state.sidebarVisible && toggle) {
+    wls.set('sidebarVisible', false);
+    setState({ sidebarVisible: false });
+  } else {
+    wls.set('sidebarVisible', true);
+    setState({ sidebarView: view, sidebarVisible: true });
+  }
+}
+export function toggleSidebar() {
+  wls.set('sidebarVisible', !state.sidebarVisible);
+  setState({ sidebarVisible: !state.sidebarVisible });
+}
+
+export function selectSpace(id, { toggle = false } = {}) {
+  if (toggle && state.selectedSpaceId === id && state.sidebarView === 'space' && state.sidebarVisible) {
+    toggleSidebar();
+    return;
+  }
+  saveSelected(id);
+  wls.set('sidebarVisible', true);
+  setState({ selectedSpaceId: id, sidebarView: 'space', sidebarVisible: true });
+}
+
+export function toggleCollapsed(key, value) {
+  const collapsed = { ...state.collapsed, [key]: value == null ? !state.collapsed[key] : value };
+  ls.set('collapsed', collapsed);
+  setState({ collapsed });
+}
+
+export function updateSettings(patch) {
+  const settings = { ...state.settings, ...patch };
+  ls.set('settings', settings);
+  setState({ settings });
+  if ('showAll' in patch || 'showOther' in patch) refresh().catch((e) => errorToast(e));
+}
+
+// ------------------------------------------------------------------ overlays
+
+export function openPalette(text = '') {
+  setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+export function closePalette() {
+  setState({ palette: null });
+}
+export function openQuickPick(qp) {
+  setState({ quickPick: { ...qp, nonce: Date.now() }, contextMenu: null, palette: null });
+}
+export function closeQuickPick() {
+  if (state.quickPick) setState({ quickPick: null });
+}
+export function openContextMenu(x, y, items) {
+  setState({ contextMenu: { x, y, items } });
+}
+export function closeContextMenu() {
+  if (state.contextMenu) setState({ contextMenu: null });
+}
+
+export function openNewForm(form) {
+  if (state.isMobile) return;
+  const spaceId = form.spaceId || state.selectedSpaceId;
+  if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
+  wls.set('sidebarVisible', true);
+  setState({ newForm: { role: 'agent', projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
+  if (form.projectId) toggleCollapsed(`p:${spaceId}/${form.projectId}`, false);
+}
+export function closeNewForm() {
+  setState({ newForm: null });
+}
+
+// "Run in" default for a new chat in a Space: what the user picked last time there, else where most of
+// that Space's chats run (Northwind: mostly the root).
+export function defaultRunIn(spaceId, s = state) {
+  const remembered = ls.get('runIn', {})[spaceId];
+  if (remembered === 'root' || remembered === 'project') return remembered;
+  let root = 0;
+  let project = 0;
+  for (const a of s.agents) {
+    if (a.spaceId !== spaceId || a.role === 'orchestrator') continue;
+    if (runsInOf(a) === 'root') root++;
+    else project++;
+  }
+  return project > root ? 'project' : 'root';
+}
+export function rememberRunIn(spaceId, runIn) {
+  ls.set('runIn', { ...ls.get('runIn', {}), [spaceId]: runIn });
+}
+
+// Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
+export function newAgentHere() {
+  const a = activeAgent();
+  if (a && a.role !== 'orchestrator') return openNewForm({ spaceId: a.spaceId, projectId: a.projectId, role: 'agent' });
+  const lp = state.lastProject;
+  if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp, role: 'agent' });
+  return openNewForm({ spaceId: state.selectedSpaceId, projectId: null, role: 'agent' });
+}
+
+// ------------------------------------------------------------------ agent actions
+
+function upsertAgent(agent) {
+  if (!agent || !agent.id) return;
+  setState((s) => {
+    const i = s.agents.findIndex((a) => a.id === agent.id);
+    const agents = [...s.agents];
+    if (i >= 0) agents[i] = { ...agents[i], ...agent };
+    else agents.push(agent);
+    return { agents };
+  });
+}
+
+const cancelledError = () => Object.assign(new Error('cancelled'), { cancelled: true });
+export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 && e.code === 'not_signed_in';
+
+// Wraps requests that start or resume a chat. They may fail with
+// - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
+// - 401 {error:"not_signed_in", account}: the Space's Claude account is signed out: opens the sign-in dialog and
+//   retries once it is done. spaceId names the Space (the dialog title); cancelling throws a `cancelled` error.
+async function withTrust(fn, spaceId) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      if (e instanceof ApiError && e.status === 409 && e.code === 'untrusted') {
+        const ok = await new Promise((resolve) => {
+          setState({ dialog: { kind: 'trust', path: e.body.path || '', message: e.body.message || '', resolve } });
+        });
+        setState({ dialog: null });
+        if (!ok) throw cancelledError();
+        await api.trust(e.body.path);
+      } else if (isNotSignedIn(e)) {
+        const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => s.account && s.account.id === e.body.account);
+        // the palette panel has no room for the dialog: the server's message says what to do
+        if (state.paletteMode || !space) throw e;
+        const ok = await new Promise((resolve) => openSignIn(space.id, e.body.account || space.account?.id, { resolve }));
+        if (!ok) throw cancelledError();
+      } else throw e;
+    }
+  }
+}
+
+export function resolveDialog(value) {
+  const d = state.dialog;
+  if (d && d.resolve) d.resolve(value);
+  else setState({ dialog: null });
+}
+
+export async function createAgent({ spaceId, projectId = null, name, role = 'agent', prompt, runIn }) {
+  const body = { spaceId, projectId, name, role, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+  if (prompt) body.prompt = prompt;
+  const agent = await withTrust(() => api.createAgent(body), spaceId);
+  upsertAgent(agent);
+  return agent;
+}
+
+export async function resumeAgent(id) {
+  try {
+    const agent = await withTrust(() => api.resume(id), agentById(id)?.spaceId);
+    upsertAgent(agent);
+    return agent;
+  } catch (e) {
+    errorToast(e, 'Resume failed');
+    return null;
+  }
+}
+
+// Show the agent in a terminal of its Space's VS Code window (the "old way" of working).
+export async function openInVscode(id) {
+  const a = agentById(id);
+  const name = a?.name || id.slice(0, 8);
+  toast({ kind: 'info', title: `Opening ${name} in VS Code…`, timeout: 2500 });
+  try {
+    await withTrust(() => api.vscode(id), a?.spaceId);
+    toast({ kind: 'info', title: `${name} is open in VS Code`, timeout: 3000 });
+  } catch (e) {
+    errorToast(e, 'Open in VS Code failed');
+  }
+}
+
+export async function stopAgent(id) {
+  const a = agentById(id);
+  try {
+    await api.stop(id);
+    toast({ kind: 'info', title: `Stopped ${a?.name || id.slice(0, 8)}` });
+  } catch (e) {
+    errorToast(e, 'Stop failed');
+  }
+}
+
+export async function patchAgent(id, patch) {
+  const before = agentById(id);
+  if (before) upsertAgent({ ...before, ...patch }); // optimistic
+  try {
+    const agent = await api.patch(id, patch);
+    if (agent && agent.id) upsertAgent(agent);
+  } catch (e) {
+    if (before) upsertAgent(before);
+    errorToast(e, 'Update failed');
+  }
+}
+
+// Assign a chat to a project: a project id, null (General), or 'auto' (back to inference).
+// Optimistic for explicit targets; 'auto' waits for the server's answer.
+export async function assignProject(id, projectId) {
+  const before = agentById(id);
+  if (!before) return;
+  const space = state.spaces.find((s) => s.id === before.spaceId);
+  if (projectId !== 'auto') upsertAgent({ ...before, projectId, projectSource: 'manual' });
+  try {
+    const agent = await api.patch(id, { projectId });
+    if (agent && agent.id) {
+      upsertAgent(agent);
+      if (projectId !== 'auto' && (agent.projectId ?? null) !== projectId) {
+        toast({ kind: 'warn', title: 'The server kept the old project', body: 'This Real server does not support moving chats yet.' });
+        return;
+      }
+    }
+    const now = agentById(id);
+    const where = projectId === 'auto' ? `automatic (${projectTitle(space, now?.projectId)})` : projectTitle(space, projectId);
+    toast({ kind: 'info', title: `${before.name} → ${where}`, timeout: 3000 });
+  } catch (e) {
+    upsertAgent(before);
+    errorToast(e, 'Move failed');
+  }
+}
+
+// Type text into an agent through the server (resumes it when dormant); throws on failure.
+export function deliverText(id, text, submit = true) {
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+}
+
+export async function sendToAgent(id, text, { submit = true } = {}) {
+  const a = agentById(id);
+  try {
+    await deliverText(id, text, submit);
+    toast({ kind: 'success', title: `Sent to ${a?.name || id.slice(0, 8)}`, body: text, timeout: 4000 });
+    return true;
+  } catch (e) {
+    errorToast(e, `Send to ${a?.name || 'agent'} failed`);
+    return false;
+  }
+}
+
+export async function windowAction(spaceId, action) {
+  const sp = state.spaces.find((s) => s.id === spaceId);
+  const label = { open: 'Open windows', close: 'Close windows', save: 'Save windows' }[action];
+  try {
+    const res = await api.windows(spaceId, action);
+    toast({
+      kind: res && res.ok === false ? 'error' : 'success',
+      title: `${label}: ${sp?.title || spaceId}`,
+      body: (res && res.output) || (res && res.ok ? 'Done' : ''),
+      mono: true,
+      timeout: 7000,
+    });
+    refreshSpaces();
+  } catch (e) {
+    errorToast(e, `${label} failed`);
+  }
+}
+
+export async function loadRemote() {
+  try {
+    setState({ remote: await api.remote() });
+  } catch {
+    setState({ remote: null });
+  }
+}
+export async function setRemote(enabled) {
+  try {
+    setState({ remote: await api.setRemote(enabled) });
+    toast({ kind: 'info', title: enabled ? 'Remote access on' : 'Remote access off' });
+  } catch (e) {
+    errorToast(e, 'Remote toggle failed');
+  }
+}
+
+// ------------------------------------------------------------------ Claude accounts (one per Space)
+
+// Only servers that send Space.account know about accounts (older ones would answer 404).
+export const accountsSupported = (s = state) => s.spaces.some((sp) => sp.account);
+
+export async function loadAccounts() {
+  if (!accountsSupported()) {
+    if (state.accounts) setState({ accounts: null });
+    return null;
+  }
+  try {
+    const res = await api.accounts();
+    const accounts = Array.isArray(res?.accounts) ? res.accounts : [];
+    setState({ accounts });
+    return accounts;
+  } catch {
+    return state.accounts; // non-fatal: the chips still come from /api/spaces
+  }
+}
+export function refreshAccounts() {
+  return Promise.all([refreshSpaces(), loadAccounts()]);
+}
+
+// An account by id: from GET /api/accounts, else from a Space that uses it.
+export function accountById(id, s = state) {
+  if (!id) return null;
+  return s.accounts?.find((a) => a.id === id) || s.spaces.find((sp) => sp.account?.id === id)?.account || null;
+}
+export function accountNameOf(id, s = state) {
+  const acc = accountById(id, s);
+  return acc ? accountLabel(acc) : id === 'default' ? 'Default' : id;
+}
+
+export function openAccountDialog(spaceId = state.selectedSpaceId) {
+  if (!spaceId) return;
+  setState({ accountDialog: { spaceId, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  loadAccounts();
+}
+export function closeAccountDialog() {
+  if (state.accountDialog) setState({ accountDialog: null });
+}
+// Sign-in dialog for a Space's account (default: the account the Space uses now). resolve(signedIn) runs once
+// when it closes.
+export function openSignIn(spaceId, accountId, { resolve } = {}) {
+  const acc = accountId || state.spaces.find((s) => s.id === spaceId)?.account?.id;
+  if (!spaceId || !acc) {
+    resolve?.(false);
+    return;
+  }
+  state.signIn?.resolve?.(false);
+  setState({ signIn: { spaceId, accountId: acc, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeSignIn(signedIn = false) {
+  const si = state.signIn;
+  if (!si) return;
+  setState({ signIn: null });
+  si.resolve?.(signedIn);
+}
+
+// PUT /api/spaces/:id/account; choice = 'default' | accountId | 'new' (a separate account for this Space).
+// A signed-out result goes straight to sign-in. Throws on failure (the dialog shows the error).
+export async function setSpaceAccount(spaceId, choice) {
+  const sp = state.spaces.find((s) => s.id === spaceId);
+  const res = await api.setSpaceAccount(spaceId, choice);
+  const account = res?.account || null;
+  if (account) setState((s) => ({ spaces: s.spaces.map((x) => (x.id === spaceId ? { ...x, account } : x)) }));
+  refreshAccounts();
+  if (account && account.loggedIn === false) {
+    openSignIn(spaceId, account.id);
+  } else {
+    closeAccountDialog();
+    toast({ kind: 'info', title: `${sp?.title || spaceId} now uses ${accountLabel(account) || 'the new account'}`, body: account ? accountWho(account) : '', timeout: 4000 });
+  }
+  return account;
+}
+
+// A sign-in finished: show the new state at once (GET /api/logins gives the account), then reload from the server.
+export function accountSignedIn(accountId, account) {
+  if (account && account.id === accountId) {
+    const pick = ({ id, configDir, label, loggedIn, email, orgName }) => ({ id, configDir, label, loggedIn, email, orgName });
+    setState((s) => ({
+      spaces: s.spaces.map((sp) => (sp.account?.id === accountId ? { ...sp, account: { ...sp.account, ...pick(account) } } : sp)),
+      accounts: s.accounts ? s.accounts.map((a) => (a.id === accountId ? { ...a, ...account } : a)) : s.accounts,
+    }));
+  }
+  return refreshAccounts();
+}
+
+export function getFixtures() {
+  return isFixtures();
+}

@@ -1,0 +1,850 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Icon from '../icons.jsx';
+import {
+  useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
+  activeTabKey, setSidebarWidth, inboxItems, setRemote, setTheme, updateSettings, refresh,
+  errorToast, toast, openMapAt, openAccountDialog, accountNameOf,
+} from '../state.js';
+import {
+  relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
+  projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount,
+} from '../lib.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
+import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
+import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import NewAgentForm from './NewAgentForm.jsx';
+import { AccountChip } from './Accounts.jsx';
+
+export default function Sidebar() {
+  const view = useApp((s) => s.sidebarView);
+  const width = useApp((s) => s.sidebarWidth);
+  return (
+    <aside className="sidebar" style={{ width }}>
+      {view === 'space' && <SpaceView />}
+      {view === 'inbox' && <InboxView />}
+      {view === 'remote' && <RemoteView />}
+      {view === 'settings' && <SettingsView />}
+      <Sash />
+    </aside>
+  );
+}
+
+function Sash() {
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = getState().sidebarWidth;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-col');
+    const move = (ev) => setSidebarWidth(startW + ev.clientX - startX);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing-col');
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  return <div className="sash sash-v" onPointerDown={onPointerDown} onDoubleClick={() => setSidebarWidth(290)} />;
+}
+
+function matches(a, f) {
+  if (!f) return true;
+  return (
+    fuzzyScore(f, a.name) >= 0 ||
+    (a.projectId || '').toLowerCase().includes(f) ||
+    (a.lastPrompt || '').toLowerCase().includes(f)
+  );
+}
+
+const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
+const PROJECT_LIMIT = 12; // longer project lists end with "Show N more"
+
+// Small house mark on chats that run in the Space root but belong to a project.
+export function RootMark({ agent, space }) {
+  const src = projectSourceOf(agent);
+  const proj = projectTitle(space, agent.projectId);
+  const why =
+    src === 'inferred'
+      ? `Assigned to ${proj} automatically from files it touched`
+      : src === 'manual'
+        ? `Moved to ${proj} by you`
+        : `Belongs to ${proj}`;
+  return (
+    <span className={cx('root-mark', src === 'inferred' && 'inferred')} title={`Runs in ${rootLabel(space)} (the Space root)\n${why}`}>
+      <Icon name="home" size={11} />
+    </span>
+  );
+}
+
+function agentTooltip(a, space) {
+  const where = runsInLabel(a, space);
+  const src = projectSourceOf(a);
+  const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
+  const other = agentOtherAccount(a, space);
+  const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+}
+
+function SpaceView() {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
+  const agents = useApp((s) => s.agents);
+  const collapsed = useApp((s) => s.collapsed);
+  const newForm = useApp((s) => s.newForm);
+  const activeKey = useApp(activeTabKey);
+  const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
+  const [filter, setFilter] = useState('');
+  const [cursor, setCursor] = useState(null);
+  const op = useApp((s) => (space ? s.spaceOps[space.id] : null));
+  const [expanded, setExpanded] = useState({}); // project key -> show all chats
+  const rowRefs = useRef(new Map());
+  const treeRef = useRef(null);
+  const filterRef = useRef(null);
+  const now = useNow();
+
+  const rows = useMemo(() => {
+    if (!space) return [];
+    const sid = space.id;
+    const f = filter.trim().toLowerCase();
+    const mine = agents.filter((a) => a.spaceId === sid);
+    const isCol = (key, dflt = false) => (f ? false : collapsed[key] ?? dflt);
+    const out = [];
+    const formRow = (match) =>
+      newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
+    const live = mine.filter((a) => !a.archived);
+    const chats = live.filter((a) => a.role !== 'orchestrator');
+
+    // Pinned (a shortcut: pinned chats also stay in their project)
+    const pinned = live.filter((a) => a.pinned && matches(a, f)).sort(byRecent);
+    const kPin = `sec:${sid}:pinned`;
+    if (pinned.length) {
+      out.push({ key: kPin, type: 'section', label: 'Pinned', count: pinned.length, collapsed: isCol(kPin) });
+      if (!isCol(kPin)) pinned.forEach((a) => out.push({ key: `pin:${a.id}`, type: 'agent', agent: a, depth: 1, showProject: true }));
+    }
+
+    // Projects: every chat that belongs to the project, wherever it runs
+    const projects = [...space.projects];
+    const known = new Set(projects.map((p) => p.id));
+    for (const a of mine) {
+      if (a.projectId && !known.has(a.projectId)) {
+        known.add(a.projectId);
+        projects.push({ id: a.projectId, title: a.projectId, path: `${space.root}/${a.projectId}`, agentCount: 0, lastActive: null });
+      }
+    }
+    const projRows = [];
+    const withAgents = [];
+    const empty = [];
+    for (const p of projects) {
+      const all = chats.filter((a) => a.projectId === p.id);
+      const list = all.filter((a) => matches(a, f)).sort(byRecent);
+      const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
+      if (f && !list.length && !nameHit) continue;
+      (all.length ? withAgents : empty).push({ p, list });
+    }
+    const byTitle = (x, y) => x.p.title.localeCompare(y.p.title);
+    for (const { p, list } of [...withAgents.sort(byTitle), ...empty.sort(byTitle)]) {
+      const key = `p:${sid}/${p.id}`;
+      const c = isCol(key, list.length === 0);
+      const needs = list.filter((a) => a.status === 'needs_input').length;
+      const working = list.filter((a) => a.status === 'working').length;
+      projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, collapsed: c });
+      if (!c) {
+        projRows.push(...formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id));
+        const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
+        const shown = showAll ? list : list.slice(0, PROJECT_LIMIT);
+        shown.forEach((a) => projRows.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 2, inProject: true }));
+        if (!showAll) projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: list.length - shown.length });
+        else if (expanded[key] && !f && list.length > PROJECT_LIMIT + 2)
+          projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: 0 });
+      }
+    }
+    const kProj = `sec:${sid}:projects`;
+    if (!f || projRows.length) {
+      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj), legend: true });
+      if (!isCol(kProj)) out.push(...projRows);
+    }
+
+    // General: Space-root chats that are not about one project
+    const general = chats.filter((a) => !a.projectId && matches(a, f)).sort(byRecent);
+    const kGen = `sec:${sid}:chats`;
+    if (!f || general.length) {
+      out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: 'chat' });
+      if (!isCol(kGen)) {
+        out.push(...formRow((nf) => nf.role !== 'orchestrator' && !nf.projectId));
+        general.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+        if (!general.length && !(newForm && newForm.role !== 'orchestrator' && !newForm.projectId))
+          out.push({ key: 'empty-chats', type: 'empty', text: `Chats in ${rootLabel(space)} that are not about one project` });
+      }
+    }
+
+    // Orchestrators: optional, only when the Space has one
+    const orch = live.filter((a) => a.role === 'orchestrator' && matches(a, f)).sort(byRecent);
+    const kOrch = `sec:${sid}:orch`;
+    const orchForm = newForm && newForm.spaceId === sid && newForm.role === 'orchestrator';
+    if (orch.length || orchForm) {
+      out.push({ key: kOrch, type: 'section', label: 'Orchestrators', count: orch.length, collapsed: isCol(kOrch) && !orchForm });
+      if (!isCol(kOrch) || orchForm) {
+        out.push(...formRow((nf) => nf.role === 'orchestrator'));
+        orch.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+      }
+    }
+
+    // Archived
+    const archived = mine.filter((a) => a.archived && matches(a, f)).sort(byRecent);
+    const kArch = `sec:${sid}:archived`;
+    if (archived.length) {
+      out.push({ key: kArch, type: 'section', label: 'Archived', count: archived.length, collapsed: isCol(kArch, true) });
+      if (!isCol(kArch, true)) archived.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+    }
+    return out;
+  }, [space, agents, collapsed, newForm, filter, expanded]);
+
+  const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty');
+
+  useEffect(() => {
+    if (!cursor) return;
+    const el = rowRefs.current.get(cursor);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }, [cursor]);
+
+  if (!space) {
+    return (
+      <div className="pane-empty">
+        <p>No Spaces configured.</p>
+        <p className="muted small">Add contexts to ~/.config/contexts/contexts.json (shared with ctx).</p>
+      </div>
+    );
+  }
+
+  const activate = (r, e) => {
+    setCursor(r.key);
+    if (r.type === 'agent') {
+      openAgent(r.agent.id, { side: e && (e.altKey || e.metaKey) });
+    } else if (r.type === 'project') {
+      setState({ lastProject: { spaceId: space.id, projectId: r.project.id } });
+      toggleCollapsed(r.key, !r.collapsed);
+    } else if (r.type === 'section') {
+      toggleCollapsed(r.key, !r.collapsed);
+    } else if (r.type === 'more') {
+      setExpanded((x) => ({ ...x, [r.projectKey]: !x[r.projectKey] }));
+    }
+  };
+
+  const showMenu = (r, x, y) => {
+    setCursor(r.key);
+    if (r.type === 'agent') openContextMenu(x, y, agentMenuItems(r.agent));
+    else if (r.type === 'project') {
+      setState({ lastProject: { spaceId: space.id, projectId: r.project.id } });
+      openContextMenu(x, y, projectMenuItems(space, r.project, r.key, r.collapsed));
+    }
+  };
+
+  const add = (kind, projectId = null) => {
+    if (kind === 'orchestrator') openNewForm({ spaceId: space.id, projectId: null, role: 'orchestrator' });
+    else openNewForm({ spaceId: space.id, projectId, role: 'agent' });
+  };
+
+  const withWindows = hasWindows(space);
+  const busy = isBusyOp(op);
+  const spaceMenu = (x, y) =>
+    openContextMenu(x, y, [
+      { label: 'New Chat', kbd: `${MOD}N`, run: () => add('agent', getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
+      { label: 'New Orchestrator', run: () => add('orchestrator') },
+      withWindows && { separator: true },
+      withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
+      withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
+      withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
+      { separator: true },
+      space.account && { label: 'Claude Account…', run: () => openAccountDialog(space.id) },
+      { label: 'Show on Map', run: () => openMapAt(space.id) },
+      { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
+      { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+    ]);
+
+  const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
+
+  const onTreeKey = (e) => {
+    if (!navRows.length) return;
+    let i = navRows.findIndex((r) => r.key === cursor);
+    const cur = navRows[i];
+    const go = (j) => {
+      e.preventDefault();
+      setCursor(navRows[Math.max(0, Math.min(navRows.length - 1, j))].key);
+    };
+    switch (e.key) {
+      case 'ArrowDown':
+        return go(i < 0 ? 0 : i + 1);
+      case 'ArrowUp':
+        return go(i < 0 ? 0 : i - 1);
+      case 'Home':
+        return go(0);
+      case 'End':
+        return go(navRows.length - 1);
+      case 'Enter':
+      case ' ':
+        if (cur) {
+          e.preventDefault();
+          activate(cur, e);
+        }
+        return;
+      case 'ArrowRight':
+        if (cur && (cur.type === 'project' || cur.type === 'section') && cur.collapsed) {
+          e.preventDefault();
+          toggleCollapsed(cur.key, false);
+        } else go(i + 1);
+        return;
+      case 'ArrowLeft':
+        if (cur && (cur.type === 'project' || cur.type === 'section') && !cur.collapsed) {
+          e.preventDefault();
+          toggleCollapsed(cur.key, true);
+        } else if (cur) {
+          // jump to parent row
+          const depth = depthOf(cur);
+          for (let j = i - 1; j >= 0; j--) {
+            if (depthOf(navRows[j]) < depth) {
+              e.preventDefault();
+              setCursor(navRows[j].key);
+              break;
+            }
+          }
+        }
+        return;
+      case 'ContextMenu':
+      case 'F10':
+        if (cur && (e.key === 'ContextMenu' || e.shiftKey)) {
+          e.preventDefault();
+          const el = rowRefs.current.get(cur.key);
+          const rect = el ? el.getBoundingClientRect() : { left: 40, bottom: 100 };
+          showMenu(cur, rect.left + 24, rect.bottom);
+        }
+        return;
+      default:
+        if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && /\S/.test(e.key)) {
+          // type-to-filter, VS Code style
+          filterRef.current?.focus();
+        }
+    }
+  };
+
+  return (
+    <div className="space-view">
+      <div
+        className="pane-header"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          spaceMenu(e.clientX, e.clientY);
+        }}
+      >
+        <span className="pane-title" title={space.root}>
+          <span className="space-accent" style={{ background: accent }} />
+          {space.title}
+          {busy && (
+            <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
+              <Spinner size={10} />
+            </span>
+          )}
+        </span>
+        <div className="pane-actions">
+          <IconButton icon={<Icon name="plus" />} title={`New chat (${MOD}N)`} onClick={() => add('agent', getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null)} />
+          <IconButton icon={<Icon name="refresh" />} title="Refresh" onClick={() => refresh().catch((e) => errorToast(e))} />
+          <IconButton
+            className="space-menu-btn"
+            icon={<Icon name="more" />}
+            title="More actions: new orchestrator, windows, Claude account, map"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              spaceMenu(r.left, r.bottom + 2);
+            }}
+          />
+        </div>
+      </div>
+      {(withWindows || space.account) && (
+        <div className="space-meta">
+          {withWindows ? <SpaceWindows space={space} op={op} /> : <AccountChip space={space} />}
+        </div>
+      )}
+      <div className="filter-box">
+        <Icon name="search" size={13} />
+        <input
+          ref={filterRef}
+          className="input bare"
+          placeholder="Filter chats"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              if (filter) setFilter('');
+              else treeRef.current?.focus();
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+              e.preventDefault();
+              treeRef.current?.focus();
+              const firstAgent = navRows.find((r) => r.type === 'agent');
+              if (firstAgent) {
+                setCursor(firstAgent.key);
+                if (e.key === 'Enter') activate(firstAgent);
+              }
+            }
+          }}
+          spellCheck={false}
+        />
+        {filter && <IconButton icon={<Icon name="close" size={12} />} title="Clear filter" onClick={() => setFilter('')} />}
+      </div>
+      <div className="tree" role="tree" tabIndex={0} ref={treeRef} onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
+        {rows.map((r) => {
+          if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
+          if (r.type === 'empty')
+            return (
+              <div key={r.key} className="row row-empty" style={{ paddingLeft: 28 }}>
+                {r.text}
+              </div>
+            );
+          const isCursor = cursor === r.key;
+          const ref = (el) => (el ? rowRefs.current.set(r.key, el) : rowRefs.current.delete(r.key));
+          if (r.type === 'section')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                aria-expanded={!r.collapsed}
+                className={cx('row row-section', isCursor && 'cursor')}
+                onClick={(e) => activate(r, e)}
+                title={
+                  r.legend
+                    ? `Every chat that belongs to a project, wherever it runs.\nThe house mark means it runs in ${rootLabel(space)} (the Space root); no mark means it runs inside the project folder.`
+                    : undefined
+                }
+              >
+                <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+                <span className="row-label">{r.label}</span>
+                {r.collapsed && r.count > 0 && <span className="count">{r.count}</span>}
+                {r.add && (
+                  <IconButton
+                    className="row-action"
+                    icon={<Icon name="plus" size={13} />}
+                    title={`New General chat in ${rootLabel(space)}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      add(r.add);
+                    }}
+                  />
+                )}
+              </div>
+            );
+          if (r.type === 'more')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                className={cx('row row-more', isCursor && 'cursor')}
+                style={{ paddingLeft: 24 + r.depth * 10 }}
+                onClick={(e) => activate(r, e)}
+              >
+                <span className="row-label">{r.hidden ? `Show ${r.hidden} more` : 'Show fewer'}</span>
+              </div>
+            );
+          if (r.type === 'project')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                aria-expanded={!r.collapsed}
+                className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim')}
+                style={{ paddingLeft: 6 + r.depth * 10 }}
+                onClick={(e) => activate(r, e)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showMenu(r, e.clientX, e.clientY);
+                }}
+                title={shortPath(r.project.path)}
+              >
+                <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+                <span className="row-label">{r.project.title}</span>
+                {r.needs > 0 && <span className="count warn">{r.needs}</span>}
+                {!r.needs && r.working > 0 && r.collapsed && <span className="dot dot-working mini" />}
+                {r.count > 0 && <span className="count">{r.count}</span>}
+                <IconButton
+                  className="row-action"
+                  icon={<Icon name="plus" size={13} />}
+                  title={`New chat in ${r.project.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    add('agent', r.project.id);
+                  }}
+                />
+              </div>
+            );
+          const a = r.agent;
+          const rootRun = r.inProject && runsInOf(a) === 'root';
+          return (
+            <div
+              key={r.key}
+              ref={ref}
+              role="treeitem"
+              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run')}
+              style={{ paddingLeft: 10 + r.depth * 10 }}
+              onClick={(e) => activate(r, e)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                showMenu(r, e.clientX, e.clientY);
+              }}
+              title={agentTooltip(a, space)}
+            >
+              <StatusDot agent={a} />
+              <span className="row-label">
+                {a.name}
+                {r.showProject && <span className="row-sub"> {projectTitle(space, a.projectId)}</span>}
+              </span>
+              {rootRun && <RootMark agent={a} space={space} />}
+              {a.pinned && !r.showProject && <Icon name="pin" size={11} className="pin" />}
+              <span className="row-time">{relTime(a.lastActive, now)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// Window state and the Space actions: "Open · Chrome 2 · VS Code · saved 12s ago", then Enter / Close / Save.
+// While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
+function SpaceWindows({ space, op }) {
+  const open = windowsOpen(space);
+  const busy = isBusyOp(op);
+  const app = isApp();
+  const name = space.title;
+  const enterTip = app
+    ? open
+      ? `Switch to the ${name} desktop`
+      : `Open a desktop with the saved ${name} windows: Chrome, VS Code and its Claude terminals`
+    : open
+      ? `Bring the ${name} windows to the front (ctx focus ${space.id})`
+      : `Open the saved ${name} windows (ctx open ${space.id})`;
+  const closeTip = `Save, then close the ${name} windows${app ? ' and remove the desktop Real made for them' : ` (ctx close ${space.id})`}`;
+  let line;
+  if (busy) {
+    line = (
+      <>
+        <Spinner size={10} />
+        <span className="sw-text">
+          {op.phase === 'entering' ? 'Entering' : 'Closing'}…{op.message ? ` ${op.message.split('\n')[0]}` : ''}
+        </span>
+      </>
+    );
+  } else if (op && op.phase === 'failed') {
+    line = (
+      <>
+        <span className="sw-dot failed" />
+        <span className="sw-text sw-failed" title={op.message}>
+          Failed{op.message ? `: ${op.message.split('\n')[0]}` : ''}
+        </span>
+      </>
+    );
+  } else {
+    line = (
+      <>
+        <span className={cx('sw-dot', open ? 'open' : open === false ? 'closed' : 'unknown')} />
+        <span className="sw-text" title={`Chrome profile: ${space.chromeProfile || '—'}`}>
+          {windowsSummary(space)}
+          <SavedAgo space={space} />
+        </span>
+      </>
+    );
+  }
+  return (
+    <div className={cx('space-windows', open && 'is-open', busy && 'busy')}>
+      <div className="sw-state small">{line}</div>
+      <AccountChip space={space} />
+      <div className="sw-actions">
+        <button type="button" className="btn primary sw-enter" disabled={busy} onClick={() => enterSpace(space.id)} title={enterTip}>
+          {busy && op.phase === 'entering' ? <Spinner size={10} /> : <Icon name="windowOpen" size={13} />}
+          Enter
+        </button>
+        <button type="button" className="btn sw-close" disabled={busy || open === false} onClick={() => closeSpace(space.id)} title={closeTip}>
+          {busy && op.phase === 'closing' ? <Spinner size={10} /> : <Icon name="windowClose" size={13} />}
+          Close
+        </button>
+        <IconButton
+          className="sw-save"
+          icon={<Icon name="save" size={13} />}
+          title={`Save the ${name} windows now (autosave runs every ${space.autosave?.everySec || 15} s while they are open)`}
+          disabled={busy || open === false}
+          onClick={() => saveSpace(space.id)}
+        />
+      </div>
+    </div>
+  );
+}
+
+// "saved 12s ago": the server snapshots the Space windows every few seconds (autosave). Nothing when unknown.
+function SavedAgo({ space }) {
+  const t = space.savedAt ? Date.parse(space.savedAt) : NaN;
+  const recent = Number.isFinite(t) && Date.now() - t < 120000;
+  const now = useNow(recent ? 5000 : 30000);
+  if (!Number.isFinite(t)) return null;
+  const every = space.autosave?.everySec;
+  return (
+    <span className="saved-ago" title={`Windows snapshot: ${new Date(t).toLocaleTimeString()}${every ? ` · autosave every ${every} s` : ''}`}>
+      {' · '}saved {savedAgoText(space.savedAt, now)}
+    </span>
+  );
+}
+
+function InboxView() {
+  const agents = useApp((s) => s.agents);
+  const done = useApp((s) => s.done);
+  const spaces = useApp((s) => s.spaces);
+  const items = inboxItems({ agents, done });
+  const now = useNow();
+  return (
+    <div className="inbox-view">
+      <div className="pane-header">
+        <span className="pane-title">Inbox</span>
+        <div className="pane-actions">
+          {Object.keys(done).length > 0 && (
+            <button type="button" className="link small" onClick={() => setState({ done: {} })}>
+              Clear done
+            </button>
+          )}
+        </div>
+      </div>
+      <InboxList items={items} spaces={spaces} now={now} />
+    </div>
+  );
+}
+
+export function InboxList({ items, spaces, now, compact }) {
+  if (!items.length) return <div className="pane-empty muted">Nothing needs you right now.</div>;
+  return (
+    <div className="inbox-list">
+      {items.map(({ agent: a, kind, ts }) => {
+        const sp = spaces.find((s) => s.id === a.spaceId);
+        return (
+          <button
+            type="button"
+            key={a.id}
+            className="inbox-item"
+            onClick={() => openAgent(a.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openContextMenu(e.clientX, e.clientY, agentMenuItems(a));
+            }}
+          >
+            <div className="inbox-line">
+              <StatusDot agent={a} />
+              <span className="inbox-name">{a.name}</span>
+              <span className={cx('tag', kind === 'done' ? 'tag-done' : 'tag-warn')}>{kind === 'done' ? 'done' : 'needs input'}</span>
+              <span className="row-time">{relTime(ts, now)}</span>
+            </div>
+            <div className="inbox-sub muted">
+              {sp?.title || a.spaceId}
+              {a.projectId ? ` / ${a.projectId}` : ''}
+            </div>
+            {!compact && a.lastPrompt && <div className="inbox-prompt muted">{a.lastPrompt}</div>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function RemoteView() {
+  const remote = useApp((s) => s.remote);
+  const fixtures = useApp((s) => s.fixtures);
+  const [busy, setBusy] = useState(false);
+  const [showToken, setShowToken] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    await setRemote(!remote?.enabled);
+    setBusy(false);
+  };
+  return (
+    <div className="remote-view">
+      <div className="pane-header">
+        <span className="pane-title">Remote access</span>
+      </div>
+      <div className="pane-body">
+        {!remote ? (
+          <p className="muted">Remote status unavailable.</p>
+        ) : (
+          <>
+            <label className="switch-row">
+              <span>
+                <b>Allow access from other devices</b>
+                <span className="muted small block">Listens on 0.0.0.0 with token auth. Off: loopback only.</span>
+              </span>
+              <button type="button" className={cx('switch', remote.enabled && 'on')} role="switch" aria-checked={!!remote.enabled} onClick={toggle} disabled={busy}>
+                <span />
+              </button>
+            </label>
+            <div className="warning">
+              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
+              Tailscale URL (encrypted, reachable only from your tailnet).
+            </div>
+            {remote.enabled && (
+              <>
+                <div className="field-label">URLs</div>
+                {(remote.urls || []).length === 0 && <p className="muted small">No URLs reported.</p>}
+                {(remote.urls || []).map((u) => (
+                  <div key={u} className="url-row">
+                    <span className={cx('tag', /\.ts\.net|100\.\d+\./.test(u) ? 'tag-done' : 'tag-warn')}>
+                      {/\.ts\.net|100\.\d+\./.test(u) ? 'tailscale' : u.startsWith('https') ? 'https' : 'lan'}
+                    </span>
+                    <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
+                    <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
+                  </div>
+                ))}
+                {remote.qrSvg && (
+                  <>
+                    <div className="field-label">Scan from your phone</div>
+                    <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
+                    {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
+                  </>
+                )}
+                {remote.token && (
+                  <>
+                    <div className="field-label">Token</div>
+                    <div className="url-row">
+                      <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
+                      <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
+                        {showToken ? 'hide' : 'show'}
+                      </button>
+                      <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SettingsView() {
+  const theme = useApp((s) => s.theme);
+  const settings = useApp((s) => s.settings);
+  const fixtures = useApp((s) => s.fixtures);
+  const reason = useApp((s) => s.fixturesReason);
+  const version = useApp((s) => s.version);
+  const events = useApp((s) => s.events);
+  const askNotify = async () => {
+    if (!('Notification' in window)) return toast({ kind: 'error', title: 'Notifications are not supported here' });
+    if (settings.desktopNotify) return updateSettings({ desktopNotify: false });
+    const p = await Notification.requestPermission();
+    if (p === 'granted') updateSettings({ desktopNotify: true });
+    else toast({ kind: 'warn', title: 'Notifications blocked', body: 'Allow notifications for this site in the browser settings.' });
+  };
+  return (
+    <div className="settings-view">
+      <div className="pane-header">
+        <span className="pane-title">Settings</span>
+      </div>
+      <div className="pane-body">
+        <div className="field-label">Theme</div>
+        <div className="seg wide">
+          {[
+            ['system', 'System'],
+            ['dark', 'Dark'],
+            ['light', 'Light'],
+          ].map(([v, l]) => (
+            <button key={v} type="button" className={cx(theme === v && 'on')} onClick={() => setTheme(v)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <div className="field-label">Terminal font size</div>
+        <div className="seg wide">
+          {[12, 13, 14, 15].map((n) => (
+            <button key={n} type="button" className={cx(settings.fontSize === n && 'on')} onClick={() => updateSettings({ fontSize: n })}>
+              {n}px
+            </button>
+          ))}
+        </div>
+        <label className="check-row">
+          <input type="checkbox" checked={!!settings.showAll} onChange={(e) => updateSettings({ showAll: e.target.checked })} />
+          <span>
+            Show older dormant chats
+            <span className="muted small block">By default only recently active, pinned and orchestrator chats are listed.</span>
+          </span>
+        </label>
+        <label className="check-row">
+          <input type="checkbox" checked={!!settings.showOther} onChange={(e) => updateSettings({ showOther: e.target.checked })} />
+          <span>
+            Show the "Other" Space
+            <span className="muted small block">Chats whose folder is outside every Space root.</span>
+          </span>
+        </label>
+        <label className="check-row">
+          <input type="checkbox" checked={!!settings.desktopNotify} onChange={askNotify} />
+          <span>
+            Desktop notifications
+            <span className="muted small block">When a chat needs input or finishes while Real is in the background.</span>
+          </span>
+        </label>
+
+        <div className="field-label">Server</div>
+        <div className="kv">
+          <span>Mode</span>
+          <span>{fixtures ? `Fixtures (${reason})` : 'Live'}</span>
+          <span>Version</span>
+          <span>{version || '—'}</span>
+          <span>Events</span>
+          <span>{events}</span>
+          <span>Token</span>
+          <span>{localStorage.getItem('orbit.token') ? 'stored' : 'none (loopback)'}</span>
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn" onClick={() => location.reload()}>
+            Reconnect
+          </button>
+          {fixtures && (
+            <button type="button" className="btn" onClick={() => (location.href = location.pathname)}>
+              Try live server
+            </button>
+          )}
+          {localStorage.getItem('orbit.token') && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                localStorage.removeItem('orbit.token');
+                location.reload();
+              }}
+            >
+              Forget token
+            </button>
+          )}
+        </div>
+
+        <div className="field-label">Keyboard</div>
+        <div className="kv keys">
+          {[
+            [['Mod', 'K'], 'Command palette / send'],
+            [['Mod', '1…9'], 'Go to tab'],
+            [['Mod', 'W'], 'Close tab'],
+            [['Mod', 'N'], 'New chat in current project'],
+            [['Mod', 'G'], 'Map'],
+            [['Mod', 'I'], 'Inbox'],
+            [['Mod', '\\'], 'Move tab to other group'],
+            [['Mod', 'B'], 'Toggle sidebar'],
+            [['Mod', '⇧', '[ ]'], 'Previous / next tab'],
+            [['⇧', 'Enter'], 'Newline in a terminal'],
+          ].map(([k, label]) => (
+            <div key={label} className="kv-row">
+              <Kbd>{k}</Kbd>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+        <p className="muted small">
+          Browsers reserve {MOD}W and {MOD}N in normal tabs. Install Real as an app (Chrome: ⋮ → Cast, save and share → Install page as app) to use them.
+        </p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+.sandbox/
+node_modules/
+.DS_Store
+web/dist/
+web/screenshots/
+app/build/
+demo/out/

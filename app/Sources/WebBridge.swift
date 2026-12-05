@@ -1,0 +1,213 @@
+// The native ↔ web bridge (APP.md "Native ↔ web bridge"). Each web view has its own bridge:
+// - web → native: typed messages posted to `window.webkit.messageHandlers.orbit`, accepted only from the main
+//   frame of a page served by the local Orbit server;
+// - native → web: calls into `window.orbitApp`, queued until the page posts {type:'ready'}.
+import WebKit
+
+/// A message the page posts to the native side.
+enum BridgeMessage: Equatable, Sendable {
+    case enterSpace(spaceId: String)
+    case closeSpace(spaceId: String)
+    case openAgent(agentId: String, draft: String?)
+    case closePalette
+    /// The page booted. The palette panel sends page = "palette", the main window none.
+    case ready(page: String?)
+
+    /// Parses a posted value; nil for unknown types or missing fields.
+    init?(body: Any) {
+        guard let fields = body as? [String: Any], let type = fields["type"] as? String else { return nil }
+        func text(_ key: String) -> String? {
+            guard let value = fields[key] as? String, !value.isEmpty else { return nil }
+            return value
+        }
+        switch type {
+        case "enterSpace":
+            guard let id = text("spaceId") else { return nil }
+            self = .enterSpace(spaceId: id)
+        case "closeSpace":
+            guard let id = text("spaceId") else { return nil }
+            self = .closeSpace(spaceId: id)
+        case "openAgent":
+            guard let id = text("agentId") else { return nil }
+            self = .openAgent(agentId: id, draft: text("draft"))
+        case "closePalette":
+            self = .closePalette
+        case "ready":
+            self = .ready(page: text("page"))
+        default:
+            return nil
+        }
+    }
+}
+
+/// One call into `window.orbitApp`, as JavaScript. Arguments are JSON-encoded, so any text is safe to pass.
+struct BridgeCall: Equatable, Sendable {
+    let method: String
+    let script: String
+
+    private init(_ method: String, _ arguments: [String]) {
+        self.method = method
+        script = "window.orbitApp && window.orbitApp.\(method)(\(arguments.joined(separator: ", ")))"
+    }
+
+    private static func json<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+        guard let data = try? encoder.encode(value) else { return "null" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func openAgent(_ agentId: String, draft: String?) -> BridgeCall {
+        struct Options: Encodable { let draft: String? }
+        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
+    }
+
+    static func selectSpace(_ spaceId: String) -> BridgeCall {
+        BridgeCall("selectSpace", [json(spaceId)])
+    }
+
+    static func openMap(_ spaceId: String?) -> BridgeCall {
+        BridgeCall("openMap", spaceId.map { [json($0)] } ?? [])
+    }
+
+    static func openPalette() -> BridgeCall {
+        BridgeCall("openPalette", [])
+    }
+
+    static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {
+        struct Event: Encodable { let spaceId: String; let phase: String; let message: String }
+        return BridgeCall("spaceEvent", [json(Event(spaceId: spaceId, phase: phase.rawValue, message: message))])
+    }
+}
+
+@MainActor
+final class WebBridge {
+    static let handlerName = "orbit"
+    static let queueLimit = 64
+
+    var onMessage: ((BridgeMessage) -> Void)?
+    private(set) var isReady = false
+    /// How the current page became ready: "ready" (posted, with its page field) or "probe" (fallback). Diagnostics.
+    private(set) var readiness: String?
+    private(set) var queued: [BridgeCall] = []
+    private weak var webView: WKWebView?
+    private let endpoint: ServerEndpoint
+    private let name: String
+
+    init(name: String, endpoint: ServerEndpoint) {
+        self.name = name
+        self.endpoint = endpoint
+    }
+
+    /// Registers the "orbit" handler through a weak proxy: WKUserContentController retains its handlers, and the
+    /// bridge must not keep its own web view alive.
+    func install(in configuration: WKWebViewConfiguration) {
+        configuration.userContentController.add(WeakScriptMessageHandler(self), name: Self.handlerName)
+    }
+
+    func attach(_ webView: WKWebView) {
+        self.webView = webView
+    }
+
+    /// Runs `orbitApp.<method>(…)` now if the page is ready, else once it posts {type:'ready'}.
+    func call(_ call: BridgeCall) {
+        guard isReady else {
+            if queued.count >= Self.queueLimit { queued.removeFirst() }
+            queued.append(call)
+            return
+        }
+        evaluate(call)
+    }
+
+    /// A navigation started: calls wait for the new page's 'ready'.
+    func pageWillLoad() {
+        isReady = false
+        readiness = nil
+    }
+
+    /// Fallback for a page that registers `window.orbitApp` but never posts 'ready'.
+    func pageDidFinishLoad() {
+        guard !isReady, let webView else { return }
+        webView.evaluateJavaScript("typeof window.orbitApp") { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isReady, (result as? String) == "object" else { return }
+                Log.bridge.info("\(self.name): orbitApp present without 'ready'; flushing")
+                self.readiness = "probe"
+                self.markReady()
+            }
+        }
+    }
+
+    fileprivate func receive(_ message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame,
+              endpoint.isOwnOrigin(scheme: origin.protocol, host: origin.host, port: origin.port) else {
+            Log.bridge.error("\(self.name): ignored a message from \(origin.protocol)://\(origin.host):\(origin.port)")
+            return
+        }
+        guard let parsed = BridgeMessage(body: message.body) else {
+            Log.bridge.error("\(self.name): ignored a malformed message")
+            return
+        }
+        if case .ready(let page) = parsed {
+            readiness = "ready(page: \(page ?? "-"))"
+            markReady()
+        }
+        onMessage?(parsed)
+    }
+
+    private func markReady() {
+        isReady = true
+        let pending = queued
+        queued.removeAll()
+        pending.forEach(evaluate)
+    }
+
+    private func evaluate(_ call: BridgeCall) {
+        guard let webView else { return }
+        let name = self.name
+        webView.evaluateJavaScript(call.script) { _, error in
+            if let error { Log.bridge.error("\(name): orbitApp.\(call.method) failed: \(error.localizedDescription)") }
+        }
+    }
+}
+
+/// Forwards script messages to a bridge without retaining it, which breaks the cycle
+/// web view → configuration → user content controller → handler → bridge → web view.
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WebBridge?
+
+    init(_ target: WebBridge) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.receive(message)
+    }
+}
+
+enum WebViews {
+    /// A configuration for an Orbit page with its bridge installed. Every web view uses the default data store,
+    /// so the main window and the palette share localStorage (the theme) for the same origin.
+    @MainActor
+    static func configuration(bridge: WebBridge) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.applicationNameForUserAgent = "OrbitApp/\(Bundle.main.shortVersion)"
+        bridge.install(in: configuration)
+        return configuration
+    }
+
+    @MainActor
+    static func make(bridge: WebBridge) -> WKWebView {
+        let webView = WKWebView(frame: .zero, configuration: configuration(bridge: bridge))
+        webView.allowsBackForwardNavigationGestures = false
+        webView.isInspectable = true
+        bridge.attach(webView)
+        return webView
+    }
+}
+
+extension Bundle {
+    var shortVersion: String { (object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "dev" }
+}

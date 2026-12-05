@@ -1,0 +1,183 @@
+// The main window: one WKWebView with the Orbit UI, full-size content. Closing it hides it (the app stays in the
+// menu bar); links that leave the app open in the default browser.
+import AppKit
+import WebKit
+
+@MainActor
+final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    private enum Content: Equatable { case placeholder, app, failed }
+
+    let bridge: WebBridge
+    let webView: WKWebView
+    /// Fires after the window was shown, closed, minimised or restored (for the activation policy).
+    var onVisibilityChange: (() -> Void)?
+
+    private let window: NSWindow
+    private let endpoint: ServerEndpoint
+    private var content: Content = .placeholder
+
+    init(endpoint: ServerEndpoint) {
+        self.endpoint = endpoint
+        bridge = WebBridge(name: "main", endpoint: endpoint)
+        webView = WebViews.make(bridge: bridge)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.title = "Real"
+        window.tabbingMode = .disallowed
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 640, height: 420)
+        window.contentView = webView
+        window.delegate = self
+        if !window.setFrameUsingName("Orbit-home") { window.center() }
+        window.setFrameAutosaveName("Orbit-home")
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        showMessage("Starting Real…")
+    }
+
+    /// On screen or in the Dock.
+    var isShown: Bool { window.isVisible || window.isMiniaturized }
+    var isKey: Bool { window.isKeyWindow }
+    var isAppLoaded: Bool { content == .app }
+    var currentURL: URL? { webView.url }
+
+    func show() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activateApp()
+        onVisibilityChange?()
+    }
+
+    /// Puts the window on screen without activating the app or taking key status (`--ui-smoke`).
+    func showBehindOtherWindows() {
+        window.orderBack(nil)
+    }
+
+    /// Loads the UI unless it is already loaded (e.g. the server came back after the page failed).
+    func loadAppIfNeeded() {
+        guard content != .app || webView.url == nil else { return }
+        content = .app
+        webView.load(URLRequest(url: endpoint.origin))
+    }
+
+    func reload() {
+        if content == .app, webView.url != nil { webView.reload() } else { loadAppIfNeeded() }
+    }
+
+    /// Shows a status page while no server answers. Keeps a loaded UI: it reconnects by itself.
+    func showServerProblem(_ text: String, logPath: String?) {
+        guard content != .app else { return }
+        showMessage(text, detail: logPath.map { "Log: \($0) · ⌘R retries" }, isError: true)
+    }
+
+    private func showMessage(_ text: String, detail: String? = nil, isError: Bool = false) {
+        content = isError ? .failed : .placeholder
+        let escape: (String) -> String = {
+            $0.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        let detailHTML = detail.map { "<p class=d>\(escape($0))</p>" } ?? ""
+        let html = """
+        <!doctype html><html><head><meta charset=utf-8><meta name=color-scheme content="light dark"><style>
+        html,body{height:100%;margin:0}body{display:flex;flex-direction:column;align-items:center;justify-content:center;
+        font:13px -apple-system,system-ui;color:#888;-webkit-user-select:text}p{margin:4px 24px;text-align:center}
+        .d{font:11px ui-monospace,Menlo;opacity:.8}</style></head><body><p>\(escape(text))</p>\(detailHTML)</body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    // MARK: NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        // isVisible flips after this returns.
+        DispatchQueue.main.async { [weak self] in self?.onVisibilityChange?() }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) { onVisibilityChange?() }
+    func windowDidDeminiaturize(_ notification: Notification) { onVisibilityChange?() }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        bridge.pageWillLoad()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        bridge.pageDidFinishLoad()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard content == .app, (error as NSError).code != NSURLErrorCancelled else { return }
+        Log.app.error("main page failed to load: \(error.localizedDescription)")
+        showMessage("Cannot reach the Real server.", detail: "\(error.localizedDescription) · ⌘R retries", isError: true)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Log.app.error("main web content process terminated; reloading")
+        reload()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url, ExternalLinks.shouldOpenExternally(url, from: navigationAction,
+                                                                                    endpoint: endpoint) {
+            NSWorkspace.shared.open(url)
+            return decisionHandler(.cancel)
+        }
+        decisionHandler(.allow)
+    }
+
+    // MARK: WKUIDelegate
+
+    /// target=_blank and window.open: the default browser.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, url.scheme != "about" { NSWorkspace.shared.open(url) }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable (String?) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = prompt
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = defaultText ?? ""
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
+    }
+}
+
+enum ExternalLinks {
+    /// A user-clicked link in the main frame that leaves the Orbit server opens in the browser.
+    @MainActor
+    static func shouldOpenExternally(_ url: URL, from action: WKNavigationAction, endpoint: ServerEndpoint) -> Bool {
+        guard action.navigationType == .linkActivated, action.targetFrame?.isMainFrame ?? true else { return false }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "http" || scheme == "https" {
+            return !endpoint.isOwnOrigin(scheme: scheme, host: url.host ?? "", port: url.port ?? 80)
+        }
+        return scheme == "mailto" || scheme == "vscode" || scheme == "x-apple.systempreferences"
+    }
+}
