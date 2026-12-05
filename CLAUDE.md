@@ -4,13 +4,17 @@
 
 - `main` is the stable branch. Never commit to it directly.
 - `deploy` is the test branch. The user tests what is merged there; the app built from it (`app/build.sh install`,
-  or the dev server on `web/dist`) is the test build. Keep `deploy` checked out between tasks.
+  or the dev server on `web/dist`) is the test build. It is always checked out in the `real-deploy` worktree.
+- Worktrees: the repository folder holds one folder per checked-out branch, side by side: `real-deploy` (`deploy`),
+  `real-main` (`main`, read-only) and `real-<name>` for each branch in progress, one Claude session per folder.
+  Start a change from any of them with `git worktree add ../real-<name> -b <type>/<name> main` and work there.
 - Every change (fix, feature, debugging) gets its own branch from `main`, named `<type>/<short-kebab-description>`:
   `fix/new-chat-form-typing`, `feat/sign-out`, `refactor/...`, `docs/...`, `chore/...`. One change per branch.
   If the change needs code that is only in `deploy` so far, branch from the branch that has it.
-- When the change is done and the checks below pass: merge it into `deploy` with
-  `git switch deploy && git merge --no-ff <branch>`, push `deploy` and the branch, rebuild the test build, and tell
-  the user what to test.
+- When the change is done and the checks below pass: merge it into `deploy` in its worktree,
+  `git -C ../real-deploy merge --no-ff <branch>`, push `deploy` and the branch, rebuild the test build, and tell
+  the user what to test. Once the branch is in `main`, remove its folder: `git worktree remove ../real-<name>`
+  (the branch stays).
 - A fix found while testing goes on a new branch (or the same branch) and is merged into `deploy` again.
 - When the user says the batch in `deploy` is tested (usually 3–5 branches), merge `deploy` into `main`
   (pull request `deploy` → `main`). Only on the user's go; never on your own. Afterwards `main` and `deploy` are the
