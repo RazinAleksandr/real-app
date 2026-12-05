@@ -1,0 +1,558 @@
+// The phone chat view: a chat's transcript as normalized messages (GET /api/agents/:id/messages, polled while open)
+// and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import MarkdownIt from 'markdown-it';
+import Icon from '../icons.jsx';
+import { api } from '../api.js';
+import { deliverText } from '../state.js';
+import { cx } from '../lib.js';
+import { Spinner } from './common.jsx';
+
+const POLL_MS = 1500;
+const POLL_ERROR_MS = 5000;
+const PENDING_MS = 20000;
+const DOWN = '\x1b[B';
+
+// raw keys for the key row (phone keyboards lack them)
+export const KEYS = [
+  ['Esc', '\x1b'],
+  ['↑', '\x1b[A'],
+  ['↓', DOWN],
+  ['Enter', '\r'],
+  ['Tab', '\t'],
+  ['⇧Tab', '\x1b[Z'],
+  ['^C', '\x03'],
+];
+
+const VIA = { attach: 'background', resume: 'asleep — will wake on send', vscode: 'open in VS Code' };
+export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
+
+// No raw HTML: markdown-it escapes it (html:false) and drops javascript: links; links open in a new tab.
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // README.md and main.py are file names, not links
+const renderLink = md.renderer.rules.link_open || ((tokens, i, opts, env, self) => self.renderToken(tokens, i, opts));
+md.renderer.rules.link_open = (tokens, i, opts, env, self) => {
+  tokens[i].attrSet('target', '_blank');
+  tokens[i].attrSet('rel', 'noopener noreferrer');
+  return renderLink(tokens, i, opts, env, self);
+};
+
+const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+
+function sendError(e) {
+  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return 'This chat is open in a terminal Real can’t reach. Open it on the Mac.';
+  return e?.message || 'Could not send.';
+}
+
+// ---------------------------------------------------------------- data
+
+// Messages of one chat. While `live`, polls `after=<cursor>` every 1.5 s (paused while the page is hidden).
+export function useChat(id, live) {
+  const [st, setSt] = useState({ messages: [], hasMore: false, sendVia: undefined, reason: null, loaded: false, error: null });
+  const [pending, setPending] = useState([]); // sent, not in the transcript yet
+  const cursor = useRef(null);
+  const pollNow = useRef(() => {});
+
+  const apply = useCallback((res, mode) => {
+    setSt((s) => {
+      const incoming = res.messages || [];
+      let messages = s.messages;
+      if (mode === 'initial' || res.reset) messages = incoming;
+      else if (mode === 'before') {
+        const have = new Set(s.messages.map((m) => m.id));
+        messages = [...incoming.filter((m) => !have.has(m.id)), ...s.messages];
+      } else if (incoming.length) {
+        // a known id is an update (a tool's result arrived): replace it in place
+        const at = new Map(s.messages.map((m, i) => [m.id, i]));
+        messages = [...s.messages];
+        for (const m of incoming) {
+          if (at.has(m.id)) messages[at.get(m.id)] = m;
+          else {
+            at.set(m.id, messages.length);
+            messages.push(m);
+          }
+        }
+      }
+      const sendVia = mode === 'before' || res.sendVia === undefined ? s.sendVia : res.sendVia;
+      const reason = mode === 'before' || res.reason === undefined ? s.reason : res.reason;
+      const hasMore = mode === 'after' && !res.reset ? s.hasMore : !!res.hasMore;
+      if (messages === s.messages && sendVia === s.sendVia && reason === s.reason && hasMore === s.hasMore && s.loaded && !s.error) return s;
+      return { messages, hasMore, sendVia, reason, loaded: true, error: null };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!live) return undefined;
+    let stop = false;
+    let timer = null;
+    let busy = false;
+    const tick = async () => {
+      timer = null;
+      if (stop || busy || document.hidden) return;
+      busy = true;
+      let wait = POLL_MS;
+      try {
+        const first = cursor.current == null;
+        const res = await api.messages(id, first ? { limit: 150 } : { after: cursor.current });
+        if (stop) return;
+        if (res?.cursor != null) cursor.current = res.cursor; // `before` pages answer cursor:null
+        apply(res || {}, first ? 'initial' : 'after');
+      } catch (e) {
+        if (stop) return;
+        wait = POLL_ERROR_MS;
+        setSt((s) => ({ ...s, error: e }));
+      } finally {
+        busy = false;
+      }
+      if (!stop && !timer) timer = setTimeout(tick, wait);
+    };
+    pollNow.current = () => {
+      clearTimeout(timer);
+      timer = null;
+      tick();
+    };
+    const onVisible = () => !document.hidden && !timer && tick();
+    document.addEventListener('visibilitychange', onVisible);
+    tick();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      pollNow.current = () => {};
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [id, live, apply]);
+
+  // a pending bubble goes when its text shows up as a new user message, or after 20 s
+  useEffect(() => {
+    if (!pending.length) return;
+    const left = pending.filter((p) => !st.messages.some((m) => m.role === 'user' && !p.known.has(m.id) && norm(m.text) === norm(p.text)));
+    if (left.length !== pending.length) setPending(left);
+  }, [st.messages, pending]);
+
+  const addPending = (text) => {
+    const p = { id: `p${Date.now()}${Math.random()}`, text, ts: Date.now(), known: new Set(st.messages.map((m) => m.id)), sending: true };
+    setPending((l) => [...l, p]);
+    setTimeout(() => setPending((l) => l.filter((x) => x.id !== p.id)), PENDING_MS);
+    return p.id;
+  };
+  const updatePending = (pid, patch) => setPending((l) => (patch ? l.map((x) => (x.id === pid ? { ...x, ...patch } : x)) : l.filter((x) => x.id !== pid)));
+
+  const loadEarlier = async () => {
+    const first = st.messages[0];
+    if (!first) return;
+    apply(await api.messages(id, { before: first.id, limit: 100 }), 'before');
+  };
+
+  return { ...st, pending, addPending, updatePending, loadEarlier, pollNow: () => pollNow.current() };
+}
+
+// ---------------------------------------------------------------- view
+
+// consecutive tool messages become one "steps" item
+function groupItems(messages) {
+  const items = [];
+  messages.forEach((m, i) => {
+    const prev = items[items.length - 1];
+    if (m.role === 'tool' && prev?.kind === 'steps') prev.list.push(m);
+    else if (m.role === 'tool') items.push({ kind: 'steps', key: m.id, list: [m], index: i, ts: m.ts });
+    else items.push({ kind: m.role, key: m.id, msg: m, index: i, ts: m.ts });
+  });
+  return items;
+}
+
+function timeLabel(ts, now = Date.now()) {
+  const d = new Date(ts);
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const day = (x) => new Date(x).toDateString();
+  if (day(ts) === day(now)) return `Today ${t}`;
+  if (day(ts) === day(now - 86400000)) return `Yesterday ${t}`;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`;
+}
+
+const TOOL_ICON = [
+  [/^(read|notebookread)$/i, 'file'],
+  [/^(edit|multiedit|write|update|notebookedit|apply_patch)$/i, 'pencil'],
+  [/^(bash|shell|exec|bashoutput|killshell)$/i, 'terminal'],
+  [/^(grep|glob|search|ls|find)$/i, 'search'],
+  [/^web/i, 'globe'],
+  [/^(task|agent)$/i, 'orchestrator'],
+  [/^todo/i, 'menu'],
+];
+const toolIcon = (name) => TOOL_ICON.find(([re]) => re.test(name || ''))?.[1] || 'tool';
+
+function StepStatus({ status, running }) {
+  if (status === 'ok') return <span className="c-step-ok" aria-label="done">✓</span>;
+  if (status === 'error') return <span className="c-step-err" aria-label="failed">✗</span>;
+  return running ? <Spinner size={10} /> : null;
+}
+
+function Step({ m, running }) {
+  const [open, setOpen] = useState(false);
+  const t = m.tool || {};
+  const out = t.output ? String(t.output) : '';
+  return (
+    <div className={cx('c-step', open && 'open', t.status === 'error' && 'error')}>
+      <button type="button" className="c-step-row" onClick={() => out && setOpen(!open)} aria-expanded={out ? open : undefined}>
+        <Icon name={toolIcon(t.name)} size={14} className="c-step-icon" />
+        <span className="c-step-name">{t.name}</span>
+        <span className="c-step-title">{t.title}</span>
+        <StepStatus status={t.status} running={running} />
+      </button>
+      {open && <pre className="c-step-out">{out}</pre>}
+    </div>
+  );
+}
+
+// `tail`: the chat's last item, where a step without a result is still running while the agent works
+function Steps({ list, open, onToggle, working, tail }) {
+  const last = list[list.length - 1];
+  const running = (m) => working && tail && m === last && !m.tool?.status;
+  if (list.length === 1) return <Step m={last} running={running(last)} />;
+  const errors = list.filter((m) => m.tool?.status === 'error').length;
+  return (
+    <div className={cx('c-steps', open && 'open')}>
+      <button type="button" className="c-steps-sum" onClick={onToggle} aria-expanded={open}>
+        <Icon name="chevronRight" size={12} className="c-steps-chev" />
+        <span className="c-steps-n">{list.length} steps</span>
+        {!open && (
+          <span className="c-step-title">
+            {last.tool?.name} {last.tool?.title}
+          </span>
+        )}
+        {errors > 0 && <span className="c-step-err">{errors} failed</span>}
+        {!open && <StepStatus status={last.tool?.status} running={running(last)} />}
+      </button>
+      {open && (
+        <div className="c-steps-list">
+          {list.map((m) => (
+            <Step key={m.id} m={m} running={running(m)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Markdown({ text }) {
+  const html = useMemo(() => md.render(String(text || '')), [text]);
+  return <div className="c-md" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+// The option the transcript says was picked (server: question.answer), if it matches one.
+function answerIndex(q) {
+  if (!q.answer) return undefined;
+  const n = (q.options || []).findIndex((o) => o.label === q.answer);
+  return n >= 0 ? n : undefined;
+}
+
+function Question({ q, answered, chosen, disabled, onPick }) {
+  const off = answered || chosen != null || disabled;
+  return (
+    <div className={cx('c-question', off && 'answered')}>
+      {q.header && <div className="c-q-header">{q.header}</div>}
+      <div className="c-q-text">{q.text}</div>
+      <div className="c-q-options">
+        {(q.options || []).map((o, n) => (
+          <button key={n} type="button" className={cx('c-q-opt', chosen === n && 'chosen')} disabled={off} onClick={() => onPick(n)}>
+            <span className="c-q-num">{chosen === n ? <Icon name="check" size={12} strokeWidth={2} /> : n + 1}</span>
+            <span className="c-q-label">
+              {o.label}
+              {o.description && <span className="c-q-desc">{o.description}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {answered && <div className="c-q-note">{q.answer && chosen == null ? `Answered: ${q.answer}` : 'Answered'}</div>}
+      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use the keys or the Terminal to pick more than one.</div>}
+    </div>
+  );
+}
+
+export function ChatView({ agent, chat }) {
+  const id = agent.id;
+  const list = useRef(null);
+  const input = useRef(null);
+  const near = useRef(true);
+  const anchor = useRef(null); // scroll position to keep while older messages are prepended
+  const lastCount = useRef(0);
+  const [atBottom, setAtBottom] = useState(true);
+  const [unseen, setUnseen] = useState(false);
+  const [openSteps, setOpenSteps] = useState(() => new Set());
+  const [text, setText] = useState('');
+  const [keys, setKeys] = useState(false);
+  const [error, setError] = useState(null);
+  const [chosen, setChosen] = useState({}); // question id -> option index tapped here
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+
+  const working = agent.status === 'working';
+  const needsInput = agent.status === 'needs_input';
+  const readOnly = chat.loaded && chat.sendVia === null;
+  const keysAllowed = chat.sendVia === 'attach' || chat.sendVia === 'vscode';
+  const items = useMemo(() => groupItems(chat.messages), [chat.messages]);
+  const lastUser = useMemo(() => chat.messages.findLastIndex((m) => m.role === 'user'), [chat.messages]);
+  const openQuestion = items.some((it) => it.kind === 'question' && it.index > lastUser && chosen[it.key] == null);
+
+  const toBottom = (smooth) => {
+    const el = list.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  };
+  const onScroll = () => {
+    const el = list.current;
+    const n = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    near.current = n;
+    setAtBottom(n);
+    if (n) setUnseen(false);
+  };
+
+  // follow the bottom when new messages arrive while the reader is there; keep the place when older ones load
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    if (anchor.current && chat.messages[0]?.id !== anchor.current.first) {
+      el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height);
+      anchor.current = null;
+    } else if (near.current) toBottom(false);
+    else if (chat.messages.length > lastCount.current) setUnseen(true);
+    lastCount.current = chat.messages.length;
+  }, [chat.messages, chat.pending.length, working]);
+
+  // the keyboard, the key row or a taller composer shrink the list: stay at the bottom
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => near.current && toBottom(false));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // the composer grows with its text up to ~5 lines
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [text]);
+
+  const loadEarlier = async () => {
+    const el = list.current;
+    setLoadingEarlier(true);
+    try {
+      anchor.current = { top: el.scrollTop, height: el.scrollHeight, first: chat.messages[0]?.id };
+      await chat.loadEarlier();
+      requestAnimationFrame(() => (anchor.current = null)); // nothing new came: drop it
+    } catch (e) {
+      anchor.current = null;
+      setError(e.message || 'Could not load earlier messages.');
+    }
+    setLoadingEarlier(false);
+  };
+
+  const submit = async () => {
+    const t = text.replace(/\s+$/, '');
+    if (!t.trim() || readOnly) return;
+    setText('');
+    setError(null);
+    near.current = true;
+    const pid = chat.addPending(t);
+    try {
+      await deliverText(id, t, true);
+      chat.updatePending(pid, { sending: false });
+      chat.pollNow();
+    } catch (e) {
+      chat.updatePending(pid, null);
+      setText((cur) => cur || t);
+      if (!e.cancelled) setError(sendError(e));
+    }
+  };
+
+  const sendRaw = async (seq) => {
+    setError(null);
+    try {
+      await deliverText(id, seq, false);
+      chat.pollNow();
+      return true;
+    } catch (e) {
+      if (!e.cancelled) setError(sendError(e));
+      return false;
+    }
+  };
+
+  const pick = async (qid, n) => {
+    setChosen((c) => ({ ...c, [qid]: n }));
+    near.current = true;
+    // Claude Code's select starts on option 1: ↓ n times, then Enter
+    if (!(await sendRaw(DOWN.repeat(n) + '\r'))) setChosen(({ [qid]: _, ...rest }) => rest);
+  };
+
+  const toggleSteps = (key) =>
+    setOpenSteps((s) => {
+      const next = new Set(s);
+      next.has(key) ? next.delete(key) : next.add(key);
+      return next;
+    });
+
+  let prevTs = 0;
+  const rows = [];
+  for (const it of items) {
+    if (it.ts && (!prevTs || it.ts - prevTs > 20 * 60000)) {
+      rows.push(
+        <div key={`t-${it.key}`} className="c-time">
+          {timeLabel(it.ts)}
+        </div>,
+      );
+    }
+    prevTs = it.ts || prevTs;
+    if (it.kind === 'user') {
+      rows.push(
+        <div key={it.key} className="c-user">
+          <div className="c-bubble">{it.msg.text}</div>
+        </div>,
+      );
+    } else if (it.kind === 'assistant') {
+      rows.push(
+        <div key={it.key} className="c-assistant">
+          <Markdown text={it.msg.text} />
+        </div>,
+      );
+    } else if (it.kind === 'question' && it.msg.question) {
+      rows.push(
+        <Question
+          key={it.key}
+          q={it.msg.question}
+          answered={it.index < lastUser || !!it.msg.question.answered}
+          chosen={chosen[it.key] ?? answerIndex(it.msg.question)}
+          disabled={!keysAllowed}
+          onPick={(n) => pick(it.key, n)}
+        />,
+      );
+    } else if (it.kind === 'steps') {
+      rows.push(
+        <Steps key={it.key} list={it.list} open={openSteps.has(it.key)} onToggle={() => toggleSteps(it.key)} working={working} tail={it === items[items.length - 1]} />,
+      );
+    }
+  }
+
+  return (
+    <div className="c-chat">
+      <div className="c-list-wrap">
+        <div className="c-list" ref={list} onScroll={onScroll}>
+          {chat.hasMore && (
+            <button type="button" className="c-earlier" onClick={loadEarlier} disabled={loadingEarlier}>
+              {loadingEarlier ? <Spinner size={10} /> : null} Load earlier
+            </button>
+          )}
+          {!chat.loaded && !chat.error && (
+            <div className="c-empty">
+              <Spinner />
+            </div>
+          )}
+          {!chat.loaded && chat.error && (
+            <div className="c-empty">
+              <p>Couldn’t load this chat.</p>
+              <p className="muted">{chat.error.message}</p>
+              <button type="button" className="btn" onClick={chat.pollNow}>
+                Try again
+              </button>
+            </div>
+          )}
+          {chat.loaded && !chat.messages.length && !chat.pending.length && <div className="c-empty muted">No messages yet.</div>}
+          {rows}
+          {chat.pending.map((p) => (
+            <div key={p.id} className="c-user pending">
+              <div className="c-bubble">{p.text}</div>
+              {p.sending && <div className="c-sending">Sending…</div>}
+            </div>
+          ))}
+          {working && (
+            <div className="c-typing" aria-label="Working">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
+        </div>
+        {!atBottom && (
+          <button type="button" className="c-jump" onClick={() => toBottom(true)}>
+            <Icon name="arrowDown" size={14} /> {unseen ? 'New messages' : 'Latest'}
+          </button>
+        )}
+      </div>
+      <form
+        className="c-composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        {needsInput && (
+          <div className="c-banner" role="status">
+            <span className="dot dot-needs_input" />
+            <span className="c-banner-text">
+              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : 'It may be asking for permission: answer with the keys.'}
+            </span>
+            {!openQuestion && keysAllowed && !keys && (
+              <button type="button" className="c-banner-btn" onClick={() => setKeys(true)}>
+                Keys
+              </button>
+            )}
+          </div>
+        )}
+        {chat.loaded && chat.error && <div className="c-offline">Not updating: {chat.error.message}. Retrying…</div>}
+        {readOnly && <div className="c-readonly">Read-only. {chat.reason || 'Real can’t send messages to this chat.'}</div>}
+        {keys && keysAllowed && (
+          <div className="m-keys c-keys">
+            {KEYS.map(([label, seq]) => (
+              <button key={label} type="button" className="m-key" onPointerDown={(e) => e.preventDefault()} onClick={() => sendRaw(seq)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="c-input-row">
+          <button
+            type="button"
+            className={cx('c-kbd', keys && keysAllowed && 'on')}
+            aria-label="Keys"
+            aria-pressed={keys && keysAllowed}
+            title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
+            disabled={!keysAllowed}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setKeys(!keys)}
+          >
+            <Icon name="keyboard" size={20} />
+          </button>
+          <textarea
+            ref={input}
+            className="c-text"
+            rows={1}
+            value={text}
+            disabled={readOnly}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter is a new line (phone); Cmd/Ctrl+Enter sends from a hardware keyboard
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={readOnly ? 'Read-only' : `Message ${agent.name}`}
+            autoCapitalize="sentences"
+            autoComplete="off"
+            enterKeyHint="enter"
+          />
+          <button type="submit" className="c-send" aria-label="Send" disabled={readOnly || !text.trim()} onPointerDown={(e) => e.preventDefault()}>
+            <Icon name="arrowUp" size={18} strokeWidth={2} />
+          </button>
+        </div>
+        {error && (
+          <div className="c-error" role="alert">
+            <span>{error}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setError(null)}>
+              <Icon name="x" size={12} />
+            </button>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}

@@ -930,6 +930,233 @@ try {
     expect(ios.sw === 0, 'a service worker was registered in fixtures mode');
   });
 
+  // ---------------------------------------------------------------- phone chat (Chat.jsx)
+  // Fixtures (?demo=simple) first, then a live server mocked with routes (every /api and /ws request), so nothing
+  // reaches 127.0.0.1:47800 and no real session is touched.
+  {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    const openChat = async (space, name) => {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await m.click(`.m-row:has(.m-space-badge):has-text("${space}")`);
+      await m.click(`.m-row:has-text("${name}")`);
+      await m.waitForSelector('.c-chat .c-user');
+    };
+    const sends = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/send$/.test(r.path)));
+    try {
+      await check('phone chat: the default screen shows user, markdown, collapsed steps and the question card', async () => {
+        await openChat('Acme', 'dark-mode');
+        expect((await m.locator('.c-user .c-bubble').first().innerText()) === 'Add a dark mode toggle to the header', 'user bubble');
+        expect((await m.locator('.m-term, .xterm-rows').count()) === 0, 'the terminal is shown by default');
+        const sub = await m.locator('.m-title-sub').innerText();
+        expect(sub === 'Needs input · website · background', `header: ${sub}`);
+        // opened at the bottom: the question card is in view
+        const box = await m.locator('.c-question').boundingBox();
+        const list = await m.locator('.c-list').boundingBox();
+        expect(box.y + box.height <= list.y + list.height + 1, 'not scrolled to the bottom');
+        expect((await m.locator('.c-assistant .c-md li').count()) === 3, 'markdown list');
+        expect((await m.locator('.c-assistant .c-md code:has-text("localStorage")').count()) === 1, 'inline code');
+        expect((await m.locator('.c-steps-sum').innerText()).includes('3 steps'), 'steps not collapsed');
+        expect((await m.locator('.c-step').count()) === 0, 'step rows shown while collapsed');
+        await m.click('.c-steps-sum');
+        expect((await m.locator('.c-steps-list .c-step').count()) === 3, 'expanded steps');
+        expect((await m.locator('.c-steps-list .c-step-ok').count()) === 3, 'step status');
+        await m.click('.c-steps-list .c-step-row:has-text("Grep")');
+        await m.waitForSelector('.c-step-out:has-text("24 matches")');
+        expect((await m.locator('.c-q-text').innerText()) === 'Should dark mode follow the system setting?', 'question text');
+        const opts = await m.locator('.c-q-opt .c-q-label').allInnerTexts();
+        expect(opts.length === 2 && opts[0].startsWith('Yes, follow the system') && opts[1].startsWith('No, start in light mode'), `options: ${opts}`);
+        await m.waitForSelector('.c-banner:has-text("Needs your input")');
+        expect(!(await m.locator('.m-seg-btn:has-text("Terminal")').isDisabled()), 'Terminal disabled for a background chat');
+      });
+
+      await check('phone chat: tapping option 2 sends ↓ Enter (submit:false); the card is answered', async () => {
+        await m.click('.c-q-opt:has-text("No, start in light mode")');
+        await m.waitForSelector('.c-q-opt.chosen:has-text("No, start in light mode")');
+        const last = (await sends()).pop();
+        expect(last && last.body.text === '\x1b[B\r' && last.body.submit === false, `send body: ${JSON.stringify(last?.body)}`);
+        // the fixture server records the answer as a user message: the card becomes answered
+        await m.waitForSelector('.c-question.answered', { timeout: 4000 });
+        await m.waitForSelector('.c-user .c-bubble:has-text("No, start in light mode")');
+        expect(await m.locator('.c-q-opt').first().isDisabled(), 'answered card still enabled');
+        await m.waitForSelector('.c-typing', { timeout: 4000 }); // the store says working
+      });
+
+      await check('phone chat: the key row hides behind ⌨︎ and sends raw keys (submit:false)', async () => {
+        expect((await m.locator('.c-keys').count()) === 0, 'key row open by default');
+        await m.click('.c-kbd');
+        const labels = await m.locator('.c-keys .m-key').allInnerTexts();
+        expect(labels.join(' ') === 'Esc ↑ ↓ Enter Tab ⇧Tab ^C', `keys: ${labels}`);
+        await m.click('.c-keys .m-key:has-text("Esc")');
+        await m.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/send$/.test(r.path)).pop()?.body.text === '\x1b');
+        const last = (await sends()).pop();
+        expect(last.body.submit === false, `Esc body: ${JSON.stringify(last.body)}`);
+        await m.click('.c-kbd');
+        expect((await m.locator('.c-keys').count()) === 0, 'key row did not close');
+      });
+
+      await check('phone chat: write-tests renders a code block that scrolls sideways, inside the screen', async () => {
+        await openChat('Acme', 'write-tests');
+        await m.waitForSelector('.c-md pre code:has-text("empty_cart")');
+        expect((await m.locator('.c-md pre').count()) === 2, 'code blocks');
+        const w = await m.evaluate(() => {
+          const pre = document.querySelector('.c-md pre');
+          const list = document.querySelector('.c-list');
+          return { pre: pre.scrollWidth > pre.clientWidth, list: list.scrollWidth <= list.clientWidth, page: document.documentElement.scrollWidth <= innerWidth };
+        });
+        expect(w.pre && w.list && w.page, `widths: ${JSON.stringify(w)}`);
+        expect((await m.locator('.c-steps-sum').innerText()).includes('1 failed'), 'failed step count');
+        expect((await m.locator('.m-title-sub').innerText()).endsWith('· background'), 'where it runs');
+      });
+
+      await check('phone chat: Send shows a pending bubble, posts submit:true; the reply arrives by polling', async () => {
+        const text = 'Now the login tests, please';
+        await m.fill('.c-text', text);
+        await m.click('.c-send');
+        await m.waitForSelector(`.c-user.pending:has-text("${text}")`);
+        expect((await m.locator('.c-text').inputValue()) === '', 'composer not cleared');
+        const last = (await sends()).pop();
+        expect(last && last.body.text === text && last.body.submit === true, `send body: ${JSON.stringify(last?.body)}`);
+        // the transcript has it: the pending bubble goes, the real one stays; then the fixture reply and its step
+        await m.waitForSelector(`.c-user:not(.pending):has-text("${text}")`, { timeout: 4000 });
+        expect((await m.locator('.c-user.pending').count()) === 0, 'pending bubble left behind');
+        await m.waitForSelector('.c-assistant:has-text("On it.")', { timeout: 5000 });
+        await m.waitForSelector('.c-step:has-text("src/App.tsx") .c-step-ok', { timeout: 5000 }); // result filled in place
+        expect((await m.locator('.c-step:has-text("src/App.tsx")').count()) === 1, 'the updated step was appended twice');
+      });
+
+      await check('phone chat: Terminal shows the xterm for a background chat; Chat comes back', async () => {
+        await m.click('.m-seg-btn:has-text("Terminal")');
+        await m.waitForSelector('.m-term .xterm-rows');
+        expect((await m.locator('.c-chat').count()) === 0, 'chat still shown');
+        await m.click('.m-seg-btn:has-text("Chat")');
+        await m.waitForSelector('.c-chat .c-user');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  {
+    // a live server with three chats: background (attach), read-only (sendVia null) and a VS Code one whose send fails
+    const now = Date.now();
+    const msg = (id, role, text, extra) => ({ id, role, ts: now - 60000, ...(text != null ? { text } : {}), ...extra });
+    const tool = (id, status, output) => msg(id, 'tool', null, { tool: { name: 'Bash', title: 'npm test', status, ...(output ? { output } : {}) } });
+    const chats = {
+      'a-live': { sendVia: 'attach', reason: null, list: [msg('m100', 'user', 'Run the tests'), msg('m200', 'assistant', 'Running them now.'), tool('m300', null)], older: [msg('m10', 'user', 'An older question'), msg('m20', 'assistant', 'An older **answer**.')] },
+      'a-ro': { sendVia: null, reason: 'It runs in Terminal.app, which Real can’t reach.', list: [msg('m1', 'user', 'Hello'), msg('m2', 'assistant', 'Hi.')], older: [] },
+      'a-vs': { sendVia: 'vscode', reason: null, list: [msg('m1', 'user', 'Hello'), msg('m2', 'assistant', 'Hi.')], older: [] },
+    };
+    const queue = { 'a-live': [], 'a-ro': [], 'a-vs': [] }; // answers for the next `after` polls
+    const seen = []; // messages and send requests: [path + query, body]
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'light' });
+    await ctx.routeWebSocket(/\/ws\//, () => {});
+    await ctx.route('**/api/**', (r) => {
+      const req = r.request();
+      const u = new URL(req.url());
+      const json = (status, body) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const p = u.pathname;
+      if (p === '/api/health') return json(200, { ok: true, version: 'test', authed: true });
+      if (p === '/api/spaces') return json(200, [{ id: 'home', title: 'Home', root: '/tmp/home', projects: [{ id: 'web', title: 'web', path: '/tmp/home/web' }] }]);
+      if (p === '/api/agents') {
+        const a = (id, name, status, attachable) => ({ id, name, spaceId: 'home', projectId: 'web', status, attachable, lastActive: now });
+        return json(200, [a('a-live', 'chat-live', 'idle', true), a('a-ro', 'chat-readonly', 'live_elsewhere', false), a('a-vs', 'chat-vscode', 'live_elsewhere', false)]);
+      }
+      if (p === '/api/accounts') return json(200, { accounts: [] });
+      if (p === '/api/remote') return json(200, { enabled: false, token: '', urls: [], qrSvg: '', pair: null, tailscale: null });
+      const mm = p.match(/^\/api\/agents\/([^/]+)\/(messages|send)$/);
+      const c = mm && chats[mm[1]];
+      if (c && mm[2] === 'messages') {
+        seen.push([p + u.search, null]);
+        const base = { agentId: mm[1], agentKind: 'claude', sendVia: c.sendVia, reason: c.reason };
+        if (u.searchParams.has('before')) return json(200, { ...base, messages: c.older, cursor: null, hasMore: false });
+        if (u.searchParams.has('after')) return json(200, { ...base, messages: [], cursor: u.searchParams.get('after'), hasMore: false, ...queue[mm[1]].shift() });
+        return json(200, { ...base, messages: c.list, cursor: 'c1', hasMore: c.older.length > 0 });
+      }
+      if (c && mm[2] === 'send' && req.method() === 'POST') {
+        seen.push([p, req.postDataJSON()]);
+        if (mm[1] === 'a-vs') return json(409, { error: 'live_elsewhere', message: 'The Contexts extension did not answer.' });
+        return json(200, { ok: true, via: c.sendVia });
+      }
+      return json(404, { error: 'not_found' });
+    });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    m.on('console', (msg) => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && errors.push(msg.text()));
+    const polls = (id) => seen.filter(([q]) => q.startsWith(`/api/agents/${id}/messages`)).map(([q]) => q);
+    try {
+      await check('phone chat (mocked server): `after` polling appends and replaces an updated tool step in place', async () => {
+        await m.goto(`http://127.0.0.1:${PORT}/?agent=a-live`);
+        await m.waitForSelector('.c-step:has-text("npm test")');
+        expect((await m.locator('.c-step .c-step-ok').count()) === 0, 'step done before its result');
+        expect(polls('a-live')[0] === '/api/agents/a-live/messages?limit=150', `first request: ${polls('a-live')[0]}`);
+        queue['a-live'].push({ messages: [tool('m300', 'ok', '12 passing'), msg('m400', 'assistant', 'All **12** pass.')], cursor: 'c2' });
+        await m.waitForSelector('.c-assistant:has-text("All 12 pass.")', { timeout: 5000 });
+        expect((await m.locator('.c-step').count()) === 1, `steps: ${await m.locator('.c-step').count()}`);
+        expect((await m.locator('.c-step .c-step-ok').count()) === 1, 'the step was not updated');
+        const order = await m.locator('.c-list > .c-user, .c-list > .c-assistant, .c-list > .c-step').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]));
+        expect(order.join(',') === 'c-user,c-assistant,c-step,c-assistant', `order: ${order}`);
+        expect(polls('a-live').some((q) => q.endsWith('?after=c1')), `polls: ${polls('a-live')}`);
+        expect((await m.locator('.m-title-sub').innerText()) === 'Open · web · background', 'header');
+      });
+
+      await check('phone chat (mocked server): Load earlier asks before=<first id>, prepends; the live cursor stays', async () => {
+        await m.click('.c-earlier');
+        await m.waitForFunction(() => document.querySelector('.c-user')?.innerText === 'An older question');
+        expect(polls('a-live').includes('/api/agents/a-live/messages?before=m100&limit=100'), `polls: ${polls('a-live')}`);
+        await m.waitForSelector('.c-earlier', { state: 'detached' });
+        const n = polls('a-live').length;
+        await wait(1700); // one more poll
+        const after = polls('a-live').slice(n);
+        expect(after.length && after.every((q) => q.endsWith('?after=c2')), `polls after the older page: ${after}`);
+      });
+
+      await check('phone chat (mocked server): Send posts {text, submit:true}; the pending bubble gives way to the transcript', async () => {
+        await m.fill('.c-text', 'And the linter');
+        await m.click('.c-send');
+        await m.waitForSelector('.c-user.pending:has-text("And the linter")');
+        await m.waitForFunction(() => !document.querySelector('.c-sending'));
+        const sent = seen.filter(([q]) => q === '/api/agents/a-live/send').pop();
+        expect(sent && JSON.stringify(sent[1]) === '{"text":"And the linter","submit":true}', `body: ${JSON.stringify(sent?.[1])}`);
+        queue['a-live'].push({ messages: [msg('m500', 'user', 'And the linter')], cursor: 'c3' });
+        await m.waitForSelector('.c-user:not(.pending):has-text("And the linter")', { timeout: 5000 });
+        expect((await m.locator('.c-user.pending').count()) === 0, 'pending bubble left');
+      });
+
+      await check('phone chat (mocked server): reset:true replaces the whole list', async () => {
+        queue['a-live'].push({ reset: true, messages: [msg('m900', 'user', 'Compacted'), msg('m901', 'assistant', 'Summary of the chat so far.')], cursor: 'c9' });
+        await m.waitForSelector('.c-assistant:has-text("Summary of the chat so far.")', { timeout: 5000 });
+        expect((await m.locator('.c-list > .c-user, .c-list > .c-assistant, .c-list > .c-step').count()) === 2, 'old messages kept after reset');
+      });
+
+      await check('phone chat (mocked server): read-only disables the composer with the reason; no Terminal', async () => {
+        await m.goto(`http://127.0.0.1:${PORT}/?agent=a-ro`);
+        await m.waitForSelector('.c-readonly:has-text("Terminal.app")');
+        expect(await m.locator('.c-text').isDisabled(), 'textarea enabled');
+        expect(await m.locator('.c-send').isDisabled(), 'Send enabled');
+        expect(await m.locator('.c-kbd').isDisabled(), 'keys enabled');
+        expect((await m.locator('.m-title-sub').innerText()).endsWith('· read-only'), 'header');
+        expect(await m.locator('.m-seg-btn:has-text("Terminal")').isDisabled(), 'Terminal enabled for a chat that is not attachable');
+      });
+
+      await check('phone chat (mocked server): a send the server cannot deliver says so under the composer', async () => {
+        await m.goto(`http://127.0.0.1:${PORT}/?agent=a-vs`);
+        await m.waitForSelector('.c-assistant:has-text("Hi.")');
+        expect((await m.locator('.m-title-sub').innerText()).endsWith('· open in VS Code'), 'header');
+        await m.fill('.c-text', 'Are you there?');
+        await m.click('.c-send');
+        await m.waitForSelector('.c-error:has-text("This chat is open in a terminal Real can’t reach. Open it on the Mac.")');
+        expect((await m.locator('.c-user.pending').count()) === 0, 'pending bubble left after the error');
+        expect((await m.locator('.c-text').inputValue()) === 'Are you there?', 'the text was lost');
+        await m.click('.c-error button');
+        await m.waitForSelector('.c-error', { state: 'detached' });
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+
   await check('PWA: sw.js, icons and the manifest are in dist and served from the site root', async () => {
     for (const f of ['sw.js', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) expect(existsSync(path.join(root, 'dist', f)), `dist/${f} missing`);
     const man = JSON.parse(readFileSync(path.join(root, 'dist', 'manifest.webmanifest'), 'utf8'));

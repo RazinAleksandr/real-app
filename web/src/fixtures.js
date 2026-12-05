@@ -255,6 +255,8 @@ function buildState() {
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     logins: new Map(),
     loginSeq: 0,
+    chats: new Map(), // agent id -> messages (built on first read, see chatOf)
+    msgSeq: 0,
   };
 }
 
@@ -531,6 +533,147 @@ function remoteView() {
   return { enabled: r.enabled, token: r.token, urls, qrSvg: r.enabled ? fakeQr(urls[0]) : '', pair: r.enabled ? r.pair : null, tailscale: TAILSCALE };
 }
 
+// ---------------------------------------------------------------- chat messages (the phone chat view)
+// GET /api/agents/:id/messages: a made-up transcript per chat, normalized like the server's. Every added or changed
+// message gets the next sequence number; the cursor is the last one, so `after=<cursor>` returns what changed since.
+
+const step = (name, title, status = 'ok', output) => ({ role: 'tool', tool: { name, title, status, ...(output ? { output } : {}) } });
+const DEMO_CHATS = {
+  'dark-mode': [
+    { role: 'user', text: 'Add a dark mode toggle to the header' },
+    { role: 'assistant', text: 'I’ll look at how the header and the colors are set up first.' },
+    step('Read', 'src/components/Header.tsx', 'ok', 'Read 86 lines'),
+    step('Grep', '"--color-" in src/styles', 'ok', 'src/styles/theme.css: 24 matches'),
+    step('Update', 'src/components/Header.tsx', 'ok', 'Added a toggle next to the profile menu'),
+    {
+      role: 'assistant',
+      text:
+        'The toggle is ready:\n\n- a **sun / moon** button next to the profile menu\n- the choice is saved in `localStorage`\n' +
+        '- the colors come from CSS variables in `theme.css`, so every page follows\n\nOne question first:',
+    },
+    {
+      role: 'question',
+      question: {
+        header: 'Theme',
+        text: 'Should dark mode follow the system setting?',
+        options: [
+          { label: 'Yes, follow the system', description: 'Start in the theme the phone or laptop uses' },
+          { label: 'No, start in light mode', description: 'Light until someone taps the toggle' },
+        ],
+      },
+    },
+  ],
+  'write-tests': [
+    { role: 'user', text: 'Write API tests for signup, orders and login' },
+    { role: 'assistant', text: 'I’ll start with signup and orders. Login needs a test user, so it comes last.' },
+    step('Write', 'tests/api/signup.test.ts', 'ok', 'Wrote 58 lines'),
+    step('Write', 'tests/api/orders.test.ts', 'ok', 'Wrote 71 lines'),
+    step('Bash', 'npm test -- tests/api', 'error', '8 passing\n1 failing\n\n  orders › rejects an empty cart\n  Expected status 400, received 500'),
+    step('Update', 'src/routes/orders.ts', 'ok', 'Updated src/routes/orders.ts with 3 additions'),
+    step('Bash', 'npm test -- tests/api', 'ok', '9 passing (1.2s)'),
+    {
+      role: 'assistant',
+      text:
+        'Signup and orders are covered: **9 tests, all pass**. One real bug turned up: an empty cart returned 500 ' +
+        'instead of 400. The fix in `src/routes/orders.ts`:\n\n' +
+        "```ts\nif (!cart.items?.length) {\n  return res.status(400).json({ error: 'empty_cart', message: 'Add at least one item' });\n}\n```\n\n" +
+        'And the test that caught it:\n\n' +
+        "```ts\ntest('rejects an empty cart', async () => {\n  const res = await api.post('/orders').send({ items: [] });\n  expect(res.status).toBe(400);\n  expect(res.body.error).toBe('empty_cart');\n});\n```\n\n" +
+        'Login is next. Run them with `npm test -- tests/api`.',
+    },
+  ],
+  'onboarding-flow': [
+    { role: 'user', text: 'Build the three onboarding screens' },
+    { role: 'assistant', text: 'Three screens: Welcome, Your profile and Sign up, with a progress dots row at the bottom.' },
+    step('Write', 'src/screens/Welcome.tsx', 'ok', 'Wrote 64 lines'),
+    step('Write', 'src/screens/Profile.tsx', 'ok', 'Wrote 92 lines'),
+    { role: 'assistant', text: 'Screens 1 and 2 are done. Now the last one, with the sign-up button.' },
+    step('Write', 'src/screens/SignUp.tsx', null),
+  ],
+};
+
+const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+function genericChat(a) {
+  if (!a.lastPrompt) return [];
+  const out = [{ role: 'user', text: a.lastPrompt }];
+  if (DEMO) {
+    const t = DEMO_TOOL[a.name];
+    if (t) out.push(step(t[0], t[1], 'ok', plain(t[2])));
+  } else {
+    const failed = a.status === 'failed';
+    out.push(
+      { role: 'assistant', text: 'I’ll start by looking at the relevant code and the current test status.' },
+      step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
+      step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
+      step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
+    );
+  }
+  if (a.lastReply) out.push({ role: 'assistant', text: a.lastReply });
+  return out;
+}
+
+function chatOf(a) {
+  const d = getDb();
+  let list = d.chats.get(a.id);
+  if (!list) {
+    const defs = (DEMO && DEMO_CHATS[a.name]) || genericChat(a);
+    list = defs.map((m, i) => ({ id: `m${++d.msgSeq}`, ts: a.lastActive - (defs.length - 1 - i) * 47000, ...JSON.parse(JSON.stringify(m)), seq: d.msgSeq }));
+    d.chats.set(a.id, list);
+  }
+  return list;
+}
+function addMsg(a, m) {
+  const d = getDb();
+  const msg = { id: `m${++d.msgSeq}`, ts: Date.now(), ...m, seq: d.msgSeq };
+  chatOf(a).push(msg);
+  return msg;
+}
+function changeMsg(msg, patch) {
+  Object.assign(msg, patch, { seq: ++getDb().msgSeq });
+}
+// background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
+const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
+
+function messagesView(a, q) {
+  const list = chatOf(a);
+  const out = (l) => l.map(({ seq, ...m }) => m);
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  if (q.has('after')) {
+    const after = Number(q.get('after')) || 0;
+    return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
+  }
+  const limit = Number(q.get('limit')) || 150;
+  if (q.has('before')) {
+    const i = list.findIndex((m) => m.id === q.get('before'));
+    const older = i < 0 ? [] : list.slice(0, i);
+    return { ...res, cursor: null, messages: out(older.slice(-limit)), hasMore: older.length > limit };
+  }
+  return { ...res, messages: out(list.slice(-limit)), hasMore: list.length > limit };
+}
+
+// After a message: a short reply and one step (its result arrives a moment later); finishLater() ends the turn.
+function replyLater(a, text) {
+  setTimeout(() => {
+    addMsg(a, { role: 'assistant', text });
+    const s = addMsg(a, step('Read', DEMO ? 'src/App.tsx' : 'src/index.ts', null));
+    setTimeout(() => changeMsg(s, { tool: { ...s.tool, status: 'ok', output: 'Read 120 lines' } }), 1200);
+  }, 1500);
+}
+
+// submit:false: Claude Code's select UI answers "↓ × n, Enter" with option n+1 of the open question
+function answerQuestion(a, keys) {
+  const m = /^((?:\x1b\[B)*)\r$/.exec(keys || '');
+  const last = chatOf(a).filter((x) => x.role !== 'tool').pop();
+  const opt = m && last?.role === 'question' ? last.question.options[m[1].length / 3] : null;
+  if (!opt) return;
+  addMsg(a, { role: 'user', text: opt.label });
+  a.status = 'working';
+  a.lastActive = Date.now();
+  emitAgents();
+  replyLater(a, `Got it: “${opt.label}”. Finishing the change now.`);
+  finishLater(a);
+}
+
 const delay = (ms) => new Promise((res) => setTimeout(res, ms));
 
 export async function fixtureRequest(method, rawPath, body) {
@@ -676,11 +819,12 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'PATCH' && !action) {
       for (const k of ['pinned', 'archived', 'role']) if (body && k in body) a[k] = body[k];
       if (body && 'projectId' in body) {
@@ -725,22 +869,24 @@ export async function fixtureRequest(method, rawPath, body) {
       return { ok: true };
     }
     if (method === 'POST' && action === 'send') {
-      if (a.status === 'live_elsewhere') {
-        throw new FixtureHttpError(409, { error: 'not_attachable', message: `${a.name} runs in another terminal; use /bg there first` });
-      }
-      const resumes = !a.attachable || a.status === 'dormant' || a.status === 'failed';
+      // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
+      const via = sendViaOf(a);
+      const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId);
-      a.lastPrompt = body?.text || a.lastPrompt;
+      chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
+        a.lastPrompt = body?.text || a.lastPrompt;
         if (resumes) a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
         a.status = 'working';
-        a.attachable = true;
+        if (via !== 'vscode') a.attachable = true;
         a.lastActive = Date.now();
         emitAgents();
+        addMsg(a, { role: 'user', text: body.text });
+        replyLater(a, DEMO ? 'On it.' : '(fixtures) Got it. In a live session Claude would now work on this.');
         finishLater(a);
-      }
-      return { ok: true };
+      } else answerQuestion(a, body?.text);
+      return { ok: true, via };
     }
   }
   throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
@@ -751,7 +897,8 @@ function finishLater(a) {
     if (a.status !== 'working') return;
     a.status = 'idle';
     a.lastActive = Date.now();
-    a.lastReply = '(fixtures) Done. In a live session this is the last thing Claude said.';
+    a.lastReply = DEMO ? 'Done: the change is in place.' : '(fixtures) Done. In a live session this is the last thing Claude said.';
+    if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
     emitAgents();
     emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   }, 9000);

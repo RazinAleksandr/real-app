@@ -6,6 +6,8 @@ import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from
 import { requireSignedIn } from './accounts.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
+import { readMessages } from './chat.js';
+import { deliverToTerminal, terminalClients } from './deliver.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, ORBIT_HOME, SERVER_DIR, claudeEnv, isUnder, readJson, relTime, run, sleep, stripAnsi } from './util.js';
 
 const TEMPLATE = path.join(SERVER_DIR, 'orchestrator-prompt.md');
@@ -21,6 +23,13 @@ Space id: {{SPACE_ID}} · root: {{ROOT}} · your name: {{SELF_NAME}}
 
 Use \`orbit agents\`, \`orbit send\`, \`orbit tail\`, \`orbit new\` and \`orbit spaces\` to coordinate agents.
 `;
+
+// Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
+// (`projects` is shared by every account).
+function transcriptPath(a) {
+  if (!a.cwd) return null;
+  return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+}
 
 export class Agents {
   constructor({ registry, config }) {
@@ -166,14 +175,43 @@ export class Agents {
 
   async send(id, text, submit, from) {
     if (typeof text !== 'string') throw new HttpError(400, { error: 'bad_text', message: 'text must be a string' });
-    // A stopped background session is woken by the attach PTY itself.
-    const a = await this.ensureAttachable(id);
-    await sendText(a, text, !!submit);
+    const cur = this.require(id);
+    let a;
+    let via;
+    if (cur.status === 'live_elsewhere') {
+      // Interactive in a VS Code terminal: the Contexts extension types it there.
+      if (!(await deliverToTerminal(cur, text, !!submit))) {
+        throw new HttpError(409, { error: 'not_reachable', message: `${cur.name} is open in a terminal Real can't reach. Open it on the Mac.` });
+      }
+      a = cur;
+      via = 'vscode';
+    } else {
+      via = cur.attachable ? 'attach' : 'resume';
+      // A stopped background session is woken by the attach PTY itself.
+      a = await this.ensureAttachable(id);
+      await sendText(a, text, !!submit);
+    }
     if (from) {
       const r = this.registry.resolve(from);
       if (r.agent) this.registry.addLink(r.agent.id, a.id);
     }
-    return { ok: true };
+    return { ok: true, via };
+  }
+
+  // The chat view: transcript messages plus how a message would reach the session.
+  async messages(id, query = {}) {
+    const a = this.require(id);
+    const file = this.registry.meta.get(a.id)?.transcript || transcriptPath(a);
+    let sendVia = null;
+    let reason = null;
+    if (a.attachable) sendVia = 'attach';
+    else if (a.status === 'live_elsewhere') {
+      if (terminalClients()) sendVia = 'vscode';
+      else reason = 'Open in a terminal Real cannot reach (no VS Code window with the Contexts extension is connected).';
+    } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
+    else reason = 'Its folder no longer exists.';
+    const page = file ? await readMessages(file, query) : { messages: [], cursor: '0', hasMore: false };
+    return { agentId: a.id, agentKind: 'claude', sendVia, reason, ...page };
   }
 
   async patch(id, body) {

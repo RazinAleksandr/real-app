@@ -88,6 +88,12 @@ Auth: requests from loopback with a local Host need no token. Any other request,
 a foreign Host (DNS rebinding, or `tailscale serve` proxying `https://<mac>.<tailnet>.ts.net`), needs remote to be on
 and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie.
 
+Typing into a VS Code terminal: each VS Code window's Contexts extension (0.1.6+) keeps `/ws/events?client=vscode`
+open (loopback only; it gets no agent frames). A send to a `live_elsewhere` chat goes to all of them as
+`{type:'deliver', reqId, sessionId, chain: [claude pid, parent, …], text, submit}`; the window whose terminal is that
+session (or whose shell pid is in the chain) calls `terminal.sendText` and answers `{type:'deliver-ack', reqId, ok}`
+within 2.5 s.
+
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
 every subscription while remote is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
 `remote.pushWhen: "always"` sends regardless.
@@ -100,7 +106,8 @@ every subscription while remote is on, if nobody has touched the Mac for 2 minut
 | POST | `/api/agents` | `{spaceId, projectId|null, name, role?, prompt?}` | `Agent`: creates a background session in the project folder; orchestrators get the rendered prompt |
 | POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>` |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
-| POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok}`: types the text into the agent through a server-side attach PTY; `submit` adds Enter. Resumes it first if dormant |
+| POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
+| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind:'claude', sendVia, reason, messages, cursor, hasMore, reset?}`. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{pinned?, archived?, role?}` | `Agent` |
 | POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
@@ -179,8 +186,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent view has xterm on top, a text input with Send
-  at the bottom, and a key row (Esc, Enter, ↑, ↓, Tab, Shift+Tab, Ctrl+C), because phone keyboards lack those keys.
+- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent opens as a **chat** (`web/src/components/Chat.jsx`),
+  built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
+  for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
+  sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
+  "N steps"; questions as a card whose options send "↓ × n, Enter" (`submit:false`), answered once a later user message exists.
+  It opens at the bottom, follows new messages while the reader is there (else a "Latest" pill), loads older pages with
+  `before`, and polls `after=<cursor>` every 1.5 s while visible (`reset` replaces the list; a known id replaces in place).
+  A typing indicator shows while the chat works, an amber banner while it needs input. The composer (textarea up to ~5
+  lines, Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
+  the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
+  the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
+  phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
+  send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
+  (with its own key row and input) for attachable chats.
   Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
   `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
@@ -194,4 +213,4 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 
 ## Non-goals for v1
 
-Multi-machine federation (later through Remote Control or a second Orbit server), our own chat UI, Codex/other agents.
+Multi-machine federation (later through Remote Control or a second Orbit server). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex and other agents can plug in a transcript parser with the same message shape (not done yet).
