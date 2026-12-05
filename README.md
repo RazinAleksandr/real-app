@@ -24,12 +24,12 @@ First setup: `cd server && npm install`, `cd web && npm install && npm run build
 
 ## Branches
 
-- `main` is the stable branch. Changes reach it only through pull requests, one feature per pull request.
-- `deploy` is the test branch. Feature branches are merged into it to try them together; the app built from it
-  (`app/build.sh install`) is the test build.
-- A feature starts as its own branch from `main` (`feat/<name>`, `fix/<name>`). It is merged into `deploy` for testing;
-  once tested, its branch goes to `main` by pull request. `deploy` itself is never merged into `main`.
-- After a merge to `main`, merge `main` into `deploy` so the test branch stays current.
+- `main` is the stable branch. Nothing is committed to it directly.
+- `deploy` is the test branch. The app built from it (`app/build.sh install`) is the test build.
+- Each change starts as its own branch from `main`, named `<type>/<short-description>` (`fix/…`, `feat/…`,
+  `refactor/…`, `docs/…`). When it is done and the checks pass, it is merged into `deploy` (`--no-ff`) for testing.
+- When a batch in `deploy` is tested (usually 3–5 branches), `deploy` is merged into `main` by pull request.
+- The checks are listed in `CLAUDE.md`.
 
 ## Daily use
 
