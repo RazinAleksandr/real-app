@@ -18,7 +18,9 @@ const port = Number(process.argv[2] || 47830);
 createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://local').pathname);
   if (!p.startsWith(base)) {
-    res.writeHead(302, { location: base });
+    // like the account root on Pages: / leads to the site, anything else (/robots.txt) is not ours
+    if (p === '/') res.writeHead(302, { location: base });
+    else res.writeHead(404, { 'content-type': 'text/plain' });
     return res.end();
   }
   let file = path.join(root, path.normalize(p.slice(base.length - 1)));

@@ -42,6 +42,7 @@
     </a>
     <nav class="nav-links" aria-label="Main">
       <a href="#features">{{navFeatures}}</a>
+      <a href="#remote">{{navPhone}}</a>
       <a href="#why">{{navCompare}}</a>
       <a href="#faq">{{navFaq}}</a>
     </nav>
@@ -69,6 +70,7 @@
       <p class="facts reveal">{{facts}}</p>
     </div>
     <div class="wrap-wide">
+      <div class="hero-stage">
       <figure class="window hero-shot reveal">
         <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="window-body">
@@ -76,12 +78,57 @@
           {{heroDots}}
         </div>
       </figure>
+      <div class="hero-phone reveal">
+        <div class="iphone"><div class="iphone-screen"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-chat-390.webp" srcset="{{base}}media/phone-chat-390.webp 390w, {{base}}media/phone-chat.webp 780w" sizes="(min-width: 1240px) 200px, 22vw" width="780" height="1688" alt="{{heroPhoneAlt}}" loading="lazy" decoding="async"></div></div>
+      </div>
+      </div>
       <ul class="legend reveal" aria-label="Status colours">
         <li><span class="dot dot-blue pulse"></span>{{legendWorking}}</li>
         <li><span class="dot dot-amber pulse-fast"></span>{{legendNeeds}}</li>
         <li><span class="dot dot-green"></span>{{legendOpen}}</li>
         <li><span class="dot dot-ring"></span>{{legendIdle}}</li>
       </ul>
+    </div>
+  </section>
+
+  <section class="remote" id="remote">
+    <div class="remote-in">
+      <div class="remote-text reveal">
+        <p class="kicker">{{phoneKicker}}</p>
+        <h2>{{phoneTitle}}</h2>
+        <p class="remote-lede">{{phoneText}}</p>
+        <ol class="steps">
+          <li class="step st1"><span class="step-n">1</span><div><b>{{step1T}}</b><span>{{step1D}}</span></div></li>
+          <li class="step st2"><span class="step-n">2</span><div><b>{{step2T}}</b><span>{{step2D}}</span></div></li>
+          <li class="step st3"><span class="step-n">3</span><div><b>{{step3T}}</b><span>{{step3D}}</span></div></li>
+        </ol>
+        <ul class="chips" aria-label="{{phoneKicker}}">
+          <li>{{chip1}}</li><li>{{chip2}}</li><li>{{chip3}}</li><li>{{chip4}}</li>
+        </ul>
+      </div>
+      <div class="remote-vis reveal">
+        <figure class="mac-card">
+          <img src="{{base}}media/mac-remote.webp" width="578" height="760" alt="{{macRemoteAlt}}" loading="lazy" decoding="async">
+          <figcaption>{{macRemoteCap}}</figcaption>
+        </figure>
+        <div class="iphone big">
+          <div class="iphone-screen">
+            <div class="scene sc-pair"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-pair.webp" width="780" height="1688" alt="{{phonePairAlt}}" loading="lazy" decoding="async"></div>
+            <div class="scene sc-lock" aria-hidden="true">
+              <div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div>
+              <p class="lock-date">{{lockDate}}</p>
+              <p class="lock-time">9:41</p>
+              <div class="push">
+                <img src="{{base}}icon.svg" width="40" height="40" alt="">
+                <div><p class="push-top"><b>Real</b><span>{{b3Now}}</span></p><p class="push-t">{{b3NoteTitle}}</p><p class="push-x">{{b3NoteText}}</p></div>
+              </div>
+              <i class="home-bar"></i>
+            </div>
+            <div class="scene sc-chat"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-chat.webp" width="780" height="1688" alt="{{phoneChatAlt}}" loading="lazy" decoding="async"><i class="tap" style="{{tapStyle}}"></i></div>
+            <div class="scene sc-done"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-answered.webp" width="780" height="1688" alt="{{phoneDoneAlt}}" loading="lazy" decoding="async"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -138,12 +185,6 @@
       <article class="card c-account reveal">
         <div class="card-vis vis-account"><img src="{{base}}media/account.webp" width="612" height="480" alt="" loading="lazy" decoding="async"></div>
         <h3>{{b1Title}}</h3><p>{{b1Text}}</p>
-      </article>
-      <article class="card c-phone reveal">
-        <div class="card-vis vis-phone">
-          <div class="phone"><img src="{{base}}media/phone.webp" width="1170" height="2532" alt="{{b2Alt}}" loading="lazy" decoding="async"></div>
-        </div>
-        <h3>{{b2Title}}</h3><p>{{b2Text}}</p>
       </article>
       <article class="card c-note reveal">
         <div class="card-vis vis-note" aria-hidden="true">
@@ -214,6 +255,7 @@
       <div class="qa reveal"><h3>{{q3}}</h3><p>{{a3}}</p></div>
       <div class="qa reveal"><h3>{{q4}}</h3><p>{{a4}}</p></div>
       <div class="qa reveal"><h3>{{q5}}</h3><p>{{a5}}</p></div>
+      <div class="qa reveal"><h3>{{q7}}</h3><p>{{a7}}</p></div>
       <div class="qa reveal"><h3>{{q6}}</h3><p>{{a6}}</p></div>
     </div>
   </section>

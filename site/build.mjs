@@ -15,6 +15,7 @@ const siteUrl = (process.env.SITE_URL || cfg.siteUrl).replace(/\/?$/, '/');
 const basePath = new URL(siteUrl).pathname; // e.g. /real-app/
 const template = await readFile(path.join(here, 'src', 'page.html'), 'utf8');
 const hero = JSON.parse(await readFile(path.join(here, 'static', 'media', 'hero.json'), 'utf8'));
+const phone = JSON.parse(await readFile(path.join(here, 'static', 'media', 'phone.json'), 'utf8'));
 const css = await readFile(path.join(here, 'static', 'css', 'site.css'));
 const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
@@ -60,11 +61,12 @@ function render(lang) {
     otherLocale: T[other].locale,
     cta,
     heroDots,
+    tapStyle: `left:${(phone.tap.x * 100).toFixed(2)}%;top:calc(12.5cqw + ${(phone.tap.y * 216.41).toFixed(2)}cqw)`,
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify']);
+  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
@@ -107,6 +109,7 @@ const llms = `# Real
 ${e.a2} ${e.a3} ${e.a4}
 
 - Requirements: ${e.a5}
+- ${e.q7} ${e.a7}
 - ${e.a6}
 
 ## Features
@@ -116,7 +119,7 @@ ${e.a2} ${e.a3} ${e.a4}
 - ${e.f3Title} ${e.f3Text}
 - ${e.f4Title} ${e.f4Text}
 - ${e.b1Title}: ${e.b1Text}
-- ${e.b2Title}: ${e.b2Text}
+- ${e.phoneTitle} ${e.phoneText}
 - ${e.b3Title}: ${e.b3Text}
 - ${e.b5Title}: ${e.b5Text}
 
@@ -133,7 +136,7 @@ ${e.a2} ${e.a3} ${e.a4}
 `;
 
 await rm(dist, { recursive: true, force: true });
-await cp(path.join(here, 'static'), dist, { recursive: true, filter: (src) => !src.endsWith('hero.json') && !src.endsWith('.DS_Store') });
+await cp(path.join(here, 'static'), dist, { recursive: true, filter: (src) => !/(hero|phone)\.json$/.test(src) && !src.endsWith('.DS_Store') });
 await mkdir(path.join(dist, 'ru'), { recursive: true });
 await writeFile(path.join(dist, 'index.html'), render('en'));
 await writeFile(path.join(dist, 'ru', 'index.html'), render('ru'));
