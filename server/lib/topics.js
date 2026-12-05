@@ -98,15 +98,26 @@ export function updateTopics(files, roots) {
   return running;
 }
 
+// Projects the chat name mentions as whole words. A mention inside a longer mentioned project does not count:
+// "real-website" names real-website, not real.
+export function projectsNamed(name, projectIds) {
+  const low = (name || '').toLowerCase();
+  const hits = [];
+  for (const id of projectIds) {
+    if (id.length < 3) continue;
+    const re = new RegExp(`(?<![a-z0-9])${escapeRe(id.toLowerCase())}(?![a-z0-9])`, 'g');
+    for (const m of low.matchAll(re)) hits.push({ id, start: m.index, end: m.index + id.length });
+  }
+  const inside = (h) => hits.some((o) => o.id !== h.id && o.end - o.start > h.end - h.start && o.start <= h.start && h.end <= o.end);
+  return [...new Set(hits.filter((h) => !inside(h)).map((h) => h.id))];
+}
+
 // {projectId, refs} or null. A chat whose name mentions exactly one project belongs to it; otherwise the project of
 // `space` its transcript references most, if clear enough.
 export function guessProject(file, space, projectIds, name) {
   load();
-  if (name) {
-    const low = name.toLowerCase();
-    const named = projectIds.filter((id) => id.length >= 3 && new RegExp(`(^|[^a-z0-9])${escapeRe(id.toLowerCase())}($|[^a-z0-9])`).test(low));
-    if (named.length === 1) return { projectId: named[0], refs: 0, byName: true };
-  }
+  const named = projectsNamed(name, projectIds);
+  if (named.length === 1) return { projectId: named[0], refs: 0, byName: true };
   const e = file && cache.get(file);
   if (!e || !space.root) return null;
   const prefix = `${space.root}/`;
