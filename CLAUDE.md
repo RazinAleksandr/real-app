@@ -13,8 +13,8 @@
   If the change needs code that is only in `deploy` so far, branch from the branch that has it.
 - When the change is done and the checks below pass: merge it into `deploy` in its worktree,
   `git -C ../real-deploy merge --no-ff <branch>`, push `deploy` and the branch, rebuild the test build, and tell
-  the user what to test. Once the branch is in `main`, remove its folder: `git worktree remove ../real-<name>`
-  (the branch stays).
+  the user what to test. Then remove its folder, `git worktree remove ../real-<name>` (the branch stays; add the
+  folder again for a later fix on it). So the folders are exactly the branches someone is working on.
 - A fix found while testing goes on a new branch (or the same branch) and is merged into `deploy` again.
 - When the user says the batch in `deploy` is tested (usually 3–5 branches), merge `deploy` into `main`
   (pull request `deploy` → `main`). Only on the user's go; never on your own. Afterwards `main` and `deploy` are the
