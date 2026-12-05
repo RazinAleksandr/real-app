@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses a push whose commits add personal data, secrets or carry a real e-mail (scripts/privacy-check.mjs).
+exec node "$(dirname "$0")/../scripts/privacy-check.mjs" --pre-push "$1"
