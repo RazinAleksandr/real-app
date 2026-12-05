@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO = path.dirname(SERVER_DIR);
@@ -330,7 +331,8 @@ async function cleanup() {
   await sleep(500);
   const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
-  console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}`);
+  const transcripts = removeSandboxTranscripts(SANDBOX); // or Real lists the test sessions as chats
+  console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
 }
 
 try {
