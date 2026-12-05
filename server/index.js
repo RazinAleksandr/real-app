@@ -16,7 +16,8 @@ import { closeAllSenders, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
-import { isLoopback, localIPv4, remoteInfo, requestToken } from './lib/remote.js';
+import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
+import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 
 const config = loadConfig();
 const state = loadState();
@@ -49,12 +50,11 @@ function tokenOk(tok) {
 function authorize(req, url) {
   const addr = req.socket.remoteAddress;
   const host = hostname(req.headers.host);
-  if (isLoopback(addr)) {
-    if (LOCAL_NAMES.has(host) || host.endsWith('.localhost') || localIPv4().includes(host)) return { ok: true };
-    if (tokenOk(requestToken(req, url))) return { ok: true };
-    return { ok: false, status: 403, error: 'bad_host' };
-  }
-  if (!config.remote.enabled) return { ok: false, status: 403, error: 'remote_disabled' };
+  const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
+  if (isLoopback(addr) && local) return { ok: true };
+  // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
+  // both are treated as remote clients.
+  if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
   if (tokenOk(requestToken(req, url))) return { ok: true, viaQuery: !!url.searchParams.get('token') };
   return { ok: false, status: 401, error: 'token_required' };
 }
@@ -286,6 +286,16 @@ async function api(req, res, url) {
       return setRemote(!!b.enabled, res);
     }
   }
+  if (p === '/api/push' && m === 'GET') return pushInfo();
+  if (m === 'POST' && p === '/api/push/subscribe') {
+    const b = await readBody(req);
+    return subscribe(b.subscription, b.label);
+  }
+  if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
+  if (m === 'POST' && p === '/api/push/test') {
+    const b = await readBody(req);
+    return sendPush({ title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' }, { endpoint: b.endpoint });
+  }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
     return trustFolder(b.path);
@@ -310,10 +320,11 @@ async function handle(req, res) {
     // The UI shell itself is public; the API and WebSockets carry the auth.
     return serveStatic(req, res, url);
   }
+  if (url.pathname === '/api/pair' && req.method === 'POST') return pairDevice(req, res, cors);
   const auth = authorize(req, url);
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
-  if (auth.viaQuery) headers['set-cookie'] = `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+  if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
   try {
     const out = await api(req, res, url);
     if (url.pathname === '/api/health') out.authed = auth.ok;
@@ -323,6 +334,23 @@ async function handle(req, res) {
     if (status >= 500) console.error('[orbit]', req.method, url.pathname, e.stack || e.message);
     sendJson(res, status, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
   }
+}
+
+function tokenCookie() {
+  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+}
+
+// Public: trade the 6-digit code from the Remote panel for the token (the Home Screen app on iPhone cannot see
+// the token Safari got from the QR code).
+async function pairDevice(req, res, cors) {
+  if (!config.remote.enabled || !config.remote.token) return sendJson(res, 403, { error: 'remote_disabled' }, cors);
+  let body = {};
+  try { body = await readBody(req); } catch {}
+  const r = redeemPairCode(body.code);
+  if (r === 'bad_code') return sendJson(res, 401, { error: 'bad_code' }, cors);
+  if (r === 'code_expired') return sendJson(res, 410, { error: 'code_expired' }, cors);
+  console.log(`[orbit] paired a device from ${req.socket.remoteAddress}`);
+  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie() });
 }
 
 // ---- WebSockets -----------------------------------------------------------------------------
@@ -362,15 +390,34 @@ registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
+    phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+
+// Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
+// config.remote.pushWhen is "always".
+async function phoneNotify(ev) {
+  if (!config.remote.enabled || !hasSubscriptions()) return;
+  if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
+  await sendPush(notifyPayload(ev));
+}
+
+async function macIdleSeconds() {
+  try {
+    const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
+    const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
+    return m ? Number(m[1]) / 1e9 : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
 
 function osNotify(title, body) {
   if (process.env.ORBIT_NO_OSNOTIFY) return;
   const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
   const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
   const subtitle = body ? ` subtitle ${s(title)}` : '';
-  run('osascript', ['-e', `display notification ${s(text)} with title "Orbit"${subtitle}`], { timeout: 5000 }).catch(() => {});
+  run('osascript', ['-e', `display notification ${s(text)} with title "Real"${subtitle}`], { timeout: 5000 }).catch(() => {});
 }
 
 setInterval(() => {

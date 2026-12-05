@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
-  activeTabKey, setSidebarWidth, inboxItems, setRemote, refresh,
-  errorToast, openMapAt, openAccountDialog, accountNameOf,
+  activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
+  errorToast, toast, openMapAt, openAccountDialog, accountNameOf,
 } from '../state.js';
+import { api } from '../api.js';
 import {
   relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount,
@@ -653,6 +654,8 @@ export function InboxList({ items, spaces, now, compact }) {
   );
 }
 
+const isTailscale = (u) => /\.ts\.net|\/\/100\.\d+\./.test(u);
+
 export function RemoteView() {
   const remote = useApp((s) => s.remote);
   const fixtures = useApp((s) => s.fixtures);
@@ -663,6 +666,7 @@ export function RemoteView() {
     await setRemote(!remote?.enabled);
     setBusy(false);
   };
+  const ts = remote?.tailscale;
   return (
     <div className="remote-view">
       <div className="pane-header">
@@ -682,44 +686,63 @@ export function RemoteView() {
                 <span />
               </button>
             </label>
-            <div className="warning">
-              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
-              Tailscale URL (encrypted, reachable only from your tailnet).
-            </div>
+            {remote.enabled && remote.pair?.code && <PairCode key={remote.pair.code} pair={remote.pair} />}
+            {remote.enabled && remote.qrSvg && (
+              <>
+                <div className="field-label">Or scan from your phone</div>
+                <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
+                {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
+              </>
+            )}
             {remote.enabled && (
               <>
                 <div className="field-label">URLs</div>
                 {(remote.urls || []).length === 0 && <p className="muted small">No URLs reported.</p>}
-                {(remote.urls || []).map((u) => (
-                  <div key={u} className="url-row">
-                    <span className={cx('tag', /\.ts\.net|100\.\d+\./.test(u) ? 'tag-done' : 'tag-warn')}>
-                      {/\.ts\.net|100\.\d+\./.test(u) ? 'tailscale' : u.startsWith('https') ? 'https' : 'lan'}
-                    </span>
-                    <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
-                    <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
-                  </div>
-                ))}
-                {remote.qrSvg && (
-                  <>
-                    <div className="field-label">Scan from your phone</div>
-                    <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
-                    {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
-                  </>
-                )}
-                {remote.token && (
-                  <>
-                    <div className="field-label">Token</div>
-                    <div className="url-row">
-                      <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
-                      <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
-                        {showToken ? 'hide' : 'show'}
-                      </button>
-                      <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
+                {(remote.urls || []).map((u) => {
+                  const https = u.startsWith('https://');
+                  return (
+                    <div key={u} className="url-item">
+                      <div className="url-row">
+                        <span className={cx('tag', isTailscale(u) ? 'tag-done' : 'tag-warn')}>
+                          {https ? 'https' : isTailscale(u) ? 'tailscale' : 'lan'}
+                        </span>
+                        <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
+                        <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
+                      </div>
+                      {https && <div className="url-note">Recommended: notifications work</div>}
                     </div>
-                  </>
+                  );
+                })}
+                {ts && !ts.installed && (
+                  <div className="note-box">
+                    Away from home Wi‑Fi: install Tailscale on the Mac and the iPhone; then <code>tailscale serve --bg 47800</code> gives
+                    an https address with notifications.
+                  </div>
+                )}
+                {ts?.installed && !ts.httpsUrl && (
+                  <div className="note-box">
+                    For notifications, run <code>tailscale serve --bg 47800</code> on the Mac: it gives an https address.
+                  </div>
                 )}
               </>
             )}
+            <div className="warning">
+              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
+              Tailscale URL (encrypted, reachable only from your tailnet).
+            </div>
+            {remote.enabled && remote.token && (
+              <>
+                <div className="field-label">Token</div>
+                <div className="url-row">
+                  <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
+                  <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
+                    {showToken ? 'hide' : 'show'}
+                  </button>
+                  <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
+                </div>
+              </>
+            )}
+            {remote.enabled && <PushDevices />}
           </>
         )}
       </div>
@@ -727,3 +750,65 @@ export function RemoteView() {
   );
 }
 
+// The code a phone types on its pairing screen. It rotates every 10 min: when it runs out, ask for the new one.
+function PairCode({ pair }) {
+  const now = useNow(1000);
+  const left = Math.max(0, Math.ceil((pair.expiresAt - now) / 1000));
+  useEffect(() => {
+    if (left === 0) loadRemote();
+  }, [left === 0]);
+  return (
+    <>
+      <div className="field-label">Pairing code</div>
+      <div className="pair-code">
+        <span className="pair-digits" aria-label={`Pairing code ${pair.code}`}>
+          {pair.code.slice(0, 3)}
+          <span className="pair-gap" />
+          {pair.code.slice(3)}
+        </span>
+        <IconButton icon={<Icon name="refresh" size={14} />} title="Refresh" onClick={() => loadRemote()} />
+      </div>
+      <div className="muted small">
+        Type it in Real on the phone · {left ? `changes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'getting a new code…'}
+      </div>
+    </>
+  );
+}
+
+// Phones subscribed to push (GET /api/push), and a test message to all of them.
+function PushDevices() {
+  const [push, setPush] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.push().then(setPush, () => setPush(null));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!push) return null;
+  const n = push.subscriptions || 0;
+  const test = async () => {
+    setBusy(true);
+    try {
+      const r = await api.pushTest();
+      toast({ kind: r?.failed ? 'warn' : 'success', title: `Test notification: ${r?.sent || 0} sent${r?.failed ? `, ${r.failed} failed` : ''}` });
+    } catch (e) {
+      errorToast(e, 'Test notification failed');
+    }
+    setBusy(false);
+    load();
+  };
+  return (
+    <>
+      <div className="field-label">Phone notifications</div>
+      <div className="push-row">
+        <span>{n ? `${n} device${n > 1 ? 's' : ''} subscribed` : 'No devices subscribed'}</span>
+        <button type="button" className="btn" disabled={!n || busy} onClick={test}>
+          Send test notification
+        </button>
+      </div>
+      <p className="muted small">
+        Turn them on in Real on the phone (Home → This device). They need the https address; on iPhone, Real added to the
+        Home Screen.
+      </p>
+    </>
+  );
+}
