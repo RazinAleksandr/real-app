@@ -9,6 +9,7 @@
 //   - secrets: private keys and common token formats;
 //   - real e-mail addresses (allowed: *.example, example.com/org/net, GitHub noreply, noreply@anthropic.com);
 //   - home-directory paths (/Users/<name>, /home/<name>; allowed: /Users/dev and placeholders);
+//   - new images and videos outside site/static, web/public, demo/assets and app/Resources (their content is not read);
 //   - private patterns from ~/.config/real/private-patterns.txt (or $REAL_PRIVATE_PATTERNS): one regular expression
 //     per line, case-insensitive, # starts a comment. Put employer, client, project and internal tool names there.
 //     The file lives outside the repository and is never committed.
@@ -32,6 +33,10 @@ const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
 const OK_EMAIL = /(@|\.)example(\.(com|org|net))?$|@users\.noreply\.github\.com$|^noreply@anthropic\.com$|^git@github\.com$/i;
 const HOME_PATH = /(?<![A-Za-z0-9_.~-])\/(Users|home)\/(?!(dev|Shared|runner|user|username|you|me|example|name)\b)[A-Za-z0-9._-]+/;
 const OK_IDENTITY = /@users\.noreply\.github\.com$/i;
+// Images and videos are not read, so a screenshot of real data would pass: new ones are allowed only in the folders
+// that hold the demo media (made from the fixture worlds).
+const MEDIA = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp|mp4|mov|m4v|webm|mkv|avi|pdf)$/i;
+const MEDIA_DIRS = /^(site\/static|web\/public|demo\/assets|app\/Resources)\//;
 
 function git(args, input) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, input });
@@ -66,12 +71,19 @@ function check(where, text) {
 
 /** Added lines of a unified diff (-U0), with file and line. */
 function checkDiff(diff, prefix = '') {
-  let file = null;
+  let file = null; // the file whose added lines follow
+  let header = null; // the file of the current "diff --git" block (also binary files, which have no +++ line)
   let line = 0;
   for (const l of diff.split('\n')) {
-    if (l.startsWith('+++ ')) {
+    if (l.startsWith('diff --git ')) {
+      header = l.slice(l.lastIndexOf(' b/') + 3);
+      file = null;
+      check(`${prefix}${header} (file name)`, header);
+    } else if (header && l.startsWith('new file mode') && MEDIA.test(header) && !MEDIA_DIRS.test(header)) {
+      problems.push({ where: `${prefix}${header}`, rule: 'new image or video outside the demo media folders', match: header,
+        fix: 'screenshots of real data stay out of the repo; demo media (fixture data only) go in site/static, web/public or demo/assets' });
+    } else if (l.startsWith('+++ ')) {
       file = l === '+++ /dev/null' ? null : l.slice(6);
-      if (file) check(`${prefix}${file} (file name)`, file);
     } else if (l.startsWith('@@')) {
       line = Number(/\+(\d+)/.exec(l)?.[1] || 0);
     } else if (file && l.startsWith('+')) {
