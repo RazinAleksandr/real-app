@@ -7,3 +7,12 @@ app/build/
 demo/out/
 site/dist/
 site/.media-tmp/
+# secrets and machine-local files (this repository is public; see scripts/privacy-check.mjs)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.log
+.claude/settings.local.json
+private-patterns.txt

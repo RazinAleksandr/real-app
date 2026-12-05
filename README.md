@@ -114,3 +114,9 @@ Tests: `server/test/smoke.mjs` (real Claude, sandbox folders, haiku, cleans up),
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume
   on open or send.
 - Remote access over the internet needs Tailscale or similar. Orbit itself only listens on the LAN when remote is on.
+
+## Privacy
+
+The repository is public, so personal data is kept out of it: `git config core.hooksPath .githooks` once per clone
+turns on the pre-commit and pre-push checks (`scripts/privacy-check.mjs`: secrets, real e-mail addresses, home paths,
+and your own private patterns from `~/.config/real/private-patterns.txt`). CI runs the same check and gitleaks.

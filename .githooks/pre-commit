@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit that adds personal data, secrets or a real commit e-mail (scripts/privacy-check.mjs).
+# Enable once per clone: git config core.hooksPath .githooks
+exec node "$(dirname "$0")/../scripts/privacy-check.mjs" --staged
