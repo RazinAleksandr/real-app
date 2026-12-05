@@ -22,9 +22,55 @@ const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 
+// Space → Project → Chat: the columns of the "How it's organized" section, from the fixture world of the screenshots.
+// One state per Space; the CSS selects the Space, then its first project, then that project's first chat (15 s loop).
+// The names are the app's own, so they stay in English on both pages.
+const WORLD = [
+  { title: 'Acme', badge: 'AC', color: '#35c4a8', root: '~/work/acme', account: 'you@acme.example', waiting: 1,
+    projects: [['website', 2], ['api', 2]],
+    chats: [['dark-mode', 'amber', 'needs', '2m', 'Add a dark mode toggle to the header'],
+      ['fix-login-bug', 'green', 'open', '35m', 'Users get logged out after a page refresh']] },
+  { title: 'Side project', badge: 'SP', color: '#a990ff', root: '~/side-project', account: 'you@home.example', working: true,
+    projects: [['mobile-app', 2], ['landing', 1]],
+    chats: [['onboarding-flow', 'blue', 'working', '1m', 'Build the three onboarding screens'],
+      ['push-notifications', 'ring', 'idle', '2d', 'Send a push notification when someone replies']] },
+  { title: 'Personal', badge: 'PE', color: '#f2789f', root: '~/personal', account: 'you@home.example',
+    projects: [['blog', 1], ['General', 1]],
+    chats: [['next-post', 'ring', 'idle', '20h', 'Outline my next post about learning to cook']] },
+];
+const FOLDER = '<svg class="m-ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5a1.5 1.5 0 0 1 1.5-1.5h3.4l1.6 1.8h6A1.5 1.5 0 0 1 16 6.8v6.7A1.5 1.5 0 0 1 14.5 15h-11A1.5 1.5 0 0 1 2 13.5z"/></svg>';
+
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Values with markup (the H1) go in as they are; plain text is escaped, so it is safe in attributes too.
 const val = (s) => (/<[a-z]/i.test(String(s)) ? String(s) : esc(s));
+
+function modelVis(t) {
+  const word = { needs: t.legendNeeds, working: t.legendWorking, open: t.legendOpen, idle: t.legendIdle };
+  const pulse = { amber: ' pulse-fast', blue: ' pulse' };
+  const st = (i) => `m-s${i + 1}`;
+  const sel = (j, i) => (j ? '' : ` m-sel ${st(i)}`);
+  const spaces = WORLD.map((w, i) =>
+    `<li class="m-row m-sp ${st(i)}" style="--c:${w.color}"><span class="m-badge">${w.badge}</span>` +
+    `<span class="m-name"><b>${esc(w.title)}</b><small>${esc(w.account)}</small></span>` +
+    (w.waiting ? `<span class="m-count">${w.waiting}</span>` : w.working ? '<span class="dot dot-blue pulse"></span>' : '') +
+    '<i class="m-chev">›</i></li>').join('');
+  const projects = WORLD.map((w, i) =>
+    `<div class="m-set m-ps ${st(i)}" style="--c:${w.color}"><p class="m-head"><b>${esc(w.title)}</b><span>${esc(w.root)}</span></p><ul>` +
+    w.projects.map(([p, n], j) =>
+      `<li class="m-row m-pr${sel(j, i)}">${FOLDER}<span class="m-name"><b>${esc(p)}</b><small>${esc(p === 'General' ? w.root : `${w.root}/${p}`)}</small></span>` +
+      `<span class="m-n">${n}</span><i class="m-chev">›</i></li>`).join('') + '</ul></div>').join('');
+  const chats = WORLD.map((w, i) =>
+    `<div class="m-set m-cs ${st(i)}"><p class="m-head"><b>${esc(w.projects[0][0])}</b><span>${esc(t.mChats)}</span></p><ul>` +
+    w.chats.map(([c, dot, s, ago, prompt], j) =>
+      `<li class="m-row m-ch${sel(j, i)}"><span class="dot dot-${dot}${pulse[dot] || ''}"></span>` +
+      `<span class="m-name"><b>${esc(c)}</b><small>${esc(prompt)}</small></span>` +
+      `<span class="m-st st-${s}">${esc(word[s])}<small>${ago}</small></span></li>`).join('') + '</ul></div>').join('');
+  const cap = (n) => `<div class="m-cap m-c${n}"><span class="m-num">${n}</span><b>${esc(t[`m${n}T`])}</b><span>${esc(t[`m${n}D`])}</span></div>`;
+  return `<div class="model-grid reveal">` +
+    `<div class="m-col">${cap(1)}<div class="m-panel m-c1"><p class="m-head"><b>${esc(t.mSpaces)}</b></p><ul>${spaces}</ul></div></div>` +
+    `<div class="m-col">${cap(2)}<div class="m-panel m-c2">${projects}</div></div>` +
+    `<div class="m-col">${cap(3)}<div class="m-panel m-c3">${chats}</div></div></div>`;
+}
 
 function render(lang) {
   const t = T[lang];
@@ -60,6 +106,13 @@ function render(lang) {
     otherHref: lang === 'en' ? 'ru/' : '../',
     otherLang: other,
     otherLocale: T[other].locale,
+    // EN | RU with the current page's language lit
+    langSwitch: `<div class="lang-switch" role="group" aria-label="${esc(t.langLabel)}">` +
+      ['en', 'ru'].map((l) => (l === lang
+        ? `<span class="on" aria-current="page" lang="${l}">${l.toUpperCase()}</span>`
+        : `<a href="${lang === 'en' ? 'ru/' : '../'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') +
+      '</div>',
+    modelVis: modelVis(t),
     cta,
     heroDots,
     // a point on the 390×844 phone screen → the tap's place in the frame (the screen starts under the 12.5cqw status bar)
@@ -69,7 +122,7 @@ function render(lang) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle']);
+  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
@@ -114,6 +167,13 @@ ${e.a2} ${e.a3} ${e.a4}
 - Requirements: ${e.a5}
 - ${e.q7} ${e.a7}
 - ${e.a6}
+
+## How it's organized
+
+- ${e.modelTitle} ${e.modelText}
+- ${e.m1T}: ${e.m1D}
+- ${e.m2T}: ${e.m2D}
+- ${e.m3T}: ${e.m3D}
 
 ## Features
 

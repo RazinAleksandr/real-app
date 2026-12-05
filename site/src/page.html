@@ -47,7 +47,7 @@
       <a href="#faq">{{navFaq}}</a>
     </nav>
     <div class="nav-end">
-      <a class="lang" href="{{otherHref}}" hreflang="{{otherLang}}" lang="{{otherLang}}" title="{{navOtherLabel}}">{{navOther}}</a>
+      {{langSwitch}}
       <button class="btn btn-sm" type="button" data-demo>{{watch}}</button>
     </div>
   </div>
@@ -89,6 +89,15 @@
         <li><span class="dot dot-ring"></span>{{legendIdle}}</li>
       </ul>
     </div>
+  </section>
+
+  <section class="model" id="model">
+    <div class="wrap model-head reveal">
+      <p class="kicker">{{modelKicker}}</p>
+      <h2 class="sec-title">{{modelTitle}}</h2>
+      <p class="sec-lede">{{modelText}}</p>
+    </div>
+    {{modelVis}}
   </section>
 
   <section class="remote" id="remote">
