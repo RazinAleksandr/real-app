@@ -1,0 +1,171 @@
+<p align="center">
+  <img src="site/static/media/app-icon-512.png" width="112" alt="Real 应用图标">
+</p>
+
+<h1 align="center">Real</h1>
+
+<p align="center">
+  <b>所有编程智能体，尽在一处。</b><br>
+  你需要的不是写代码的 IDE，而是管理智能体的 IDE。
+</p>
+
+<p align="center">
+  <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>下载 macOS 版</b></a> ·
+  <a href="https://razinaleksandr.github.io/real-app/">官网</a> ·
+  <a href="#30-秒看懂-real">30 秒演示</a> ·
+  <a href="docs/guide.md">使用指南</a>
+</p>
+
+<p align="center"><sub>macOS 13.3+ · Apple 芯片 · 已验证支持 Claude Code</sub></p>
+
+<p align="center"><sub><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></sub></p>
+
+<p align="center">
+  <img src="site/static/media/hero-2880.webp" width="100%" alt="Real 主窗口：侧栏中是 Acme 空间，右侧地图展示三个 Space（Acme、Side project、Personal）及其项目和对话；一个对话正在工作，一个在等待回复">
+  <br>
+  <sub>三个 Space，九个对话。一个正在工作，一个在等你，一眼就能看出是哪个。</sub>
+</p>
+
+<sub>应用界面目前只有英文和俄文，因此截图为英文界面。</sub>
+
+## 为什么做 Real
+
+我同时运行很多 Claude Code 会话：工作的、研究的、自己项目的。终端标签页和编辑器窗口已经不够用了：我总是分不清哪个会话在等我，哪个会话已经掌握了下一个任务的上下文。Real 就是我为此做的工具。它不替代智能体，也不把它包进另一个聊天窗口，而是给每个真实的会话一个位置，告诉你谁在等你，并把你直接带过去。
+
+- **真实的会话，而不是聊天外壳。** 每个对话都是一个 Claude Code 后台会话。关掉窗口它仍在工作；随时可以在终端或 VS Code 中打开同一个会话。
+- **一眼看出谁在等你。** 蓝色表示正在工作，黄色表示等待回复，绿色表示已打开。地图和收件箱会为每个 Space 中的每个对话显示状态。
+- **你的话直达有上下文的地方。** 在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd> 输入任务，Real 会推荐已经了解这段代码的对话，并原样发送你的文字，不经任何转述。
+- **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 账号，以及带浏览器标签页和编辑器的 macOS 桌面。
+- **装进口袋。** 用 6 位配对码连接手机。点一下就能回复等待中的智能体，也可以打开真实的终端。
+
+## 30 秒看懂 Real
+
+<p align="center">
+  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 30 秒演示（英文）"></a>
+</p>
+
+## 安装
+
+1. 下载 **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**，打开后把 Real 拖到“应用程序”文件夹。
+2. 打开 Real。它会自行启动本地服务器；Node 运行时等所有组件都已内置在应用中。
+
+需要搭载 Apple 芯片、macOS 13.3 或更高版本的 Mac，并已安装且登录 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。
+
+> [!NOTE]
+> Real 尚未经过 Apple 公证，因此首次打开时 macOS 会提示无法验证该应用。请打开 **系统设置 → 隐私与安全性**，点击 **仍要打开**（只需一次），或运行 `xattr -dr com.apple.quarantine /Applications/Real.app`。
+
+从源码构建请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
+
+## 组织方式
+
+Real 按你工作本来的组织方式整理对话：按文件夹。
+
+<p align="center">
+  <img src="site/static/readme/model-en.webp" width="100%" alt="三列：Space（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）">
+</p>
+
+- **Space**：工作的一部分，拥有自己的根文件夹、Claude 账号和 macOS 桌面。
+- **Project（项目）**：Space 内的每个文件夹。对话会归入它运行所在的项目。
+- **Chat（对话）**：一个真实的编程智能体会话，状态为工作中、等你回复，或休眠直到你发消息。
+
+## 功能一览
+
+### 所有智能体，一张地图
+
+<kbd>⌘</kbd> <kbd>G</kbd> 打开地图：每个 Space 是一个区域，每个项目是一个方块，每个对话是一个带状态和时长的标签。等你回复的对话会高亮显示。
+
+<p align="center"><img src="site/static/readme/map.webp" width="100%" alt="地图先高亮正在工作的对话，再高亮等待回复的对话"></p>
+
+### 一次点击，进入真实会话
+
+双击对话，它的会话会直接打开在它正在提问的位置。这与终端和 VS Code 看到的是同一个会话，两者之间不会丢失任何内容。
+
+<p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开其 Claude Code 会话和它提出的问题"></p>
+
+### 在任何应用中，只输入一次
+
+在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>。输入任务，Real 会推荐已有上下文的对话。<kbd>Enter</kbd> 带着已输入的文字跳转过去，<kbd>⌘</kbd> <kbd>Enter</kbd> 在后台发送。
+
+<p align="center"><img src="site/static/readme/palette.webp" width="100%" alt="在备忘录上方输入 “add tests for login”，文字直接进入 write-tests 对话"></p>
+
+### 进入 Space，桌面原样恢复
+
+每个 Space 都有自己的 macOS 桌面：浏览器标签页、编辑器和终端都在你离开时的位置，并使用该 Space 自己的 Claude 账号。关闭 Space，一切都会保存到下次。
+
+<p align="center"><img src="site/static/readme/space.webp" width="100%" alt="进入 Acme：新桌面滑入，带有 Acme 的浏览器标签页和编辑器"></p>
+
+### 用手机回复
+
+打开 Remote，扫描二维码或在手机上输入 6 位配对码。智能体等你时会收到推送。在对话中点一下即可回复，或切换到带 Esc、方向键和 Tab 按键行的终端标签页。在家用 Wi-Fi，在外用 Tailscale。
+
+<p align="center">
+  <img src="site/static/media/phone-chat.webp" width="250" alt="手机：dark-mode 对话询问深色模式是否跟随系统设置">
+  &nbsp;
+  <img src="site/static/media/phone-answered.webp" width="250" alt="手机：点一下就发送了回复，智能体继续工作">
+  &nbsp;
+  <img src="site/static/media/phone-terminal.webp" width="250" alt="手机：Terminal 标签页显示同一个会话，下方是按键行">
+</p>
+<p align="center"><sub>收到问题 · 点一下回复 · 终端中的同一个会话</sub></p>
+
+## 已验证的智能体
+
+Real 为编程智能体而生。只有当对话、地图、手机和终端都能与某个智能体正常配合时，它才会出现在这里。
+
+| 智能体 | 状态 |
+|---|---|
+| Claude Code | 已验证 |
+| 其他 | 尚未测试 |
+
+## 工作原理
+
+```mermaid
+flowchart LR
+  subgraph mac [你的 Mac]
+    app["Real.app<br/>原生窗口"] --> server["本地服务器<br/>127.0.0.1:47800"]
+    server --> s1["claude --bg"]
+    server --> s2["claude --bg"]
+    server --> s3["claude --bg"]
+    term["终端或 VS Code"] -.->|"claude attach"| s1
+  end
+  phone["手机<br/>Real 网页应用"] -.->|"Wi-Fi 或 Tailscale<br/>令牌 + 6 位配对码"| server
+```
+
+- **应用**：基于 Swift 的原生窗口，包裹网页界面，提供菜单栏图标、<kbd>⌥</kbd> <kbd>Space</kbd> 面板和每个 Space 的桌面。
+- **服务器**：Node，只运行在你的 Mac 上。它读取智能体自己的会话列表和对话记录，并在你打开对话时连接终端。
+- **会话**：普通的 Claude Code 后台会话。Real 负责启动、列出并连接它们，自己没有任何智能体循环。
+
+## 隐私与网络
+
+- Real 没有云端、没有账号、没有统计分析。你的会话与 Anthropic 的通信方式和 Claude Code 本身完全一致。
+- 服务器只监听 `127.0.0.1`。打开 Remote 后它也会监听本地网络，每台设备都需要配对时获得的令牌。Remote 默认关闭。
+- 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。
+
+## 限制
+
+- 目前只验证了 Claude Code。
+- 仅支持 Apple 芯片和 macOS 13.3 或更高版本。应用尚未公证（见“安装”）。
+- 在其他终端中以交互方式启动的会话在 Real 中为只读。在那里输入 `/bg` 即可交给 Real。
+- 空闲的后台会话在约一小时无客户端连接后会停止。它们显示为休眠，打开或发消息时会恢复。
+- 手机需要处于同一 Wi-Fi 或 Tailscale 网络。推送通知需要 Tailscale 的 https 地址；在 iPhone 上还需把 Real 添加到主屏幕。
+
+## 常见问题
+
+**Real 会取代 Claude Code 吗？**\
+不会。Real 运行在你已安装的 Claude Code 之上。每个对话都仍是普通会话，不用 Real 也能连接。
+
+**它使用哪个账号？**\
+你自己的 Claude 登录。每个 Space 都可以使用自己的账号，比如一个用于工作、一个用于研究，互不影响。
+
+**Real 是 Anthropic 出品的吗？**\
+不是。Real 是一个独立应用。Claude 和 Claude Code 是 Anthropic 的商标。
+
+## 文档
+
+- [完整使用指南](docs/guide.md)（英文）：所有界面、快捷键、CLI
+- [CONTRIBUTING.md](CONTRIBUTING.md)：从源码构建、分支、检查
+- [SPEC.md](SPEC.md)（服务器 API 与数据模型）· [APP.md](APP.md)（原生应用）
+
+## 作者
+
+由 **Aleksandr Razin** 开发：[razin.x.aleks@gmail.com](mailto:razin.x.aleks@gmail.com) · <!-- privacy-check: allow -->
+[LinkedIn](https://www.linkedin.com/in/a-razin) · [razinaleksandr.github.io](https://razinaleksandr.github.io/)

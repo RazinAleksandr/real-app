@@ -1,0 +1,137 @@
+# Real: the full guide
+
+Everything the app does, screen by screen. For a short tour, see the [README](../README.md) or the
+[30-second demo](../web/public/demo/real-guide-30s-en.mp4).
+
+- [Main screen and settings](#main-screen-and-settings)
+- [Map](#map)
+- [Sidebar and chats](#sidebar-and-chats)
+- [⌘K: send a request to the right chat](#k-send-a-request-to-the-right-chat)
+- [Spaces: enter and close](#spaces-enter-and-close)
+- [An account per Space](#an-account-per-space)
+- [VS Code](#vs-code)
+- [Phone (Remote)](#phone-remote)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [CLI](#cli)
+- [Limits](#limits)
+
+## Main screen and settings
+
+- **Main screen** (no tabs open, also at first launch): the start keys (⌘K, ⌘N, ⌘G, ⌘I) beside the guide
+  "How Real works", in English or Russian, with **Watch the demo** (the 30-second video). The **?** in the title bar
+  opens the same guide from anywhere.
+- **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
+  zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
+  live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
+  changed row can be reset alone.
+- **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole interface larger or smaller (in a browser: the browser's zoom).
+
+## Map
+
+⌘G shows every Space as a region, its projects and General as blocks (an empty General is hidden). In each block the
+newest chats are labelled chips (name and age, newest first), older ones are dots (name on hover or zoom).
+
+| Status | Looks like |
+|---|---|
+| open (running, idle) | green with a halo; outlined = open in VS Code |
+| working | blue, blinking |
+| needs input | amber, blinking faster |
+| failed | red |
+| not running | grey ring |
+
+A house on a chip means the chat runs in the Space root. Click a region to zoom, click a chat for its card (Open,
+Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
+
+## Sidebar and chats
+
+- **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
+- **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
+  General (not about one project), Orchestrators (only when the Space has one; "…" → New Orchestrator).
+  Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+- **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
+  remembered per Space.
+- **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
+  ⌘\ moves a tab to the second group.
+- **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the
+  right chat (`orbit send`) or creates one (`orbit new`).
+
+## ⌘K: send a request to the right chat
+
+Type a request. The router suggests the chat that already has the context.
+
+- Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
+- ⌘Enter sends it without leaving the current tab.
+
+The same palette opens over any app with ⌥Space.
+
+## Spaces: enter and close
+
+A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
+
+- **Enter** brings back the Space's windows exactly as saved: the Chrome profile with its tabs and window bounds,
+  the VS Code window at its saved frame and its terminals.
+- With the Accessibility permission, Enter first creates a new macOS desktop and switches to it. If the Space is
+  already open, Enter brings its windows forward, and macOS switches to their desktop.
+- **Close** saves, closes the windows and removes the desktop Real created for the Space.
+- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+
+While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
+`~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
+A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30). The Space header shows
+when it was last saved.
+
+## An account per Space
+
+Space header → account chip, or "…" → *Claude account…*.
+
+- Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
+  Signing in or out in one Space does not touch the others.
+- Login, org policies and background sessions are per account. Settings, skills, plugins, memory and chat history
+  are shared.
+- New chats start on the Space's account. Chats already running keep the account they started with; Real lists
+  every account's sessions together.
+- Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
+- The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
+
+## VS Code
+
+Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
+can keep working the old way. The Contexts extension (0.1.4+) remembers it across Close/Open.
+
+## Phone (Remote)
+
+- The Remote panel turns on LAN access with a token and shows a QR code and a 6-digit pairing code. Type the code in
+  Real on the phone (an iPhone Home Screen app does not see Safari's storage).
+- Each chat has two views: **Chat** (messages, steps and questions you answer with a tap) and **Terminal** (the real
+  session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
+- From anywhere: put the Mac and the phone on the same Tailscale network.
+- Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
+  Home → This device → Notifications → Turn on.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌥Space | palette over any app |
+| ⌘K | send a request to the right chat |
+| ⌘N | new chat |
+| ⌘G | map |
+| ⌘I | inbox: needs input or finished |
+| ⌘B | sidebar |
+| ⌘\ | move a tab to the second group |
+| ⌘, | settings |
+| ⌘+ ⌘− ⌘0 | interface zoom |
+
+## CLI
+
+`orbit agents|new|send|tail|spaces` (the CLI keeps the app's former name), see [server/README.md](../server/README.md).
+Orchestrators use the same commands.
+
+## Limits
+
+- A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
+- Interactive sessions in other terminals show as "runs elsewhere": Real can read them but not type into them.
+  Use `/bg` there to hand one over.
+- Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
+  open or send.
+- Remote access over the internet needs Tailscale or similar. Real only listens on the LAN when Remote is on.
