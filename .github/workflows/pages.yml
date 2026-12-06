@@ -26,6 +26,8 @@ jobs:
           node-version: 22
       - uses: actions/configure-pages@v6
       - run: node site/build.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the download count from the releases API, without the anonymous rate limit
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site/dist

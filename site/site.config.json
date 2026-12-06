@@ -2,5 +2,6 @@
   "siteUrl": "https://razinaleksandr.github.io/real-app/",
   "repoUrl": "https://github.com/RazinAleksandr/real-app",
   "downloadUrl": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg",
+  "downloadsMin": 100,
   "googleVerification": ""
 }

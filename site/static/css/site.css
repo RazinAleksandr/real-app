@@ -114,6 +114,16 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .agents ul { display: contents; list-style: none; }
 .agents li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--fg); font-weight: 500; }
 .agents svg { color: #3ecf8e; flex: none; }
+/* downloads of Real.dmg (GitHub Releases), live: see site.js */
+.dl { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 6px 14px 6px 12px; border-radius: 999px; border: 1px solid transparent; font-size: 14px; color: var(--muted); transition: color 0.2s, border-color 0.2s, background 0.2s; }
+.dl[hidden] { display: none; }
+.dl:hover { color: var(--fg); border-color: var(--line-2); background: rgba(255, 255, 255, 0.04); }
+.dl svg { flex: none; color: var(--fg); opacity: 0.85; }
+.dl-n { color: var(--fg); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.dl .dot { width: 7px; height: 7px; margin-left: 3px; animation: blink 2.4s ease-in-out infinite; }
+.dl.bump .dot { animation: dl-bump 0.9s ease-out; }
+@keyframes dl-bump { 35% { transform: scale(1.8); box-shadow: 0 0 0 6px rgba(60, 207, 110, 0.22); } }
+.end .dl { margin-top: 22px; }
 .facts { margin-top: 14px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
 
 .hero-stage { position: relative; margin: 64px 0 0; }
