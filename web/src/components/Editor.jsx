@@ -331,7 +331,7 @@ function LiveElsewherePanel({ agent }) {
         <StatusDot state="elsewhere" /> {agent.name} is running in another terminal
       </h2>
       <p>
-        It is an interactive Claude Code session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
+        It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
       </p>
       <p>
         To make it attachable, type <code>/bg</code> in that terminal. The session moves to the background under the same id, and

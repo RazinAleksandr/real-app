@@ -12,13 +12,13 @@ const LANG_KEY = 'real.guideLang';
 const TEXT = {
   en: {
     title: 'How Real works',
-    lead: 'All your Claude Code agents in one place.',
+    lead: 'All your coding agents in one place.',
     steps: [
       ['graph', 'Map', 'Spaces → projects → chats. See who is working and who needs you.'],
-      ['terminal', 'Open a chat', 'Click a chat: you are in a real Claude Code session, not a copy.'],
+      ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task. Real opens the right chat with your text typed.'],
-      ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and Claude terminals as you left them.'],
-      ['user', 'Account per Space', 'Each Space signs in to its own Claude account.'],
+      ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
+      ['user', 'Account per Space', 'Each Space signs in to its own agent account.'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the demo',
@@ -29,13 +29,13 @@ const TEXT = {
   },
   ru: {
     title: 'Как устроен Real',
-    lead: 'Все твои агенты Claude Code — в одном месте.',
+    lead: 'Все твои coding-агенты — в одном месте.',
     steps: [
       ['graph', 'Карта', 'Пространства → проекты → чаты. Видно, кто работает, а кто ждёт тебя.'],
-      ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии Claude Code, а не в копии.'],
+      ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
       ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом.'],
-      ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы Claude — как оставил.'],
-      ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт Claude.'],
+      ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
+      ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт агента.'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть демо',
