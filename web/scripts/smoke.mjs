@@ -1508,6 +1508,42 @@ try {
       await ctx.close();
     }
   });
+
+  await check('a restart keeps the layout: tabs, split and its focused side, sidebar view, "Show N more", folded rows', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.waitForSelector('.tab.active:has-text("atlas-main")');
+      await p.keyboard.press('Meta+g');
+      await p.waitForSelector('.tab.active:has-text("Map")');
+      await p.keyboard.press('Meta+Backslash'); // the Map to the right; the focus follows it
+      await p.waitForSelector('.group.split .tab.active:has-text("Map")');
+      await p.click('.row-more:has-text("Show")');
+      await p.waitForSelector('.row-more:has-text("Show fewer")');
+      await p.click('.row-project:has-text("ledger")');
+      await p.waitForSelector('.row-project[aria-expanded="false"]:has-text("ledger")');
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.waitForSelector('.ab-item[title^="Inbox"].active');
+      const layout = () => p.evaluate(() => [...document.querySelectorAll('.group')].map((g) =>
+        [...g.querySelectorAll('.tab')].map((t) => (t.classList.contains('active') ? '*' : '') + t.innerText.trim().split('\n')[0]).join(',')).join(' | '));
+      const before = await layout();
+      await p.reload();
+      await p.waitForSelector('.ab-item[title^="Inbox"].active');
+      expect((await layout()) === before, `tabs: ${before} → ${await layout()}`);
+      await p.keyboard.press('Meta+w'); // the focused side is still the Map's
+      await p.waitForSelector('.tab:has-text("Map")', { state: 'detached' });
+      await p.waitForSelector('.tab.active:has-text("atlas-main")');
+      await p.click('.ab-space.selected, .ab-space.active');
+      await p.waitForSelector('.row-more:has-text("Show fewer")');
+      await p.waitForSelector('.row-project[aria-expanded="false"]:has-text("ledger")');
+    } finally {
+      await ctx.close();
+    }
+  });
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

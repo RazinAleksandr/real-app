@@ -7,7 +7,7 @@ import {
 } from '../state.js';
 import { api } from '../api.js';
 import {
-  relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
+  store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
@@ -108,7 +108,7 @@ function SpaceView() {
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(null);
   const op = useApp((s) => (space ? s.spaceOps[space.id] : null));
-  const [expanded, setExpanded] = useState({}); // project key -> show all chats
+  const [expanded, setExpanded] = useState(() => store.get('expanded', {})); // project key -> show all chats (kept)
   const rowRefs = useRef(new Map());
   const treeRef = useRef(null);
   const filterRef = useRef(null);
@@ -239,7 +239,12 @@ function SpaceView() {
     } else if (r.type === 'section') {
       toggleCollapsed(r.key, !r.collapsed);
     } else if (r.type === 'more') {
-      setExpanded((x) => ({ ...x, [r.projectKey]: !x[r.projectKey] }));
+      setExpanded((x) => {
+        const next = { ...x, [r.projectKey]: !x[r.projectKey] };
+        if (!next[r.projectKey]) delete next[r.projectKey];
+        store.set('expanded', next);
+        return next;
+      });
     }
   };
 
