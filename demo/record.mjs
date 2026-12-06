@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Renders the 30 s video guide for Real from demo/stage.html, frame by frame, with fake data only.
+// Renders the video guide for Real (40 s, voice-over) from demo/stage.html, frame by frame, with fake data only.
 //
-//   node demo/record.mjs --lang ru            → demo/out/real-guide-30s-ru.mp4, poster PNG and the 960 px GIF
-//   node demo/record.mjs --lang en            → demo/out/real-guide-30s-en.mp4 and poster PNG
+//   node demo/record.mjs --lang ru            → demo/out/real-guide-ru.mp4, poster PNG and the 960 px GIF
+//   node demo/record.mjs --lang en            → demo/out/real-guide-en.mp4 and poster PNG
 //   node demo/record.mjs --lang all --build   → npm run build in web/, then both languages one after the other
 //   node demo/record.mjs --stills 2.9,5.9     → only PNG stills at those seconds (demo/out/stills/)
+//   node demo/record.mjs --lang all --voice-only → only lay the voice-over (demo/voice.mjs) on the last render again
 //
 // Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the demo" player
 // loads them; run `npm run build` in web/ afterwards to ship them.
@@ -14,14 +15,16 @@
 // Time is virtual: Playwright's fake clock drives every timer of the UI, and the stage sets every animated
 // property from t. Each frame: advance the clock 1/30 s → stage.frame(t) → send the mouse/keys it asks for →
 // capture (JPEG q95, 3840×2400) → pipe to ffmpeg, which downscales with lanczos to 1920×1200 and encodes H.264.
+// Then the voice-over clips (demo/assets/voice, made by demo/voice.mjs) are laid on at the cues in timeline.js.
 import { createServer } from 'node:http';
-import { readFile, mkdir, writeFile, rm, copyFile } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, rm, copyFile, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { DURATION, FPS, VOICE } from './timeline.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -32,8 +35,7 @@ const publicDemo = path.join(web, 'public', 'demo'); // served by the app's demo
 const { chromium } = createRequire(path.join(web, 'package.json'))('playwright');
 
 // ------------------------------------------------------------------ arguments
-const DURATION = 30; // seconds; must match stage.js
-const NAME = `real-guide-${DURATION}s`;
+const NAME = 'real-guide';
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
@@ -47,10 +49,9 @@ const LANGS = (() => {
 })();
 const STILLS = opt('stills', null) ? String(opt('stills')).split(',').map(Number).filter((x) => x >= 0 && x < DURATION) : null;
 const SCALE = Number(opt('scale', 2)) || 2;
-const POSTER_T = Number(opt('poster', 29));
+const POSTER_T = Number(opt('poster', DURATION - 1));
 const CLEAN = !!opt('clean', false); // no captions: footage for the website (site/), not for the app's player
-const FPS = 30;
-const FRAMES = DURATION * FPS;
+const FRAMES = Math.round(DURATION * FPS);
 const W = 1920;
 const H = 1200;
 
@@ -116,6 +117,7 @@ async function render(browser, base, lang) {
   // Real.app's native bridge, stubbed in the web UI frames: messages go to the stage (the "native side").
   await context.addInitScript(() => {
     if (window === window.top || !/[?&]fixtures=1/.test(location.search)) return;
+    if (/[?&]stage=phone/.test(location.search)) return; // the phone is a browser: no native bridge there
     const name = /[?&]palette=1/.test(location.search) ? 'palette' : 'main';
     const handler = {
       postMessage: (m) => {
@@ -152,7 +154,7 @@ async function render(browser, base, lang) {
   await page.evaluate(() => document.fonts.ready);
 
   const frameOf = (name) =>
-    page.frames().find((f) => /[?&]demo=simple/.test(f.url()) && (name === 'palette') === /[?&]palette=1/.test(f.url()));
+    page.frames().find((f) => /[?&]demo=simple/.test(f.url()) && !/[?&]stage=phone/.test(f.url()) && (name === 'palette') === /[?&]palette=1/.test(f.url()));
   const cdp = await context.newCDPSession(page);
   const shot = async (format = 'jpeg') => {
     const { data } = await cdp.send('Page.captureScreenshot', format === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95, optimizeForSpeed: true });
@@ -231,6 +233,7 @@ async function render(browser, base, lang) {
     ff.stdin.end();
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}`);
+    if (!CLEAN && !opt('no-voice', false)) await addVoice(mp4, lang);
     const poster = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}-poster.png`);
     run('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(tmp, 'poster.png'), '-vf', `scale=${W}:${H}:flags=lanczos`, poster]);
     log(`wrote ${mp4}`);
@@ -248,6 +251,35 @@ async function render(browser, base, lang) {
   return mp4;
 }
 
+// ------------------------------------------------------------------ voice-over
+// One clip per line of captions.js voice, each started at its cue (timeline.js VOICE), mixed, loudness-normalised
+// to -16 LUFS and muxed as AAC; the video stream is copied as is.
+async function addVoice(mp4, lang) {
+  const dir = path.join(here, 'assets', 'voice');
+  const metaFile = path.join(dir, 'voice.json');
+  const meta = existsSync(metaFile) ? JSON.parse(await readFile(metaFile, 'utf8'))[lang] : null;
+  const clips = VOICE.map((_, i) => path.join(dir, `${lang}-${i}.m4a`));
+  if (!meta || clips.some((c) => !existsSync(c))) {
+    log(`WARNING: no ${lang} voice-over clips (run node demo/voice.mjs): the video stays silent`);
+    return;
+  }
+  VOICE.forEach((at, i) => {
+    const end = at + meta.lengths[i];
+    const next = VOICE[i + 1] ?? DURATION;
+    if (end > next - 0.05) log(`WARNING: ${lang} voice line ${i} ends at ${end.toFixed(2)} s, past the next cue at ${next} s`);
+  });
+  const delays = clips.map((_, i) => `[${i + 1}:a]adelay=${Math.round(VOICE[i] * 1000)}:all=1[v${i}]`).join(';');
+  const mix = `${clips.map((_, i) => `[v${i}]`).join('')}amix=inputs=${clips.length}:normalize=0,apad,atrim=0:${DURATION},loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]`;
+  const tmp = mp4.replace(/\.mp4$/, '.voice.mp4');
+  run('ffmpeg', [
+    '-y', '-loglevel', 'error', '-i', mp4, ...clips.flatMap((c) => ['-i', c]),
+    '-filter_complex', `${delays};${mix}`, '-map', '0:v', '-map', '[a]',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-movflags', '+faststart', tmp,
+  ]);
+  await rename(tmp, mp4);
+  log(`voice-over: ${meta.engine} ${meta.model}`);
+}
+
 function gif(mp4) {
   const out = path.join(outDir, `${NAME}-ru.gif`);
   run('ffmpeg', [
@@ -261,6 +293,18 @@ function gif(mp4) {
 
 // ------------------------------------------------------------------ main
 await mkdir(outDir, { recursive: true });
+if (opt('voice-only', false)) {
+  // new words or a new voice, same pictures: lay the clips on the last render again, no frames
+  for (const lang of LANGS) {
+    const mp4 = path.join(outDir, `${NAME}-${lang}.mp4`);
+    if (!existsSync(mp4)) throw new Error(`${mp4} is missing: render it first`);
+    await addVoice(mp4, lang);
+    await mkdir(publicDemo, { recursive: true });
+    await copyFile(mp4, path.join(publicDemo, path.basename(mp4)));
+    log(`copied ${path.basename(mp4)} to ${publicDemo}`);
+  }
+  process.exit(0);
+}
 const server = await startServer();
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ args: ['--font-render-hinting=none', '--hide-scrollbars'] });

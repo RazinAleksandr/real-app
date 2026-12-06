@@ -1,7 +1,7 @@
 # Real: the full guide
 
 Everything the app does, screen by screen. For a short tour, see the [README](../README.md) or the
-[30-second demo](../web/public/demo/real-guide-30s-en.mp4).
+[40-second demo](../web/public/demo/real-guide-en.mp4).
 
 - [Main screen and settings](#main-screen-and-settings)
 - [Map](#map)
@@ -18,7 +18,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 ## Main screen and settings
 
 - **Main screen** (no tabs open, also at first launch): the start keys (⌘K, ⌘N, ⌘G, ⌘I) beside the guide
-  "How Real works", in English or Russian, with **Watch the demo** (the 30-second video). The **?** in the title bar
+  "How Real works", in English or Russian, with **Watch the demo** (the 40-second video, with a voice-over). The **?** in the title bar
   opens the same guide from anywhere.
 - **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a

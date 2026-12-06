@@ -62,7 +62,7 @@ try {
     await page.waitForSelector('.guide-modal', { state: 'detached' });
   });
 
-  await check('Watch the demo: the player loads the 30 s video for the language; Esc returns to the guide', async () => {
+  await check('Watch the demo: the player loads the 40 s video for the language; Esc returns to the guide', async () => {
     await page.click('.titlebar .help-btn');
     await page.click('.guide-modal .guide-demo');
     await page.waitForSelector('.demo-player video');
@@ -73,7 +73,7 @@ try {
       const poster = await fetch(el.poster);
       return { src: el.getAttribute('src'), status: r.status, type: r.headers.get('content-type'), poster: poster.status };
     });
-    expect(/demo\/real-guide-30s-en\.mp4$/.test(v.src), `video src ${v.src}`);
+    expect(/demo\/real-guide-en\.mp4$/.test(v.src), `video src ${v.src}`);
     expect([200, 206].includes(v.status) && /video\/mp4/.test(v.type || ''), `video: ${v.status} ${v.type}`);
     expect(v.poster === 200, `poster: ${v.poster}`);
     await page.keyboard.press('Escape');

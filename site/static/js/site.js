@@ -115,7 +115,7 @@
     document.querySelectorAll('#remote, #model').forEach((el) => loops.observe(el));
   }
 
-  // the 30-second demo
+  // the video guide (40 s, voice-over)
   const dlg = document.getElementById('demo');
   const video = dlg.querySelector('video');
   document.querySelectorAll('[data-demo]').forEach((b) =>

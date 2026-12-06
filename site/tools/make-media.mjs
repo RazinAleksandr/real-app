@@ -1,10 +1,11 @@
 // Regenerates the pictures and clips of the website from the real UI in fixtures mode (fake data only):
 //   node site/tools/make-media.mjs                       → everything
-//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, phone, icons
+//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, phone, icons, readme
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
 //   node site/tools/make-media.mjs --record              → re-render the captionless guide first
 // Needs a built web (cd web && npm run build), its node_modules (Playwright, Vite), ffmpeg and python3 with Pillow.
-// Writes site/static/media/* and site/static/{og.png,apple-touch-icon.png,favicon.ico,icon.svg}. Commit the results:
+// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{og.png,apple-touch-icon.png,favicon.ico,
+// icon.svg}. Commit the results:
 // the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -58,21 +59,16 @@ if (!existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/d
 
 // ------------------------------------------------------------------ clips from the captionless video guide
 if (part('clips')) {
-  const clean = path.join(repo, 'demo', 'out', 'real-guide-30s-en-clean.mp4');
+  const clean = path.join(repo, 'demo', 'out', 'real-guide-en-clean.mp4');
   if (process.argv.includes('--record') || !existsSync(clean)) {
     log('rendering the captionless guide (about a minute)');
     run('node', [path.join(repo, 'demo', 'record.mjs'), '--lang', 'en', '--clean']);
   }
   // The stage's mock Mac screen sits at 160,172 and is 1600×1000 in the 1920×1200 frame (demo/stage.css #screen).
   const CROP = 'crop=1600:1000:160:172,scale=1280:800:flags=lanczos';
-  const CLIPS = [
-    // name, from, to (s), poster at (s, inside the clip)
-    ['map', 3.45, 7.9, 3.2],
-    ['session', 8.0, 12.9, 4.2],
-    ['palette', 13.0, 19.6, 3.5],
-    ['space', 19.8, 24.7, 3.4],
-  ];
-  for (const [name, a, b, p] of CLIPS) {
+  // name, from, to, poster at: the guide's story seconds (demo/timeline.js), turned into seconds of the video
+  const { CLIPS, video } = await import(path.join(repo, 'demo', 'timeline.js'));
+  for (const [name, a, b, p] of CLIPS.map(([n, sa, sb, sp]) => [n, video(sa), video(sb), video(sp) - video(sa)])) {
     const d = (b - a).toFixed(2);
     run('ffmpeg', [
       '-y', '-loglevel', 'error', '-ss', String(a), '-t', d, '-i', clean,
@@ -86,10 +82,10 @@ if (part('clips')) {
     webp(png, path.join(media, name), [], 80);
     log(`clip ${name}.mp4 + poster`);
   }
-  // posters of the 30-second guide (the demo dialog plays web/public/demo/real-guide-30s-<lang>.mp4): its title card
+  // posters of the video guide (the demo dialog plays web/public/demo/real-guide-<lang>.mp4): its title card
   for (const lang of ['en', 'ru']) {
     const png = path.join(tmp, `guide-${lang}.png`);
-    run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '1.8', '-i', path.join(repo, 'web', 'public', 'demo', `real-guide-30s-${lang}.mp4`), '-vf', 'scale=1280:800:flags=lanczos', '-frames:v', '1', png]);
+    run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '1.8', '-i', path.join(repo, 'web', 'public', 'demo', `real-guide-${lang}.mp4`), '-vf', 'scale=1280:800:flags=lanczos', '-frames:v', '1', png]);
     webp(png, path.join(media, `guide-${lang}`), [], 80);
   }
   log('guide posters');
@@ -272,5 +268,45 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
   await b.close();
   log('icons + og.png');
 }
+// ------------------------------------------------------------------ the README's demo card (links to the video guide)
+if (part('readme')) {
+  const { default: TEXT } = await import(path.join(repo, 'demo', 'captions.js'));
+  const icon = `data:image/png;base64,${readFileSync(path.join(repo, 'demo', 'assets', 'app-icon.png')).toString('base64')}`;
+  const play = '<svg width="20" height="22" viewBox="0 0 14 16"><path d="M2 1.3v13.4a.8.8 0 0 0 1.2.7l11-6.7a.8.8 0 0 0 0-1.4l-11-6.7A.8.8 0 0 0 2 1.3Z" fill="#fff"/></svg>';
+  // the end card's words; the Chinese README links to the English video, so only its button is Chinese
+  const CARDS = [
+    ['en', TEXT.en, 'Watch the 40-second demo'],
+    ['ru', TEXT.ru, 'Смотреть демо (40 секунд)'],
+    ['zh-CN', TEXT.en, '观看 40 秒演示'],
+  ];
+  const b = await chromium.launch();
+  const page = await b.newPage({ viewport: { width: 1280, height: 600 }, deviceScaleFactor: 1 });
+  for (const [name, t, button] of CARDS) {
+    await page.setContent(`<!doctype html><html><head><style>
+      html,body{margin:0;width:1280px;height:600px;overflow:hidden;background:#0b0c0f;color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+      body{display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(60% 70% at 50% 108%,rgba(59,155,255,.2),transparent 70%),#0b0c0f}
+      .brand{display:flex;align-items:center;gap:10px;font-size:40px;font-weight:700;letter-spacing:-.03em}
+      .brand img{width:66px;height:66px;margin:-6px -2px -6px -8px}
+      h1{margin:26px 0 0;font-size:62px;line-height:1.05;font-weight:700;letter-spacing:-.035em;text-align:center}
+      h1 span{background:linear-gradient(180deg,#fff 10%,#8fc5ff 95%);-webkit-background-clip:text;background-clip:text;color:transparent}
+      p{margin:20px 0 0;font-size:24px;color:#9aa3ae;letter-spacing:-.01em}
+      p b{color:#f4f5f7;font-weight:600}
+      .btn{margin-top:38px;display:flex;align-items:center;gap:16px;padding:12px 30px 12px 12px;border-radius:999px;background:#f2f4f7;color:#0b0c0f;font-size:23px;font-weight:600;box-shadow:0 0 0 8px rgba(255,255,255,.05),0 20px 50px rgba(0,0,0,.5)}
+      .btn i{width:52px;height:52px;border-radius:50%;background:#0b0c0f;display:grid;place-items:center;padding-left:3px;box-sizing:border-box}
+    </style></head><body>
+      <div class="brand"><img src="${icon}">Real</div>
+      <h1>${t.endTitle[0]}<br><span>${t.endTitle[1]}</span></h1>
+      <p>${t.endSub[0]} <b>${t.endSub[1]}</b></p>
+      <div class="btn"><i>${play}</i>${button}</div>
+    </body></html>`);
+    await wait(300);
+    const png = path.join(tmp, `readme-${name}.png`);
+    await page.screenshot({ path: png });
+    webp(png, path.join(out, 'readme', `demo-${name}`), [], 86);
+  }
+  await b.close();
+  log('readme: demo-en, demo-ru, demo-zh-CN');
+}
+
 await rm(tmp, { recursive: true, force: true });
 log('done');

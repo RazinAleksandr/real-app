@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Скачать для macOS</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/ru/">Сайт</a> ·
-  <a href="#демо-за-30-секунд">Демо за 30 секунд</a> ·
+  <a href="#демо-за-40-секунд">Демо за 40 секунд</a> ·
   <a href="docs/guide.md">Руководство</a>
 </p>
 
@@ -43,10 +43,10 @@ Real — инструмент, который я сделал для этого.
   пространства своя папка, свой аккаунт Claude и свой рабочий стол macOS с вкладками браузера и редактором.
 - **В кармане.** Свяжите телефон 6-значным кодом. Ответьте агенту одним касанием или откройте настоящий терминал.
 
-## Демо за 30 секунд
+## Демо за 40 секунд
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-ru.mp4"><img src="site/static/readme/demo-ru.webp" width="100%" alt="Смотреть 30-секундное демо Real"></a>
+  <a href="https://razinaleksandr.github.io/real-app/media/guide-ru.mp4"><img src="site/static/readme/demo-ru.webp" width="100%" alt="Смотреть 40-секундное демо Real"></a>
 </p>
 
 ## Установка
