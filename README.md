@@ -6,9 +6,9 @@
 names keep `orbit`: the `orbit` CLI, `~/.config/orbit`, the `ORBIT_*` variables and the bundle id `local.orbit.app`.
 Keeping the bundle id keeps macOS permissions and settings.
 
-One window for all Claude Code agents, grouped as Space → Project → Agent. Every agent is a native Claude Code
-background session (`claude --bg`), so it keeps running when a window closes, and you can attach to it from Orbit,
-from a VS Code terminal or from a phone.
+One window for all your coding agents, grouped as Space → Project → Agent. Claude Code is the agent supported
+today: every agent is a native Claude Code background session (`claude --bg`), so it keeps running when a window
+closes, and you can attach to it from Orbit, from a VS Code terminal or from a phone.
 
 Spaces are the same as the desktop contexts in `~/work/projects/contexts` (`~/.config/contexts/contexts.json`):
 a Space has a root folder, a Chrome profile and a VS Code window. Projects are the folders under the root.

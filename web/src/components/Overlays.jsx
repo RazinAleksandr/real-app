@@ -154,9 +154,9 @@ export function Dialog() {
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
       <div className="modal" role="alertdialog" aria-labelledby="dlg-title">
-        <h3 id="dlg-title">Claude has not trusted {shortPath(dialog.path) || 'this folder'} yet</h3>
+        <h3 id="dlg-title">The agent has not trusted {shortPath(dialog.path) || 'this folder'} yet</h3>
         <p className="muted">
-          Claude Code asks once per folder before it runs there. Trusting it records the folder as trusted for Claude Code (the same as
+          The agent asks once per folder before it runs there. Trusting it records the folder as trusted for the agent (the same as
           answering "Yes, proceed" in the terminal), then Real retries.
         </p>
         <code className="modal-path">{dialog.path}</code>
