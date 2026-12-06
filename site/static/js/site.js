@@ -186,4 +186,52 @@
   );
   dlg.addEventListener('close', () => video.pause());
   dlg.addEventListener('click', (e) => e.target === dlg && dlg.close());
+
+  // Google Analytics, only when the build put it in (site.config.json gaMeasurementId). Nothing loads before Allow;
+  // No thanks also removes the _ga cookies of an earlier Allow. The footer link reopens the choice.
+  const consent = document.getElementById('consent');
+  if (consent && window.gtag) {
+    const KEY = 'real-analytics';
+    let choice = null;
+    try { choice = localStorage.getItem(KEY); } catch {}
+    const open = () => {
+      consent.hidden = false;
+      requestAnimationFrame(() => consent.classList.add('in'));
+    };
+    const close = () => {
+      consent.classList.remove('in');
+      setTimeout(() => (consent.hidden = true), 250);
+    };
+    consent.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-consent]');
+      if (!b) return;
+      const yes = b.dataset.consent === 'yes';
+      try { localStorage.setItem(KEY, yes ? 'yes' : 'no'); } catch {}
+      if (yes) window.realGA();
+      else {
+        gtag('consent', 'update', { analytics_storage: 'denied' });
+        const domain = location.hostname.split('.').slice(-2).join('.');
+        for (const c of document.cookie.split(';')) {
+          const name = c.split('=')[0].trim();
+          if (name.startsWith('_ga')) for (const d of ['', `; domain=.${domain}`]) document.cookie = `${name}=; Max-Age=0; path=/${d}`;
+        }
+      }
+      close();
+    });
+    document.querySelectorAll('[data-consent-open]').forEach((b) => b.addEventListener('click', open));
+    if (!choice) setTimeout(open, 1500);
+
+    // the clicks that matter: download, demo (opened, watched to the end), source code
+    const repo = document.querySelector('.gh-link')?.href.replace(/\/$/, '');
+    const where = (el) => (el.closest('.hero') ? 'hero' : el.closest('.end') ? 'end' : el.closest('.nav') ? 'nav' : el.closest('.foot') ? 'footer' : 'page');
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest('a[href], [data-demo]');
+      if (!el) return;
+      if (el.matches('[data-demo]')) gtag('event', 'demo_open', { location: where(el) });
+      else if (el.href.includes('/releases/latest/download/')) gtag('event', 'download_click', { location: where(el) });
+      else if (el.matches('[data-dl]')) gtag('event', 'downloads_counter_click');
+      else if (repo && el.href.replace(/\/$/, '') === repo) gtag('event', 'source_click', { location: where(el) });
+    });
+    video.addEventListener('ended', () => gtag('event', 'demo_complete'));
+  }
 })();
