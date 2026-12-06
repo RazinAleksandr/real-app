@@ -126,7 +126,9 @@ function prePushRevs(remote, stdin) {
     const [, local, , remoteSha] = l.split(' ');
     if (zero.test(local)) continue; // deleting a branch
     const known = !zero.test(remoteSha) && (() => { try { git(['cat-file', '-e', `${remoteSha}^{commit}`]); return true; } catch { return false; } })();
-    const range = known ? [`${remoteSha}..${local}`] : [local, '--not', `--remotes=${remote}`];
+    // Commits the remote already has are public and were checked when they got there; GitHub's own merge commits
+    // (the committer is GitHub itself) are among them.
+    const range = [known ? `${remoteSha}..${local}` : local, '--not', `--remotes=${remote}`];
     revs.push(...git(['rev-list', ...range]).split('\n').filter(Boolean));
   }
   return [...new Set(revs)];
