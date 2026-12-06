@@ -12,17 +12,23 @@ import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
 import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, startAutosave } from './lib/spaces.js';
-import { closeAllSenders, spawnAttach } from './lib/pty.js';
+import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
-import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
-import { isLoopback, localIPv4, remoteInfo, requestToken } from './lib/remote.js';
+import {
+  accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+} from './lib/accounts.js';
+import { codexRuntime } from './lib/codex.js';
+import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
+import { addTerminalClient } from './lib/deliver.js';
+import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 
 const config = loadConfig();
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+codexRuntime.onExpired = (home) => markCodexExpired(home);
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 registry.start(2000);
@@ -49,12 +55,11 @@ function tokenOk(tok) {
 function authorize(req, url) {
   const addr = req.socket.remoteAddress;
   const host = hostname(req.headers.host);
-  if (isLoopback(addr)) {
-    if (LOCAL_NAMES.has(host) || host.endsWith('.localhost') || localIPv4().includes(host)) return { ok: true };
-    if (tokenOk(requestToken(req, url))) return { ok: true };
-    return { ok: false, status: 403, error: 'bad_host' };
-  }
-  if (!config.remote.enabled) return { ok: false, status: 403, error: 'remote_disabled' };
+  const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
+  if (isLoopback(addr) && local) return { ok: true };
+  // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
+  // both are treated as remote clients.
+  if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
   if (tokenOk(requestToken(req, url))) return { ok: true, viaQuery: !!url.searchParams.get('token') };
   return { ok: false, status: 401, error: 'token_required' };
 }
@@ -98,9 +103,12 @@ function readBody(req) {
   });
 }
 
-function spaceAccount(spaceId) {
-  const a = accountForSpace(spaceId);
-  return { id: a.id, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName };
+function spaceAccount(spaceId, kind = 'claude') {
+  const a = accountForSpace(spaceId, kind);
+  return {
+    id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
+    plan: a.plan, problem: a.problem,
+  };
 }
 
 function spacesPayload(windows) {
@@ -121,6 +129,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
+      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex') },
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -239,12 +248,19 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
-    return agents.create({ spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn });
+    return agents.create({
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      agentKind: b.agentKind || 'claude',
+    });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (m === 'GET') return agents.require(id);
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
+  }
+  if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
+    const q = url.searchParams;
+    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -265,7 +281,8 @@ async function api(req, res, url) {
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account);
+    if (b.agent && b.agent !== 'claude' && b.agent !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
   }
@@ -285,6 +302,16 @@ async function api(req, res, url) {
       const b = await readBody(req);
       return setRemote(!!b.enabled, res);
     }
+  }
+  if (p === '/api/push' && m === 'GET') return pushInfo();
+  if (m === 'POST' && p === '/api/push/subscribe') {
+    const b = await readBody(req);
+    return subscribe(b.subscription, b.label);
+  }
+  if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
+  if (m === 'POST' && p === '/api/push/test') {
+    const b = await readBody(req);
+    return sendPush({ title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' }, { endpoint: b.endpoint });
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
@@ -310,10 +337,11 @@ async function handle(req, res) {
     // The UI shell itself is public; the API and WebSockets carry the auth.
     return serveStatic(req, res, url);
   }
+  if (url.pathname === '/api/pair' && req.method === 'POST') return pairDevice(req, res, cors);
   const auth = authorize(req, url);
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
-  if (auth.viaQuery) headers['set-cookie'] = `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+  if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
   try {
     const out = await api(req, res, url);
     if (url.pathname === '/api/health') out.authed = auth.ok;
@@ -323,6 +351,23 @@ async function handle(req, res) {
     if (status >= 500) console.error('[orbit]', req.method, url.pathname, e.stack || e.message);
     sendJson(res, status, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
   }
+}
+
+function tokenCookie() {
+  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+}
+
+// Public: trade the 6-digit code from the Remote panel for the token (the Home Screen app on iPhone cannot see
+// the token Safari got from the QR code).
+async function pairDevice(req, res, cors) {
+  if (!config.remote.enabled || !config.remote.token) return sendJson(res, 403, { error: 'remote_disabled' }, cors);
+  let body = {};
+  try { body = await readBody(req); } catch {}
+  const r = redeemPairCode(body.code);
+  if (r === 'bad_code') return sendJson(res, 401, { error: 'bad_code' }, cors);
+  if (r === 'code_expired') return sendJson(res, 410, { error: 'code_expired' }, cors);
+  console.log(`[orbit] paired a device from ${req.socket.remoteAddress}`);
+  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie() });
 }
 
 // ---- WebSockets -----------------------------------------------------------------------------
@@ -340,7 +385,8 @@ function onUpgrade(req, socket, head) {
   if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.isExternal = !isLoopback(req.socket.remoteAddress);
-    if (url.pathname === '/ws/events') eventsSocket(ws);
+    if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
+    else if (url.pathname === '/ws/events') eventsSocket(ws);
     else termSocket(ws, url);
   });
 }
@@ -358,19 +404,41 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
+// A Codex session started or ended in Real: show it now rather than at the next scan.
+codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
+    phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+
+// Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
+// config.remote.pushWhen is "always".
+async function phoneNotify(ev) {
+  if (!config.remote.enabled || !hasSubscriptions()) return;
+  if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
+  await sendPush(notifyPayload(ev));
+}
+
+async function macIdleSeconds() {
+  try {
+    const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
+    const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
+    return m ? Number(m[1]) / 1e9 : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
 
 function osNotify(title, body) {
   if (process.env.ORBIT_NO_OSNOTIFY) return;
   const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
   const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
   const subtitle = body ? ` subtitle ${s(title)}` : '';
-  run('osascript', ['-e', `display notification ${s(text)} with title "Orbit"${subtitle}`], { timeout: 5000 }).catch(() => {});
+  run('osascript', ['-e', `display notification ${s(text)} with title "Real"${subtitle}`], { timeout: 5000 }).catch(() => {});
 }
 
 setInterval(() => {
@@ -394,7 +462,9 @@ async function termSocket(ws, url) {
         if (msg.type === 'resize') {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
-          if (p) { try { p.resize(cols, rows); } catch {} }
+          // refit: the view is shown again; its size wins back over other attach clients of the session
+          if (p?.codex) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
+          else if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
       } catch {}
@@ -424,14 +494,33 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
+  if (agent.agentKind === 'codex') return codexTerm(ws, agent, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
+  const dropViewer = addViewer(agent.id, p);
   p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
   p.onExit(() => {
     termPtys.delete(p);
+    dropViewer();
     if (ws.readyState === 1) ws.close(1000, 'attach exited');
   });
   for (const s of pending) p.write(s);
+}
+
+// A viewer of a Codex session: it shares the PTY Real runs the session in, and closing the view leaves it running.
+function codexTerm(ws, agent, size, pending, setTerm) {
+  const view = codexRuntime.attach(agent.id, {
+    send: (d) => { if (ws.readyState === 1) ws.send(d); },
+    exited: () => { if (ws.readyState === 1) ws.close(1000, 'codex exited'); },
+  }, size);
+  if (!view) {
+    if (ws.readyState === 1) ws.close(4409, 'not_running');
+    return;
+  }
+  // The socket handlers call write / resize / kill on the "pty"; kill only detaches this viewer.
+  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), codex: true });
+  ws.on('close', view.close);
+  for (const s of pending) view.write(s);
 }
 
 // ---- listeners ------------------------------------------------------------------------------
@@ -505,6 +594,7 @@ function shutdown() {
   flushTopics();
   closeAllSenders();
   stopAllLogins();
+  codexRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   local.close();

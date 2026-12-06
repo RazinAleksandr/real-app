@@ -25,7 +25,7 @@ enum OrbitMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let options: LaunchOptions
     private let paths: AppPaths
     private let endpoint: ServerEndpoint
@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let spaceController: SpaceController
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
+    private let zoom = InterfaceZoom()
     private let mainWindow: MainWindowController
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
@@ -62,11 +63,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Lifecycle
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        Quarantine.releaseOwnBundle() // before the bundled server starts: its PTY helper must not be quarantined
         launchedAsLoginItem = Self.isLoginItemLaunch()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.mainMenu = MainMenu.build(reload: #selector(reloadPage))
+        NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
+            settings: #selector(openSettings(_:)), reload: #selector(reloadPage),
+            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:))))
         wire()
         statusMenu = makeStatusMenu()
         hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
@@ -106,6 +110,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Wiring
 
     private func wire() {
+        mainWindow.setZoom(zoom.level)
+        palette.setZoom(zoom.level)
+        zoom.onChange = { [weak self] level in
+            guard let self else { return }
+            self.mainWindow.setZoom(level)
+            self.palette.setZoom(level)
+            self.mainWindow.bridge.call(.zoomChanged(level, announce: true))
+        }
+
         server.onStateChange = { [weak self] state in self?.serverStateChanged(state) }
         server.onReachable = { [weak self] in self?.serverReachable() }
 
@@ -247,8 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openAgent(id, draft: draft)
         case .closePalette:
             palette.hide(restoreFocus: true)
+        case .zoom(let action):
+            zoom.apply(action)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
+            if page == .main { mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false)) }
         }
     }
 
@@ -296,6 +312,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.reload()
     }
 
+    // MARK: Menu: Settings and zoom
+
+    @objc private func openSettings(_ sender: Any?) {
+        showMainWindow()
+        mainWindow.bridge.call(.openSettings())
+    }
+
+    @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
+    @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
+    @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(zoomIn(_:)): return zoom.canZoomIn
+        case #selector(zoomOut(_:)): return zoom.canZoomOut
+        case #selector(actualSize(_:)): return !zoom.isActualSize
+        default: return true
+        }
+    }
+
     /// True when launchd started the app as a login item.
     private static func isLoginItemLaunch() -> Bool {
         guard let event = NSAppleEventManager.shared().currentAppleEvent,
@@ -333,10 +369,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// The app's main menu. No ⌘W, ⌘N, ⌘K or ⌘1…9: the web UI uses those keys.
+/// The app's main menu. No ⌘W, ⌘N, ⌘K or ⌘1…9: the web UI uses those keys. ⌘, is in both: the page handles it
+/// when it has focus, the menu item otherwise.
 enum MainMenu {
+    struct Actions {
+        let settings: Selector
+        let reload: Selector
+        let zoomIn: Selector
+        let zoomOut: Selector
+        let actualSize: Selector
+    }
+
     @MainActor
-    static func build(reload: Selector) -> NSMenu {
+    static func build(_ actions: Actions) -> NSMenu {
         let main = NSMenu()
         func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
             let menu = NSMenu(title: title)
@@ -356,6 +401,8 @@ enum MainMenu {
         _ = submenu("Real", [
             item("About Real", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
+            item("Settings…", actions.settings, ","),
+            .separator(),
             item("Hide Real", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
@@ -371,8 +418,17 @@ enum MainMenu {
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
+        // ⌘= zooms in too (no Shift needed), through a hidden twin of "Zoom In".
+        let zoomInEquals = item("Zoom In", actions.zoomIn, "=")
+        zoomInEquals.isHidden = true
+        zoomInEquals.allowsKeyEquivalentWhenHidden = true
         _ = submenu("View", [
-            item("Reload", reload, "r"),
+            item("Actual Size", actions.actualSize, "0"),
+            item("Zoom In", actions.zoomIn, "+"),
+            zoomInEquals,
+            item("Zoom Out", actions.zoomOut, "-"),
+            .separator(),
+            item("Reload", actions.reload, "r"),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])

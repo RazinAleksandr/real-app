@@ -1,0 +1,82 @@
+import { useEffect, useRef, useState } from 'react';
+import Icon from '../icons.jsx';
+import { useApp, pairWithCode } from '../state.js';
+import { Spinner } from './common.jsx';
+
+// Shown instead of the app when the server answers token_required: the device trades the 6-digit code
+// from the Mac's Remote panel for the token. A Home Screen app on iPhone has its own storage, so the
+// token from a QR scan in Safari is not there; the code is typed inside the app.
+const MESSAGES = {
+  bad_code: 'Wrong code. Check the Remote panel on the Mac and try again.',
+  code_expired: 'This code has expired or had too many tries. Use the new code from the Remote panel on the Mac.',
+  remote_disabled: 'Remote access is off on the Mac. Turn on "Allow access from other devices" in its Remote panel.',
+};
+
+export default function PairScreen() {
+  const bootError = useApp((s) => s.pairError);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(bootError);
+  const input = useRef(null);
+  useEffect(() => input.current?.focus(), []);
+
+  const submit = async (c) => {
+    if (busy || c.length !== 6) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await pairWithCode(c);
+    } catch (e) {
+      setError(MESSAGES[e.code] ? e.code : e.message);
+      setCode('');
+      setTimeout(() => input.current?.focus());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pair-screen">
+      <form
+        className="pair-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(code);
+        }}
+      >
+        <img className="pair-logo" src="./icon.svg" alt="" width="56" height="56" />
+        <h1>Pair with your Mac</h1>
+        <p className="muted">Enter the 6-digit code to use Real on this device.</p>
+        <input
+          ref={input}
+          className={error ? 'input pair-input bad' : 'input pair-input'}
+          value={code}
+          onChange={(e) => {
+            const c = e.target.value.replace(/\D/g, '').slice(0, 6);
+            setCode(c);
+            if (c.length === 6) submit(c);
+          }}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="one-time-code"
+          maxLength={6}
+          placeholder="••••••"
+          aria-label="Pairing code"
+          readOnly={busy}
+        />
+        <div className="pair-status" role="status">
+          {busy ? (
+            <>
+              <Spinner size={12} /> Pairing…
+            </>
+          ) : error ? (
+            <span className="pair-error">{MESSAGES[error] || error}</span>
+          ) : null}
+        </div>
+        <p className="pair-hint muted">
+          <Icon name="remote" size={14} /> Mac → Real → Remote panel shows the code
+        </p>
+      </form>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? '⌘' : 'Ctrl+';
+export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -253,38 +254,57 @@ export function savedAgoText(savedAt, now = Date.now()) {
   return s < 5 ? 'just now' : s < 60 ? `${s - (s % 5)}s ago` : `${relTime(t, now)} ago`;
 }
 
-// ---------------------------------------------------------------- Claude accounts (one per Space, CLAUDE_CONFIG_DIR)
-// Space.account = { id, configDir, label, loggedIn, email, orgName }; configDir null = the default ~/.claude,
+// ---------------------------------------------------------------- Accounts (one per Space and coding agent)
+// Space.accounts = { claude, codex }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
-// ("~/.claude-accounts/northwind"), authMethod and spaces. Older servers send no account: nothing shows then.
-export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.isDefault === true);
-export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : '~/.claude');
+// ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
+// 'not_installed' (no codex CLI). Servers without accounts send none: nothing shows then.
+export const AGENT_KINDS = ['claude', 'codex'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex' };
+export const agentKindOf = (a) => (a?.agentKind === 'codex' ? 'codex' : 'claude');
+export const accountKind = (acc) => (acc?.agent === 'codex' || acc?.id === 'codex' ? 'codex' : 'claude');
+export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] || (kind === 'claude' ? space?.account : null) || null;
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.isDefault === true);
+export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
-// "user@fabrikam.example · Fabrikam" (email plus org when known), or the label.
+const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
+// "user@fabrikam.example · Fabrikam" (email plus org or plan when known), or the label.
 export function accountWho(acc) {
   if (!acc) return '';
-  const parts = [acc.email, acc.orgName].filter(Boolean);
+  const parts = [acc.email, acc.orgName || planName(acc.plan)].filter(Boolean);
   return parts.length ? parts.join(' · ') : accountLabel(acc);
 }
 // The account list's second line: what the label does not say yet ("user@fabrikam.example" under "Fabrikam").
 export function accountDetail(acc) {
   if (!acc) return '';
   const label = accountLabel(acc);
-  return [acc.email, acc.orgName].filter((x) => x && x !== label).join(' · ') || 'Signed in';
+  return [acc.email, acc.orgName || planName(acc.plan)].filter((x) => x && x !== label).join(' · ') || 'Signed in';
+}
+// Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
+export function accountProblem(acc) {
+  if (!acc) return null;
+  if (acc.problem === 'not_installed') return 'Codex CLI not installed';
+  if (acc.problem === 'expired') return 'Signed out: the login expired';
+  if (acc.loggedIn === false) return 'Not signed in';
+  return null;
 }
 // Multi-line tooltip for the account chip and the Map header.
 export function accountTooltip(acc) {
   if (!acc) return '';
-  const lines = [`Claude account: ${accountLabel(acc)}`];
-  if (acc.loggedIn === false) lines.push('Not signed in');
+  const kind = accountKind(acc);
+  const lines = [`${AGENT_SHORT[kind]} account: ${accountLabel(acc)}`];
+  if (accountProblem(acc)) lines.push(accountProblem(acc));
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
-  else if (acc.email || acc.orgName) lines.push([acc.email, acc.orgName].filter(Boolean).join(' · '));
-  lines.push(isDefaultAccount(acc) ? 'default account, ~/.claude' : `separate account, ${accountDir(acc)}`);
+  else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
+  lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
   return lines.join('\n');
 }
 // The agent runs on another account than its Space uses now (it started before a switch).
 export function agentOtherAccount(a, space) {
-  const cur = space?.account?.id;
+  const cur = spaceAccount(space, agentKindOf(a))?.id;
   return a?.account && cur && a.account !== cur ? a.account : null;
 }

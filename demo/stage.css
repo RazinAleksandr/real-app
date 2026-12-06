@@ -27,6 +27,7 @@ body { font-family: var(--sans); color: var(--fg); -webkit-font-smoothing: antia
 .cap-main { font-family: var(--display); font-size: 50px; font-weight: 600; letter-spacing: -0.012em; line-height: 62px; color: var(--fg); }
 .cap-sub { font-family: var(--display); font-size: 30px; font-weight: 500; line-height: 40px; color: #a3a9b3; margin-top: 4px; }
 .cap-sub:empty { display: none; }
+.clean #caption { display: none; }
 
 /* ------------------------------------------------------------ screen */
 #screen {
@@ -168,12 +169,50 @@ body { font-family: var(--sans); color: var(--fg); -webkit-font-smoothing: antia
 .tc-tag { font-family: var(--display); font-size: 46px; font-weight: 500; color: #c3c8d0; margin-top: 34px; letter-spacing: -0.01em; }
 
 #endCard { opacity: 0; visibility: hidden; }
-.ec-brand { display: flex; align-items: center; gap: 18px; margin-bottom: 64px; }
-.ec-brand img { width: 150px; height: 150px; margin: -10px -6px -10px -14px; }
-.ec-brand span { font-family: var(--display); font-size: 96px; font-weight: 700; letter-spacing: -0.035em; }
-.ec-lines { display: flex; flex-direction: column; gap: 26px; align-items: flex-start; }
-.ec-line { display: flex; align-items: center; gap: 26px; font-family: var(--display); font-size: 54px; font-weight: 600; letter-spacing: -0.015em; line-height: 66px; }
-.ec-line i { width: 18px; height: 18px; border-radius: 50%; flex: none; }
-.d-open { background: var(--open); box-shadow: 0 0 0 6px rgba(63, 185, 80, 0.18); }
-.d-work { background: var(--working); box-shadow: 0 0 0 6px rgba(55, 148, 255, 0.18); }
-.d-needs { background: var(--needs); box-shadow: 0 0 0 6px rgba(226, 183, 27, 0.18); }
+.ec-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 46px; }
+.ec-brand img { width: 104px; height: 104px; margin: -8px -4px -8px -10px; }
+.ec-brand span { font-family: var(--display); font-size: 64px; font-weight: 700; letter-spacing: -0.035em; }
+.ec-title { font-family: var(--display); font-size: 104px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.04; text-align: center; }
+.grad { background: linear-gradient(180deg, #ffffff 10%, #8fc5ff 95%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 6px; }
+.ec-sub { margin-top: 40px; font-family: var(--display); font-size: 46px; font-weight: 500; line-height: 1.32; letter-spacing: -0.01em; color: #9aa3ae; text-align: center; }
+.ec-sub .b { color: var(--fg); font-weight: 600; }
+.ec-foot { margin-top: 54px; display: flex; align-items: center; gap: 30px; font-size: 29px; color: #8d939e; }
+.ec-agent { display: inline-flex; align-items: center; gap: 12px; padding: 12px 26px 12px 20px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); color: var(--fg); font-weight: 500; }
+.ec-agent svg { color: #3fcf8e; }
+.ec-oss { display: inline-flex; align-items: center; gap: 12px; padding: 12px 26px 12px 20px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); color: var(--fg); font-weight: 500; }
+.ec-url { font-family: var(--mono); font-size: 26px; letter-spacing: -0.01em; }
+
+/* ------------------------------------------------------------ the phone (Remote beat) */
+#screenDim { position: absolute; inset: 0; background: #05060a; opacity: 0; pointer-events: none; z-index: 30; }
+#phone {
+  position: absolute; left: 1226px; top: 254px; width: 418px; height: 872px; padding: 14px; border-radius: 66px; z-index: 40;
+  background: linear-gradient(145deg, #2a2d34, #15171c); opacity: 0; visibility: hidden; transform-origin: 50% 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.14), inset 0 0 0 2px rgba(0, 0, 0, 0.6), 0 40px 90px rgba(0, 0, 0, 0.7), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.ph-screen { position: relative; width: 390px; height: 844px; border-radius: 52px; overflow: hidden; background: #0b0c0f; }
+.ph-screen iframe { position: absolute; left: 0; top: 46px; width: 390px; height: 798px; border: 0; display: block; background: #0b0c0f; }
+.ph-sbar { position: absolute; left: 0; right: 0; top: 0; height: 46px; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: 4px 30px 0 44px; color: #fff; font: 600 16.5px/1 var(--display); background: #0b0c0f; }
+.ph-island { position: absolute; left: 50%; top: 11px; width: 118px; height: 33px; margin-left: -59px; border-radius: 20px; background: #000; }
+.ph-icons { display: flex; align-items: center; gap: 6px; }
+.ph-lock {
+  position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; padding-top: 94px; transform-origin: 50% 40%;
+  background: radial-gradient(120% 70% at 30% 0%, #2a4f8f 0%, #16264a 45%, #0c1222 100%);
+}
+.pl-date { font: 600 20px/1 var(--display); color: rgba(255, 255, 255, 0.86); }
+.pl-time { font: 700 96px/1 var(--display); letter-spacing: -0.02em; margin-top: 8px; color: rgba(255, 255, 255, 0.95); }
+.pl-push {
+  position: absolute; left: 12px; right: 12px; top: 300px; display: flex; gap: 12px; padding: 14px 16px 15px 14px; border-radius: 24px;
+  background: rgba(54, 60, 74, 0.72); backdrop-filter: blur(24px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); transform-origin: 50% 50%;
+}
+.pl-push img { width: 40px; height: 40px; border-radius: 10px; flex: none; margin-top: 2px; }
+.pp-body { min-width: 0; flex: 1; }
+.pp-top { display: flex; justify-content: space-between; font-size: 14.5px; color: rgba(255, 255, 255, 0.62); }
+.pp-top b { color: #fff; font-weight: 600; }
+.pp-title { margin-top: 2px; font-size: 16px; font-weight: 600; color: #fff; }
+.pp-text { margin-top: 1px; font-size: 15.5px; line-height: 1.3; color: rgba(255, 255, 255, 0.86); }
+.pl-bar { position: absolute; left: 50%; bottom: 9px; width: 140px; height: 5px; margin-left: -70px; border-radius: 3px; background: rgba(255, 255, 255, 0.85); }
+#tap {
+  position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; z-index: 45; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.28) 55%, rgba(255, 255, 255, 0) 72%);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+}

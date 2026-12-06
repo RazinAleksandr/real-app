@@ -258,14 +258,18 @@ try {
   await wait(200);
   await shot(page, 'mobile-space.png');
   await page.click('.m-row:has-text("atlas-evals")');
-  await page.waitForSelector('.xterm-rows');
-  await wait(700);
+  await page.waitForSelector('.c-chat .c-user');
+  await wait(400);
   await shot(page, 'mobile-agent.png');
-  // type through the bottom input
-  await page.fill('.m-text', 'yes, deploy it');
-  await page.click('.m-send');
+  // the composer: a pending bubble until the transcript has the message
+  await page.fill('.c-text', 'yes, deploy it');
+  await page.click('.c-send');
   await wait(400);
   await shot(page, 'mobile-agent-after-send.png');
+  await page.click('.m-seg-btn:has-text("Terminal")');
+  await page.waitForSelector('.xterm-rows');
+  await wait(700);
+  await shot(page, 'mobile-agent-terminal.png');
   // map: tap a region to zoom, tap a chat for the sheet
   await page.click('.m-back');
   await page.click('.m-mode:has-text("Map")');

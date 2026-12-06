@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import {
-  useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab,
+  useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings,
 } from './state.js';
 import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
@@ -13,7 +13,9 @@ import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { HelpLayer } from './components/Guide.jsx';
+import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
+import PairScreen from './components/Pair.jsx';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
@@ -21,6 +23,12 @@ function onGlobalKey(e) {
   const st = getState();
   if (st.isMobile || st.dialog || st.accountDialog || st.signIn) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
+    closeAllTabs(); // ⌥⌘W: close all tabs, both groups
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   if (!mod || e.altKey) return;
   const c = e.code;
   let handled = true;
@@ -34,6 +42,10 @@ function onGlobalKey(e) {
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
   else if (c === 'Backslash') toggleSplit();
   else if (c === 'KeyB' && !e.shiftKey) toggleSidebar();
+  else if (c === 'Comma' && !e.shiftKey) {
+    closePalette();
+    openSettings();
+  }
   else if (c === 'BracketLeft' && e.shiftKey) cycleTab(-1);
   else if (c === 'BracketRight' && e.shiftKey) cycleTab(1);
   else handled = false;
@@ -69,6 +81,7 @@ export default function App() {
     };
   }, []);
 
+  if (boot === 'pair') return <PairScreen />;
   if (boot !== 'ready') {
     return (
       <div className="splash">
@@ -100,6 +113,7 @@ export default function App() {
       <AccountDialog />
       <SignInDialog />
       <HelpLayer />
+      <ZoomHud />
     </div>
   );
 }

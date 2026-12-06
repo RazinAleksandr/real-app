@@ -24,6 +24,17 @@ export function initToken() {
   return token;
 }
 
+// The pairing code path (POST /api/pair): keep the token the same way as `#token=`.
+export function setToken(t) {
+  token = t || null;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* private mode: the token lives for this page only */
+  }
+}
+
 export function setFixtures(on) {
   fixtures = on;
 }
@@ -32,8 +43,10 @@ export function isFixtures() {
 }
 
 const FRIENDLY = {
-  token_required: 'This device needs the Real token: open the pairing URL or scan the QR code from the Remote panel on the Mac.',
+  token_required: 'This device is not paired: enter the code from the Remote panel on the Mac, or scan its QR code.',
   remote_disabled: 'Remote access is turned off on the Real server.',
+  bad_code: 'Wrong code. Check the Remote panel on the Mac and try again.',
+  code_expired: 'This code has expired (or had too many tries). Use the new code from the Remote panel on the Mac.',
   bad_host: 'The server rejected this host name. Open Real via 127.0.0.1 or localhost.',
   bad_origin: 'The server rejected this page origin.',
 };
@@ -88,16 +101,28 @@ export const api = {
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
+  // the chat as normalized messages (phone chat view): { limit } | { after: cursor } | { before: messageId, limit }
+  messages: (id, params = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+    return request('GET', `/api/agents/${encodeURIComponent(id)}/messages${qs.size ? '?' + qs : ''}`);
+  },
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
   windows: (spaceId, action) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`),
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
+  pair: (code) => request('POST', '/api/pair', { code }),
+  // Web Push for the phone (VAPID key, subscriptions, a test message)
+  push: () => request('GET', '/api/push'),
+  pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
+  pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
+  pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
   trust: (path) => request('POST', '/api/trust', { path }),
-  // Claude accounts (one per Space) and their sign-in (`claude auth login` in a server PTY)
+  // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
-  setSpaceAccount: (spaceId, account) => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account }),
+  setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),
   login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
   loginStatus: (loginId) => request('GET', `/api/logins/${encodeURIComponent(loginId)}`),
   loginCode: (loginId, code) => request('POST', `/api/logins/${encodeURIComponent(loginId)}/code`, { code }),

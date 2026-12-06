@@ -9,7 +9,9 @@ import '@xterm/xterm/css/xterm.css';
 import { openTermSocket } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast } from './state.js';
 
-export const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+import { MONO, termFontFamily } from './settings.js';
+
+export { MONO };
 
 // What `claude attach` prints while it wakes a stopped session (see Session.waking).
 const WAKE_MARKERS = ['Waking session', 'Session is starting'];
@@ -50,7 +52,36 @@ function currentFontSize() {
   return s.isMobile ? 12 : s.settings.fontSize || 13;
 }
 
+// The xterm options that come from Settings (Terminal section).
+function termOptions() {
+  const s = getState();
+  const t = s.settings;
+  return {
+    fontFamily: termFontFamily(t),
+    fontSize: currentFontSize(),
+    fontWeight: t.termFontWeight || 'normal',
+    fontWeightBold: t.termFontWeight === '600' ? '800' : 'bold',
+    lineHeight: Number(t.termLineHeight) || 1.15,
+    letterSpacing: Number(t.termLetterSpacing) || 0,
+    cursorStyle: t.termCursor || 'block',
+    cursorBlink: !!t.termCursorBlink,
+    scrollback: Number(t.termScrollback) || 5000,
+    macOptionIsMeta: !!t.termOptionMeta,
+  };
+}
+
 const sessions = new Map();
+
+// Back from the background (phone app switch, minimized window): visible terminals take their size back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  for (const s of sessions.values()) {
+    if (s.container && s.status === 'open') {
+      s.needRefit = true;
+      s.scheduleFit();
+    }
+  }
+});
 
 export function getSession(agentId) {
   let s = sessions.get(agentId);
@@ -114,13 +145,13 @@ setOnTabClosed((key) => {
 });
 
 let lastTheme = null;
-let lastFont = null;
+let lastOptions = null;
 subscribeState(() => {
   const s = getState();
-  const font = currentFontSize();
-  if (s.resolvedTheme === lastTheme && font === lastFont) return;
+  const options = JSON.stringify(termOptions());
+  if (s.resolvedTheme === lastTheme && options === lastOptions) return;
   lastTheme = s.resolvedTheme;
-  lastFont = font;
+  lastOptions = options;
   for (const sess of sessions.values()) sess.applyOptions();
 });
 
@@ -130,11 +161,7 @@ class TermSession {
     this.host = document.createElement('div');
     this.host.className = 'term-host';
     this.term = new Terminal({
-      fontFamily: MONO,
-      fontSize: currentFontSize(),
-      lineHeight: 1.15,
-      scrollback: 5000,
-      cursorBlink: false,
+      ...termOptions(),
       allowProposedApi: false,
       drawBoldTextInBrightColors: false,
       macOptionClickForcesSelection: true,
@@ -180,12 +207,14 @@ class TermSession {
 
   applyOptions() {
     this.term.options.theme = THEMES[getState().resolvedTheme] || THEMES.dark;
-    const fs = currentFontSize();
-    if (this.term.options.fontSize !== fs) this.term.options.fontSize = fs;
+    for (const [k, v] of Object.entries(termOptions())) if (this.term.options[k] !== v) this.term.options[k] = v;
     this.scheduleFit();
   }
 
   attach(container) {
+    // Shown again (tab switch, Chat → Terminal on the phone): another client of the same session may have set a
+    // different screen size meanwhile, so take it back once laid out.
+    if (this.status === 'open') this.needRefit = true;
     this.container = container;
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
@@ -223,6 +252,10 @@ class TermSession {
       /* renderer not ready */
     }
     if (this.status === 'idle') this.connect();
+    else if (this.needRefit && this.status === 'open') {
+      this.needRefit = false;
+      this.sendResize(this.term.cols, this.term.rows, true);
+    }
   }
 
   connect() {
@@ -294,8 +327,9 @@ class TermSession {
     if (ws && ws.readyState === 1) ws.send(data);
   }
 
-  sendResize(cols, rows) {
-    if (cols > 0 && rows > 0) this.send(JSON.stringify({ type: 'resize', cols, rows }));
+  // refit: the server makes this size the session's size again even if it did not change here
+  sendResize(cols, rows, refit = false) {
+    if (cols > 0 && rows > 0) this.send(JSON.stringify(refit ? { type: 'resize', cols, rows, refit } : { type: 'resize', cols, rows }));
   }
 
   // Mobile "Send": type the text, then Enter as a separate frame so the TUI does not treat it as a paste.

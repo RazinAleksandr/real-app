@@ -1,0 +1,30 @@
+{
+ "ru": {
+  "engine": "piper",
+  "model": "ru_RU-dmitri-medium",
+  "pace": 0.96,
+  "lengths": [
+   3.13,
+   5.18,
+   3.43,
+   4.39,
+   6.8,
+   4.06,
+   5.08
+  ]
+ },
+ "en": {
+  "engine": "piper",
+  "model": "en_US-mike-medium",
+  "pace": 1,
+  "lengths": [
+   2.98,
+   5.32,
+   3.21,
+   4.67,
+   5.31,
+   4.42,
+   4.69
+  ]
+ }
+}

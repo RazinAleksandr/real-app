@@ -4,6 +4,7 @@
   "description": "Orbit: a local daemon that manages Claude Code agents (Space → Project → Agent)",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "main": "index.js",
   "bin": {
     "orbit": "bin/orbit.js"
@@ -19,6 +20,7 @@
   "dependencies": {
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
+    "web-push": "^3.6.7",
     "ws": "^8.23.1"
   }
 }

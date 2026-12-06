@@ -39,6 +39,8 @@ final class SelfTest {
         print("Real self-test: \(Bundle.main.bundlePath)")
         testModels()
         testBridgeEncoding()
+        testZoom()
+        await testPageZoom()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
         testBridgeDoesNotRetain()
@@ -46,6 +48,7 @@ final class SelfTest {
         testDesktopsReadOnly()
         testHotKey()
         testLoginItem()
+        testQuarantine()
         await testLoginShell()
         await testServer()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
@@ -121,6 +124,56 @@ final class SelfTest {
     // MARK: Bridge
 
     private static let trickyText = "fix \"it\" \\ now\n</script><b>✓ ünï</b>\u{2028}end"
+
+    private func testZoom() {
+        section("Interface zoom")
+        check("zoom message parses", BridgeMessage(body: ["type": "zoom", "action": "in"]) == .zoom(.zoomIn)
+              && BridgeMessage(body: ["type": "zoom", "action": "reset"]) == .zoom(.reset))
+        check("zoom message with a bad action rejected", BridgeMessage(body: ["type": "zoom", "action": "200%"]) == nil
+              && BridgeMessage(body: ["type": "zoom"]) == nil)
+        check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
+              == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
+              BridgeCall.zoomChanged(1.1, announce: true).script)
+        check("openSettings call shape", BridgeCall.openSettings().script.hasSuffix("openSettings()"))
+        check("steps from any value", InterfaceZoom.step(from: 1, up: true) == 1.1 && InterfaceZoom.step(from: 1, up: false) == 0.9
+              && InterfaceZoom.step(from: 1.2, up: true) == 1.25 && InterfaceZoom.step(from: 2, up: true) == 2
+              && InterfaceZoom.step(from: 0.5, up: false) == 0.5)
+        check("clamp", InterfaceZoom.clamp(9) == 2 && InterfaceZoom.clamp(0.1) == 0.5 && InterfaceZoom.clamp(.nan) == 1)
+
+        let suite = "local.orbit.selftest.zoom.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let zoom = InterfaceZoom(defaults: defaults)
+        var seen: [Double] = []
+        zoom.onChange = { seen.append($0) }
+        zoom.apply(.zoomIn)
+        zoom.apply(.zoomIn)
+        zoom.apply(.zoomOut)
+        check("in, in, out → 110 %, one change each", zoom.level == 1.1 && seen == [1.1, 1.25, 1.1], "\(seen)")
+        check("level is remembered", InterfaceZoom(defaults: defaults).level == 1.1)
+        zoom.apply(.reset)
+        zoom.apply(.reset)
+        check("reset: 100 %, no extra change, nothing stored", zoom.level == 1 && seen.count == 4
+              && defaults.object(forKey: InterfaceZoom.defaultsKey) == nil)
+        for _ in 0..<20 { zoom.apply(.zoomOut) }
+        check("stops at 50 %; menu state", zoom.level == 0.5 && !zoom.canZoomOut && zoom.canZoomIn && !zoom.isActualSize)
+    }
+
+    /// WebKit's page zoom is what ⌘+ changes: at 125 % an 800 px wide view lays out a 640 px CSS viewport.
+    private func testPageZoom() async {
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        webView.loadHTMLString("<!doctype html><body>zoom</body>", baseURL: nil)
+        _ = await Self.waitUntil(seconds: 5) { await Self.evaluate(webView, "document.readyState") == "complete" }
+        let before = await Self.evaluate(webView, "String(window.innerWidth)")
+        webView.pageZoom = 1.25
+        var after: String?
+        _ = await Self.waitUntil(seconds: 3) {
+            after = await Self.evaluate(webView, "String(window.innerWidth)")
+            return after == "640"
+        }
+        check("page zoom 125 % → CSS viewport 800 → 640 px", before == "800" && after == "640",
+              "before=\(before ?? "nil") after=\(after ?? "nil")")
+    }
 
     private func testBridgeEncoding() {
         section("bridge messages")
@@ -393,6 +446,22 @@ final class SelfTest {
 
     private func testLoginItem() {
         info("Launch at Login (read only)", "\(LoginItem().state)")
+    }
+
+    private func testQuarantine() {
+        section("quarantine (downloaded copy)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("real-quarantine-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let nested = "\(root)/Contents/Resources/helper"
+        try? FileManager.default.createDirectory(atPath: (nested as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: nested, contents: Data("x".utf8))
+        let value = "0083;00000000;Safari;"
+        for path in [root, "\(root)/Contents", nested] { _ = setxattr(path, Quarantine.attribute, value, value.utf8.count, 0, XATTR_NOFOLLOW) }
+        check("test bundle is quarantined", Quarantine.isQuarantined(root) && Quarantine.isQuarantined(nested))
+        let released = Quarantine.release(root)
+        check("release removes it everywhere", released == 3 && !Quarantine.isQuarantined(root) && !Quarantine.isQuarantined(nested), "\(released) released")
+        check("a second run finds nothing", Quarantine.release(root) == 0)
+        info("this bundle", Quarantine.isQuarantined(Bundle.main.bundlePath) ? "quarantined" : "not quarantined")
     }
 
     private func testLoginShell() async {

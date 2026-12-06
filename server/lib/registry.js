@@ -1,10 +1,12 @@
-// The agent registry: merges `claude agents --json --all`, ~/.claude/sessions/*.json and transcripts,
-// maps cwd → Space/Project, applies state.json flags, and emits changes and notify events.
+// The agent registry: merges `claude agents --json --all`, ~/.claude/sessions/*.json and transcripts, plus the Codex
+// sessions (rollout files and the ones Real runs), maps cwd → Space/Project, applies state.json flags, and emits
+// changes and notify events.
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
+import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './util.js';
@@ -61,18 +63,20 @@ export class Registry extends EventEmitter {
     this.inflight = (async () => {
       const t0 = Date.now();
       const dirs = accountDirs();
-      const [lists, transcripts] = await Promise.all([Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts()]);
+      const [lists, transcripts, codex] = await Promise.all([
+        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')),
+      ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts) {
+  build(live, sessions, transcripts, codex = new Map()) {
     const now = Date.now();
     const flags = this.state.agents;
     const agents = new Map();
@@ -83,17 +87,18 @@ export class Registry extends EventEmitter {
     live = [...live].sort((x, y) => byLife(x) - byLife(y));
     const excluded = (cwd) => cwd && (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME));
 
-    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir }) => {
+    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, t: tx }) => {
       if (excluded(cwd)) return;
-      const t = transcripts.get(id);
+      const t = tx || transcripts.get(id);
+      const isCodex = kind === 'codex';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       const loc = locate(cwd);
-      const short = id.slice(0, 8);
+      const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
       const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
-      const displayName = pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t, cwd, short });
+      const displayName = isCodex ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t, cwd, short });
       // projectId is the logical project: manual choice > the folder it runs in > inferred from files it touched.
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
@@ -126,8 +131,9 @@ export class Registry extends EventEmitter {
         userCount: t?.userCount ?? 0,
         pinned: !!f.pinned,
         archived: !!f.archived,
-        account: known ? accountIdForDir(dir) : null,
+        account: known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
+        agentKind: isCodex ? 'codex' : 'claude',
       });
       meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
@@ -155,6 +161,19 @@ export class Registry extends EventEmitter {
       if (agents.has(t.sessionId)) continue;
       if (t.userCount < 2 && !flags[t.sessionId]) continue;
       add(t.sessionId, { cwd: t.cwd, name: t.name, status: 'dormant', attachable: false, kind: 'transcript' });
+    }
+    // Codex: the name Real gave it > Codex's thread name > its first prompt.
+    for (const t of codex.values()) {
+      if (agents.has(t.sessionId)) continue;
+      const proc = codexRuntime.get(t.sessionId);
+      if (!proc && t.userCount < 1 && !flags[t.sessionId]) continue;
+      const st = codexStatus(t, proc, now);
+      const first = (t.firstPrompt || '').replace(/\s+/g, ' ').trim();
+      const name = flags[t.sessionId]?.name || t.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `codex-${codexShort(t.sessionId)}`);
+      add(t.sessionId, {
+        cwd: t.cwd, name, ...st, startedAt: t.startedAt, kind: 'codex', configDir: t.home,
+        t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount },
+      });
     }
 
     this.agents = agents;
@@ -191,7 +210,7 @@ export class Registry extends EventEmitter {
     if (file) {
       try {
         await new Promise((r) => setTimeout(r, 300));
-        const t = await readTranscript(file);
+        const t = a.agentKind === 'codex' ? await parseRollout(file) : await readTranscript(file);
         prompt = t.lastPrompt || prompt;
         reply = t.lastReply || null;
       } catch { /* keep what the scan had */ }
@@ -220,7 +239,7 @@ export class Registry extends EventEmitter {
   get(id) {
     if (!id) return null;
     if (this.agents.has(id)) return this.agents.get(id);
-    const hits = [...this.agents.values()].filter((a) => a.id.startsWith(id));
+    const hits = [...this.agents.values()].filter((a) => a.id.startsWith(id) || a.short === id);
     return hits.length === 1 ? hits[0] : null;
   }
 
@@ -231,7 +250,7 @@ export class Registry extends EventEmitter {
     const pick = (arr) => (arr.length === 1 ? { agent: arr[0], matches: arr } : arr.length > 1 ? { agent: null, matches: arr } : null);
     return (
       pick(all.filter((a) => a.name === q)) ||
-      (/^[0-9a-f-]{4,}$/i.test(q) && pick(all.filter((a) => a.id.startsWith(q.toLowerCase())))) ||
+      (/^[0-9a-f-]{4,}$/i.test(q) && pick(all.filter((a) => a.id.startsWith(q.toLowerCase()) || a.short === q.toLowerCase()))) ||
       pick(all.filter((a) => a.name.toLowerCase().includes(q.toLowerCase()))) ||
       { agent: null, matches: [] }
     );

@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
+import SettingsPage from './SettingsPage.jsx';
 import {
-  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, focusGroup, moveTab, moveTabToOtherGroup,
+  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
+  moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -102,6 +104,8 @@ function EditorGroup({ gi, group, active, count, flex }) {
         {group.active && group.active !== 'map' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
+            {group.active === 'settings' && <SettingsPage />}
+            {group.active === 'home' && <EmptyEditor />}
           </div>
         )}
         {!group.active && <EmptyEditor />}
@@ -113,6 +117,8 @@ function EditorGroup({ gi, group, active, count, flex }) {
 
 function tabInfo(key, agents) {
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
+  if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
+  if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
   const a = agents.find((x) => x.id === id);
   return {
@@ -131,11 +137,24 @@ function TabStrip({ gi, group, count }) {
     if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [group.active]);
 
+  // Close Others / to the Right / All, as in an IDE: in the tab's menu (for that tab) and in the "…" menu (active tab).
+  const closeItems = (key) => {
+    const i = group.tabs.indexOf(key);
+    return [
+      { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: !key || group.tabs.length < 2 },
+      { label: 'Close to the Right', run: () => closeTabsToRight(gi, key), disabled: !key || i === group.tabs.length - 1 },
+      count === 2
+        ? { label: 'Close All in This Group', run: () => closeAllTabs(gi) }
+        : { label: 'Close All', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
+      count === 2 && { label: 'Close All (Both Groups)', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
+    ].filter(Boolean);
+  };
+
   const menu = (key, x, y) => {
     const info = tabInfo(key, agents);
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
-      { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: group.tabs.length < 2 },
+      ...closeItems(key),
       { separator: true },
       { label: 'Move to Other Group', kbd: `${MOD}\\`, run: () => moveTabToOtherGroup(gi, key) },
     ];
@@ -221,6 +240,17 @@ function TabStrip({ gi, group, count }) {
         />
       </div>
       <div className="tabs-actions">
+        {group.tabs.length > 0 && (
+          <IconButton
+            className="tabs-more"
+            icon={<Icon name="more" size={14} />}
+            title="More: close others, to the right, all"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              openContextMenu(r.left, r.bottom + 2, closeItems(group.active)); // the menu keeps itself on screen
+            }}
+          />
+        )}
         {group.active && (
           <IconButton
             icon={<Icon name="split" size={14} />}
@@ -233,7 +263,9 @@ function TabStrip({ gi, group, count }) {
   );
 }
 
+// The main screen: an empty group shows it, and so does the Home tab (the Real mark in the title bar opens it).
 function EmptyEditor() {
+  const showGuide = useApp((s) => s.settings.showGuide !== false);
   return (
     <div className="watermark">
       <div className="welcome">
@@ -256,7 +288,7 @@ function EmptyEditor() {
             ))}
           </div>
         </div>
-        <GuideCard className="welcome-guide" />
+        {showGuide && <GuideCard className="welcome-guide" />}
       </div>
     </div>
   );
@@ -324,7 +356,7 @@ function LiveElsewherePanel({ agent }) {
         <StatusDot state="elsewhere" /> {agent.name} is running in another terminal
       </h2>
       <p>
-        It is an interactive Claude Code session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
+        It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
       </p>
       <p>
         To make it attachable, type <code>/bg</code> in that terminal. The session moves to the background under the same id, and
@@ -401,8 +433,9 @@ function TerminalView({ agent, active, mobile }) {
   const unauthorized = info && (info.code === 4401 || info.code === 1008);
   // The server closes with code 4409 / reason "untrusted" when resuming needs a folder trust first.
   const untrusted = info && info.reason === 'untrusted';
-  // ... and with reason "not_signed_in" when the Space's Claude account is signed out.
+  // ... and with reason "not_signed_in" when the account is signed out.
   const notSignedIn = info && info.reason === 'not_signed_in';
+  const codex = agent.agentKind === 'codex';
 
   return (
     <div className="term-wrap">
@@ -422,15 +455,19 @@ function TerminalView({ agent, active, mobile }) {
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
-                    ? "This Space's Claude account is not signed in. Sign in, then Real attaches again."
-                    : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
+                    ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
+                    : codex
+                      ? info?.reason === 'codex exited'
+                        ? 'Codex exited. Reconnect to resume the chat.'
+                        : info?.reason || 'Reconnect to resume the chat.'
+                      : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
             <div className="btn-row">
               {notSignedIn && (
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => openSignIn(agent.spaceId, undefined, { resolve: (ok) => ok && session.reconnect() })}
+                  onClick={() => openSignIn(agent.spaceId, codex ? agent.account || undefined : undefined, { resolve: (ok) => ok && session.reconnect() })}
                 >
                   Sign in…
                 </button>

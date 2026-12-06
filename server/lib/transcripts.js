@@ -44,7 +44,7 @@ export function flushCache() {
   try { writeJsonAtomic(CACHE_FILE, { v: CACHE_VERSION, entries: Object.fromEntries(cache) }); } catch {}
 }
 
-function promptText(o) {
+export function promptText(o) {
   if (o.type !== 'user' || o.isMeta || o.isCompactSummary || o.isSidechain || o.promptSource === 'system') return null;
   if (o.origin && o.origin.kind && o.origin.kind !== 'human' && o.origin.kind !== 'user') return null;
   const c = o.message?.content;

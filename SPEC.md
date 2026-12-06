@@ -50,7 +50,8 @@ which the existing `ctx` tool already handles.
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
   `{ agents: { [sessionId]: { pinned?, archived?, role?: "orchestrator"|"agent", parent?: sessionId } }, settings: {...}, routerExamples: [...] }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], activeDays: 21, remote: {enabled:false, token:"..."} }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
+- `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - Orchestrator prompt template: `server/orchestrator-prompt.md`, rendered per Space to `~/.config/orbit/prompts/<spaceId>.md`.
 
 ## Data model (JSON over the API)
@@ -60,11 +61,15 @@ Space   = { id, title, root, chromeProfile, folders: string[], projects: Project
             windows: { chromeWindows: number, vscodeOpen: boolean, savedAt } | null,  // from `ctx list --json`
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
-            account: { id, configDir: string|null, label, loggedIn: boolean|null, email, orgName } } // Claude account
-Account = { id: "default"|string, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
-            email, orgName, authMethod, spaces: string[] }  // configDir null = ~/.claude
+            account: SpaceAccount,                           // the Claude account (older clients read only this)
+            accounts: { claude: SpaceAccount, codex: SpaceAccount } }
+SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, label, loggedIn: boolean|null, email, orgName,
+            plan, problem: null|"expired"|"not_installed" }
+Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
+            email, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
+            agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             role: "orchestrator"|"agent", parent: string|null,
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
@@ -83,32 +88,61 @@ Status mapping:
 
 ## HTTP API (server on 127.0.0.1:47800; JSON)
 
-Auth: requests from loopback need no token. Any other request needs header `x-orbit-token: <token>` or `?token=`.
+Auth: requests from loopback with a local Host need no token. Any other request, including a loopback request with
+a foreign Host (DNS rebinding, or `tailscale serve` proxying `https://<mac>.<tailnet>.ts.net`), needs remote to be on
+and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie.
+
+Typing into a VS Code terminal: each VS Code window's Contexts extension (0.1.6+) keeps `/ws/events?client=vscode`
+open (loopback only; it gets no agent frames). A send to a `live_elsewhere` chat goes to all of them as
+`{type:'deliver', reqId, sessionId, chain: [claude pid, parent, …], text, submit}`; the window whose terminal is that
+session (or whose shell pid is in the chain) calls `terminal.sendText` and answers `{type:'deliver-ack', reqId, ok}`
+within 2.5 s.
+
+Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
+every subscription while remote is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
+`remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status,role}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name, role?, prompt?}` | `Agent`: creates a background session in the project folder; orchestrators get the rendered prompt |
+| POST | `/api/agents` | `{spaceId, projectId|null, name, role?, prompt?, agentKind?: "claude"\|"codex"}` | `Agent`: creates a background session in the project folder; orchestrators get the rendered prompt. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; it needs `prompt` (400 `prompt_required`; Codex writes a session only with its first message) and is never an orchestrator |
 | POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>` |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
-| POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok}`: types the text into the agent through a server-side attach PTY; `submit` adds Enter. Resumes it first if dormant |
+| POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
+| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{pinned?, archived?, role?}` | `Agent` |
 | POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
-| GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg}` |
+| GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
+| POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
+| GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
+| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
+| POST | `/api/push/unsubscribe` | `{endpoint}` | |
+| POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription |
 | GET | `/api/health` | | `{ok, version}` |
-| GET | `/api/accounts` | | `{accounts: Account[]}` with cached `claude auth status` (refreshed every 5 min in the background) |
-| PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new"}` | `{ok, account}`: runs `ctx account`; broadcasts `{type:"spaces"}` |
-| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` in a PTY with that account |
+| GET | `/api/accounts` | | `{accounts: Account[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background) |
+| PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
+| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
 
-Create and resume of history chats return `401 {error:"not_signed_in", account}` when the target account is signed out.
+Create and resume of history chats return `401 {error:"not_signed_in", agent, account}` when the target account is signed out.
+`codex login status` only says a login is saved: when a Codex session prints that its token can no longer be refreshed,
+the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broadcast) until auth.json is written again.
+
+Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
+of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
+`check_for_update_on_startup=false`. Viewers share that PTY (a new one gets the output so far, then sets the size);
+closing every view leaves it running; it ends with the server, and opening or messaging it again runs
+`codex resume <id> [prompt]`. Chats, names, status and replies come from `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl`
+and `session_index.jsonl` of every Codex account (sub-agent and `codex exec` sessions are left out). Status: working /
+needs_input / idle from the last turn events while the server runs it; `live_elsewhere` when a turn is open in a file
+written in the last 3 minutes (another terminal: Real does not type into it); else `dormant`. Open in VS Code: 400.
 Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
 attach use the account that runs the session.
 
@@ -167,10 +201,31 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent view has xterm on top, a text input with Send
-  at the bottom, and a key row (Esc, Enter, ↑, ↓, Tab, Shift+Tab, Ctrl+C), because phone keyboards lack those keys.
-- Remote panel: toggle, URLs, QR code, warning that LAN means plain HTTP and Tailscale is preferred.
+- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent opens as a **chat** (`web/src/components/Chat.jsx`),
+  built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
+  for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
+  sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
+  "N steps"; questions as a card whose options send "↓ × n, Enter" (`submit:false`), answered once a later user message exists.
+  It opens at the bottom, follows new messages while the reader is there (else a "Latest" pill), loads older pages with
+  `before`, and polls `after=<cursor>` every 1.5 s while visible (`reset` replaces the list; a known id replaces in place).
+  A typing indicator shows while the chat works, an amber banner while it needs input. The composer (textarea up to ~5
+  lines, Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
+  the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
+  the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
+  phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
+  send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
+  (with its own key row and input) for attachable chats.
+  Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
+  Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
+  `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
+  Real and opens the agent (`open-agent` message), or opens `./?agent=<id>`. Registered only on a live server.
+- **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
+  "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
+  token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).
+- Remote panel: toggle; when on, the pairing code with a countdown (re-fetched when it expires), the QR code, the URLs
+  (the https Tailscale one marked "recommended: notifications work"), a Tailscale hint when it is missing or has no
+  `tailscale serve`, the warning that LAN means plain HTTP, the token, and the subscribed phones with a test button.
 
 ## Non-goals for v1
 
-Multi-machine federation (later through Remote Control or a second Orbit server), our own chat UI, Codex/other agents.
+Multi-machine federation (later through Remote Control or a second Orbit server). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.

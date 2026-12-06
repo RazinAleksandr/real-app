@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{url}}">
+<link rel="alternate" hreflang="en" href="{{enUrl}}">
+<link rel="alternate" hreflang="ru" href="{{ruUrl}}">
+<link rel="alternate" hreflang="x-default" href="{{enUrl}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Real">
+<meta property="og:url" content="{{url}}">
+<meta property="og:title" content="{{ogTitle}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:locale" content="{{locale}}">
+<meta property="og:locale:alternate" content="{{otherLocale}}">
+<meta property="og:image" content="{{siteUrl}}og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ogTitle}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0e">
+{{verify}}<link rel="icon" href="{{base}}favicon.ico" sizes="32x32">
+<link rel="icon" href="{{base}}icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{base}}apple-touch-icon.png">
+<link rel="preload" as="image" href="{{base}}media/hero-1440.webp" imagesrcset="{{base}}media/hero-720.webp 720w, {{base}}media/hero-1440.webp 1440w, {{base}}media/hero-2880.webp 2880w" imagesizes="(min-width: 1240px) 1160px, 94vw" fetchpriority="high">
+<link rel="stylesheet" href="{{base}}css/site.css?v={{v}}">
+<script>document.documentElement.classList.add('js')</script>
+<script defer src="{{base}}js/site.js?v={{v}}"></script>
+<script type="application/ld+json">{{ld}}</script>
+</head>
+<body>
+<a class="skip" href="#main">{{skip}}</a>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="{{base}}{{path}}" aria-label="Real">
+      <img src="{{base}}icon.svg" width="26" height="26" alt=""><span>Real</span>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#features">{{navFeatures}}</a>
+      <a href="#remote">{{navPhone}}</a>
+      <a href="#why">{{navCompare}}</a>
+      <a href="#faq">{{navFaq}}</a>
+    </nav>
+    <div class="nav-end">
+      {{langSwitch}}
+      <a class="gh-link" href="{{repo}}" rel="noopener" aria-label="{{sourceLabel}}" title="{{sourceLabel}}">{{gh}}<span>GitHub</span></a>
+      <button class="btn btn-sm" type="button" data-demo>{{watch}}</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="grid"></i></div>
+    <div class="wrap hero-text">
+      <a class="eyebrow reveal" href="{{repo}}" rel="noopener" title="{{sourceLabel}}"><span class="dot dot-blue pulse"></span><span>{{eyebrow}}</span><span class="eb-go" aria-hidden="true">→</span></a>
+      <h1 class="reveal">{{h1}}</h1>
+      <p class="tagline reveal">{{tagline}}</p>
+      <p class="lede reveal">{{lede}}</p>
+      <div class="ctas reveal">
+        <button class="btn btn-primary" type="button" data-demo>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>
+          {{watchLong}}
+        </button>
+        {{cta}}
+        {{sourceBtn}}
+      </div>
+      {{dl}}
+      {{agents}}
+      <p class="facts reveal">{{facts}}</p>
+    </div>
+    <div class="wrap-wide">
+      <div class="hero-stage">
+      <figure class="window hero-shot reveal">
+        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="window-body">
+          <img src="{{base}}media/hero-1440.webp" srcset="{{base}}media/hero-720.webp 720w, {{base}}media/hero-1440.webp 1440w, {{base}}media/hero-2880.webp 2880w" sizes="(min-width: 1240px) 1160px, 94vw" width="1440" height="900" alt="{{heroAlt}}" fetchpriority="high" decoding="async">
+          {{heroDots}}
+        </div>
+      </figure>
+      <div class="hero-phone reveal">
+        <div class="iphone"><div class="iphone-screen"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-chat-390.webp" srcset="{{base}}media/phone-chat-390.webp 390w, {{base}}media/phone-chat.webp 780w" sizes="(min-width: 1240px) 200px, 22vw" width="780" height="1688" alt="{{heroPhoneAlt}}" loading="lazy" decoding="async"><img class="hp-term" src="{{base}}media/phone-terminal-390.webp" srcset="{{base}}media/phone-terminal-390.webp 390w, {{base}}media/phone-terminal.webp 780w" sizes="(min-width: 1240px) 200px, 22vw" width="780" height="1688" alt="" loading="lazy" decoding="async"></div></div>
+      </div>
+      </div>
+      <ul class="legend reveal" aria-label="Status colours">
+        <li><span class="dot dot-blue pulse"></span>{{legendWorking}}</li>
+        <li><span class="dot dot-amber pulse-fast"></span>{{legendNeeds}}</li>
+        <li><span class="dot dot-green"></span>{{legendOpen}}</li>
+        <li><span class="dot dot-ring"></span>{{legendIdle}}</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="model" id="model" data-pull="{{modelKicker}}">
+    <div class="wrap model-head reveal">
+      <p class="kicker">{{modelKicker}}</p>
+      <h2 class="sec-title">{{modelTitle}}</h2>
+      <p class="sec-lede">{{modelText}}</p>
+    </div>
+    {{modelVis}}
+  </section>
+
+  <section class="remote" id="remote" data-pull="{{navPhone}}">
+    <div class="remote-in">
+      <div class="remote-text reveal">
+        <p class="kicker">{{phoneKicker}}</p>
+        <h2>{{phoneTitle}}</h2>
+        <p class="remote-lede">{{phoneText}}</p>
+        <ol class="steps">
+          <li class="step st1"><span class="step-n">1</span><div><b>{{step1T}}</b><span>{{step1D}}</span></div></li>
+          <li class="step st2"><span class="step-n">2</span><div><b>{{step2T}}</b><span>{{step2D}}</span></div></li>
+          <li class="step st3"><span class="step-n">3</span><div><b>{{step3T}}</b><span>{{step3D}}</span></div></li>
+          <li class="step st4"><span class="step-n">4</span><div><b>{{step4T}}</b><span>{{step4D}}</span></div></li>
+        </ol>
+        <ul class="chips" aria-label="{{phoneKicker}}">
+          <li>{{chip1}}</li><li>{{chip2}}</li><li>{{chip3}}</li><li>{{chip4}}</li>
+        </ul>
+      </div>
+      <div class="remote-vis reveal">
+        <figure class="mac-card">
+          <img src="{{base}}media/mac-remote.webp" width="578" height="760" alt="{{macRemoteAlt}}" loading="lazy" decoding="async">
+          <figcaption>{{macRemoteCap}}</figcaption>
+        </figure>
+        <div class="iphone big">
+          <div class="iphone-screen">
+            <div class="scene sc-pair"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-pair.webp" width="780" height="1688" alt="{{phonePairAlt}}" loading="lazy" decoding="async"></div>
+            <div class="scene sc-lock" aria-hidden="true">
+              <div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div>
+              <p class="lock-date">{{lockDate}}</p>
+              <p class="lock-time">9:41</p>
+              <div class="push">
+                <img src="{{base}}icon.svg" width="40" height="40" alt="">
+                <div><p class="push-top"><b>Real</b><span>{{b3Now}}</span></p><p class="push-t">{{b3NoteTitle}}</p><p class="push-x">{{b3NoteText}}</p></div>
+              </div>
+              <i class="home-bar"></i>
+            </div>
+            <div class="scene sc-chat"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-chat.webp" width="780" height="1688" alt="{{phoneChatAlt}}" loading="lazy" decoding="async"><i class="tap" style="{{tapStyle}}"></i></div>
+            <div class="scene sc-done"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-answered.webp" width="780" height="1688" alt="{{phoneDoneAlt}}" loading="lazy" decoding="async"><i class="tap tap2" style="{{termStyle}}"></i></div>
+            <div class="scene sc-term"><div class="sbar" aria-hidden="true"><span>9:41</span><i class="island"></i><span class="sbar-r"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 2.2c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.7 10.7 0 0 0 8 .4C5.1.4 2.5 1.5.5 3.3l1.2 1.3A9 9 0 0 1 8 2.2Zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3A7.4 7.4 0 0 0 8 4c-1.9 0-3.6.7-4.9 1.9l1.2 1.3c1-.9 2.3-1.4 3.7-1.4Zm0 3.6c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.7c-.3-.3-.8-.5-1.3-.5Z"/></svg><svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="18" height="8" rx="2"/><rect x="24.6" y="4" width="1.8" height="4" rx=".9" opacity=".45"/></svg></span></div><img src="{{base}}media/phone-terminal.webp" width="780" height="1688" alt="{{phoneTermAlt}}" loading="lazy" decoding="async"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features" id="features" data-pull="{{navFeatures}}">
+    <article class="feature">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f1Eyebrow}}</p>
+        <h2>{{f1Title}}</h2>
+        <p>{{f1Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/map.webp" data-src="{{base}}media/map.mp4" aria-label="{{f1Cap}}"></video>
+        <figcaption>{{f1Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f2Eyebrow}}</p>
+        <h2>{{f2Title}}</h2>
+        <p>{{f2Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/session.webp" data-src="{{base}}media/session.mp4" aria-label="{{f2Cap}}"></video>
+        <figcaption>{{f2Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature">
+      <div class="feature-text reveal">
+        <p class="kicker"><kbd>⌥</kbd><kbd>Space</kbd></p>
+        <h2>{{f3Title}}</h2>
+        <p>{{f3Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/palette.webp" data-src="{{base}}media/palette.mp4" aria-label="{{f3Cap}}"></video>
+        <figcaption>{{f3Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f4Eyebrow}}</p>
+        <h2>{{f4Title}}</h2>
+        <p>{{f4Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/space.webp" data-src="{{base}}media/space.mp4" aria-label="{{f4Cap}}"></video>
+        <figcaption>{{f4Cap}}</figcaption>
+      </figure>
+    </article>
+  </section>
+
+  <section class="bento-sec wrap">
+    <h2 class="sec-title reveal">{{bentoTitle}}</h2>
+    <div class="bento">
+      <article class="card c-account reveal">
+        <div class="card-vis vis-account"><img src="{{base}}media/account.webp" width="612" height="480" alt="" loading="lazy" decoding="async"></div>
+        <h3>{{b1Title}}</h3><p>{{b1Text}}</p>
+      </article>
+      <article class="card c-note reveal">
+        <div class="card-vis vis-note" aria-hidden="true">
+          <div class="note">
+            <img src="{{base}}icon.svg" width="34" height="34" alt="">
+            <div><b>Real</b><span class="note-t">{{b3NoteTitle}}</span><span class="note-x">{{b3NoteText}}</span></div>
+            <time>{{b3Now}}</time>
+          </div>
+          <div class="note note-back"></div>
+        </div>
+        <h3>{{b3Title}}</h3><p>{{b3Text}}</p>
+      </article>
+      <article class="card c-menu reveal">
+        <div class="card-vis vis-menu" aria-hidden="true">
+          <div class="menubar"><span class="mb-r">R<i></i></span><span class="mb-time">9:41</span></div>
+          <div class="menu">
+            <p class="menu-h">{{b4Waiting}}</p>
+            <p><span class="dot dot-amber pulse-fast"></span>dark-mode <em>Acme</em></p>
+            <hr>
+            <p class="menu-h">{{b4Spaces}}</p>
+            <p><span class="sq" style="--c:#2fbf9b"></span>Acme <em>open</em></p>
+            <p><span class="sq" style="--c:#8b7bff"></span>Side project <em>1 working</em></p>
+            <p><span class="sq" style="--c:#ff6fa3"></span>Personal <em>closed</em></p>
+          </div>
+        </div>
+        <h3>{{b4Title}}</h3><p>{{b4Text}}</p>
+      </article>
+      <article class="card c-code reveal">
+        <div class="card-vis vis-code" aria-hidden="true">
+          <div class="term">
+            <p class="t-tab"><span>TERMINAL</span><span>Claude Code</span></p>
+            <p><span class="t-acc">✻</span> <b>Welcome to Claude Code</b></p>
+            <p class="t-dim">you@acme.example · Acme</p>
+            <p class="t-dim">cwd: ~/work/acme/website</p>
+            <p>&gt; <i class="caret"></i></p>
+          </div>
+        </div>
+        <h3>{{b5Title}}</h3><p>{{b5Text}}</p>
+      </article>
+      <article class="card c-local reveal">
+        <div class="card-vis vis-local" aria-hidden="true">
+          <div class="mac">
+            <svg viewBox="0 0 120 80" width="120" height="80"><rect x="14" y="6" width="92" height="58" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M4 70h112l-6 6H10z" fill="currentColor"/></svg>
+            <span class="lock">127.0.0.1</span>
+          </div>
+        </div>
+        <h3>{{b6Title}}</h3><p>{{b6Text}}</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="why wrap" id="why" data-pull="{{navCompare}}">
+    <h2 class="sec-title reveal">{{cmpTitle}}</h2>
+    <p class="sec-lede reveal">{{cmpLede}}</p>
+    <div class="cmp reveal" role="table" aria-label="{{cmpTitle}}">
+      <div class="cmp-row cmp-head" role="row"><span role="columnheader">{{cmpThem}}</span><span role="columnheader"><img src="{{base}}icon.svg" width="20" height="20" alt="">{{cmpUs}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp1Them}}</span><span role="cell" class="yes">{{cmp1Us}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp2Them}}</span><span role="cell" class="yes">{{cmp2Us}}</span></div>
+      <div class="cmp-row" role="row"><span role="cell" class="no">{{cmp3Them}}</span><span role="cell" class="yes">{{cmp3Us}}</span></div>
+    </div>
+  </section>
+
+  <section class="faq wrap" id="faq" data-pull="{{navFaq}}">
+    <h2 class="sec-title reveal">{{faqTitle}}</h2>
+    <div class="faq-grid">
+      <div class="qa reveal"><h3>{{q1}}</h3><p>{{a1}}</p></div>
+      <div class="qa reveal"><h3>{{qOss}}</h3><p>{{aOss}}</p></div>
+      <div class="qa reveal"><h3>{{q2}}</h3><p>{{a2}}</p></div>
+      <div class="qa reveal"><h3>{{q8}}</h3><p>{{a8}}</p></div>
+      <div class="qa reveal"><h3>{{q3}}</h3><p>{{a3}}</p></div>
+      <div class="qa reveal"><h3>{{q4}}</h3><p>{{a4}}</p></div>
+      <div class="qa reveal"><h3>{{q5}}</h3><p>{{a5}}</p></div>
+      <div class="qa reveal"><h3>{{qInstall}}</h3><p>{{aInstall}}</p></div>
+      <div class="qa reveal"><h3>{{q7}}</h3><p>{{a7}}</p></div>
+      <div class="qa reveal"><h3>{{q6}}</h3><p>{{a6}}</p></div>
+    </div>
+  </section>
+
+  <section class="end" data-pull="{{pullEnd}}">
+    <div class="hero-bg" aria-hidden="true"><i class="orb o3"></i></div>
+    <div class="wrap end-in reveal">
+      <img class="end-icon" src="{{base}}media/app-icon-512.png" width="112" height="112" alt="Real app icon" loading="lazy">
+      <h2>{{h1}}</h2>
+      <p class="tagline">{{tagline}}</p>
+      <div class="ctas">
+        <button class="btn btn-primary" type="button" data-demo>{{watchLong}}</button>
+        {{cta}}
+        {{sourceBtn}}
+      </div>
+      {{dl}}
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span class="brand brand-sm"><img src="{{base}}icon.svg" width="18" height="18" alt=""><span>Real</span></span>
+    <p class="foot-by">{{madeBy}} <b>{{authorName}}</b> · <a href="{{licenseUrl}}" rel="license noopener">{{mitLicense}}</a></p>
+    <ul class="foot-links" aria-label="{{contacts}}">
+      <li><a href="{{repo}}" rel="noopener">{{gh}}{{source}}</a></li>
+      <li><a href="mailto:{{authorEmail}}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="3.25" width="12.5" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 4.5 8 8.6l5.5-4.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{{authorEmail}}</a></li>
+      <li><a href="{{authorLinkedin}}" rel="me noopener" target="_blank"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3" fill="currentColor"/><path d="M4.3 6.6h1.8V12H4.3zM5.2 3.9a1 1 0 1 1 0 2.1 1 1 0 0 1 0-2.1zM7.3 6.6H9v.8c.3-.5.9-.95 1.9-.95 1.6 0 2 1 2 2.5V12h-1.8V9.3c0-.7-.1-1.3-.9-1.3s-1.1.6-1.1 1.3V12H7.3z" fill="var(--bg)"/></svg>LinkedIn</a></li>
+      <li><a href="{{authorSite}}" rel="author noopener" target="_blank"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.9 8h12.2M8 1.7c1.8 1.8 2.6 3.9 2.6 6.3S9.8 12.5 8 14.3M8 1.7C6.2 3.5 5.4 5.6 5.4 8s.8 4.5 2.6 6.3" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>{{authorSiteLabel}}</a></li>
+    </ul>
+  </div>
+</footer>
+
+<a class="to-top" href="#main" aria-label="{{toTop}}" title="{{toTop}}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 14.5V4M4.5 8.5 9 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+<div class="pull" aria-hidden="true" data-down="{{pullDown}}" data-up="{{pullUp}}" data-done="{{pullDone}}">
+  <i class="pull-rope"></i><span class="pull-head"><i class="pull-dot"></i><span class="pull-tag"><b class="pull-spin">⠋</b><span class="pull-txt"></span></span></span>
+</div>
+
+<dialog class="demo" id="demo" aria-label="{{demoTitle}}">
+  <form method="dialog"><button class="demo-close" aria-label="{{close}}">✕</button></form>
+  <video controls playsinline preload="none" width="1920" height="1200" poster="{{base}}media/guide-{{lang}}.webp" data-src="{{base}}media/guide-{{lang}}.mp4"></video>
+</dialog>
+</body>
+</html>

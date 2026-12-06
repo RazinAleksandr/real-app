@@ -1,6 +1,6 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, visibleSpaces, inboxItems, activeTabKey,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey,
 } from '../state.js';
 import { initials, cx, MOD } from '../lib.js';
 
@@ -14,6 +14,7 @@ export default function ActivityBar() {
   const visible = useApp((s) => s.sidebarVisible);
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
+  const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const inboxCount = inboxItems({ agents, done }).length;
@@ -66,7 +67,7 @@ export default function ActivityBar() {
           <Icon name="remote" size={22} strokeWidth={1.1} />
           {remoteOn && <span className="ab-on" />}
         </button>
-        <button type="button" className={cx('ab-item', visible && view === 'settings' && 'active')} title="Settings" onClick={() => showSidebarView('settings')}>
+        <button type="button" className={cx('ab-item ab-settings', settingsActive && 'active-tab')} title={`Settings (${MOD},)`} onClick={openSettings}>
           <Icon name="settings" size={22} strokeWidth={1.1} />
         </button>
       </div>

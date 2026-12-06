@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO = path.dirname(SERVER_DIR);
@@ -59,10 +60,16 @@ function lanIp() {
   return null;
 }
 
+// The Spaces of this machine's contexts.json (read-only); the test adds its sandbox Spaces to a copy of it.
+const REAL_CONTEXTS = path.join(os.homedir(), '.config/contexts/contexts.json');
+const readRealContexts = () => (fs.existsSync(REAL_CONTEXTS) ? JSON.parse(fs.readFileSync(REAL_CONTEXTS, 'utf8')) : { contexts: {} });
+let REAL_IDS = [];
+
 function setup() {
   for (const d of [path.join(DEMO, 'alpha'), path.join(DEMO, 'beta'), path.join(UNTRUSTED, 'gamma'), HOME_DIR]) fs.mkdirSync(d, { recursive: true });
   for (const d of [DEMO, UNTRUSTED]) if (!fs.existsSync(path.join(d, '.git'))) execFileSync('git', ['init', '-q'], { cwd: d });
-  const real = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.config/contexts/contexts.json'), 'utf8'));
+  const real = readRealContexts();
+  REAL_IDS = Object.keys(real.contexts);
   real.contexts.demo = { title: 'Demo (sandbox)', chrome_profile: 'Default', folders: [DEMO], projects: { beta: { title: 'Beta project' } } };
   real.contexts.demo2 = { title: 'Untrusted (sandbox)', chrome_profile: 'Default', folders: [UNTRUSTED] };
   const ctxFile = path.join(HOME_DIR, 'contexts.json');
@@ -117,7 +124,7 @@ async function main() {
   check('GET /api/health', health.data.ok, JSON.stringify(health.data));
   const spaces = await api('GET', '/api/spaces');
   const ids = spaces.data.map((s) => s.id);
-  check('GET /api/spaces (real Spaces + sandbox)', ['northwind', 'research', 'personal', 'demo', 'other'].every((x) => ids.includes(x)),
+  check('GET /api/spaces (real Spaces + sandbox)', [...REAL_IDS, 'demo', 'other'].every((x) => ids.includes(x)),
     spaces.data.filter((s) => !s.virtual).map((s) => `${s.id}:${s.projects.length}p`).join(' '));
   const demo = spaces.data.find((s) => s.id === 'demo');
   check('demo projects discovered + override title', demo.projects.some((p) => p.id === 'alpha') && demo.projects.find((p) => p.id === 'beta')?.title === 'Beta project',
@@ -129,7 +136,7 @@ async function main() {
   const sample = def.data.find((a) => a.spaceId !== 'other');
   check('Agent shape', sample && ['id', 'short', 'name', 'spaceId', 'projectId', 'cwd', 'role', 'parent', 'status', 'attachable', 'pid', 'lastActive', 'lastPrompt', 'lastReply', 'userCount', 'runsIn', 'projectSource', 'pinned', 'archived'].every((k) => k in sample),
     sample ? `${sample.short} ${sample.name} ${sample.spaceId}/${sample.projectId} ${sample.status}` : 'none');
-  const graph = await api('GET', '/api/graph?space=northwind');
+  const graph = await api('GET', `/api/graph?space=${encodeURIComponent(sample?.spaceId || 'demo')}`);
   check('GET /api/graph', graph.data.nodes?.length > 0, `${graph.data.nodes.length} nodes, ${graph.data.edges.length} edges`);
   const badHost = await new Promise((resolve) => {
     // fetch() cannot override Host; use http.request.
@@ -284,7 +291,7 @@ async function main() {
   const bad = await api('PUT', '/api/spaces/zzz/account', { account: 'default' });
   const nologin = await api('GET', '/api/logins/nope');
   check('account API errors: unknown account 400, unknown Space 404, unknown sign-in 404', reuse.status === 400 && bad.status === 404 && nologin.status === 404, `${reuse.status} ${bad.status} ${nologin.status}`);
-  const real = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.config/contexts/contexts.json'), 'utf8'));
+  const real = readRealContexts();
   check('the real contexts.json was not touched', !real.contexts.demo2 && !Object.values(real.contexts).some((c) => String(c.claude_config_dir || '').includes(HOME_DIR)), Object.keys(real.contexts).join(','));
 
   // ---- remote ----
@@ -330,7 +337,8 @@ async function cleanup() {
   await sleep(500);
   const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
-  console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}`);
+  const transcripts = removeSandboxTranscripts(SANDBOX); // or Real lists the test sessions as chats
+  console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
 }
 
 try {

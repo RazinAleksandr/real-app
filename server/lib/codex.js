@@ -1,0 +1,418 @@
+// Codex sessions.
+//
+// What a session is and what it does comes from its rollout file, <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<ts>-<id>.jsonl
+// (append-only JSONL: session_meta first, then response items and events). Names come from
+// <CODEX_HOME>/session_index.jsonl.
+//
+// Codex has no background-session service like `claude --bg`: Real runs each Codex session it opens as a `codex` TUI
+// in a PTY of its own (CodexRuntime). Viewers (/ws/term) share that PTY: a new viewer gets the output so far, then
+// takes the size. The session ends when Real quits; opening it again runs `codex resume <id>`.
+import fs from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep, stripAnsi } from './util.js';
+import { spawnPty } from './pty.js';
+
+const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
+const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
+const TAIL = 256 * 1024;
+const ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+const LIVE_ELSEWHERE_MS = 3 * 60 * 1000; // a turn still open in a file written this recently runs somewhere else
+
+// Codex v7 ids share their first characters within a minute: the short id is the tail.
+export const codexShort = (id) => String(id).replace(/-/g, '').slice(-8);
+
+// ---- records ------------------------------------------------------------------------------------------------------
+
+const joinText = (content) =>
+  Array.isArray(content)
+    ? content.map((c) => (typeof c === 'string' ? c : c?.text || '')).filter(Boolean).join('\n')
+    : typeof content === 'string' ? content : '';
+
+// The text the user typed, or null. Codex 0.15x writes item_completed UserMessage; older versions user_message.
+export function codexUserText(o) {
+  const p = o?.payload;
+  if (o?.type !== 'event_msg' || !p) return null;
+  let t = null;
+  if (p.type === 'item_completed' && p.item?.type === 'UserMessage') t = joinText(p.item.content);
+  else if (p.type === 'user_message') t = typeof p.message === 'string' ? p.message : null;
+  return t && t.trim() ? t : null;
+}
+
+export function codexAgentText(o) {
+  const p = o?.payload;
+  if (o?.type !== 'event_msg' || !p) return null;
+  let t = null;
+  if (p.type === 'item_completed' && p.item?.type === 'AgentMessage') t = joinText(p.item.content);
+  else if (p.type === 'agent_message') t = typeof p.message === 'string' ? p.message : null;
+  return t && t.trim() ? t : null;
+}
+
+const NEEDS_INPUT = /approval_request$|^request_user_input$|^elicitation_request$/;
+
+// Fold records into acc (later records win).
+function absorb(lines, acc) {
+  for (const line of lines) {
+    if (!line) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.timestamp) {
+      const t = Date.parse(o.timestamp);
+      if (t && t > acc.lastActive) acc.lastActive = t;
+    }
+    if (o.type !== 'event_msg') continue;
+    const p = o.payload || {};
+    const u = codexUserText(o);
+    if (u) {
+      acc.userCount++;
+      acc.lastPrompt = u;
+      if (!acc.firstPrompt) acc.firstPrompt = u;
+    }
+    const a = codexAgentText(o);
+    if (a) acc.lastReply = a;
+    if (p.type === 'task_started') acc.turn = 'working';
+    else if (p.type === 'task_complete' || p.type === 'turn_aborted') {
+      acc.turn = 'idle';
+      if (typeof p.last_agent_message === 'string' && p.last_agent_message.trim()) acc.lastReply = p.last_agent_message;
+    } else if (NEEDS_INPUT.test(p.type || '')) {
+      if (acc.turn === 'working') acc.turn = 'needs_input';
+    } else if (acc.turn === 'needs_input' && p.type !== 'token_count') acc.turn = 'working';
+  }
+}
+
+async function readRange(fh, start, len) {
+  const buf = Buffer.alloc(Math.max(0, len));
+  const { bytesRead } = await fh.read(buf, 0, buf.length, start);
+  return buf.subarray(0, bytesRead);
+}
+
+// One rollout file → {sessionId, cwd, startedAt, sub, firstPrompt, lastPrompt, lastReply, lastActive, userCount, turn}.
+export async function parseRollout(file, size, mtimeMs) {
+  if (size === undefined) {
+    const st = await fs.promises.stat(file);
+    size = st.size;
+    mtimeMs = st.mtimeMs;
+  }
+  const acc = { firstPrompt: null, lastPrompt: null, lastReply: null, lastActive: 0, userCount: 0, turn: null };
+  let meta = null;
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const head = await readRange(fh, 0, Math.min(size, HEAD_MAX));
+    const nl = head.indexOf(10);
+    const metaEnd = nl < 0 ? head.length : nl + 1;
+    try { meta = JSON.parse(head.subarray(0, nl < 0 ? head.length : nl).toString('utf8')); } catch {}
+    if (size <= metaEnd + TAIL) {
+      absorb((await readRange(fh, metaEnd, size - metaEnd)).toString('utf8').split('\n'), acc);
+    } else {
+      const first = (await readRange(fh, metaEnd, HEAD_MORE)).toString('utf8').split('\n');
+      first.pop();
+      const early = { ...acc };
+      absorb(first, early);
+      const tail = (await readRange(fh, size - TAIL, TAIL)).toString('utf8').split('\n');
+      tail.shift();
+      absorb(tail, acc);
+      acc.firstPrompt = early.firstPrompt || acc.firstPrompt;
+      acc.userCount = Math.max(1, acc.userCount + early.userCount);
+    }
+  } finally {
+    await fh.close();
+  }
+  const m = meta?.type === 'session_meta' ? meta.payload || {} : {};
+  const source = m.source;
+  return {
+    sessionId: m.id || ID_RE.exec(file)?.[1] || null,
+    cwd: m.cwd || null,
+    startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
+    // Sub-agents of another session and `codex exec` runs are not chats of their own.
+    sub: !!(source && typeof source === 'object') || source === 'exec' || source === 'sub_agent',
+    firstPrompt: acc.firstPrompt,
+    lastPrompt: acc.lastPrompt,
+    lastReply: acc.lastReply,
+    lastActive: acc.lastActive || Math.round(mtimeMs),
+    mtimeMs: Math.round(mtimeMs),
+    userCount: acc.userCount,
+    turn: acc.turn,
+  };
+}
+
+// ---- scan ---------------------------------------------------------------------------------------------------------
+
+const cache = new Map(); // file -> {mtimeMs, size, info}
+const names = new Map(); // home -> {mtimeMs, map: id -> thread name}
+
+function rolloutFiles(home) {
+  const root = path.join(home || CODEX_DIR, 'sessions');
+  const out = [];
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 3) walk(p, depth + 1);
+      else if (depth === 3 && e.isFile() && e.name.startsWith('rollout-') && ID_RE.test(e.name)) out.push(p);
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+
+function threadNames(home) {
+  const file = path.join(home || CODEX_DIR, 'session_index.jsonl');
+  let st;
+  try { st = fs.statSync(file); } catch { return new Map(); }
+  const hit = names.get(home || '');
+  if (hit && hit.mtimeMs === st.mtimeMs) return hit.map;
+  const map = new Map();
+  try {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      if (!line) continue;
+      try {
+        const o = JSON.parse(line);
+        if (o.id && typeof o.thread_name === 'string') map.set(o.id, o.thread_name.trim());
+      } catch {}
+    }
+  } catch {}
+  names.set(home || '', { mtimeMs: st.mtimeMs, map });
+  return map;
+}
+
+// Map sessionId -> {…parseRollout, name, file, home} over the given Codex homes (null = ~/.codex).
+export async function scanCodex(homes = [null]) {
+  const out = new Map();
+  const seen = new Set();
+  for (const home of homes) {
+    const todo = [];
+    const files = rolloutFiles(home);
+    for (const file of files) {
+      let st;
+      try { st = fs.statSync(file); } catch { continue; }
+      seen.add(file);
+      const hit = cache.get(file);
+      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+    }
+    for (const t of todo) {
+      try { cache.set(t.file, { mtimeMs: t.mtimeMs, size: t.size, info: await parseRollout(t.file, t.size, t.mtimeMs) }); } catch {}
+    }
+    const index = threadNames(home);
+    for (const file of files) {
+      const info = cache.get(file)?.info;
+      if (!info?.sessionId || info.sub) continue;
+      const prev = out.get(info.sessionId);
+      if (prev && prev.lastActive >= info.lastActive) continue;
+      out.set(info.sessionId, { ...info, name: index.get(info.sessionId) || null, file, home: home || null });
+    }
+  }
+  for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
+  return out;
+}
+
+// Rollout of one session, in a home (or in any of the given homes).
+export function findRollout(id, homes = [null]) {
+  for (const home of homes) {
+    const f = rolloutFiles(home).find((x) => x.endsWith(`${id}.jsonl`));
+    if (f) return { file: f, home: home || null };
+  }
+  return null;
+}
+
+// Agent status of a session: from Real's own PTY when it runs one, else from the file.
+export function codexStatus(t, proc, now = Date.now()) {
+  if (proc?.alive) {
+    const status = t?.turn === 'working' ? 'working' : t?.turn === 'needs_input' ? 'needs_input' : 'idle';
+    return { status, attachable: true, pid: proc.pid };
+  }
+  const open = (t?.turn === 'working' || t?.turn === 'needs_input') && now - (t.mtimeMs || 0) < LIVE_ELSEWHERE_MS;
+  return { status: open ? 'live_elsewhere' : 'dormant', attachable: false, pid: null };
+}
+
+// ---- runtime ------------------------------------------------------------------------------------------------------
+
+const RING = 2 * 1024 * 1024; // output kept for viewers that open later
+const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;
+const EXPIRED_RE = /refresh token (was|has been) already used|log ?out and sign in again|please sign in again|token (has )?expired.{0,40}sign in/i;
+// Never typed into: Codex's update prompt preselects "Update now".
+const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
+const READY_RE = /›/; // the composer's ›
+
+function promptArgs(prompt) {
+  if (!prompt) return [];
+  return prompt.startsWith('-') ? ['--', prompt] : [prompt];
+}
+
+class CodexRuntime extends EventEmitter {
+  constructor() {
+    super();
+    this.procs = new Map(); // sessionId -> proc
+    this.starting = new Set(); // procs whose session id is not known yet
+    this.onExpired = () => {};
+  }
+
+  get(id) {
+    const p = this.procs.get(id);
+    return p && p.alive ? p : null;
+  }
+
+  spawn(args, { cwd, home, cols = 120, rows = 36 }) {
+    const p = spawnPty(CODEX_BIN, args, { cwd, cols, rows, env: codexEnv(home) });
+    const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
+    proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
+    let quietTimer = null;
+    p.onData((d) => {
+      proc.buf = (proc.buf + d).slice(-RING);
+      for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
+      proc.text = (proc.text + stripAnsi(d)).slice(-8000);
+      for (const v of proc.viewers) v.send(d);
+      if (EXPIRED_RE.test(proc.text.slice(-1500))) {
+        proc.expired = true;
+        this.onExpired(proc.home);
+      }
+      // Ready: the composer has been drawn and the output has settled.
+      clearTimeout(quietTimer);
+      if (READY_RE.test(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
+    });
+    p.onExit(() => {
+      proc.alive = false;
+      clearTimeout(quietTimer);
+      proc.setReady(false);
+      this.starting.delete(proc);
+      if (proc.id && this.procs.get(proc.id) === proc) this.procs.delete(proc.id);
+      for (const v of [...proc.viewers]) v.exited();
+      this.emit('exit', proc);
+    });
+    return proc;
+  }
+
+  // Start a new session with its first prompt; resolves once Codex has written the session's rollout file.
+  async create({ cwd, home, args = [], prompt, homes }) {
+    if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+    const known = new Set(rolloutFiles(home));
+    const t0 = Date.now();
+    const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd, ...promptArgs(String(prompt))], { cwd, home });
+    this.starting.add(proc);
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    const want = real(cwd);
+    try {
+      while (Date.now() - t0 < 30000) {
+        await sleep(300);
+        if (!proc.alive) break;
+        if (proc.expired) break;
+        for (const f of rolloutFiles(home)) {
+          if (known.has(f)) continue;
+          known.add(f);
+          const info = await parseRollout(f).catch(() => null);
+          if (info?.sessionId && !info.sub && real(info.cwd || '') === want && !this.procs.has(info.sessionId)) {
+            proc.id = info.sessionId;
+            proc.file = f;
+            this.starting.delete(proc);
+            this.procs.set(proc.id, proc);
+            this.emit('started', proc);
+            return { id: proc.id, file: f, home: home || null };
+          }
+        }
+      }
+    } catch (e) {
+      this.kill(proc);
+      throw e;
+    }
+    const output = proc.text.trim().slice(-600);
+    this.kill(proc);
+    if (proc.expired || /not logged in|sign in|log in/i.test(output)) {
+      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
+    }
+    throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+  }
+
+  // Run `codex resume <id>` (no-op while it runs). With a prompt, Codex sends it as soon as it starts.
+  async resume({ id, cwd, home, args = [], prompt }) {
+    const cur = this.get(id);
+    if (cur) return cur;
+    if (this.resuming?.has(id)) return this.resuming.get(id);
+    this.resuming ??= new Map();
+    const job = (async () => {
+      const proc = this.spawn(['resume', ...args, ...BASE_ARGS, '-C', cwd, id, ...promptArgs(prompt || '')], { cwd, home });
+      proc.id = id;
+      this.procs.set(id, proc);
+      this.emit('started', proc);
+      // Give it a moment: a missing session or a failed login exits at once.
+      await Promise.race([proc.ready, sleep(1500)]);
+      if (!proc.alive) {
+        const output = proc.text.trim().slice(-600);
+        if (proc.expired) throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (its login expired). Sign in from the Space header, then try again.', output });
+        throw new HttpError(500, { error: 'resume_failed', message: 'codex resume exited', output });
+      }
+      return proc;
+    })().finally(() => this.resuming.delete(id));
+    this.resuming.set(id, job);
+    return job;
+  }
+
+  kill(proc) {
+    if (!proc?.alive) return;
+    try { proc.p.kill(); } catch {}
+  }
+
+  async stop(id) {
+    const proc = this.get(id);
+    if (!proc) return { ok: true, output: 'not running' };
+    this.kill(proc);
+    const until = Date.now() + 5000;
+    while (proc.alive && Date.now() < until) await sleep(100);
+    if (proc.alive) try { proc.p.kill('SIGKILL'); } catch {}
+    return { ok: true, output: 'stopped' };
+  }
+
+  // Type into the session: text as a bracketed paste (Codex reads fast typing as a paste anyway), then Enter.
+  send(id, text, submit) {
+    const proc = this.get(id);
+    if (!proc) return Promise.reject(new HttpError(409, { error: 'not_running', message: 'the Codex session is not running' }));
+    const job = proc.chain.then(async () => {
+      const ok = await Promise.race([proc.ready, sleep(30000).then(() => false)]);
+      if (!ok || !proc.alive) throw new HttpError(504, { error: 'not_ready', message: 'Codex did not show its prompt' });
+      if (text) proc.p.write(`\x1b[200~${text}\x1b[201~`);
+      if (submit) {
+        await sleep(400);
+        proc.p.write('\r');
+      }
+      await sleep(150);
+    });
+    proc.chain = job.catch(() => {});
+    return job;
+  }
+
+  // A /ws/term viewer of a running session. sink: {send(data), exited()}.
+  attach(id, sink, { cols, rows }) {
+    const proc = this.get(id);
+    if (!proc) return null;
+    // Replay: the terminal modes in force, then the output so far (from a line start when it was cut).
+    let replay = proc.buf;
+    if (replay.length >= RING) replay = replay.slice(replay.indexOf('\n') + 1);
+    const modes = [...proc.modes].filter(([m]) => m !== '25').map(([m, v]) => `\x1b[?${m}${v}`).join('');
+    sink.send(modes + replay);
+    const v = { send: (d) => sink.send(d), exited: () => sink.exited() };
+    proc.viewers.add(v);
+    const resize = (c, r, refit) => {
+      if (!proc.alive) return;
+      proc.cols = c;
+      proc.rows = r;
+      try {
+        if (refit) {
+          proc.p.resize(c, r > 5 ? r - 1 : r + 1);
+          setTimeout(() => { try { proc.p.resize(c, r); } catch {} }, 60);
+        } else proc.p.resize(c, r);
+      } catch {}
+    };
+    // The newest viewer sets the size; a step and back makes Codex redraw for it.
+    resize(cols || proc.cols, rows || proc.rows, true);
+    return {
+      write: (s) => { if (proc.alive) proc.p.write(s); },
+      resize,
+      close: () => { proc.viewers.delete(v); },
+    };
+  }
+
+  stopAll() {
+    for (const proc of [...this.procs.values(), ...this.starting]) this.kill(proc);
+  }
+}
+
+export const codexRuntime = new CodexRuntime();

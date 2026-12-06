@@ -1,0 +1,52 @@
+# Real website
+
+A static landing page: `/` is English, `/ru/` is Russian. It is plain HTML, CSS and a little JS, with no framework
+and no web fonts. Every fact is in the HTML text itself, so search engines and AI search can read it.
+
+```sh
+node site/build.mjs           # → site/dist/ (no dependencies)
+node site/tools/serve.mjs     # preview at http://127.0.0.1:47830/real-app/ (the same path as on GitHub Pages)
+node site/tools/make-media.mjs [--record]   # re-make the clips, screenshots, icons and og.png (fake data only)
+node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # some parts, from another checkout's web build
+```
+
+| Path | What |
+|---|---|
+| `src/page.html` | The page template. `{{key}}` placeholders are filled from `src/i18n.mjs`. |
+| `src/i18n.mjs` | Every visible word, in EN and RU. |
+| `static/` | CSS, JS, media, icons and `og.png`, copied to `dist/` as they are. |
+| `site.config.json` | `siteUrl` (absolute, ends with `/`), `repoUrl` (the source code: nav, hero, end, footer, FAQ), `downloadUrl` (empty shows "Coming soon"), `downloadsMin` (the download counter shows from this many downloads of Real.dmg, read from GitHub Releases at build time and live in the page), `googleVerification` (the Search Console HTML-tag token). |
+| `tools/make-media.mjs` | Builds `static/media/*` from the real UI in fixtures mode. Commit what it writes. |
+
+The build also writes `sitemap.xml` (with hreflang), `llms.txt` and `404.html`. The Space → Project → Chat columns
+(`#model`) are HTML that `build.mjs` makes from `WORLD`, the fixture world of the screenshots; CSS plays them in a 15 s
+loop while they are on screen. The video guide's files are copied
+from `web/public/demo/`, so the repo keeps only one copy.
+
+## Media
+
+All pictures come from the real UI with fake data (`?fixtures=1&demo=simple`):
+- The four feature clips are cut from the captionless guide (`node demo/record.mjs --lang en --clean`), from the mock
+  Mac screen at 1280×800. Each is H.264, has no audio, and is 70–400 KB.
+- The hero is the whole window with the Map, at 720, 1440 and 2880 px. `media/hero.json` holds the positions of the
+  working and waiting status dots; the page pulses a halo over each.
+- The account dialog is a screenshot.
+- Remote: the Mac's Remote panel (`mac-remote.webp`) and four phone screens at 390×844 @3x: the pairing code
+  (`phone-pair`), a chat with a question (`phone-chat`), the answered chat (`phone-answered`) and the same session in
+  the Terminal tab with its key row (`phone-terminal`); chat and terminal also have 390 px copies for the hero phone,
+  which switches between them. `media/phone.json` holds where the answer button and the Terminal tab are; the page
+  draws the taps there. The status bar, the lock screen with the push and the phone frame are HTML and CSS. The
+  `#remote` section plays the screens in a 16 s loop, in step with the four steps beside it, only while it is on
+  screen (a still chat frame with reduced motion).
+
+## Checks
+
+Lighthouse 12, run locally:
+
+| | Performance | Accessibility | Best practices | SEO |
+|---|---|---|---|---|
+| Desktop | 100 | 100 | 100 | 100 |
+| Mobile | 99 | 100 | 100 | 100 |
+
+Mobile: LCP 2.0 s, CLS 0, TBT 0 ms. After changes, run
+`npx lighthouse@12 http://127.0.0.1:47830/real-app/ --only-categories=performance,seo,accessibility,best-practices`.

@@ -15,6 +15,8 @@ make                                # = ./build.sh → app/build/Real.app
 make install                        # quits a running Orbit, replaces /Applications/Real.app, registers it
 make test                           # headless self-test (attaches to a running server, read-only)
 make test-bundled                   # self-test that starts the bundled server on port 47803, scratch ORBIT_HOME
+make dmg                            # build/Real.dmg: the app and an Applications link to drag it onto
+make release                        # from real-main: Real.dmg → GitHub release v<server/package.json version>
 ```
 
 `build.sh` needs Node 22 on PATH (an official build that links only macOS libraries; it is copied into the app),
@@ -41,6 +43,21 @@ and macOS keys permissions to it. codesign only finds identities in keychains on
 `build.sh` adds the signing keychain for the duration of the codesign call and removes it right after. The login
 keychain and trust settings are never touched. If signing with the identity fails, the build falls back to ad-hoc
 and says so. Delete `~/.config/orbit/signing` to start over (permissions then have to be granted once more).
+
+### Release
+
+`release.sh` builds from `main` only (clean and pushed), installs server and web dependencies from the lockfiles,
+runs `build.sh dmg`, checks the image (the app's signature, no `/Users/<you>` paths, none of the private patterns)
+and publishes `Real.dmg` as release `v<version>` with `gh`. The website links to
+`releases/latest/download/Real.dmg`, so the asset keeps that name. Bump `server/package.json`'s version for the next
+release. The DMG window (`dmg/settings.py`, background from `tools/make-dmg-background.swift`) is written by
+[dmgbuild](https://github.com/dmgbuild/dmgbuild), installed once into `build/.dmgbuild`, without scripting Finder.
+
+Real has no Apple Developer ID, so it is not notarized: Gatekeeper stops the first launch of a downloaded copy until
+the user clicks Open Anyway in System Settings → Privacy & Security. The bundle is signed with the local certificate
+above, so its designated requirement, and with it the Accessibility permission, stays the same across releases built
+on the same Mac. A downloaded copy is quarantined file by file, and macOS would kill node-pty's unsigned
+`spawn-helper` (every terminal), so at launch `Quarantine.swift` removes the attribute from Real's own bundle.
 
 ## Run
 

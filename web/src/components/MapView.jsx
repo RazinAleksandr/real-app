@@ -1165,7 +1165,7 @@ function SpaceLabel({ region: r, space, op, accent, mobile, onZoom }) {
       withWindows && { label: 'Close Space', run: () => closeSpace(r.spaceId), disabled: busy || open === false },
       withWindows && { label: 'Save Windows Now', run: () => saveSpace(r.spaceId), disabled: busy || open === false },
       withWindows && { separator: true },
-      space?.account && !mobile && { label: 'Claude Account…', run: () => openAccountDialog(r.spaceId) },
+      space?.account && !mobile && { label: 'Accounts…', run: () => openAccountDialog(r.spaceId) },
       { label: `Zoom to ${r.title}`, run: onZoom },
     ]);
   };
@@ -1450,7 +1450,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             Open to the Side
           </button>
         )}
-        {!mobile && (
+        {!mobile && a.agentKind !== 'codex' && (
           <button type="button" className="btn" disabled={a.status === 'live_elsewhere' || a.spaceId === 'other'} onClick={() => openInVscode(a.id)}>
             Open in VS Code
           </button>

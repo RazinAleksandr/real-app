@@ -2,18 +2,30 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
-  activeTabKey, setSidebarWidth, inboxItems, setRemote, setTheme, updateSettings, refresh,
+  activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf,
 } from '../state.js';
+import { api } from '../api.js';
 import {
-  relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
-  projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount,
+  store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
+  projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
-import { AccountChip } from './Accounts.jsx';
+import { AccountChip, CodexBadge } from './Accounts.jsx';
+
+// A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
+// how many chats it has. The tooltip spells it out.
+function projectStateSummary(r) {
+  const parts = [
+    r.needs && `${r.needs} need${r.needs === 1 ? 's' : ''} input`,
+    r.working && `${r.working} working`,
+    r.open && `${r.open} open`,
+  ].filter(Boolean);
+  return r.count ? [...parts, `${r.count} chat${r.count === 1 ? '' : 's'}`].join(' · ') : '';
+}
 
 export default function Sidebar() {
   const view = useApp((s) => s.sidebarView);
@@ -23,7 +35,6 @@ export default function Sidebar() {
       {view === 'space' && <SpaceView />}
       {view === 'inbox' && <InboxView />}
       {view === 'remote' && <RemoteView />}
-      {view === 'settings' && <SettingsView />}
       <Sash />
     </aside>
   );
@@ -84,7 +95,8 @@ function agentTooltip(a, space) {
   const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  const kind = a.agentKind === 'codex' ? ' · Codex' : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
 }
 
 function SpaceView() {
@@ -97,7 +109,7 @@ function SpaceView() {
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(null);
   const op = useApp((s) => (space ? s.spaceOps[space.id] : null));
-  const [expanded, setExpanded] = useState({}); // project key -> show all chats
+  const [expanded, setExpanded] = useState(() => store.get('expanded', {})); // project key -> show all chats (kept)
   const rowRefs = useRef(new Map());
   const treeRef = useRef(null);
   const filterRef = useRef(null);
@@ -148,7 +160,8 @@ function SpaceView() {
       const c = isCol(key, list.length === 0);
       const needs = list.filter((a) => a.status === 'needs_input').length;
       const working = list.filter((a) => a.status === 'working').length;
-      projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, collapsed: c });
+      const open = list.filter((a) => isOpenState(stateOf(a))).length;
+      projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
         projRows.push(...formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id));
         const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
@@ -227,7 +240,12 @@ function SpaceView() {
     } else if (r.type === 'section') {
       toggleCollapsed(r.key, !r.collapsed);
     } else if (r.type === 'more') {
-      setExpanded((x) => ({ ...x, [r.projectKey]: !x[r.projectKey] }));
+      setExpanded((x) => {
+        const next = { ...x, [r.projectKey]: !x[r.projectKey] };
+        if (!next[r.projectKey]) delete next[r.projectKey];
+        store.set('expanded', next);
+        return next;
+      });
     }
   };
 
@@ -256,7 +274,7 @@ function SpaceView() {
       withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
       withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
       { separator: true },
-      space.account && { label: 'Claude Account…', run: () => openAccountDialog(space.id) },
+      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
       { label: 'Show on Map', run: () => openMapAt(space.id) },
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
@@ -265,6 +283,9 @@ function SpaceView() {
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
 
   const onTreeKey = (e) => {
+    // The New chat form sits inside the tree: its keys are its own (typing, Space, Enter, arrows).
+    const t = e.target;
+    if (t.closest?.('.new-form') || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (!navRows.length) return;
     let i = navRows.findIndex((r) => r.key === cursor);
     const cur = navRows[i];
@@ -351,7 +372,7 @@ function SpaceView() {
           <IconButton
             className="space-menu-btn"
             icon={<Icon name="more" />}
-            title="More actions: new orchestrator, windows, Claude account, map"
+            title="More actions: new orchestrator, windows, accounts, map"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               spaceMenu(r.left, r.bottom + 2);
@@ -459,12 +480,13 @@ function SpaceView() {
                   e.preventDefault();
                   showMenu(r, e.clientX, e.clientY);
                 }}
-                title={shortPath(r.project.path)}
+                title={[shortPath(r.project.path), projectStateSummary(r)].filter(Boolean).join('\n')}
               >
                 <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
                 <span className="row-label">{r.project.title}</span>
                 {r.needs > 0 && <span className="count warn">{r.needs}</span>}
-                {!r.needs && r.working > 0 && r.collapsed && <span className="dot dot-working mini" />}
+                {r.working > 0 && <span className="pc pc-working"><span className="dot dot-working mini" />{r.working}</span>}
+                {r.open > 0 && <span className="pc pc-open"><span className="dot dot-open mini" />{r.open}</span>}
                 {r.count > 0 && <span className="count">{r.count}</span>}
                 <IconButton
                   className="row-action"
@@ -498,6 +520,7 @@ function SpaceView() {
                 {a.name}
                 {r.showProject && <span className="row-sub"> {projectTitle(space, a.projectId)}</span>}
               </span>
+              <CodexBadge agent={a} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && !r.showProject && <Icon name="pin" size={11} className="pin" />}
               <span className="row-time">{relTime(a.lastActive, now)}</span>
@@ -636,6 +659,7 @@ export function InboxList({ items, spaces, now, compact }) {
             <div className="inbox-line">
               <StatusDot agent={a} />
               <span className="inbox-name">{a.name}</span>
+              <CodexBadge agent={a} />
               <span className={cx('tag', kind === 'done' ? 'tag-done' : 'tag-warn')}>{kind === 'done' ? 'done' : 'needs input'}</span>
               <span className="row-time">{relTime(ts, now)}</span>
             </div>
@@ -651,6 +675,8 @@ export function InboxList({ items, spaces, now, compact }) {
   );
 }
 
+const isTailscale = (u) => /\.ts\.net|\/\/100\.\d+\./.test(u);
+
 export function RemoteView() {
   const remote = useApp((s) => s.remote);
   const fixtures = useApp((s) => s.fixtures);
@@ -661,6 +687,7 @@ export function RemoteView() {
     await setRemote(!remote?.enabled);
     setBusy(false);
   };
+  const ts = remote?.tailscale;
   return (
     <div className="remote-view">
       <div className="pane-header">
@@ -680,44 +707,63 @@ export function RemoteView() {
                 <span />
               </button>
             </label>
-            <div className="warning">
-              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
-              Tailscale URL (encrypted, reachable only from your tailnet).
-            </div>
+            {remote.enabled && remote.pair?.code && <PairCode key={remote.pair.code} pair={remote.pair} />}
+            {remote.enabled && remote.qrSvg && (
+              <>
+                <div className="field-label">Or scan from your phone</div>
+                <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
+                {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
+              </>
+            )}
             {remote.enabled && (
               <>
                 <div className="field-label">URLs</div>
                 {(remote.urls || []).length === 0 && <p className="muted small">No URLs reported.</p>}
-                {(remote.urls || []).map((u) => (
-                  <div key={u} className="url-row">
-                    <span className={cx('tag', /\.ts\.net|100\.\d+\./.test(u) ? 'tag-done' : 'tag-warn')}>
-                      {/\.ts\.net|100\.\d+\./.test(u) ? 'tailscale' : u.startsWith('https') ? 'https' : 'lan'}
-                    </span>
-                    <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
-                    <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
-                  </div>
-                ))}
-                {remote.qrSvg && (
-                  <>
-                    <div className="field-label">Scan from your phone</div>
-                    <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
-                    {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
-                  </>
-                )}
-                {remote.token && (
-                  <>
-                    <div className="field-label">Token</div>
-                    <div className="url-row">
-                      <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
-                      <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
-                        {showToken ? 'hide' : 'show'}
-                      </button>
-                      <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
+                {(remote.urls || []).map((u) => {
+                  const https = u.startsWith('https://');
+                  return (
+                    <div key={u} className="url-item">
+                      <div className="url-row">
+                        <span className={cx('tag', isTailscale(u) ? 'tag-done' : 'tag-warn')}>
+                          {https ? 'https' : isTailscale(u) ? 'tailscale' : 'lan'}
+                        </span>
+                        <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
+                        <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
+                      </div>
+                      {https && <div className="url-note">Recommended: notifications work</div>}
                     </div>
-                  </>
+                  );
+                })}
+                {ts && !ts.installed && (
+                  <div className="note-box">
+                    Away from home Wi‑Fi: install Tailscale on the Mac and the iPhone; then <code>tailscale serve --bg 47800</code> gives
+                    an https address with notifications.
+                  </div>
+                )}
+                {ts?.installed && !ts.httpsUrl && (
+                  <div className="note-box">
+                    For notifications, run <code>tailscale serve --bg 47800</code> on the Mac: it gives an https address.
+                  </div>
                 )}
               </>
             )}
+            <div className="warning">
+              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
+              Tailscale URL (encrypted, reachable only from your tailnet).
+            </div>
+            {remote.enabled && remote.token && (
+              <>
+                <div className="field-label">Token</div>
+                <div className="url-row">
+                  <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
+                  <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
+                    {showToken ? 'hide' : 'show'}
+                  </button>
+                  <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
+                </div>
+              </>
+            )}
+            {remote.enabled && <PushDevices />}
           </>
         )}
       </div>
@@ -725,126 +771,65 @@ export function RemoteView() {
   );
 }
 
-export function SettingsView() {
-  const theme = useApp((s) => s.theme);
-  const settings = useApp((s) => s.settings);
-  const fixtures = useApp((s) => s.fixtures);
-  const reason = useApp((s) => s.fixturesReason);
-  const version = useApp((s) => s.version);
-  const events = useApp((s) => s.events);
-  const askNotify = async () => {
-    if (!('Notification' in window)) return toast({ kind: 'error', title: 'Notifications are not supported here' });
-    if (settings.desktopNotify) return updateSettings({ desktopNotify: false });
-    const p = await Notification.requestPermission();
-    if (p === 'granted') updateSettings({ desktopNotify: true });
-    else toast({ kind: 'warn', title: 'Notifications blocked', body: 'Allow notifications for this site in the browser settings.' });
+// The code a phone types on its pairing screen. It rotates every 10 min: when it runs out, ask for the new one.
+function PairCode({ pair }) {
+  const now = useNow(1000);
+  const left = Math.max(0, Math.ceil((pair.expiresAt - now) / 1000));
+  useEffect(() => {
+    if (left === 0) loadRemote();
+  }, [left === 0]);
+  return (
+    <>
+      <div className="field-label">Pairing code</div>
+      <div className="pair-code">
+        <span className="pair-digits" aria-label={`Pairing code ${pair.code}`}>
+          {pair.code.slice(0, 3)}
+          <span className="pair-gap" />
+          {pair.code.slice(3)}
+        </span>
+        <IconButton icon={<Icon name="refresh" size={14} />} title="Refresh" onClick={() => loadRemote()} />
+      </div>
+      <div className="muted small">
+        Type it in Real on the phone · {left ? `changes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'getting a new code…'}
+      </div>
+    </>
+  );
+}
+
+// Phones subscribed to push (GET /api/push), and a test message to all of them.
+function PushDevices() {
+  const [push, setPush] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.push().then(setPush, () => setPush(null));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!push) return null;
+  const n = push.subscriptions || 0;
+  const test = async () => {
+    setBusy(true);
+    try {
+      const r = await api.pushTest();
+      toast({ kind: r?.failed ? 'warn' : 'success', title: `Test notification: ${r?.sent || 0} sent${r?.failed ? `, ${r.failed} failed` : ''}` });
+    } catch (e) {
+      errorToast(e, 'Test notification failed');
+    }
+    setBusy(false);
+    load();
   };
   return (
-    <div className="settings-view">
-      <div className="pane-header">
-        <span className="pane-title">Settings</span>
+    <>
+      <div className="field-label">Phone notifications</div>
+      <div className="push-row">
+        <span>{n ? `${n} device${n > 1 ? 's' : ''} subscribed` : 'No devices subscribed'}</span>
+        <button type="button" className="btn" disabled={!n || busy} onClick={test}>
+          Send test notification
+        </button>
       </div>
-      <div className="pane-body">
-        <div className="field-label">Theme</div>
-        <div className="seg wide">
-          {[
-            ['system', 'System'],
-            ['dark', 'Dark'],
-            ['light', 'Light'],
-          ].map(([v, l]) => (
-            <button key={v} type="button" className={cx(theme === v && 'on')} onClick={() => setTheme(v)}>
-              {l}
-            </button>
-          ))}
-        </div>
-        <div className="field-label">Terminal font size</div>
-        <div className="seg wide">
-          {[12, 13, 14, 15].map((n) => (
-            <button key={n} type="button" className={cx(settings.fontSize === n && 'on')} onClick={() => updateSettings({ fontSize: n })}>
-              {n}px
-            </button>
-          ))}
-        </div>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.showAll} onChange={(e) => updateSettings({ showAll: e.target.checked })} />
-          <span>
-            Show older dormant chats
-            <span className="muted small block">By default only recently active, pinned and orchestrator chats are listed.</span>
-          </span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.showOther} onChange={(e) => updateSettings({ showOther: e.target.checked })} />
-          <span>
-            Show the "Other" Space
-            <span className="muted small block">Chats whose folder is outside every Space root.</span>
-          </span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={!!settings.desktopNotify} onChange={askNotify} />
-          <span>
-            Desktop notifications
-            <span className="muted small block">When a chat needs input or finishes while Real is in the background.</span>
-          </span>
-        </label>
-
-        <div className="field-label">Server</div>
-        <div className="kv">
-          <span>Mode</span>
-          <span>{fixtures ? `Fixtures (${reason})` : 'Live'}</span>
-          <span>Version</span>
-          <span>{version || '—'}</span>
-          <span>Events</span>
-          <span>{events}</span>
-          <span>Token</span>
-          <span>{localStorage.getItem('orbit.token') ? 'stored' : 'none (loopback)'}</span>
-        </div>
-        <div className="btn-row">
-          <button type="button" className="btn" onClick={() => location.reload()}>
-            Reconnect
-          </button>
-          {fixtures && (
-            <button type="button" className="btn" onClick={() => (location.href = location.pathname)}>
-              Try live server
-            </button>
-          )}
-          {localStorage.getItem('orbit.token') && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                localStorage.removeItem('orbit.token');
-                location.reload();
-              }}
-            >
-              Forget token
-            </button>
-          )}
-        </div>
-
-        <div className="field-label">Keyboard</div>
-        <div className="kv keys">
-          {[
-            [['Mod', 'K'], 'Command palette / send'],
-            [['Mod', '1…9'], 'Go to tab'],
-            [['Mod', 'W'], 'Close tab'],
-            [['Mod', 'N'], 'New chat in current project'],
-            [['Mod', 'G'], 'Map'],
-            [['Mod', 'I'], 'Inbox'],
-            [['Mod', '\\'], 'Move tab to other group'],
-            [['Mod', 'B'], 'Toggle sidebar'],
-            [['Mod', '⇧', '[ ]'], 'Previous / next tab'],
-            [['⇧', 'Enter'], 'Newline in a terminal'],
-          ].map(([k, label]) => (
-            <div key={label} className="kv-row">
-              <Kbd>{k}</Kbd>
-              <span>{label}</span>
-            </div>
-          ))}
-        </div>
-        <p className="muted small">
-          Browsers reserve {MOD}W and {MOD}N in normal tabs. Install Real as an app (Chrome: ⋮ → Cast, save and share → Install page as app) to use them.
-        </p>
-      </div>
-    </div>
+      <p className="muted small">
+        Turn them on in Real on the phone (Home → This device). They need the https address; on iPhone, Real added to the
+        Home Screen.
+      </p>
+    </>
   );
 }
