@@ -51,7 +51,8 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
   remembered per Space.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
-  ⌘\ moves a tab to the second group.
+  ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
+  and Close All, as in an IDE; ⌥⌘W closes all tabs in both groups.
 - **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the
   right chat (`orbit send`) or creates one (`orbit new`).
 
@@ -119,6 +120,7 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 | ⌘I | inbox: needs input or finished |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
+| ⌥⌘W | close all tabs |
 | ⌘, | settings |
 | ⌘+ ⌘− ⌘0 | interface zoom |
 
