@@ -165,7 +165,7 @@ const llms = `# Real
 ${e.a2} ${e.a3} ${e.a4}
 
 - Requirements: ${e.a5}
-- ${e.q8} ${e.a8}
+- ${e.qInstall} ${e.aInstall}
 - ${e.q7} ${e.a7}
 - ${e.a6}
 
