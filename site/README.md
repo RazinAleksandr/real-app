@@ -15,7 +15,7 @@ node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # s
 | `src/page.html` | The page template. `{{key}}` placeholders are filled from `src/i18n.mjs`. |
 | `src/i18n.mjs` | Every visible word, in EN and RU. |
 | `static/` | CSS, JS, media, icons and `og.png`, copied to `dist/` as they are. |
-| `site.config.json` | `siteUrl` (absolute, ends with `/`), `repoUrl` (the source code: nav, hero, end, footer, FAQ), `downloadUrl` (empty shows "Coming soon"), `downloadsMin` (the download counter shows from this many downloads of Real.dmg, read from GitHub Releases at build time and live in the page), `googleVerification` (the Search Console HTML-tag token). |
+| `site.config.json` | `siteUrl` (absolute, ends with `/`), `repoUrl` (the source code: nav, hero, end, footer, FAQ), `downloadUrl` (empty shows "Coming soon"), `downloadsMin` (the download counter shows from this many downloads of Real.dmg, read from GitHub Releases at build time and live in the page), `googleVerification` (the Search Console HTML-tag token), `gaMeasurementId` (Google Analytics 4, `G-…`; empty = no analytics. Strict consent: gtag.js loads only after Allow in the banner; events `download_click`, `demo_open`, `demo_complete`, `source_click`, `downloads_counter_click`). |
 | `tools/make-media.mjs` | Builds `static/media/*` from the real UI in fixtures mode. Commit what it writes. |
 
 The build also writes `sitemap.xml` (with hreflang), `llms.txt` and `404.html`. The Space → Project → Chat columns

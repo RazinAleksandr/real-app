@@ -52,6 +52,20 @@ async function fetchDownloads() {
   }
 }
 const downloads = await fetchDownloads();
+
+// Google Analytics 4: site.config.json gaMeasurementId (empty = none). Strict consent: gtag.js is not even loaded until
+// the visitor clicks Allow in the banner (site.js); the choice stays in localStorage and the footer reopens it. Google
+// signals and ad personalisation stay off.
+const GA = String(cfg.gaMeasurementId || '').trim();
+if (GA && !/^G-[A-Z0-9]{4,}$/.test(GA)) throw new Error('site.config.json: gaMeasurementId must look like G-XXXXXXXXXX');
+const gaHead = GA
+  ? `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}` +
+    `gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'});` +
+    `gtag('js',new Date());gtag('config','${GA}',{allow_google_signals:false,allow_ad_personalization_signals:false});` +
+    `window.realGA=function(){if(realGA.on)return;realGA.on=1;gtag('consent','update',{analytics_storage:'granted'});` +
+    `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=${GA}';document.head.appendChild(s)};` +
+    `try{if(localStorage.getItem('real-analytics')==='yes')addEventListener('load',realGA)}catch(e){}</script>\n`
+  : '';
 const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -178,10 +192,17 @@ function render(lang) {
     tapStyle: tapAt(phone.tap),
     termStyle: tapAt(phone.term),
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
+    ga: gaHead,
+    consent: GA
+      ? `<div class="consent" id="consent" role="dialog" aria-label="${esc(t.consentLabel)}" hidden><p>${esc(t.consentText)}</p>` +
+        `<div class="consent-btns"><button class="btn btn-sm" type="button" data-consent="no">${esc(t.consentNo)}</button>` +
+        `<button class="btn btn-sm btn-primary" type="button" data-consent="yes">${esc(t.consentYes)}</button></div></div>`
+      : '',
+    consentLink: GA ? ` · <button class="foot-btn" type="button" data-consent-open>${esc(t.consentSettings)}</button>` : '',
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
+  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
