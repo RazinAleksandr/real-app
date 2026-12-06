@@ -15,7 +15,10 @@ import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpa
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
-import { accountForSpace, cancelLogin, getLogin, listAccounts, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins } from './lib/accounts.js';
+import {
+  accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+} from './lib/accounts.js';
+import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
@@ -25,6 +28,7 @@ const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+codexRuntime.onExpired = (home) => markCodexExpired(home);
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 registry.start(2000);
@@ -99,9 +103,12 @@ function readBody(req) {
   });
 }
 
-function spaceAccount(spaceId) {
-  const a = accountForSpace(spaceId);
-  return { id: a.id, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName };
+function spaceAccount(spaceId, kind = 'claude') {
+  const a = accountForSpace(spaceId, kind);
+  return {
+    id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
+    plan: a.plan, problem: a.problem,
+  };
 }
 
 function spacesPayload(windows) {
@@ -122,6 +129,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
+      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex') },
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -240,7 +248,10 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
-    return agents.create({ spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn });
+    return agents.create({
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      agentKind: b.agentKind || 'claude',
+    });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -270,7 +281,8 @@ async function api(req, res, url) {
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account);
+    if (b.agent && b.agent !== 'claude' && b.agent !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
   }
@@ -392,6 +404,9 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
+// A Codex session started or ended in Real: show it now rather than at the next scan.
+codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -448,7 +463,8 @@ async function termSocket(ws, url) {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
           // refit: the view is shown again; its size wins back over other attach clients of the session
-          if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
+          if (p?.codex) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
+          else if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
       } catch {}
@@ -478,6 +494,7 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
+  if (agent.agentKind === 'codex') return codexTerm(ws, agent, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
@@ -488,6 +505,22 @@ async function termSocket(ws, url) {
     if (ws.readyState === 1) ws.close(1000, 'attach exited');
   });
   for (const s of pending) p.write(s);
+}
+
+// A viewer of a Codex session: it shares the PTY Real runs the session in, and closing the view leaves it running.
+function codexTerm(ws, agent, size, pending, setTerm) {
+  const view = codexRuntime.attach(agent.id, {
+    send: (d) => { if (ws.readyState === 1) ws.send(d); },
+    exited: () => { if (ws.readyState === 1) ws.close(1000, 'codex exited'); },
+  }, size);
+  if (!view) {
+    if (ws.readyState === 1) ws.close(4409, 'not_running');
+    return;
+  }
+  // The socket handlers call write / resize / kill on the "pty"; kill only detaches this viewer.
+  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), codex: true });
+  ws.on('close', view.close);
+  for (const s of pending) view.write(s);
 }
 
 // ---- listeners ------------------------------------------------------------------------------
@@ -561,6 +594,7 @@ function shutdown() {
   flushTopics();
   closeAllSenders();
   stopAllLogins();
+  codexRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   local.close();

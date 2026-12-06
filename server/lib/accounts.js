@@ -1,61 +1,99 @@
-// Claude accounts per Space. An account is a Claude config dir (CLAUDE_CONFIG_DIR): the default ~/.claude, or one
-// a Space names in contexts.json ("claude_config_dir", managed with `ctx account`). Each account has its own login and
-// background-session service; settings, skills, plugins, memory and chat history are shared (symlinks made by ctx).
+// Accounts per Space, one per coding agent:
+//   claude: a Claude config dir (CLAUDE_CONFIG_DIR): the default ~/.claude, or the one a Space names in contexts.json
+//           ("claude_config_dir", managed with `ctx account`). Settings, skills, plugins, memory and chat history are
+//           shared (symlinks made by ctx); the login and the background-session service are per account.
+//   codex:  a Codex home (CODEX_HOME): the default ~/.codex, or the one a Space names in contexts.json ("codex_home",
+//           written here). config.toml, AGENTS.md, skills, plugins, prompts and rules are symlinks to ~/.codex; the
+//           login and the sessions are per account.
 //
-// This module lists the accounts with their sign-in state (cached `claude auth status`), changes a Space's account
-// through ctx, and runs `claude auth login` in a PTY for the sign-in flow.
+// This module lists the accounts with their sign-in state (cached `claude auth status` / `codex login status`),
+// changes a Space's account, and runs the agent's login command in a PTY for the sign-in flow.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
-import { CLAUDE_BIN, CLAUDE_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, claudeEnv, run, stripAnsi } from './util.js';
+import { EventEmitter } from 'node:events';
+import {
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError,
+  claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
+} from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-const status = new Map(); // configDir|'' -> {loggedIn, email, orgName, authMethod, checkedAt}
-const checking = new Map(); // configDir|'' -> Promise
+export const AGENT_KINDS = ['claude', 'codex'];
+export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex' };
+
+const KINDS = {
+  claude: {
+    defaultDir: CLAUDE_DIR,
+    spaceDir: (s) => s.claudeConfigDir,
+    idOf: (dir) => (dir ? path.basename(dir).replace(/^\.claude-?/, '') || 'account' : 'default'),
+  },
+  codex: {
+    defaultDir: CODEX_DIR,
+    spaceDir: (s) => s.codexHome,
+    idOf: (dir) => (dir ? `codex-${path.basename(dir).replace(/^\.codex-?/, '') || 'account'}` : 'codex'),
+  },
+};
+
+// Items of ~/.codex a separate Codex account links to (about the user, not the login).
+const CODEX_SHARED = ['config.toml', 'AGENTS.md', 'skills', 'plugins', 'prompts', 'rules'];
+
+const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgName, authMethod, plan, problem, checkedAt}
+const checking = new Map(); // "<kind>:<dir>" -> Promise
+const expired = new Map(); // "codex:<dir>" -> when Codex said the saved login no longer works
 const logins = new Map(); // loginId -> login
 
-const key = (configDir) => configDir || '';
+// 'changed': a sign-in state changed outside a request (the Space chips should refresh).
+export const accountEvents = new EventEmitter();
+
+const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
+const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
 
-function accountId(configDir) {
-  if (!configDir) return 'default';
-  return path.basename(configDir).replace(/^\.claude-?/, '') || 'account';
-}
-
-// [{id, configDir, isDefault, label, loggedIn, email, orgName, authMethod, spaces}] with the default first.
-export function listAccounts() {
-  const byDir = new Map([['', { configDir: null, spaces: [] }]]);
-  for (const s of loadSpaces()) {
-    const k = key(s.claudeConfigDir);
-    if (!byDir.has(k)) byDir.set(k, { configDir: s.claudeConfigDir, spaces: [] });
-    byDir.get(k).spaces.push(s.id);
-  }
+// [{id, agent, configDir, isDefault, path, label, loggedIn, email, orgName, authMethod, plan, problem, spaces}]:
+// every Claude account (the default first), then every Codex account (the default first). Ids are unique.
+export function listAccounts(kind) {
   const used = new Set();
-  return [...byDir.values()].map((a) => {
-    let id = accountId(a.configDir);
-    for (let i = 2; used.has(id); i++) id = `${accountId(a.configDir)}-${i}`;
-    used.add(id);
-    return describe(id, a.configDir, a.spaces);
-  });
+  const out = [];
+  for (const k of AGENT_KINDS) {
+    const byDir = new Map([['', { configDir: null, spaces: [] }]]);
+    for (const s of loadSpaces()) {
+      const dir = KINDS[k].spaceDir(s);
+      if (!byDir.has(dir || '')) byDir.set(dir || '', { configDir: dir, spaces: [] });
+      byDir.get(dir || '').spaces.push(s.id);
+    }
+    for (const a of byDir.values()) {
+      const base = KINDS[k].idOf(a.configDir);
+      let id = base;
+      for (let i = 2; used.has(id); i++) id = `${base}-${i}`;
+      used.add(id);
+      if (!kind || kind === k) out.push(describe(k, id, a.configDir, a.spaces));
+    }
+  }
+  return out;
 }
 
-function describe(id, configDir, spaces) {
-  const st = status.get(key(configDir));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) refreshStatus(configDir);
-  const label = st?.orgName || st?.email || (configDir ? path.basename(configDir) : 'Default');
+function describe(kind, id, configDir, spaces) {
+  const st = status.get(key(configDir, kind));
+  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) refreshStatus(configDir, kind);
+  const fallback = configDir ? path.basename(configDir) : 'Default';
+  const label = kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
   return {
     id,
+    agent: kind,
     configDir,
     isDefault: !configDir,
-    path: tilde(configDir || CLAUDE_DIR),
+    path: tilde(configDir || KINDS[kind].defaultDir),
     label,
     loggedIn: st ? st.loggedIn : null,
     email: st?.email || null,
     orgName: st?.orgName || null,
     authMethod: st?.authMethod || null,
+    plan: st?.plan || null,
+    problem: st?.problem || null,
     spaces,
   };
 }
@@ -64,55 +102,105 @@ export function getAccount(id) {
   return listAccounts().find((a) => a.id === id) || null;
 }
 
-// The account of a Space (the default for unknown Spaces and for "other").
-export function accountForSpace(spaceId) {
+// The account of a Space for one agent (the default for unknown Spaces and for "other").
+export function accountForSpace(spaceId, kind = 'claude') {
+  kind = kindOf(kind);
   const space = spaceId && spaceId !== OTHER_SPACE ? getSpace(spaceId) : null;
-  const dir = space?.claudeConfigDir || null;
-  return listAccounts().find((a) => key(a.configDir) === key(dir)) || describe('default', null, []);
+  const dir = (space && KINDS[kind].spaceDir(space)) || null;
+  return listAccounts(kind).find((a) => (a.configDir || '') === (dir || '')) || describe(kind, KINDS[kind].idOf(null), null, []);
 }
 
-export function accountIdForDir(configDir) {
-  return listAccounts().find((a) => key(a.configDir) === key(configDir))?.id || accountId(configDir);
+export function accountIdForDir(configDir, kind = 'claude') {
+  kind = kindOf(kind);
+  return listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''))?.id || KINDS[kind].idOf(configDir);
 }
 
-// Config dirs of every account, the default (null) first.
-export function accountDirs() {
-  return listAccounts().map((a) => a.configDir);
+// Account dirs of one agent, the default (null) first.
+export function accountDirs(kind = 'claude') {
+  return listAccounts(kindOf(kind)).map((a) => a.configDir);
 }
 
-// `claude auth status --json` for one account; concurrent calls share one run.
-export function refreshStatus(configDir) {
-  const k = key(configDir);
+// Sign-in state of one account; concurrent calls share one run.
+export function refreshStatus(configDir, kind = 'claude') {
+  kind = kindOf(kind);
+  const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
-  const p = (async () => {
-    const r = await run(CLAUDE_BIN, ['auth', 'status', '--json'], { env: claudeEnv(configDir), timeout: 20000 });
-    let st = null;
-    try { st = JSON.parse(r.stdout); } catch {}
-    if (st) {
-      status.set(k, {
-        loggedIn: !!st.loggedIn,
-        email: st.email || null,
-        orgName: st.orgName || null,
-        authMethod: st.authMethod || null,
-        checkedAt: Date.now(),
-      });
-    }
-    return status.get(k) || null;
-  })().finally(() => checking.delete(k));
+  const p = (kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
+    .then((st) => {
+      if (st) status.set(k, { ...st, checkedAt: Date.now() });
+      return status.get(k) || null;
+    })
+    .finally(() => checking.delete(k));
   checking.set(k, p);
   return p;
 }
 
-// choice: 'default' | '<accountId>' | 'new'. Runs `ctx account`, which writes contexts.json and links a new account.
-export async function setSpaceAccount(spaceId, choice) {
+async function claudeStatus(configDir) {
+  const r = await run(CLAUDE_BIN, ['auth', 'status', '--json'], { env: claudeEnv(configDir), timeout: 20000 });
+  let st = null;
+  try { st = JSON.parse(r.stdout); } catch {}
+  if (!st) return null;
+  return { loggedIn: !!st.loggedIn, email: st.email || null, orgName: st.orgName || null, authMethod: st.authMethod || null };
+}
+
+// The e-mail and plan of a ChatGPT login, from the id token Codex saved (its claims, not verified: display only).
+function codexIdentity(home) {
+  const auth = readJson(path.join(home || CODEX_DIR, 'auth.json'), null);
+  const tok = auth?.tokens?.id_token;
+  if (typeof tok !== 'string') return {};
+  try {
+    const claims = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString('utf8'));
+    return { email: claims.email || null, plan: claims['https://api.openai.com/auth']?.chatgpt_plan_type || null };
+  } catch {
+    return {};
+  }
+}
+
+function authSavedAt(home) {
+  try { return fs.statSync(path.join(home || CODEX_DIR, 'auth.json')).mtimeMs; } catch { return 0; }
+}
+
+// `codex login status` says whether a login is saved, not whether it still works: when Codex has reported that its
+// token cannot be refreshed (markCodexExpired), the account counts as signed out until auth.json is written again.
+async function codexStatus(home) {
+  const r = await run(CODEX_BIN, ['login', 'status'], { env: codexEnv(home), timeout: 20000 });
+  const out = `${r.stdout}\n${r.stderr}`;
+  if (r.code === -1 && /ENOENT/.test(r.stderr)) return { loggedIn: false, problem: 'not_installed' };
+  if (r.code === -1) return null; // timed out: keep the last state
+  const loggedIn = r.code === 0 && /logged in/i.test(out) && !/not logged in/i.test(out);
+  const since = expired.get(key(home, 'codex'));
+  if (since && authSavedAt(home) > since) expired.delete(key(home, 'codex'));
+  const stale = loggedIn && expired.has(key(home, 'codex'));
+  return {
+    loggedIn: loggedIn && !stale,
+    authMethod: /api key/i.test(out) ? 'api_key' : /chatgpt/i.test(out) ? 'chatgpt' : null,
+    ...(loggedIn ? codexIdentity(home) : {}),
+    problem: stale ? 'expired' : null,
+  };
+}
+
+// Codex printed that its saved login no longer works (the refresh token was used or revoked).
+export function markCodexExpired(home) {
+  const k = key(home, 'codex');
+  if (expired.has(k)) return;
+  expired.set(k, Date.now());
+  const st = status.get(k);
+  status.set(k, { ...(st || {}), loggedIn: false, problem: 'expired', checkedAt: Date.now() });
+  accountEvents.emit('changed');
+}
+
+// choice: 'default' | '<accountId>' | 'new'.
+export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
+  kind = kindOf(kind);
   const space = getSpace(spaceId);
   if (!space || spaceId === OTHER_SPACE) throw new HttpError(404, { error: 'not_found', message: `no Space ${spaceId}` });
+  if (kind === 'codex') return setCodexAccount(space, choice);
   let args;
   if (choice === 'default') args = ['--default'];
   else if (choice === 'new') args = ['--new'];
   else {
     const acc = getAccount(choice);
-    if (!acc) throw new HttpError(400, { error: 'bad_account', message: `no account ${choice}` });
+    if (!acc || acc.agent !== 'claude') throw new HttpError(400, { error: 'bad_account', message: `no Claude account ${choice}` });
     args = acc.configDir ? ['--set', acc.configDir] : ['--default'];
   }
   // ctx must edit the same contexts.json the server reads (a test server points ORBIT_CONTEXTS_FILE elsewhere).
@@ -124,6 +212,46 @@ export async function setSpaceAccount(spaceId, choice) {
   const acc = accountForSpace(space.id);
   await refreshStatus(acc.configDir);
   return accountForSpace(space.id);
+}
+
+// Link the shared items of ~/.codex into a separate account (items ~/.codex does not have are skipped).
+function linkCodexShared(home) {
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const made = [];
+  for (const name of CODEX_SHARED) {
+    const src = path.join(CODEX_DIR, name);
+    const dst = path.join(home, name);
+    let exists = false;
+    try { fs.lstatSync(dst); exists = true; } catch {}
+    if (exists || !fs.existsSync(src)) continue;
+    fs.symlinkSync(src, dst);
+    made.push(name);
+  }
+  return made;
+}
+
+async function setCodexAccount(space, choice) {
+  let dir;
+  if (choice === 'default') dir = null;
+  else if (choice === 'new') {
+    dir = path.join(CODEX_ACCOUNTS_DIR, space.id.replace(/[^\w.-]+/g, '-'));
+    linkCodexShared(dir);
+  } else {
+    const acc = getAccount(choice);
+    if (!acc || acc.agent !== 'codex') throw new HttpError(400, { error: 'bad_account', message: `no Codex account ${choice}` });
+    dir = acc.configDir;
+  }
+  // contexts.json is shared with ctx, which writes it only in `ctx account` and `ctx init`.
+  const raw = readJson(CONTEXTS_FILE, null);
+  const entry = raw?.contexts?.[space.id];
+  if (!entry) throw new HttpError(404, { error: 'not_found', message: `no Space ${space.id} in contexts.json` });
+  if (dir && path.resolve(dir) !== CODEX_DIR) entry.codex_home = tilde(dir);
+  else delete entry.codex_home;
+  writeJsonAtomic(CONTEXTS_FILE, raw);
+  loadSpaces();
+  const acc = accountForSpace(space.id, 'codex');
+  await refreshStatus(acc.configDir, 'codex');
+  return accountForSpace(space.id, 'codex');
 }
 
 // --- Sign-in ------------------------------------------------------------------------------------------------------
@@ -145,14 +273,30 @@ function loginView(l) {
 export function startLogin(accountIdArg, { email, sso } = {}) {
   const acc = getAccount(accountIdArg);
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
-  for (const l of logins.values()) if (l.accountId === acc.id && (l.state === 'starting' || l.state === 'waiting')) finish(l, 'cancelled');
-  const args = ['auth', 'login'];
-  if (sso) args.push('--sso');
-  if (email && /^[^\s@]+@[^\s@]+$/.test(email)) args.push('--email', email);
+  const kind = acc.agent;
+  if (kind === 'codex' && acc.problem === 'not_installed') {
+    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
+  }
+  // `codex login` listens on a fixed local port: only one Codex sign-in at a time.
+  for (const l of logins.values()) {
+    if ((l.accountId === acc.id || (kind === 'codex' && l.kind === 'codex')) && (l.state === 'starting' || l.state === 'waiting')) finish(l, 'cancelled');
+  }
+  let args;
+  let env;
+  if (kind === 'codex') {
+    if (acc.configDir) fs.mkdirSync(acc.configDir, { recursive: true, mode: 0o700 });
+    args = ['login'];
+    env = codexEnv(acc.configDir);
+  } else {
+    args = ['auth', 'login'];
+    if (sso) args.push('--sso');
+    if (email && /^[^\s@]+@[^\s@]+$/.test(email)) args.push('--email', email);
+    env = claudeEnv(acc.configDir);
+  }
   const id = crypto.randomBytes(6).toString('hex');
-  const l = { id, accountId: acc.id, configDir: acc.configDir, state: 'starting', url: null, needsCode: false, output: '', startedAt: Date.now() };
+  const l = { id, kind, accountId: acc.id, configDir: acc.configDir, state: 'starting', url: null, needsCode: false, output: '', startedAt: Date.now() };
   // Wide enough that the long sign-in URL is printed on one line.
-  l.pty = spawnPty(CLAUDE_BIN, args, { cwd: HOME, cols: 1000, rows: 40, env: claudeEnv(acc.configDir) });
+  l.pty = spawnPty(kind === 'codex' ? CODEX_BIN : CLAUDE_BIN, args, { cwd: HOME, cols: 1000, rows: 40, env });
   l.raw = '';
   l.pty.onData((d) => {
     l.raw = (l.raw + d).slice(-16000);
@@ -161,24 +305,25 @@ export function startLogin(accountIdArg, { email, sso } = {}) {
     const urls = links.length ? links : l.output.match(URL_RE);
     if (urls?.length) l.url = urls[urls.length - 1];
     if (l.state === 'starting') l.state = 'waiting';
-    if (/paste|enter (the )?code|authorization code/i.test(l.output.slice(-600))) l.needsCode = true;
+    if (kind === 'claude' && /paste|enter (the )?code|authorization code/i.test(l.output.slice(-600))) l.needsCode = true;
   });
-  l.pty.onExit(async () => {
+  l.pty.onExit(async ({ exitCode } = {}) => {
     l.pty = null;
     if (l.state === 'done' || l.state === 'cancelled' || l.state === 'failed') return;
-    const st = await refreshStatus(l.configDir);
+    if (kind === 'codex' && exitCode === 0) expired.delete(key(l.configDir, 'codex'));
+    const st = await refreshStatus(l.configDir, kind);
     finish(l, st?.loggedIn ? 'done' : 'failed');
   });
   // The CLI saves the login before it exits; poll too, in case it keeps waiting after the browser step.
   l.poll = setInterval(async () => {
     if (Date.now() - l.startedAt > LOGIN_TIMEOUT_MS) return finish(l, 'failed');
-    const st = await refreshStatus(l.configDir);
+    const st = await refreshStatus(l.configDir, kind);
     if (st?.loggedIn && l.state !== 'done' && Date.now() - l.startedAt > 3000 && st.checkedAt > l.startedAt) {
       // Only a change counts: a dir that was already signed in would look "done" at once.
       if (l.wasLoggedIn === false) finish(l, 'done');
     }
   }, 2000);
-  refreshStatus(acc.configDir).then((st) => { l.wasLoggedIn = !!st?.loggedIn; });
+  refreshStatus(acc.configDir, kind).then((st) => { l.wasLoggedIn = !!st?.loggedIn; });
   logins.set(id, l);
   setTimeout(() => logins.delete(id), LOGIN_TIMEOUT_MS * 2).unref?.();
   return { loginId: id };
@@ -214,16 +359,22 @@ export function stopAllLogins() {
   for (const l of logins.values()) if (l.pty) finish(l, 'cancelled');
 }
 
-// Throws 401 when the account is known to be signed out: `claude --bg` would start a session that only waits.
-export async function requireSignedIn(configDir) {
-  let st = status.get(key(configDir));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) st = await refreshStatus(configDir);
+// Throws 401 when the account is known to be signed out: the agent would start a session that only waits.
+export async function requireSignedIn(configDir, kind = 'claude') {
+  kind = kindOf(kind);
+  let st = status.get(key(configDir, kind));
+  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) st = await refreshStatus(configDir, kind);
+  if (kind === 'codex' && st?.problem === 'not_installed') {
+    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
+  }
   if (st && st.loggedIn === false) {
-    const acc = listAccounts().find((a) => key(a.configDir) === key(configDir));
+    const acc = listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''));
+    const name = kind === 'codex' ? 'Codex' : 'Claude';
     throw new HttpError(401, {
       error: 'not_signed_in',
-      account: acc?.id || accountId(configDir),
-      message: `Claude account ${acc?.path || tilde(configDir || CLAUDE_DIR)} is not signed in. Sign in from the Space header first.`,
+      agent: kind,
+      account: acc?.id || KINDS[kind].idOf(configDir),
+      message: `${name} account ${acc?.path || tilde(configDir || KINDS[kind].defaultDir)} is ${st.problem === 'expired' ? 'signed out (its login expired)' : 'not signed in'}. Sign in from the Space header first.`,
     });
   }
 }

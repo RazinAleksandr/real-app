@@ -1,11 +1,13 @@
 // Chat view of a session: its transcript turned into agent-neutral messages for the phone.
 // Claude Code transcripts (~/.claude/projects/<dir>/<session>.jsonl) are append-only, so a byte offset is a
 // stable cursor and a record's offset is a stable message id ("m<offset>" or "m<offset>.<block>").
-// Other agents (Codex) can plug in another parser that returns the same Msg shape.
+// Codex rollouts (<CODEX_HOME>/sessions/…/rollout-*.jsonl) are append-only too and use the same cursor; their
+// records go through fromCodexRecord (format: 'codex').
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { promptText } from './transcripts.js';
+import { codexAgentText, codexUserText } from './codex.js';
 
 const WINDOW = 1024 * 1024; // bytes read per page
 const OUTPUT_MAX = 600;
@@ -98,6 +100,86 @@ function fromRecord(o, offset, index, out) {
   });
 }
 
+// ---- Codex ------------------------------------------------------------------------------------------------------
+
+function codexCommand(item) {
+  const parsed = Array.isArray(item.parsed_cmd) ? item.parsed_cmd.map((c) => c?.cmd).filter(Boolean).join(' && ') : '';
+  if (parsed) return parsed;
+  const c = item.command;
+  if (Array.isArray(c)) return c[c.length - 1] || c.join(' ');
+  return typeof c === 'string' ? c : '';
+}
+
+const clip = (t) => {
+  const s = String(t || '').trim();
+  return s.length > OUTPUT_MAX ? s.slice(0, OUTPUT_MAX) + '…' : s;
+};
+
+// The tool line of a completed Codex item (null: not shown).
+function codexTool(item) {
+  switch (item?.type) {
+    case 'CommandExecution':
+      return { name: 'Bash', title: oneLine(codexCommand(item)), status: item.exit_code === 0 || item.status === 'completed' && item.exit_code == null ? 'ok' : 'error', output: clip(item.aggregated_output ?? item.stdout) || undefined };
+    case 'FileChange': {
+      const files = Object.keys(item.changes || {});
+      return { name: 'Edit', title: oneLine(files.map(short).join(', ')), status: item.status === 'failed' ? 'error' : 'ok' };
+    }
+    case 'ImageView': return { name: 'Read', title: short(item.path), status: 'ok' };
+    case 'WebSearch': return { name: 'WebSearch', title: oneLine(item.query || item.action?.query || ''), status: 'ok' };
+    case 'McpToolCall': return { name: `${item.server || 'mcp'}.${item.tool || ''}`, title: oneLine(JSON.stringify(item.arguments || '')), status: item.error ? 'error' : 'ok' };
+    default: return null;
+  }
+}
+
+// Older Codex wrote tool calls only as response items (newer ones mark theirs and add item_completed events).
+function codexLegacyTool(p) {
+  if (p.internal_chat_message_metadata_passthrough) return null;
+  if (p.type === 'function_call') {
+    let args = {};
+    try { args = JSON.parse(p.arguments || '{}'); } catch {}
+    const cmd = Array.isArray(args.command) ? args.command[args.command.length - 1] : args.cmd || args.command;
+    return { name: cmd ? 'Bash' : p.name, title: oneLine(cmd || toolTitle(p.name, args)), status: null };
+  }
+  if (p.type === 'custom_tool_call') return { name: p.name === 'apply_patch' ? 'Edit' : p.name, title: oneLine(String(p.input || '').split('\n').find((l) => /^\*\*\* (Update|Add|Delete) File:/.test(l))?.replace(/^\*\*\* \w+ File:\s*/, '') || p.name), status: null };
+  return null;
+}
+
+function fromCodexRecord(o, offset, index, out) {
+  const ts = o?.timestamp ? Date.parse(o.timestamp) || 0 : 0;
+  const p = o?.payload;
+  if (!p) return;
+  if (o.type === 'event_msg') {
+    const u = codexUserText(o);
+    if (u) return void out.messages.push({ id: `m${offset}`, role: 'user', ts, text: u.trim() });
+    const a = codexAgentText(o);
+    if (a) return void out.messages.push({ id: `m${offset}`, role: 'assistant', ts, text: a.trim() });
+    if (p.type === 'item_completed') {
+      const tool = codexTool(p.item);
+      if (tool) out.messages.push({ id: `m${offset}`, role: 'tool', ts, tool });
+    }
+    return;
+  }
+  if (o.type === 'response_item') {
+    if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+      const msg = index.get(p.call_id);
+      if (!msg) return;
+      let text = typeof p.output === 'string' ? p.output : joinOutput(p.output);
+      try { const j = JSON.parse(text); if (j && typeof j.output === 'string') text = j.output; } catch {}
+      msg.tool.status = 'ok';
+      if (text?.trim()) msg.tool.output = clip(text);
+      out.updated.add(msg);
+      return;
+    }
+    const tool = codexLegacyTool(p);
+    if (!tool) return;
+    const msg = { id: `m${offset}`, role: 'tool', ts, tool };
+    if (p.call_id) index.set(p.call_id, msg);
+    out.messages.push(msg);
+  }
+}
+
+const joinOutput = (v) => (Array.isArray(v) ? v.map((x) => x?.text || '').join('\n') : '');
+
 async function readSlice(file, start, end) {
   const fh = await fs.promises.open(file, 'r');
   try {
@@ -111,7 +193,8 @@ async function readSlice(file, start, end) {
 
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
-async function parseRange(file, start, end, { alignStart }) {
+async function parseRange(file, start, end, { alignStart, format }) {
+  const parse = format === 'codex' ? fromCodexRecord : fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {
@@ -133,7 +216,7 @@ async function parseRange(file, start, end, { alignStart }) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    fromRecord(o, offset, index, out);
+    parse(o, offset, index, out);
   }
   return { ...out, endOffset: lastEnd, firstOffset };
 }
@@ -147,16 +230,16 @@ const offsetOf = (id) => {
 //   {limit}          → the newest `limit` messages
 //   {after: cursor}  → messages after the cursor, plus tool messages whose result just arrived
 //   {before: msgId}  → `limit` messages older than that message
-export async function readMessages(file, { after, before, limit = 150 } = {}) {
+export async function readMessages(file, { after, before, limit = 150, format = 'claude' } = {}) {
   limit = Math.max(1, Math.min(500, Number(limit) || 150));
   let size = 0;
   try { size = (await fs.promises.stat(file)).size; } catch { return { messages: [], cursor: '0', hasMore: false }; }
 
   if (after !== undefined && after !== null && after !== '') {
     const from = Number(after);
-    if (!Number.isFinite(from) || from > size) return { ...(await readMessages(file, { limit })), reset: true };
+    if (!Number.isFinite(from) || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
     if (from === size) return { messages: [], cursor: String(size), hasMore: false };
-    const r = await parseRange(file, from, size, { alignStart: false });
+    const r = await parseRange(file, from, size, { alignStart: false, format });
     const ids = new Set(r.messages.map((m) => m.id));
     const updated = [...r.updated].filter((m) => !ids.has(m.id));
     return { messages: [...updated, ...r.messages], cursor: String(r.endOffset), hasMore: false };
@@ -169,7 +252,7 @@ export async function readMessages(file, { after, before, limit = 150 } = {}) {
   let cursor = null;
   while (start > 0 && messages.length < limit) {
     const s = Math.max(0, start - WINDOW);
-    const r = await parseRange(file, s, start, { alignStart: s > 0 });
+    const r = await parseRange(file, s, start, { alignStart: s > 0, format });
     if (cursor === null) cursor = r.endOffset;
     messages = [...r.messages, ...messages];
     // Continue from the first complete line; a line longer than the window is skipped.

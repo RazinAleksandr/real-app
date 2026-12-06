@@ -19,6 +19,7 @@ export const CONTEXTS_FILE = process.env.ORBIT_CONTEXTS_FILE
   ? path.resolve(process.env.ORBIT_CONTEXTS_FILE)
   : path.join(HOME, '.config', 'contexts', 'contexts.json');
 export const CLAUDE_DIR = path.join(HOME, '.claude');
+export const CODEX_DIR = path.join(HOME, '.codex');
 
 // Environment for a `claude` command run with one account: its CLAUDE_CONFIG_DIR, or none for the default.
 export function claudeEnv(configDir, base = process.env) {
@@ -27,8 +28,20 @@ export function claudeEnv(configDir, base = process.env) {
   if (configDir && path.resolve(configDir) !== CLAUDE_DIR) env.CLAUDE_CONFIG_DIR = configDir;
   return env;
 }
+// Environment for a `codex` command run with one account: its CODEX_HOME, or none for the default ~/.codex.
+export function codexEnv(home, base = process.env) {
+  const env = { ...base };
+  delete env.CODEX_HOME;
+  if (home && path.resolve(home) !== CODEX_DIR) env.CODEX_HOME = home;
+  return env;
+}
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
+export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+// Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
+export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
+  ? path.resolve(process.env.ORBIT_CODEX_ACCOUNTS_DIR)
+  : path.join(HOME, '.codex-accounts');
 export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
 export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 
@@ -75,6 +88,7 @@ export function writeJsonAtomic(file, data) {
 const CONFIG_DEFAULTS = {
   port: 47800,
   claudeArgs: ['--dangerously-skip-permissions'],
+  codexArgs: ['--dangerously-bypass-approvals-and-sandbox'],
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
@@ -85,6 +99,7 @@ export function loadConfig() {
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
   if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
+  if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = CONFIG_DEFAULTS.codexArgs;
   return cfg;
 }
 

@@ -40,7 +40,7 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **Your words go where the context is.** Press <kbd>⌥</kbd> <kbd>Space</kbd> over any app and type. Real suggests
   the chat that already knows the code and sends your text as typed. Nobody retells it.
 - **A Space for every part of your work.** A company, a client, research, your own projects: each Space has its own
-  folder, Claude account and macOS desktop with its browser tabs and editor.
+  folder, Claude and Codex accounts and macOS desktop with its browser tabs and editor.
 - **In your pocket.** Pair your phone with a 6-digit code. Answer a waiting agent with a tap, or open the real
   terminal.
 
@@ -74,7 +74,8 @@ Real sorts your chats the way your work is already sorted: by folder.
   <img src="site/static/readme/model-en.webp" width="100%" alt="Three columns: Spaces (Acme, Side project, Personal), the projects of Acme (website, api), and the chats of website (dark-mode needs you, fix-login-bug is open)">
 </p>
 
-- **Space**: a part of your work with its own root folder, Claude account and macOS desktop.
+- **Space**: a part of your work with its own root folder, accounts (one for Claude Code, one for Codex) and macOS
+  desktop.
 - **Project**: every folder inside the Space. A chat lands in the project it runs in.
 - **Chat**: a real coding-agent session. It is working, waiting for you, or asleep until you write.
 
@@ -104,7 +105,7 @@ and VS Code see, so nothing gets lost between them.
 ### Enter a Space, your desk comes back
 
 Each Space gets its own macOS desktop: browser tabs, editor and terminals, right where you left them, on that
-Space's own Claude account. Close the Space and everything is saved for next time.
+Space's own Claude and Codex accounts. Close the Space and everything is saved for next time.
 
 <p align="center"><img src="site/static/readme/space.webp" width="100%" alt="Entering Acme: a new desktop slides in with Acme's browser tabs and editor"></p>
 
@@ -131,6 +132,7 @@ it.
 | Agent | Status |
 |---|---|
 | Claude Code | Verified |
+| Codex | New: chats, the map and the terminal; tested with a stand-in CLI |
 | Others | Not tested yet |
 
 ## How it works
@@ -164,7 +166,8 @@ flowchart LR
 
 ## Limits
 
-- Only Claude Code is verified so far.
+- Claude Code is verified. Codex support is new: a Codex chat starts with a first prompt, stops when Real quits
+  (it resumes when you open it), and does not open in VS Code.
 - Apple silicon and macOS 13.3 or later only. The app is not notarized yet (see Install).
 - Sessions started interactively in another terminal are read-only in Real. Type `/bg` there to hand one over.
 - Idle background sessions stop after about an hour without a client. They show as asleep and resume when you open
@@ -179,8 +182,8 @@ No. Real runs on top of the Claude Code you have installed. Every chat stays a r
 without Real.
 
 **Which account does it use?**\
-Your own Claude login. Each Space can use its own account, say one for work and one for research, without signing
-out of the other.
+Your own Claude and Codex logins. Each Space can use its own account for each agent, say one for work and one for
+research, without signing out of the other. Pick the agent when you start a chat.
 
 **Is Real made by Anthropic?**\
 No. Real is an independent app. Claude and Claude Code are trademarks of Anthropic.

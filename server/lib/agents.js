@@ -1,9 +1,11 @@
 // Write-path actions on agents: create, resume, stop, send, patch, orchestrator prompts, trust.
+// Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
 import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { requireSignedIn } from './accounts.js';
+import { codexRuntime } from './codex.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
@@ -67,7 +69,8 @@ export class Agents {
     return file;
   }
 
-  async create({ spaceId, projectId = null, name, role, prompt, parent, from, runIn }) {
+  async create({ spaceId, projectId = null, name, role, prompt, parent, from, runIn, agentKind = 'claude' }) {
+    if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
     name = String(name || '').trim();
@@ -95,6 +98,19 @@ export class Agents {
       parentId = r.agent.id;
     }
     const isOrch = role === 'orchestrator';
+    if (agentKind === 'codex') {
+      if (isOrch) throw new HttpError(400, { error: 'bad_role', message: 'Orchestrators run on Claude Code' });
+      if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+      await requireSignedIn(space.codexHome, 'codex');
+      const r = await codexRuntime.create({ cwd, home: space.codexHome, args: this.config.codexArgs, prompt: String(prompt) });
+      this.registry.setFlags(r.id, {
+        name,
+        parent: parentId || undefined,
+        projectSet: project && runIn === 'root' ? project.id : undefined,
+      });
+      await this.registry.refresh(true);
+      return this.require(r.id);
+    }
     const promptFile = isOrch ? this.renderOrchestratorPrompt(space, name) : undefined;
     // New chats run on the Space's Claude account.
     await requireSignedIn(space.claudeConfigDir);
@@ -117,6 +133,7 @@ export class Agents {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
     }
     if (this.resuming.has(a.id)) return this.resuming.get(a.id);
+    if (a.agentKind === 'codex') return this.resumeCodex(a);
     const job = (async () => {
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       const known = this.registry.meta.get(a.id)?.kind === 'background';
@@ -137,6 +154,21 @@ export class Agents {
     return job;
   }
 
+  // `codex resume` in a PTY of Real's, under the account whose sessions folder has the rollout. A prompt is sent as
+  // Codex starts.
+  resumeCodex(a, prompt) {
+    if (this.resuming.has(a.id)) return this.resuming.get(a.id);
+    const job = (async () => {
+      const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
+      await requireSignedIn(a.configDir, 'codex');
+      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: this.config.codexArgs, prompt });
+      await this.registry.refresh(true);
+      return this.require(a.id);
+    })().finally(() => this.resuming.delete(a.id));
+    this.resuming.set(a.id, job);
+    return job;
+  }
+
   // Make the agent attachable. Stopped background sessions are woken by `claude attach` itself;
   // failed ones and plain transcripts need `claude --resume --bg` first.
   async ensureAttachable(id) {
@@ -146,12 +178,13 @@ export class Agents {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
     }
     const meta = this.registry.meta.get(a.id);
-    if (meta?.kind === 'background' && a.status !== 'failed') return a;
+    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed') return a;
     return this.resume(a.id);
   }
 
   // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
   async openInVscode(id) {
+    if (this.require(id).agentKind === 'codex') throw new HttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
     const a = await this.ensureAttachable(id);
     if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
     const args = ['attach', a.spaceId, a.id, '--agent-name', a.name, '--cwd', a.cwd];
@@ -167,6 +200,11 @@ export class Agents {
     if (a.status === 'live_elsewhere') {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is an interactive session; stop it in its terminal` });
     }
+    if (a.agentKind === 'codex') {
+      const r = await codexRuntime.stop(a.id);
+      await this.registry.refresh(true);
+      return r;
+    }
     closeSenderFor(a.id);
     const r = await stopSession(a.short, a.pid, a.configDir);
     await this.registry.refresh(true);
@@ -178,7 +216,23 @@ export class Agents {
     const cur = this.require(id);
     let a;
     let via;
-    if (cur.status === 'live_elsewhere') {
+    if (cur.agentKind === 'codex') {
+      if (cur.status === 'live_elsewhere') {
+        throw new HttpError(409, { error: 'not_reachable', message: `${cur.name} is running in another terminal; Real can't type into it.` });
+      }
+      if (cur.attachable) {
+        via = 'attach';
+        a = cur;
+        await codexRuntime.send(a.id, text, !!submit);
+      } else if (submit && text.trim()) {
+        via = 'resume';
+        a = await this.resumeCodex(cur, text); // Codex sends it as it starts
+      } else {
+        via = 'resume';
+        a = await this.resumeCodex(cur);
+        await codexRuntime.send(a.id, text, false);
+      }
+    } else if (cur.status === 'live_elsewhere') {
       // Interactive in a VS Code terminal: the Contexts extension types it there.
       if (!(await deliverToTerminal(cur, text, !!submit))) {
         throw new HttpError(409, { error: 'not_reachable', message: `${cur.name} is open in a terminal Real can't reach. Open it on the Mac.` });
@@ -204,14 +258,16 @@ export class Agents {
     const file = this.registry.meta.get(a.id)?.transcript || transcriptPath(a);
     let sendVia = null;
     let reason = null;
+    const codex = a.agentKind === 'codex';
     if (a.attachable) sendVia = 'attach';
+    else if (codex && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
     else if (a.status === 'live_elsewhere') {
       if (terminalClients()) sendVia = 'vscode';
       else reason = 'Open in a terminal Real cannot reach (no VS Code window with the Contexts extension is connected).';
     } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
     else reason = 'Its folder no longer exists.';
-    const page = file ? await readMessages(file, query) : { messages: [], cursor: '0', hasMore: false };
-    return { agentId: a.id, agentKind: 'claude', sendVia, reason, ...page };
+    const page = file ? await readMessages(file, { ...query, format: codex ? 'codex' : 'claude' }) : { messages: [], cursor: '0', hasMore: false };
+    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, ...page };
   }
 
   async patch(id, body) {
