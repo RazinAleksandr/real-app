@@ -95,10 +95,17 @@ kbd {
   border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.035); color: #c9d0d9; font-size: 14px; font-weight: 500;
 }
 .hero h1 { margin: 26px auto 0; font-size: clamp(42px, 7vw, 88px); line-height: 1.03; letter-spacing: -0.034em; max-width: 13.5em; }
+.nw { white-space: nowrap; }
 .grad { background: linear-gradient(180deg, #ffffff 10%, #8fc5ff 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tagline { margin-top: 26px; color: var(--muted); font-size: clamp(18px, 2vw, 23px); line-height: 1.4; letter-spacing: -0.01em; }
+.tagline b { color: var(--fg); font-weight: 600; }
 .lede { margin: 26px auto 0; max-width: 40em; font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); line-height: 1.55; }
 .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
-.facts { margin-top: 18px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
+.agents { margin-top: 22px; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 10px; font-size: 13.5px; color: var(--dim); }
+.agents ul { display: contents; list-style: none; }
+.agents li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--fg); font-weight: 500; }
+.agents svg { color: #3ecf8e; flex: none; }
+.facts { margin-top: 14px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
 
 .hero-stage { position: relative; margin: 64px 0 0; }
 .window {
@@ -347,8 +354,6 @@ kbd {
 .end-in { display: grid; justify-items: center; }
 .end-icon { filter: drop-shadow(0 20px 50px rgba(59, 155, 255, 0.35)); }
 .end h2 { margin-top: 30px; font-size: clamp(36px, 5.4vw, 68px); line-height: 1.03; letter-spacing: -0.035em; }
-.end-text { margin-top: 26px; color: var(--muted); font-size: clamp(18px, 2vw, 23px); line-height: 1.4; letter-spacing: -0.01em; }
-.end-text b { color: var(--fg); font-weight: 600; }
 .foot { border-top: 1px solid var(--line); }
 .foot-in { display: flex; align-items: center; gap: 22px; padding: 26px 0 34px; font-size: 13.5px; color: var(--dim); flex-wrap: wrap; }
 .brand-sm { font-size: 15px; color: var(--fg); gap: 8px; }

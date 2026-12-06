@@ -22,6 +22,10 @@ const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 
+// Coding agents Real is verified with (hero row, FAQ, JSON-LD). Add one only after it passes the same checks.
+const AGENTS = ['Claude Code'];
+const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 // Space → Project → Chat: the columns of the "How it's organized" section, from the fixture world of the screenshots.
 // One state per Space; the CSS selects the Space, then its first project, then that project's first chat (15 s loop).
 // The names are the app's own, so they stay in English on both pages.
@@ -83,6 +87,8 @@ function render(lang) {
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
+  const agents = `<div class="agents reveal"><span>${esc(t.agentsLabel)}</span><ul>` +
+    AGENTS.map((a) => `<li>${CHECK}${esc(a)}</li>`).join('') + '</ul></div>';
   const ld = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
@@ -92,6 +98,7 @@ function render(lang) {
     inLanguage: lang,
     operatingSystem: 'macOS 13.3 or later (Apple silicon)',
     applicationCategory: 'DeveloperApplication',
+    softwareRequirements: `A coding agent, installed and signed in. Verified: ${AGENTS.join(', ')}`,
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
     ...(cfg.downloadUrl ? { downloadUrl: cfg.downloadUrl } : {}),
@@ -113,6 +120,7 @@ function render(lang) {
         : `<a href="${lang === 'en' ? 'ru/' : '../'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') +
       '</div>',
     modelVis: modelVis(t),
+    agents,
     cta,
     heroDots,
     // a point on the 390×844 phone screen → the tap's place in the frame (the screen starts under the 12.5cqw status bar)
@@ -122,7 +130,7 @@ function render(lang) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis']);
+  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
@@ -156,7 +164,6 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
   </url>
 </urlset>
 `;
-const strip = (s) => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const e = T.en;
 const llms = `# Real
 
@@ -165,6 +172,7 @@ const llms = `# Real
 ${e.a2} ${e.a3} ${e.a4}
 
 - Requirements: ${e.a5}
+- ${e.q8} ${e.a8}
 - ${e.q7} ${e.a7}
 - ${e.a6}
 
@@ -194,8 +202,8 @@ ${e.a2} ${e.a3} ${e.a4}
 
 ## Pages
 
-- [Real (English)](${siteUrl}): ${strip(e.lede)}
-- [Real (Русский)](${siteUrl}ru/): ${strip(T.ru.lede)}
+- [Real (English)](${siteUrl}): ${e.description}
+- [Real (Русский)](${siteUrl}ru/): ${T.ru.description}
 `;
 
 await rm(dist, { recursive: true, force: true });
