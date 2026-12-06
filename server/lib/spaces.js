@@ -21,6 +21,7 @@ export function loadSpaces() {
       root,
       chromeProfile: c.chrome_profile || null,
       claudeConfigDir: c.claude_config_dir ? path.resolve(expandHome(c.claude_config_dir)) : null,
+      codexHome: c.codex_home ? path.resolve(expandHome(c.codex_home)) : null,
       folders,
       overrides: c.projects && typeof c.projects === 'object' ? c.projects : {},
       ignore: new Set(Array.isArray(c.ignore) ? c.ignore : []),

@@ -19,7 +19,7 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator] [--agent claude|codex]
   orbit send <name|id> "text"
   orbit tail <name|id>
   orbit spaces [--json]`;
@@ -109,7 +109,7 @@ async function main() {
     if (flags.json) return console.log(JSON.stringify(list, null, 2));
     if (!list.length) return console.log('(no agents)');
     for (const a of list) {
-      const flagsTxt = [a.role === 'orchestrator' ? 'orch' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
+      const flagsTxt = [a.agentKind === 'codex' ? 'codex' : '', a.role === 'orchestrator' ? 'orch' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
       console.log(`${pad(a.status, 14)} ${pad(a.name, 36)} ${pad(`${a.spaceId}/${a.projectId || '-'}`, 30)} ${pad(rel(a.lastActive), 5)} ${a.short} ${flagsTxt}`);
     }
     return;
@@ -128,6 +128,7 @@ async function main() {
       prompt: flags.prompt,
       parent,
       from,
+      agentKind: flags.agent || undefined,
     });
     if (flags.json) return console.log(JSON.stringify(a, null, 2));
     return console.log(`created ${a.name} (${a.short}) in ${a.spaceId}/${a.projectId || '-'}, status ${a.status}`);

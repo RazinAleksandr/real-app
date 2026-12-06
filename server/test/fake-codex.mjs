@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// A stand-in for the `codex` CLI in tests (ORBIT_CODEX_BIN): enough of `codex login`, `codex login status`, a new
+// session with a first prompt, `codex resume <id> [prompt]` and the TUI's input to test Real without an OpenAI account.
+// It writes rollout files the way Codex 0.15x does, only under $CODEX_HOME (a test folder; never ~/.codex).
+//
+// A turn: task_started, the user message, a command, the reply "PONG: <text>", task_complete (FAKE_CODEX_TURN_MS).
+// $CODEX_HOME/expired makes it print Codex's "sign in again" error instead of working.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
+const args = process.argv.slice(2);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const out = (s) => process.stdout.write(s);
+
+function idToken(email) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${b64({ alg: 'none' })}.${b64({ email, 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } })}.sig`;
+}
+
+// ---- login --------------------------------------------------------------------------------------------------------
+
+if (args[0] === 'login' && args[1] === 'status') {
+  // The real default account is never read: it just counts as signed in.
+  if (!process.env.CODEX_HOME) { console.log('Logged in using ChatGPT'); process.exit(0); }
+  if (!fs.existsSync(HOME)) { console.error(`Error loading configuration: CODEX_HOME points to "${HOME}", but that path does not exist`); process.exit(1); }
+  if (fs.existsSync(path.join(HOME, 'auth.json'))) { console.log('Logged in using ChatGPT'); process.exit(0); }
+  console.log('Not logged in');
+  process.exit(1);
+}
+
+if (args[0] === 'login') {
+  out('Starting local login server on http://localhost:1455.\r\nIf your browser did not open, navigate to this URL to authenticate:\r\n\r\n');
+  out('https://auth.openai.com/oauth/authorize?response_type=code&client_id=fake&state=test\r\n');
+  await sleep(1200);
+  fs.mkdirSync(HOME, { recursive: true });
+  fs.writeFileSync(path.join(HOME, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: idToken('dev@acme.example') } }));
+  try { fs.unlinkSync(path.join(HOME, 'expired')); } catch {}
+  out('Successfully logged in\r\n');
+  process.exit(0);
+}
+
+// ---- TUI ----------------------------------------------------------------------------------------------------------
+
+const VALUE_FLAGS = new Set(['-c', '--config', '-C', '--cd', '-m', '--model', '-s', '--sandbox', '-a', '--ask-for-approval', '-p', '--profile']);
+let cwd = process.cwd();
+const pos = [];
+const isResume = args[0] === 'resume';
+for (let i = isResume ? 1 : 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '--') { pos.push(...args.slice(i + 1)); break; }
+  if (VALUE_FLAGS.has(a)) { if (a === '-C' || a === '--cd') cwd = args[i + 1]; i++; continue; }
+  if (a.startsWith('-')) continue;
+  pos.push(a);
+}
+
+const stamp = () => new Date().toISOString();
+let file = null;
+let id = null;
+const write = (type, payload) => fs.appendFileSync(file, JSON.stringify({ timestamp: stamp(), type, payload }) + '\n');
+
+function composer() {
+  out('\r\n› Ask Codex to do anything\r\n');
+}
+
+if (fs.existsSync(path.join(HOME, 'expired'))) {
+  out('\x1b[?2004h>_ Fake Codex\r\n');
+  await sleep(300);
+  out('■ Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.\r\n');
+  composer();
+  setInterval(() => {}, 1000);
+} else {
+  if (isResume) {
+    id = pos.shift();
+    const dir = path.join(HOME, 'sessions');
+    file = fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).find((f) => f.endsWith(`${id}.jsonl`));
+    if (!file) { console.error(`No saved session found with ID ${id}`); process.exit(1); }
+  }
+  out(`\x1b[?2004h>_ Fake Codex${isResume ? ` (resumed ${id})` : ''}\r\n`);
+  composer();
+
+  let busy = Promise.resolve();
+  const turn = (text) => {
+    busy = busy.then(async () => {
+      if (!file) {
+        // Like Codex: the rollout is created with the first message. Ids share a prefix, like Codex's time-ordered ids.
+        id = `01a2bc00-${crypto.randomUUID().slice(9)}`;
+        const d = new Date();
+        const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+        fs.mkdirSync(dir, { recursive: true });
+        file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
+        fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+      }
+      const turnId = crypto.randomUUID();
+      write('event_msg', { type: 'task_started', turn_id: turnId });
+      write('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>fake</environment_context>' }] });
+      write('event_msg', { type: 'item_completed', turn_id: turnId, item: { type: 'UserMessage', id: crypto.randomUUID(), content: [{ type: 'text', text }] } });
+      out(`\r\n› ${text}\r\n• Working\r\n`);
+      await sleep(TURN_MS / 2);
+      write('event_msg', { type: 'item_completed', turn_id: turnId, item: { type: 'CommandExecution', id: crypto.randomUUID(), command: ['/bin/zsh', '-lc', 'echo hi'], parsed_cmd: [{ type: 'unknown', cmd: 'echo hi' }], status: 'completed', aggregated_output: 'hi\n', exit_code: 0 } });
+      await sleep(TURN_MS / 2);
+      const reply = `PONG: ${text}`;
+      write('event_msg', { type: 'item_completed', turn_id: turnId, item: { type: 'AgentMessage', id: crypto.randomUUID(), content: [{ type: 'output_text', text: reply }], phase: 'final_answer' } });
+      write('event_msg', { type: 'task_complete', turn_id: turnId, last_agent_message: reply });
+      out(`• ${reply}\r\n`);
+      composer();
+    });
+  };
+  if (pos[0]) turn(pos.join(' '));
+
+  // Input: printable keys and bracketed pastes collect in the composer; Enter submits.
+  let draft = '';
+  let pasting = false;
+  if (process.stdin.isTTY) process.stdin.setRawMode(true);
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (d) => {
+    let s = d;
+    while (s.length) {
+      if (s.startsWith('\x1b[200~')) { pasting = true; s = s.slice(6); continue; }
+      if (s.startsWith('\x1b[201~')) { pasting = false; s = s.slice(6); continue; }
+      if (s.startsWith('\x1b[I') || s.startsWith('\x1b[O')) { s = s.slice(3); continue; }
+      const ch = s[0];
+      s = s.slice(1);
+      if (ch === '\x03') process.exit(0);
+      if (ch === '\r' && !pasting) {
+        const text = draft.trim();
+        draft = '';
+        if (text) turn(text);
+        continue;
+      }
+      if (ch >= ' ' || ch === '\n') { draft += ch; out(ch); }
+    }
+  });
+  process.on('SIGHUP', () => process.exit(0));
+}

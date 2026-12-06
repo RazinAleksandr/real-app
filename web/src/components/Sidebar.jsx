@@ -14,7 +14,7 @@ import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
-import { AccountChip } from './Accounts.jsx';
+import { AccountChip, CodexBadge } from './Accounts.jsx';
 
 // A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
 // how many chats it has. The tooltip spells it out.
@@ -95,7 +95,8 @@ function agentTooltip(a, space) {
   const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  const kind = a.agentKind === 'codex' ? ' · Codex' : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
 }
 
 function SpaceView() {
@@ -273,7 +274,7 @@ function SpaceView() {
       withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
       withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
       { separator: true },
-      space.account && { label: 'Claude Account…', run: () => openAccountDialog(space.id) },
+      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
       { label: 'Show on Map', run: () => openMapAt(space.id) },
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
@@ -371,7 +372,7 @@ function SpaceView() {
           <IconButton
             className="space-menu-btn"
             icon={<Icon name="more" />}
-            title="More actions: new orchestrator, windows, Claude account, map"
+            title="More actions: new orchestrator, windows, accounts, map"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               spaceMenu(r.left, r.bottom + 2);
@@ -519,6 +520,7 @@ function SpaceView() {
                 {a.name}
                 {r.showProject && <span className="row-sub"> {projectTitle(space, a.projectId)}</span>}
               </span>
+              <CodexBadge agent={a} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && !r.showProject && <Icon name="pin" size={11} className="pin" />}
               <span className="row-time">{relTime(a.lastActive, now)}</span>
@@ -657,6 +659,7 @@ export function InboxList({ items, spaces, now, compact }) {
             <div className="inbox-line">
               <StatusDot agent={a} />
               <span className="inbox-name">{a.name}</span>
+              <CodexBadge agent={a} />
               <span className={cx('tag', kind === 'done' ? 'tag-done' : 'tag-warn')}>{kind === 'done' ? 'done' : 'needs input'}</span>
               <span className="row-time">{relTime(ts, now)}</span>
             </div>

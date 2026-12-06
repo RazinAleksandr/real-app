@@ -74,13 +74,14 @@ export function agentMenuItems(a, extra = []) {
   const running = a.attachable && a.status !== 'dormant';
   const canResume = a.status === 'dormant' || a.status === 'failed';
   const movable = canMoveProject(a);
+  const codex = a.agentKind === 'codex';
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other',
+      hidden: getState().isMobile || a.spaceId === 'other' || codex,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
@@ -97,6 +98,7 @@ export function agentMenuItems(a, extra = []) {
     {
       label: a.role === 'orchestrator' ? 'Make Regular Chat' : 'Make Orchestrator',
       run: () => patchAgent(a.id, { role: a.role === 'orchestrator' ? 'agent' : 'orchestrator' }),
+      hidden: codex && a.role !== 'orchestrator',
     },
     { separator: true },
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
@@ -104,8 +106,13 @@ export function agentMenuItems(a, extra = []) {
     { separator: true },
     { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
     {
-      label: running ? 'Copy Attach Command' : 'Copy Resume Command',
-      run: () => (running ? copy(`claude attach ${a.short}`, 'Attach command copied') : copy(`claude --resume ${a.id}`, 'Resume command copied')),
+      label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',
+      run: () =>
+        codex
+          ? copy(`codex resume ${a.id}`, 'Resume command copied')
+          : running
+            ? copy(`claude attach ${a.short}`, 'Attach command copied')
+            : copy(`claude --resume ${a.id}`, 'Resume command copied'),
       disabled: a.status === 'live_elsewhere',
     },
   ].filter((i) => !i.hidden);

@@ -19,8 +19,10 @@ async function check(name, fn) {
   try {
     await fn();
     results.push(`PASS ${name}`);
+    if (process.env.SMOKE_VERBOSE) console.log(`PASS ${name}`);
   } catch (e) {
     results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+    if (process.env.SMOKE_VERBOSE) console.log(results[results.length - 1]);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `fail-${results.length}.png`) });
   }
 }
@@ -203,7 +205,7 @@ try {
   // These run early: they sign Northwind in, so the later checks can create and resume chats there.
   const reqs = () => page.evaluate(() => globalThis.__orbitFixtureRequests || []);
   const lastReq = async (method, re) => (await reqs()).filter((r) => r.method === method && re.test(r.path)).pop() || null;
-  const chip = '.space-meta .acct-chip';
+  const chip = '.space-meta .acct-chip[data-agent="claude"]';
   const chipText = async () => (await page.locator(chip).innerText()).replace(/\s+/g, ' ').trim();
   const showSpace = async (id, title) => {
     if (!(await page.locator(`.space-view .pane-title:has-text("${title}")`).count())) await page.click(`.ab-space[data-space="${id}"]`);
@@ -211,7 +213,7 @@ try {
   };
   const accountDialog = async () => {
     await page.click('.space-menu-btn');
-    await page.click('.cm-item:has-text("Claude Account")');
+    await page.click('.cm-item:has-text("Accounts…")');
     await page.waitForSelector('.acct-dialog');
   };
 
@@ -224,7 +226,7 @@ try {
     await showSpace('northwind', 'Northwind');
     await page.waitForSelector(`${chip}.signed-out`);
     t = await chipText();
-    expect(t === 'Not signed in · Sign in', `signed-out chip: ${t}`);
+    expect(t === 'Claude · Not signed in · Sign in', `signed-out chip: ${t}`);
     expect((await page.locator(chip).getAttribute('title')).includes('~/.claude-accounts/northwind'), 'tooltip lacks the account dir');
   });
 
@@ -281,7 +283,7 @@ try {
     await page.click('.acct-apply');
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
     let put = await lastReq('PUT', /^\/api\/spaces\/research\/account$/);
-    expect(put && JSON.stringify(put.body) === '{"account":"northwind"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    expect(put && JSON.stringify(put.body) === '{"account":"northwind","agent":"claude"}', `PUT body: ${JSON.stringify(put?.body)}`);
     expect((await page.locator('.sign-in').count()) === 0, 'sign-in opened for a signed-in account');
     await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('me@northwind.example'), chip);
     await page.waitForSelector('.toast:has-text("Research now uses Northwind")');
@@ -290,7 +292,7 @@ try {
     await page.click('.acct-apply');
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
     put = await lastReq('PUT', /^\/api\/spaces\/research\/account$/);
-    expect(put && JSON.stringify(put.body) === '{"account":"default"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    expect(put && JSON.stringify(put.body) === '{"account":"default","agent":"claude"}', `PUT body: ${JSON.stringify(put?.body)}`);
     await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('user@fabrikam.example'), chip);
   });
 
@@ -302,7 +304,7 @@ try {
     await page.click('.acct-apply');
     await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Personal")');
     const put = await lastReq('PUT', /^\/api\/spaces\/personal\/account$/);
-    expect(put && JSON.stringify(put.body) === '{"account":"new"}', `PUT body: ${JSON.stringify(put?.body)}`);
+    expect(put && JSON.stringify(put.body) === '{"account":"new","agent":"claude"}', `PUT body: ${JSON.stringify(put?.body)}`);
     const sub = await page.locator('.si-sub').innerText();
     expect(sub.includes('~/.claude-accounts/personal'), `sign-in subtitle: ${sub}`);
     const before = (await reqs()).length;
@@ -1593,6 +1595,67 @@ try {
       await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.welcome');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      // Northwind's header: Claude (signed out) and Codex (signed in) chips
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out');
+      const codexChip = p.locator('.space-meta .acct-chip[data-agent="codex"]');
+      expect((await codexChip.innerText()).includes('dev@personal.example'), `codex chip: ${await codexChip.innerText()}`);
+
+      // A separate Codex account for Northwind, then its sign-in (codex login: no email, no code)
+      await codexChip.click();
+      await p.waitForSelector('.acct-dialog h3:has-text("Accounts for Northwind")');
+      await p.waitForSelector('.acct-agents [data-agent="codex"][aria-selected="true"]');
+      await p.click('.acct-dialog .acct-new');
+      await p.click('.acct-apply:has-text("Apply and sign in")');
+      await p.waitForSelector('.sign-in h3:has-text("Sign in to Codex for Northwind")');
+      expect((await p.locator('.sign-in .si-email').count()) === 0, 'the Codex sign-in should not ask for an email');
+      await p.click('.si-start');
+      await p.waitForSelector('.si-url .si-open', { timeout: 4000 });
+      await p.waitForSelector('.si-done', { timeout: 6000 });
+      await p.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+      await p.waitForFunction(() => document.querySelector('.space-meta .acct-chip[data-agent="codex"]')?.title.includes('~/.codex-accounts/northwind'));
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out'); // the Claude account did not change
+
+      // The new chat form: pick Codex; it needs a first prompt
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .nf-agent');
+      await p.click('.nf-agent [data-agent="codex"]');
+      await p.click('.new-form input.input');
+      await p.keyboard.type('codex-smoke');
+      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create should wait for the first prompt');
+      await p.keyboard.press('Enter');
+      expect(await p.evaluate(() => document.activeElement?.classList.contains('nf-prompt')), 'Enter without a prompt should move to the prompt');
+      await p.keyboard.type('List the files here');
+      await p.keyboard.press('Meta+Enter');
+      await p.waitForSelector('.tab.active:has-text("codex-smoke")');
+      await p.waitForSelector('.row-agent:has-text("codex-smoke") .codex-badge');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
+
+      // Its menu: no VS Code, a codex resume command
+      await p.click('.row-agent:has-text("codex-smoke")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect((await p.locator('.cm-item:has-text("Open in VS Code")').count()) === 0, 'Codex chats do not open in VS Code');
+      await p.keyboard.press('Escape');
+
+      // The form remembers Codex for this Space; orchestrators stay on Claude Code
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.nf-agent [data-agent="codex"][aria-checked="true"]');
+      await p.keyboard.press('Escape');
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("New Orchestrator")');
+      await p.waitForSelector('.new-form-title:has-text("New orchestrator")');
+      expect((await p.locator('.nf-agent').count()) === 0, 'the orchestrator form should not offer Codex');
     } finally {
       await ctx.close();
     }

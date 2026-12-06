@@ -129,6 +129,9 @@ const AGENT_DEFS = [
   ['personal', null, 'laptop-cleanup', 'idle', 5 * H, 'What is using 80 GB in ~/Library?', { uc: 8 }],
   ['personal', null, 'weekend-plans', 'dormant', 2 * D, 'Plan a weekend in the mountains', { uc: 5 }],
   ['personal', null, 'tax-docs-checklist', 'dormant', 9 * D, 'Checklist of documents for the tax return', { uc: 4 }],
+  // Codex chats (extra.codex): the same Spaces, another coding agent.
+  ['northwind', 'ledger', 'ledger-csv-import', 'working', 1, 'Make the CSV import accept semicolon-separated files', { codex: true, run: 'root', src: 'manual', uc: 4, reply: 'Detecting the delimiter from the header line now; adding tests for both formats.' }],
+  ['personal', 'dotfiles', 'brewfile-cleanup', 'idle', 70, 'Clean up the Brewfile: drop what I no longer use', { codex: true, uc: 6, reply: 'Removed 14 formulae nothing calls; the Brewfile now installs in 3 minutes.' }],
 ];
 
 const FILLER_WORDS = ['cache', 'flags', 'retry', 'schema', 'metrics', 'docs', 'review', 'export', 'tests', 'perf', 'auth', 'ui', 'logs', 'deploy', 'notes', 'spike'];
@@ -186,7 +189,7 @@ function buildState() {
     const root = !projectId || extra.run === 'root';
     const a = {
       id,
-      short: id.slice(0, 8),
+      short: extra.codex ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8),
       name,
       spaceId,
       projectId,
@@ -199,8 +202,9 @@ function buildState() {
       attachable: !['live_elsewhere', 'dormant'].includes(status),
       pid: status === 'dormant' ? null : extra.pid || 40000 + Math.floor(rnd() * 20000),
       // the account whose background service knows the chat (running or stopped); null = plain history.
-      // Everything here started before Northwind got its own account.
-      account: status === 'dormant' ? null : DEMO ? DEMO_SPACE_ACCOUNT[spaceId] : 'default',
+      // Everything here started before Northwind got its own account. Codex chats belong to their Codex home.
+      account: extra.codex ? 'codex' : status === 'dormant' ? null : DEMO ? DEMO_SPACE_ACCOUNT[spaceId] : 'default',
+      agentKind: extra.codex ? 'codex' : 'claude',
       lastActive: now - age * MIN - Math.floor(rnd() * 40) * 1000,
       lastPrompt,
       lastReply: extra.reply || defaultReply(status, lastPrompt),
@@ -241,18 +245,22 @@ function buildState() {
     feedback: [],
     inferred,
     // Claude accounts (CLAUDE_CONFIG_DIR): the default ~/.claude is signed in to Fabrikam; Northwind has its own,
-    // signed out (just created with "Separate account for this Space").
+    // signed out (just created with "Separate account for this Space"). Codex accounts (CODEX_HOME): the default
+    // ~/.codex is signed in with ChatGPT and used by every Space.
     // label = orgName || email || dir name (computed in accountView)
     accounts: DEMO
       ? [
-          { id: 'default', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
-          { id: 'acme', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
+          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
+          { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
+          { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ]
       : [
-          { id: 'default', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgName: 'Fabrikam', authMethod: 'claude.ai' },
-          { id: 'northwind', configDir: `${HOME}/.claude-accounts/northwind`, path: '~/.claude-accounts/northwind', loggedIn: false, email: null, orgName: null, authMethod: null },
+          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgName: 'Fabrikam', authMethod: 'claude.ai' },
+          { id: 'northwind', agent: 'claude', configDir: `${HOME}/.claude-accounts/northwind`, path: '~/.claude-accounts/northwind', loggedIn: false, email: null, orgName: null, authMethod: null },
+          { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
+    spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
     logins: new Map(),
     loginSeq: 0,
     chats: new Map(), // agent id -> messages (built on first read, see chatOf)
@@ -319,14 +327,17 @@ export class FixtureHttpError extends Error {
   }
 }
 
-// ---------------------------------------------------------------- Claude accounts
+// ---------------------------------------------------------------- Accounts (Claude and Codex)
 
-const labelOf = (a) => a.orgName || a.email || a.path.split('/').pop().replace(/^\./, '');
-const accountView = (a) => ({ id: a.id, configDir: a.configDir, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgName: a.orgName });
-function accountOfSpace(spaceId) {
+const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.path.split('/').pop().replace(/^\./, '');
+const accountView = (a) => ({
+  id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
+  plan: a.plan || null, problem: a.problem || null,
+});
+function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
-  const id = d.spaceAccount[spaceId] || 'default';
-  return d.accounts.find((a) => a.id === id) || d.accounts[0];
+  const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
+  return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
 function accountsView() {
   const d = getDb();
@@ -334,8 +345,8 @@ function accountsView() {
     accounts: d.accounts.map((a) => ({
       ...a,
       label: labelOf(a),
-      isDefault: a.id === 'default',
-      spaces: d.spaces.filter((s) => accountOfSpace(s.id).id === a.id).map((s) => s.id),
+      isDefault: a.id === 'default' || a.id === 'codex',
+      spaces: d.spaces.filter((s) => accountOfSpace(s.id, a.agent).id === a.id).map((s) => s.id),
     })),
   };
 }
@@ -349,6 +360,20 @@ const LOGIN_DONE_MS = 4500;
 function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
+  if (l.codex) {
+    const head = 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+    if (t >= LOGIN_CODE_MS + 600) {
+      const acc = getDb().accounts.find((a) => a.id === l.accountId);
+      Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example', plan: acc.plan || 'plus', authMethod: 'chatgpt' });
+      l.state = 'done';
+      l.output = `${head}${l.urlValue}\n\nSuccessfully logged in\n`;
+    } else if (t >= LOGIN_WAIT_MS) {
+      l.state = 'waiting';
+      l.url = l.urlValue;
+      l.output = `${head}${l.urlValue}\n`;
+    }
+    return;
+  }
   const head = 'Opening browser to sign in…\n';
   const urlText = `Browser didn't open? Use the url below to sign in:\n\n${l.urlValue}\n`;
   if (l.failing && t >= LOGIN_CODE_MS) {
@@ -386,13 +411,14 @@ function loginView(l) {
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
-function requireSignedIn(spaceId) {
-  const acc = accountOfSpace(spaceId);
+function requireSignedIn(spaceId, kind = 'claude') {
+  const acc = accountOfSpace(spaceId, kind);
   if (acc.loggedIn === false) {
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
+      agent: kind,
       account: acc.id,
-      message: `Claude account ${acc.path} is not signed in. Sign in from the Space header first.`,
+      message: `${kind === 'codex' ? 'Codex' : 'Claude'} account ${acc.path} is not signed in. Sign in from the Space header first.`,
     });
   }
 }
@@ -407,6 +433,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
+    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')) },
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -728,14 +755,30 @@ export async function fixtureRequest(method, rawPath, body) {
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
+    const kind = body?.agent === 'codex' ? 'codex' : 'claude';
+    if (kind === 'codex') {
+      if (choice === 'new') {
+        const id = `codex-${slugify(s.id) || 'space'}`;
+        if (!d.accounts.some((a) => a.id === id)) {
+          d.accounts.push({ id, agent: 'codex', configDir: `${HOME}/.codex-accounts/${slugify(s.id)}`, path: `~/.codex-accounts/${slugify(s.id)}`, loggedIn: false, email: null, orgName: null, plan: null, authMethod: null });
+        }
+        d.spaceCodex[s.id] = id;
+      } else if (choice === 'default') delete d.spaceCodex[s.id];
+      else if (d.accounts.some((a) => a.id === choice && a.agent === 'codex')) d.spaceCodex[s.id] = choice;
+      else throw new FixtureHttpError(400, { error: 'bad_account', message: `Unknown Codex account ${choice}` });
+      setTimeout(() => emit({ type: 'spaces' }), 30);
+      return { ok: true, account: accountView(accountOfSpace(s.id, 'codex')) };
+    }
     if (choice === 'new') {
       // a separate config dir for this Space: settings, skills, plugins, memory and history are shared with
       // the default; only the login and org policies differ. It starts signed out.
       let id = slugify(s.id) || 'space';
       for (let i = 2; d.accounts.some((a) => a.id === id) || id === 'default' || id === 'new'; i++) id = `${slugify(s.id)}-${i}`;
-      d.accounts.push({ id, configDir: `${HOME}/.claude-accounts/${id}`, path: `~/.claude-accounts/${id}`, loggedIn: false, email: null, orgName: null, authMethod: null });
+      d.accounts.push({ id, agent: 'claude', configDir: `${HOME}/.claude-accounts/${id}`, path: `~/.claude-accounts/${id}`, loggedIn: false, email: null, orgName: null, authMethod: null });
       d.spaceAccount[s.id] = id;
-    } else if (typeof choice === 'string' && d.accounts.some((a) => a.id === choice)) {
+    } else if (choice === 'default') {
+      d.spaceAccount[s.id] = 'default';
+    } else if (typeof choice === 'string' && d.accounts.some((a) => a.id === choice && a.agent === 'claude')) {
       d.spaceAccount[s.id] = choice;
     } else {
       throw new FixtureHttpError(400, { error: 'bad_account', message: `Unknown account ${choice}` });
@@ -752,8 +795,10 @@ export async function fixtureRequest(method, rawPath, body) {
     const loginId = `login-${++d.loginSeq}`;
     d.logins.set(loginId, {
       id: loginId, accountId: acc.id, email, sso: !!body?.sso, failing: !!email && email.includes('fail'), startedAt: Date.now(),
-      state: 'starting', url: null, needsCode: false, output: '', code: null,
-      urlValue: `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
+      state: 'starting', url: null, needsCode: false, output: '', code: null, codex: acc.agent === 'codex',
+      urlValue: acc.agent === 'codex'
+        ? `https://auth.example/oauth/authorize?client=codex&state=${loginId}`
+        : `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
     });
     return { loginId };
   }
@@ -792,6 +837,7 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   if (method === 'POST' && path === '/api/agents') {
     const { spaceId, projectId = null, name, role = 'agent', prompt } = body || {};
+    const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
     const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
@@ -800,18 +846,20 @@ export async function fixtureRequest(method, rawPath, body) {
     if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
       throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
     }
-    requireSignedIn(spaceId);
+    if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+    if (kind === 'codex' && role === 'orchestrator') throw new FixtureHttpError(400, { error: 'bad_role', message: 'Orchestrators run on Claude Code' });
+    requireSignedIn(spaceId, kind);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
-    if (projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
+    if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     const id = uuid();
     const a = {
-      id, short: id.slice(0, 8), name, spaceId, projectId, cwd, role, parent: null,
+      id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, role, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
-      status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: accountOfSpace(spaceId).id,
+      status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: accountOfSpace(spaceId, kind).id, agentKind: kind,
       lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
     };
     d.agents.push(a);
@@ -847,15 +895,18 @@ export async function fixtureRequest(method, rawPath, body) {
       return { ...a };
     }
     if (method === 'POST' && action === 'resume') {
-      requireSignedIn(a.spaceId);
+      requireSignedIn(a.spaceId, a.agentKind);
       await delay(400);
       a.status = 'idle';
       a.attachable = true;
-      a.account = accountOfSpace(a.spaceId).id;
+      if (a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
       a.pid = 40000 + Math.floor(rnd() * 20000);
       a.lastActive = Date.now();
       emitAgents();
       return { ...a };
+    }
+    if (method === 'POST' && action === 'vscode' && a.agentKind === 'codex') {
+      throw new FixtureHttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
     }
     if (method === 'POST' && action === 'vscode') {
       await delay(300);
@@ -872,11 +923,11 @@ export async function fixtureRequest(method, rawPath, body) {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
-      if (resumes) requireSignedIn(a.spaceId);
+      if (resumes) requireSignedIn(a.spaceId, a.agentKind);
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
         a.lastPrompt = body?.text || a.lastPrompt;
-        if (resumes) a.account = accountOfSpace(a.spaceId).id;
+        if (resumes && a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
         a.status = 'working';
         if (via !== 'vscode') a.attachable = true;
@@ -1045,7 +1096,39 @@ function inputBox(cols) {
   return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}⏵⏵ bypass permissions on (shift+tab to cycle)${RESET}${ESC}2A\r${ESC}3G`;
 }
 
-function exchange(text, cols) {
+// Codex's TUI: a ">_ OpenAI Codex" box, "›" for prompts, "•" for what it does and says.
+function codexBanner(agent, cols) {
+  const w = Math.max(24, Math.min(cols - 1, 60));
+  return [
+    ...box([`${BOLD}>_ OpenAI Codex${RESET} ${GREY}(fixtures)${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
+    '',
+    `${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`,
+    '',
+  ].join('\r\n');
+}
+function codexTranscript(agent, cols) {
+  const w = Math.max(30, cols - 4);
+  const L = [];
+  if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));
+  L.push('');
+  L.push(`${GREY}\u2022${RESET} ${BOLD}Ran${RESET} rg --files | head -40`);
+  L.push(`  ${GREY}\u2514 src/index.ts, src/import/csv.ts, test/csv.test.ts …${RESET}`);
+  L.push('');
+  if (agent.status === 'working') L.push(`${GREY}\u2022${RESET} ${BOLD}Working${RESET} ${GREY}(24s \u2022 esc to interrupt)${RESET}`);
+  else if (agent.lastReply) wrap(agent.lastReply, w).forEach((l, i) => L.push(`${i ? '  ' : '\u2022 '}${l}`));
+  L.push('');
+  return L.join('\r\n');
+}
+function codexInput(cols) {
+  return `\r\n\u203a ${GREY}Ask Codex to do anything${RESET}\r\n\r\n  ${GREY}? for shortcuts${RESET}${ESC}2A\r${ESC}3G`;
+}
+
+function exchange(text, cols, codex) {
+  if (codex) {
+    let out = '';
+    wrap(text, cols - 4).forEach((l, i) => (out += `${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}\r\n`));
+    return `${out}\r\n\u2022 ${GREY}(fixtures)${RESET} Got it. In a live session Codex would now work on this.\r\n\r\n`;
+  }
   let out = '';
   wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
   out += '\r\n';
@@ -1080,11 +1163,13 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
+    const codex = this.agent.agentKind === 'codex';
     this._out(
       `${ESC}H${ESC}2J${ESC}3J` +
-        banner(this.agent, c) + '\r\n' + transcript(this.agent, c) + '\r\n' +
-        this.history.map((t) => exchange(t, c)).join('') +
-        inputBox(c) + this.buf,
+        (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
+        (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
+        this.history.map((t) => exchange(t, c, codex)).join('') +
+        (codex ? codexInput(c) : inputBox(c)) + this.buf,
     );
   }
   send(data) {
@@ -1130,9 +1215,9 @@ export class FakeTermSocket {
     let out = `\r${ESC}1A${ESC}J`;
     if (text.trim()) {
       this.history.push(text);
-      out += exchange(text, this.cols);
+      out += exchange(text, this.cols, this.agent.agentKind === 'codex');
     }
-    out += inputBox(this.cols);
+    out += this.agent.agentKind === 'codex' ? codexInput(this.cols) : inputBox(this.cols);
     this._out(out);
   }
   close() {

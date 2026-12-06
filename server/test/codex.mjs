@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+// Codex end to end, against test/fake-codex.mjs (no OpenAI account, no model calls): Codex accounts per Space,
+// sign-in, a new Codex chat, the terminal, send, the chat view, stop/resume, an expired login. Starts its own server
+// on SMOKE_CODEX_PORT with a throwaway ORBIT_HOME and a contexts file that holds only a sandbox Space; `claude` is
+// replaced by /usr/bin/false, so the user's Claude sessions and accounts are never touched.
+//
+//   node test/codex.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { readMessages } from '../lib/chat.js';
+
+const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const REPO = path.dirname(SERVER_DIR);
+const SANDBOX = path.join(REPO, '.sandbox', 'codex');
+const WORK = path.join(SANDBOX, 'work');
+const HOME_DIR = path.join(SANDBOX, 'orbit-home');
+const ACCOUNTS = path.join(SANDBOX, 'codex-accounts');
+const PORT = Number(process.env.SMOKE_CODEX_PORT || 47805);
+const BASE = `http://127.0.0.1:${PORT}`;
+const FAKE = path.join(SERVER_DIR, 'test', 'fake-codex.mjs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const strip = (s) => s.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, ' ').replace(/\x1b[@-_]/g, '');
+
+const results = [];
+function check(name, ok, evidence = '') {
+  results.push(!!ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${String(evidence).replace(/\s+/g, ' ').slice(0, 220)}` : ''}`);
+}
+
+async function api(method, p, body) {
+  const res = await fetch(BASE + p, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+
+async function waitFor(fn, ms, step = 200) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(step);
+  }
+  return null;
+}
+
+function openWs(p) {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}${p}`);
+  ws.text = '';
+  ws.frames = [];
+  ws.on('message', (d) => { const s = d.toString(); ws.text += s; ws.frames.push(s); });
+  ws.opened = new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  return ws;
+}
+
+// ---- chat view of Codex rollouts (no server) ----------------------------------------------------------------------
+
+async function parserChecks() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'real-codex-chat-'));
+  const rec = (type, payload, n = 0) => JSON.stringify({ timestamp: new Date(Date.UTC(2026, 11, 6, 10, 0, n)).toISOString(), type, payload }) + '\n';
+  const item = (item, n) => rec('event_msg', { type: 'item_completed', item }, n);
+  const now = path.join(dir, 'new.jsonl');
+  fs.writeFileSync(now, [
+    rec('session_meta', { id: 'x', cwd: '/Users/dev/acme' }),
+    rec('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>…</environment_context>' }] }, 1),
+    item({ type: 'UserMessage', content: [{ type: 'text', text: 'Add a dark mode toggle' }] }, 2),
+    rec('response_item', { type: 'custom_tool_call', call_id: 'c1', name: 'exec', input: 'ls', internal_chat_message_metadata_passthrough: {} }, 3),
+    item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'npm test'], parsed_cmd: [{ cmd: 'npm test' }], status: 'completed', aggregated_output: 'all 9 pass', exit_code: 0 }, 4),
+    item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'false'], status: 'failed', aggregated_output: '', exit_code: 1 }, 5),
+    item({ type: 'FileChange', changes: { '/Users/dev/acme/Header.tsx': { type: 'update' } }, status: 'completed' }, 6),
+    item({ type: 'Reasoning', summary_text: [] }, 7),
+    item({ type: 'AgentMessage', content: [{ type: 'output_text', text: 'Done: the toggle is in the header.' }], phase: 'final_answer' }, 8),
+  ].join(''));
+  const a = await readMessages(now, { format: 'codex', limit: 50 });
+  const roles = a.messages.map((m) => m.role).join(',');
+  check('codex chat: user, tools, reply in order; context and the response-item copy left out', roles === 'user,tool,tool,tool,assistant', roles);
+  const [, ok, bad, edit] = a.messages;
+  check('codex chat: command title/status/output, file change', ok.tool.title === 'npm test' && ok.tool.status === 'ok' && ok.tool.output === 'all 9 pass' && bad.tool.status === 'error' && edit.tool.title === '/Users/dev/acme/Header.tsx',
+    `${ok.tool.title}/${ok.tool.status}/${ok.tool.output} ${bad.tool.status} ${edit.tool.title}`);
+  const old = path.join(dir, 'old.jsonl');
+  fs.writeFileSync(old, [
+    rec('session_meta', { id: 'y', cwd: '/Users/dev/acme' }),
+    rec('event_msg', { type: 'user_message', message: 'What does main.go do?' }, 1),
+    rec('response_item', { type: 'function_call', name: 'shell', call_id: 'f1', arguments: JSON.stringify({ command: ['bash', '-lc', 'cat main.go'] }) }, 2),
+    rec('response_item', { type: 'function_call_output', call_id: 'f1', output: JSON.stringify({ output: 'package main' }) }, 3),
+    rec('event_msg', { type: 'agent_message', message: 'It starts the server.' }, 4),
+  ].join(''));
+  const b = await readMessages(old, { format: 'codex', limit: 50 });
+  check('codex chat: older rollouts (user_message, function_call + output, agent_message)',
+    b.messages.map((m) => m.role).join(',') === 'user,tool,assistant' && b.messages[1].tool.title === 'cat main.go' && b.messages[1].tool.output === 'package main',
+    b.messages.map((m) => `${m.role}:${m.text || m.tool?.title + '/' + m.tool?.output}`).join(' | '));
+  const more = path.join(dir, 'more.jsonl');
+  fs.copyFileSync(now, more);
+  const c0 = await readMessages(more, { format: 'codex', limit: 50 });
+  fs.appendFileSync(more, item({ type: 'UserMessage', content: [{ type: 'text', text: 'and a test' }] }, 9));
+  const c1 = await readMessages(more, { format: 'codex', after: c0.cursor });
+  check('codex chat: cursor polling returns only the new message', c1.messages.length === 1 && c1.messages[0].text === 'and a test', JSON.stringify(c1.messages.map((m) => m.text)));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- server -------------------------------------------------------------------------------------------------------
+
+let server;
+async function main() {
+  await parserChecks();
+
+  fs.rmSync(SANDBOX, { recursive: true, force: true });
+  fs.mkdirSync(path.join(WORK, 'alpha'), { recursive: true });
+  fs.mkdirSync(HOME_DIR, { recursive: true });
+  const ctxFile = path.join(HOME_DIR, 'contexts.json');
+  fs.writeFileSync(ctxFile, JSON.stringify({ contexts: { cxdemo: { title: 'Codex demo (sandbox)', folders: [WORK] } } }, null, 2));
+  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, codexArgs: ['--dangerously-bypass-approvals-and-sandbox'], remote: { enabled: false } }));
+  fs.chmodSync(FAKE, 0o755);
+  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+  server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
+    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
+      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500' },
+    stdio: ['ignore', log, log],
+  });
+  if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000))) throw new Error('server did not start');
+
+  const events = openWs('/ws/events');
+  await events.opened;
+
+  // Accounts
+  let sp = (await api('GET', '/api/spaces')).data.find((s) => s.id === 'cxdemo');
+  check('a Space has a Claude and a Codex account', sp.accounts?.claude?.agent === 'claude' && sp.accounts?.codex?.agent === 'codex' && sp.accounts.codex.id === 'codex',
+    JSON.stringify(sp.accounts).slice(0, 200));
+  const sep = await api('PUT', '/api/spaces/cxdemo/account', { agent: 'codex', account: 'new' });
+  const home = path.join(ACCOUNTS, 'cxdemo');
+  const ctx = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;
+  check('PUT account {agent: codex, account: new} → separate signed-out Codex home', sep.status === 200 && sep.data.account?.id === 'codex-cxdemo' && sep.data.account.loggedIn === false && fs.existsSync(home) && path.resolve(ctx.codex_home.replace(/^~/, os.homedir())) === home,
+    `${sep.status} ${sep.data.account?.id} loggedIn=${sep.data.account?.loggedIn} codex_home=${ctx.codex_home}`);
+  const shared = fs.existsSync(path.join(os.homedir(), '.codex', 'config.toml'));
+  check('the new Codex home links config.toml, not the login', (!shared || fs.lstatSync(path.join(home, 'config.toml')).isSymbolicLink()) && !fs.existsSync(path.join(home, 'auth.json')),
+    `config.toml in ~/.codex: ${shared}`);
+  const claudeKept = (await api('GET', '/api/spaces')).data.find((s) => s.id === 'cxdemo');
+  check('the Claude account of the Space did not change', claudeKept.account.id === 'default' && claudeKept.accounts.claude.id === 'default', claudeKept.account.id);
+  const accs = (await api('GET', '/api/accounts')).data.accounts;
+  check('GET /api/accounts lists Claude and Codex accounts with unique ids', accs.some((a) => a.agent === 'claude') && accs.filter((a) => a.agent === 'codex').map((a) => a.id).join() === 'codex,codex-cxdemo' && new Set(accs.map((a) => a.id)).size === accs.length,
+    accs.map((a) => `${a.agent}:${a.id}`).join(' '));
+
+  const blocked = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-blocked', prompt: 'hi', agentKind: 'codex' });
+  check('a Codex chat in a signed-out Space → 401 not_signed_in (agent codex)', blocked.status === 401 && blocked.data.error === 'not_signed_in' && blocked.data.agent === 'codex', `${blocked.status} ${blocked.data.error} ${blocked.data.agent}`);
+
+  const login = await api('POST', '/api/accounts/codex-cxdemo/login', {});
+  const done = await waitFor(async () => { const r = await api('GET', `/api/logins/${login.data.loginId}`); return ['done', 'failed'].includes(r.data.state) && r.data; }, 15000);
+  check('Codex sign-in: codex login in a PTY → URL shown → done, signed in as the token\'s e-mail', done?.state === 'done' && /auth\.openai\.com/.test(done.url || '') && done.account?.email === 'dev@acme.example' && done.account?.plan === 'plus',
+    `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
+
+  const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
+  const orch = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-orch', role: 'orchestrator', prompt: 'x', agentKind: 'codex' });
+  const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
+  check('Codex create errors: no prompt 400, orchestrator 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && orch.status === 400 && badKind.status === 400,
+    `${noPrompt.status} ${noPrompt.data.error} / ${orch.status} / ${badKind.status}`);
+
+  // A chat
+  const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
+  const a = cr.data;
+  check('POST /api/agents agentKind codex → running Codex chat in the Space account', cr.status === 200 && a.agentKind === 'codex' && a.attachable && a.account === 'codex-cxdemo' && a.name === 'cx-first' && a.projectId === 'alpha' && a.cwd === WORK,
+    `${cr.status} ${JSON.stringify(cr.data).slice(0, 200)}`);
+  const rollouts = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl'));
+  check('its rollout is in the Space\'s Codex home', rollouts.length === 1 && String(rollouts[0]).includes(a.id), rollouts.join());
+  check('short id is the tail (Codex ids share their head)', a.short === a.id.replace(/-/g, '').slice(-8) && (await api('GET', `/api/agents/${a.short}`)).data.id === a.id, a.short);
+  const working = await waitFor(async () => (await api('GET', `/api/agents/${a.id}`)).data.status === 'working', 4000, 150);
+  const idle = await waitFor(async () => { const x = (await api('GET', `/api/agents/${a.id}`)).data; return x.status === 'idle' && x; }, 8000);
+  check('status: working during the turn, then idle with the reply', working && idle && idle.lastReply === 'PONG: hello' && idle.lastPrompt === 'hello', `working=${!!working} ${idle?.status} reply=${idle?.lastReply}`);
+
+  const term = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
+  await term.opened;
+  const replay = await waitFor(() => /PONG: hello/.test(strip(term.text)), 5000);
+  check('/ws/term replays the session so far', replay, strip(term.text).replace(/\s+/g, ' ').slice(-160));
+  const term2 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
+  await term2.opened;
+  const sent = await api('POST', `/api/agents/${a.id}/send`, { text: 'second\nline', submit: true });
+  const both = await waitFor(() => /PONG: second/.test(strip(term.text)) && /PONG: second/.test(strip(term2.text)), 10000);
+  check('send types into the running session (bracketed paste + Enter); every viewer sees it', sent.data.ok && sent.data.via === 'attach' && both, `${JSON.stringify(sent.data)} seen=${!!both}`);
+  term.send('typed in the terminal');
+  term.send('\r');
+  const typed = await waitFor(() => /PONG: typed in the terminal/.test(strip(term2.text)), 10000);
+  check('keys typed in a viewer reach the session', typed, strip(term2.text).replace(/\s+/g, ' ').slice(-120));
+  await waitFor(async () => (await api('GET', `/api/agents/${a.id}`)).data.status === 'idle', 8000);
+  const notified = events.frames.map((f) => JSON.parse(f)).find((e) => e.type === 'notify' && e.agentId === a.id && e.kind === 'done');
+  check('notify "done" when a Codex turn ends', notified && /PONG/.test(notified.reply || ''), notified ? `${notified.name}: ${notified.reply}` : 'none');
+
+  const msgs = (await api('GET', `/api/agents/${a.id}/messages`)).data;
+  const texts = msgs.messages.filter((m) => m.role !== 'tool').map((m) => `${m.role}:${m.text}`);
+  check('chat view of a Codex chat', msgs.agentKind === 'codex' && msgs.sendVia === 'attach' && texts.join('|') === 'user:hello|assistant:PONG: hello|user:second\nline|assistant:PONG: second\nline|user:typed in the terminal|assistant:PONG: typed in the terminal' && msgs.messages.some((m) => m.tool?.title === 'echo hi'),
+    texts.join(' | ').slice(0, 200));
+
+  term.close();
+  term2.close();
+  await sleep(400);
+  check('closing every view leaves the session running', (await api('GET', `/api/agents/${a.id}`)).data.attachable === true);
+  const vs = await api('POST', `/api/agents/${a.id}/vscode`);
+  check('Open in VS Code → 400 for Codex', vs.status === 400 && vs.data.error === 'not_supported', `${vs.status} ${vs.data.error}`);
+
+  // Stop, then a message brings it back
+  const st = await api('POST', `/api/agents/${a.id}/stop`);
+  const dormant = await waitFor(async () => { const x = (await api('GET', `/api/agents/${a.id}`)).data; return x.status === 'dormant' && !x.attachable && x; }, 5000);
+  check('stop → dormant, still listed with its name', st.data.ok && dormant && dormant.name === 'cx-first', `${JSON.stringify(st.data)} ${dormant?.status}`);
+  const wake = await api('POST', `/api/agents/${a.id}/send`, { text: 'after stop', submit: true });
+  const woke = await waitFor(async () => { const x = (await api('GET', `/api/agents/${a.id}`)).data; return x.lastReply === 'PONG: after stop' && x; }, 10000);
+  check('send to a stopped Codex chat → codex resume <id> <prompt>', wake.data.ok && wake.data.via === 'resume' && woke && woke.attachable, `${JSON.stringify(wake.data)} ${woke?.status}`);
+  const term3 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
+  await term3.opened;
+  check('the terminal shows the resumed session', await waitFor(() => /resumed/.test(strip(term3.text)), 5000), strip(term3.text).replace(/\s+/g, ' ').slice(0, 120));
+  term3.close();
+
+  // An expired login
+  await api('POST', `/api/agents/${a.id}/stop`);
+  fs.writeFileSync(path.join(home, 'expired'), '');
+  const t4 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
+  await t4.opened;
+  const out = await waitFor(async () => { const s = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'cxdemo'); return s.accounts.codex.loggedIn === false && s; }, 8000);
+  check('Codex says its login expired → the Codex account shows signed out (expired)', out && out.accounts.codex.problem === 'expired', JSON.stringify(out?.accounts?.codex || {}).slice(0, 160));
+  check('… and the Space list was pushed', events.frames.some((f) => JSON.parse(f).type === 'spaces'));
+  t4.close();
+  await api('POST', `/api/agents/${a.id}/stop`);
+  const again = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-second', prompt: 'x', agentKind: 'codex' });
+  check('a new Codex chat while expired → 401', again.status === 401 && again.data.agent === 'codex', `${again.status} ${again.data.error}`);
+  const login2 = await api('POST', '/api/accounts/codex-cxdemo/login', {});
+  const done2 = await waitFor(async () => { const r = await api('GET', `/api/logins/${login2.data.loginId}`); return ['done', 'failed'].includes(r.data.state) && r.data; }, 15000);
+  check('signing in again clears it', done2?.state === 'done' && done2.account?.loggedIn === true && !done2.account?.problem, `${done2?.state} ${JSON.stringify(done2?.account || {}).slice(0, 120)}`);
+
+  const back = await api('PUT', '/api/spaces/cxdemo/account', { agent: 'codex', account: 'default' });
+  const ctx2 = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;
+  check('PUT account default → back to ~/.codex (codex_home removed)', back.status === 200 && back.data.account?.id === 'codex' && !('codex_home' in ctx2), `${back.status} ${back.data.account?.id}`);
+  events.close();
+}
+
+async function cleanup() {
+  if (server) {
+    server.kill('SIGTERM');
+    await sleep(500);
+  }
+  fs.rmSync(SANDBOX, { recursive: true, force: true });
+}
+
+try {
+  await main();
+} catch (e) {
+  check('codex test run completed', false, e.stack || e.message);
+} finally {
+  await cleanup();
+}
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

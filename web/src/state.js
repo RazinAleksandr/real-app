@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho } from './lib.js';
+import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -73,7 +73,7 @@ let state = {
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   dialog: null, // { kind: 'trust', path, message, resolve }
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
-  accountDialog: null, // { spaceId, nonce }: "Claude account…"
+  accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
   done: {}, // agentId -> ts of the last "done" notify
@@ -307,7 +307,7 @@ function startEvents() {
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
-        refreshAccounts(); // a Space switched its Claude account
+        refreshAccounts(); // a Space switched an account, or a sign-in state changed
       }
     },
   });
@@ -643,6 +643,14 @@ export function rememberRunIn(spaceId, runIn) {
   ls.set('runIn', { ...ls.get('runIn', {}), [spaceId]: runIn });
 }
 
+// The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
+export function defaultAgentKind(spaceId) {
+  return ls.get('agentKind', {})[spaceId] === 'codex' ? 'codex' : 'claude';
+}
+export function rememberAgentKind(spaceId, kind) {
+  ls.set('agentKind', { ...ls.get('agentKind', {}), [spaceId]: kind });
+}
+
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
   const a = activeAgent();
@@ -670,7 +678,7 @@ export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 &&
 
 // Wraps requests that start or resume a chat. They may fail with
 // - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
-// - 401 {error:"not_signed_in", account}: the Space's Claude account is signed out: opens the sign-in dialog and
+// - 401 {error:"not_signed_in", agent, account}: that account is signed out: opens the sign-in dialog and
 //   retries once it is done. spaceId names the Space (the dialog title); cancelling throws a `cancelled` error.
 async function withTrust(fn, spaceId) {
   for (let attempt = 0; ; attempt++) {
@@ -686,10 +694,11 @@ async function withTrust(fn, spaceId) {
         if (!ok) throw cancelledError();
         await api.trust(e.body.path);
       } else if (isNotSignedIn(e)) {
-        const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => s.account && s.account.id === e.body.account);
+        const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
+        const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
         // the palette panel has no room for the dialog: the server's message says what to do
         if (state.paletteMode || !space) throw e;
-        const ok = await new Promise((resolve) => openSignIn(space.id, e.body.account || space.account?.id, { resolve }));
+        const ok = await new Promise((resolve) => openSignIn(space.id, e.body.account || spaceAccount(space, kind)?.id, { resolve }));
         if (!ok) throw cancelledError();
       } else throw e;
     }
@@ -702,9 +711,10 @@ export function resolveDialog(value) {
   else setState({ dialog: null });
 }
 
-export async function createAgent({ spaceId, projectId = null, name, role = 'agent', prompt, runIn }) {
+export async function createAgent({ spaceId, projectId = null, name, role = 'agent', prompt, runIn, agentKind = 'claude' }) {
   const body = { spaceId, projectId, name, role, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
+  if (agentKind !== 'claude') body.agentKind = agentKind;
   const agent = await withTrust(() => api.createAgent(body), spaceId);
   upsertAgent(agent);
   return agent;
@@ -832,7 +842,7 @@ export async function setRemote(enabled) {
   }
 }
 
-// ------------------------------------------------------------------ Claude accounts (one per Space)
+// ------------------------------------------------------------------ Accounts (one per Space and coding agent)
 
 // Only servers that send Space.account know about accounts (older ones would answer 404).
 export const accountsSupported = (s = state) => s.spaces.some((sp) => sp.account);
@@ -858,16 +868,17 @@ export function refreshAccounts() {
 // An account by id: from GET /api/accounts, else from a Space that uses it.
 export function accountById(id, s = state) {
   if (!id) return null;
-  return s.accounts?.find((a) => a.id === id) || s.spaces.find((sp) => sp.account?.id === id)?.account || null;
+  const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);
-  return acc ? accountLabel(acc) : id === 'default' ? 'Default' : id;
+  return acc ? accountLabel(acc) : id === 'default' || id === 'codex' ? 'Default' : id;
 }
 
-export function openAccountDialog(spaceId = state.selectedSpaceId) {
+export function openAccountDialog(spaceId = state.selectedSpaceId, agent = 'claude') {
   if (!spaceId) return;
-  setState({ accountDialog: { spaceId, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  setState({ accountDialog: { spaceId, agent, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
   loadAccounts();
 }
 export function closeAccountDialog() {
@@ -891,19 +902,25 @@ export function closeSignIn(signedIn = false) {
   si.resolve?.(signedIn);
 }
 
-// PUT /api/spaces/:id/account; choice = 'default' | accountId | 'new' (a separate account for this Space).
-// A signed-out result goes straight to sign-in. Throws on failure (the dialog shows the error).
-export async function setSpaceAccount(spaceId, choice) {
+// PUT /api/spaces/:id/account; choice = 'default' | accountId | 'new' (a separate account for this Space), for one
+// coding agent. A signed-out result goes straight to sign-in. Throws on failure (the dialog shows the error).
+export async function setSpaceAccount(spaceId, choice, agent = 'claude') {
   const sp = state.spaces.find((s) => s.id === spaceId);
-  const res = await api.setSpaceAccount(spaceId, choice);
+  const res = await api.setSpaceAccount(spaceId, choice, agent);
   const account = res?.account || null;
-  if (account) setState((s) => ({ spaces: s.spaces.map((x) => (x.id === spaceId ? { ...x, account } : x)) }));
+  if (account) {
+    setState((s) => ({
+      spaces: s.spaces.map((x) =>
+        x.id === spaceId ? { ...x, ...(agent === 'claude' ? { account } : {}), accounts: { ...(x.accounts || {}), [agent]: account } } : x,
+      ),
+    }));
+  }
   refreshAccounts();
   if (account && account.loggedIn === false) {
     openSignIn(spaceId, account.id);
   } else {
     closeAccountDialog();
-    toast({ kind: 'info', title: `${sp?.title || spaceId} now uses ${accountLabel(account) || 'the new account'}`, body: account ? accountWho(account) : '', timeout: 4000 });
+    toast({ kind: 'info', title: `${sp?.title || spaceId} now uses ${accountLabel(account) || 'the new account'} for ${AGENT_SHORT[agent]}`, body: account ? accountWho(account) : '', timeout: 4000 });
   }
   return account;
 }
@@ -911,9 +928,13 @@ export async function setSpaceAccount(spaceId, choice) {
 // A sign-in finished: show the new state at once (GET /api/logins gives the account), then reload from the server.
 export function accountSignedIn(accountId, account) {
   if (account && account.id === accountId) {
-    const pick = ({ id, configDir, label, loggedIn, email, orgName }) => ({ id, configDir, label, loggedIn, email, orgName });
+    const pick = ({ id, agent, configDir, label, loggedIn, email, orgName, plan, problem }) => ({ id, agent, configDir, label, loggedIn, email, orgName, plan, problem });
+    const upd = (acc) => (acc?.id === accountId ? { ...acc, ...pick(account) } : acc);
     setState((s) => ({
-      spaces: s.spaces.map((sp) => (sp.account?.id === accountId ? { ...sp, account: { ...sp.account, ...pick(account) } } : sp)),
+      spaces: s.spaces.map((sp) => {
+        const accounts = sp.accounts && { claude: upd(sp.accounts.claude), codex: upd(sp.accounts.codex) };
+        return sp.account?.id === accountId || accounts ? { ...sp, account: upd(sp.account), ...(accounts ? { accounts } : {}) } : sp;
+      }),
       accounts: s.accounts ? s.accounts.map((a) => (a.id === accountId ? { ...a, ...account } : a)) : s.accounts,
     }));
   }

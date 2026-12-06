@@ -2939,7 +2939,7 @@ button.sb-item:hover {
 .nf-field.top .nf-label {
   line-height: 24px;
 }
-.run-in {
+.ri-group {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2948,7 +2948,7 @@ button.sb-item:hover {
   overflow: hidden;
 }
 /* one line per option; the hint wraps out of sight when the path needs the room */
-.run-in .ri-opt {
+.ri-group .ri-opt {
   position: relative;
   display: flex;
   flex-wrap: wrap;
@@ -2961,10 +2961,10 @@ button.sb-item:hover {
   text-align: left;
   color: var(--fg-muted);
 }
-.run-in .ri-opt + .ri-opt {
+.ri-group .ri-opt + .ri-opt {
   border-top: 1px solid var(--border-strong);
 }
-.run-in .ri-opt::before {
+.ri-group .ri-opt::before {
   content: '';
   position: absolute;
   left: 8px;
@@ -2976,23 +2976,23 @@ button.sb-item:hover {
   border: 1px solid currentColor;
   opacity: 0.55;
 }
-.run-in .ri-opt:hover:not(:disabled) {
+.ri-group .ri-opt:hover:not(:disabled) {
   color: var(--fg-strong);
 }
-.run-in .ri-opt.on {
+.ri-group .ri-opt.on {
   background: var(--bg-seg-on);
   color: var(--fg-strong);
 }
-.run-in .ri-opt.on::before {
+.ri-group .ri-opt.on::before {
   border-color: var(--accent);
   background: radial-gradient(circle, var(--accent) 0 2.5px, transparent 3px);
   opacity: 1;
 }
-.run-in .ri-opt:disabled {
+.ri-group .ri-opt:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.run-in code {
+.ri-group code {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3003,7 +3003,7 @@ button.sb-item:hover {
   font-size: 11px;
   color: inherit;
 }
-.run-in .ri-hint {
+.ri-group .ri-hint {
   margin-left: auto;
   line-height: 24px;
   white-space: nowrap;
@@ -4250,6 +4250,59 @@ html.palette-page #root {
 .nf-account .link {
   flex: none;
   font-size: 11px;
+}
+
+/* ---------------------------------------------------------------- Coding agents (Claude Code, Codex) */
+.acct-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.agent-mark {
+  flex: none;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1;
+  color: var(--fg-muted);
+}
+.acct-chip.signed-out .agent-mark {
+  color: inherit;
+}
+.codex-badge {
+  flex: none;
+  padding: 0 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 12px;
+  letter-spacing: -0.5px;
+  color: var(--fg-muted);
+}
+.acct-agents {
+  margin-top: 8px;
+}
+.acct-agents .seg-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.seg-state.signed-out {
+  color: var(--status-needs);
+}
+.nf-agent .ri-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.si-codex {
+  margin: 8px 0 12px;
+  font-size: 12px;
+  color: var(--fg-muted);
 }
 
 /* ---------------------------------------------------------------- Settings tab (⌘,) */

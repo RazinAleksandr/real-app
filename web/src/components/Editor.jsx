@@ -433,8 +433,9 @@ function TerminalView({ agent, active, mobile }) {
   const unauthorized = info && (info.code === 4401 || info.code === 1008);
   // The server closes with code 4409 / reason "untrusted" when resuming needs a folder trust first.
   const untrusted = info && info.reason === 'untrusted';
-  // ... and with reason "not_signed_in" when the Space's Claude account is signed out.
+  // ... and with reason "not_signed_in" when the account is signed out.
   const notSignedIn = info && info.reason === 'not_signed_in';
+  const codex = agent.agentKind === 'codex';
 
   return (
     <div className="term-wrap">
@@ -454,15 +455,19 @@ function TerminalView({ agent, active, mobile }) {
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
-                    ? "This Space's Claude account is not signed in. Sign in, then Real attaches again."
-                    : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
+                    ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
+                    : codex
+                      ? info?.reason === 'codex exited'
+                        ? 'Codex exited. Reconnect to resume the chat.'
+                        : info?.reason || 'Reconnect to resume the chat.'
+                      : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
             <div className="btn-row">
               {notSignedIn && (
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => openSignIn(agent.spaceId, undefined, { resolve: (ok) => ok && session.reconnect() })}
+                  onClick={() => openSignIn(agent.spaceId, codex ? agent.account || undefined : undefined, { resolve: (ok) => ok && session.reconnect() })}
                 >
                   Sign in…
                 </button>

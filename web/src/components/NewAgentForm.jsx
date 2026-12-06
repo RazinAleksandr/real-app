@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { createAgent, closeNewForm, openAgent, errorToast, getState, defaultRunIn, rememberRunIn } from '../state.js';
-import { slugify, MOD, cx, rootLabel, projectFolderLabel } from '../lib.js';
+import { createAgent, closeNewForm, openAgent, errorToast, getState, defaultRunIn, rememberRunIn, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { slugify, MOD, cx, rootLabel, projectFolderLabel, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
-import { NewChatAccount } from './Accounts.jsx';
+import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
-// Inline form: name, project, where it runs, optional first prompt.
-// Enter in the name field (or Mod+Enter anywhere) creates.
+// Inline form: name, coding agent, project, where it runs, first prompt (optional for Claude Code, required for
+// Codex: a Codex session starts with its first message). Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
   const isOrch = form.role === 'orchestrator';
   const [name, setName] = useState(() => {
@@ -21,7 +21,14 @@ export default function NewAgentForm({ form, space }) {
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
   const [prompt, setPrompt] = useState(form.prompt || '');
   const [busy, setBusy] = useState(false);
+  // Orchestrators run on Claude Code; Codex is offered when the server knows Codex accounts.
+  const codexAcc = spaceAccount(space, 'codex');
+  const offerAgents = !isOrch && !!codexAcc;
+  const [agentKind, setAgentKind] = useState(() => (offerAgents && codexAcc.problem !== 'not_installed' ? defaultAgentKind(space.id) : 'claude'));
+  const isCodex = agentKind === 'codex';
+  const needsPrompt = isCodex && !prompt.trim();
   const nameRef = useRef(null);
+  const promptRef = useRef(null);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -37,6 +44,10 @@ export default function NewAgentForm({ form, space }) {
       nameRef.current?.focus();
       return;
     }
+    if (needsPrompt) {
+      promptRef.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const agent = await createAgent({
@@ -46,8 +57,10 @@ export default function NewAgentForm({ form, space }) {
         name: n,
         role: form.role,
         prompt: prompt.trim() || undefined,
+        agentKind,
       });
       if (!isOrch && projectId) rememberRunIn(space.id, effectiveRunIn);
+      if (offerAgents) rememberAgentKind(space.id, agentKind);
       closeNewForm();
       if (agent && agent.id) openAgent(agent.id);
     } catch (e) {
@@ -82,6 +95,33 @@ export default function NewAgentForm({ form, space }) {
         spellCheck={false}
         autoComplete="off"
       />
+      {offerAgents && (
+        <div className="nf-field">
+          <span className="nf-label">Agent</span>
+          <div className="ri-group nf-agent" role="radiogroup" aria-label="Coding agent">
+            {AGENT_KINDS.map((k) => {
+              const missing = k === 'codex' && codexAcc.problem === 'not_installed';
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={agentKind === k}
+                  data-agent={k}
+                  className={cx('ri-opt', agentKind === k && 'on')}
+                  disabled={missing}
+                  onClick={() => setAgentKind(k)}
+                  title={missing ? 'Install the Codex CLI to use it here (npm i -g @openai/codex)' : `Run this chat with ${AGENT_NAMES[k]}`}
+                >
+                  <span className="ri-agent">
+                    <AgentMark kind={k} /> {AGENT_NAMES[k]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {!isOrch && (
         <>
           <label className="nf-field">
@@ -97,7 +137,7 @@ export default function NewAgentForm({ form, space }) {
           </label>
           <div className="nf-field top">
             <span className="nf-label">Run in</span>
-            <div className="run-in" role="radiogroup" aria-label="Run in">
+            <div className="ri-group run-in" role="radiogroup" aria-label="Run in">
               <button
                 type="button"
                 role="radio"
@@ -126,19 +166,20 @@ export default function NewAgentForm({ form, space }) {
         </>
       )}
       <textarea
-        className="input"
+        ref={promptRef}
+        className="input nf-prompt"
         rows={2}
-        placeholder="First prompt (optional)"
+        placeholder={isCodex ? 'First prompt (Codex starts with it)' : 'First prompt (optional)'}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
       />
-      <NewChatAccount space={space} />
+      <NewChatAccount space={space} kind={agentKind} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         <button type="button" className="btn" onClick={() => closeNewForm()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy || !name.trim()}>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || !name.trim() || needsPrompt} title={needsPrompt ? 'A Codex chat starts with its first prompt' : undefined}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>
