@@ -3,6 +3,9 @@
 Thanks for looking under the hood. This page covers how the code is laid out, how to run it from source, the
 branch flow and the checks a change must pass.
 
+Real is open source under the [MIT license](LICENSE); by sending a pull request you agree to license your change
+under it too.
+
 ## How it is built
 
 | Part | Path | What it is |

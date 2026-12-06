@@ -16,7 +16,7 @@
   <a href="docs/guide.md">使用指南</a>
 </p>
 
-<p align="center"><sub>macOS 13.3+ · Apple 芯片 · 已验证支持 Claude Code</sub></p>
+<p align="center"><sub><b>免费开源</b>（<a href="LICENSE">MIT</a>）· macOS 13.3+ · Apple 芯片 · 已验证支持 Claude Code 和 Codex</sub></p>
 
 <p align="center"><sub><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></sub></p>
 
@@ -114,7 +114,7 @@ Real 为编程智能体而生。只有当对话、地图、手机和终端都能
 | 智能体 | 状态 |
 |---|---|
 | Claude Code | 已验证 |
-| Codex | 新增：对话、地图和终端；已用模拟 CLI 测试 |
+| Codex | 已验证：对话、地图和终端（暂不支持 VS Code） |
 | 其他 | 尚未测试 |
 
 ## 工作原理
@@ -143,7 +143,7 @@ flowchart LR
 
 ## 限制
 
-- 已验证 Claude Code。Codex 支持是新功能：Codex 对话需要第一条提示才能开始，Real 退出时会停止（打开时继续），且不能在 VS Code 中打开。
+- 已验证 Claude Code 和 Codex。Codex 对话需要第一条提示才能开始，Real 退出时会停止（打开时继续），且不能在 VS Code 中打开。
 - 仅支持 Apple 芯片和 macOS 13.3 或更高版本。应用尚未公证（见“安装”）。
 - 在其他终端中以交互方式启动的会话在 Real 中为只读。在那里输入 `/bg` 即可交给 Real。
 - 空闲的后台会话在约一小时无客户端连接后会停止。它们显示为休眠，打开或发消息时会恢复。
@@ -151,20 +151,27 @@ flowchart LR
 
 ## 常见问题
 
-**Real 会取代 Claude Code 吗？**\
-不会。Real 运行在你已安装的 Claude Code 之上。每个对话都仍是普通会话，不用 Real 也能连接。
+**Real 会取代我的编程智能体吗？**\
+不会。Real 运行在你已安装的 Claude Code 或 Codex 之上。每个对话都仍是普通会话，不用 Real 也能连接。
 
 **它使用哪个账号？**\
 你自己的 Claude 和 Codex 登录。每个 Space 都可以为每个智能体使用自己的账号，比如一个用于工作、一个用于研究，互不影响。新建对话时选择智能体。
 
-**Real 是 Anthropic 出品的吗？**\
-不是。Real 是一个独立应用。Claude 和 Claude Code 是 Anthropic 的商标。
+**Real 免费吗？**\
+免费。Real 以 [MIT 许可证](LICENSE)开源：可以使用、阅读代码、自行构建、修改和分享。
+
+**Real 是 Anthropic 或 OpenAI 出品的吗？**\
+不是。Real 是一个独立的开源应用。Claude 和 Claude Code 是 Anthropic 的商标；Codex 和 ChatGPT 是 OpenAI 的商标。
 
 ## 文档
 
 - [完整使用指南](docs/guide.md)（英文）：所有界面、快捷键、CLI
 - [CONTRIBUTING.md](CONTRIBUTING.md)：从源码构建、分支、检查
 - [SPEC.md](SPEC.md)（服务器 API 与数据模型）· [APP.md](APP.md)（原生应用）
+
+## 许可证
+
+[MIT](LICENSE)。欢迎提交 issue 和 pull request：见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 作者
 

@@ -1,7 +1,7 @@
 // Builds the static website into site/dist/: node site/build.mjs (no dependencies, Node 18+).
 //   /index.html (EN), /ru/index.html (RU), 404.html, sitemap.xml, llms.txt, and site/static/* copied as is.
-// Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), downloadUrl (empty = "Coming
-// soon"), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
+// Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
+// downloadUrl (empty = "Coming soon"), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
 import { readFile, writeFile, mkdir, cp, rm, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -31,7 +31,11 @@ const AUTHOR = {
 };
 
 // Coding agents Real is verified with (hero row, FAQ, JSON-LD). Add one only after it passes the same checks.
-const AGENTS = ['Claude Code'];
+const AGENTS = ['Claude Code', 'Codex'];
+// Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
+const REPO = cfg.repoUrl;
+const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
+const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // Space → Project → Chat: the columns of the "How it's organized" section, from the fixture world of the screenshots.
@@ -95,6 +99,7 @@ function render(lang) {
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
+  const source = `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`;
   const agents = `<div class="agents reveal"><span>${esc(t.agentsLabel)}</span><ul>` +
     AGENTS.map((a) => `<li>${CHECK}${esc(a)}</li>`).join('') + '</ul></div>';
   const ld = {
@@ -108,6 +113,10 @@ function render(lang) {
     applicationCategory: 'DeveloperApplication',
     author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
     softwareRequirements: `A coding agent, installed and signed in. Verified: ${AGENTS.join(', ')}`,
+    license: 'https://opensource.org/licenses/MIT',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    sameAs: [REPO],
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
     ...(cfg.downloadUrl ? { downloadUrl: cfg.downloadUrl } : {}),
@@ -133,6 +142,11 @@ function render(lang) {
     authorSite: AUTHOR.site,
     authorSiteLabel: AUTHOR.site.replace(/^https:\/\/|\/$/g, ''),
     agents,
+    sourceBtn: source,
+    gh: GH,
+    aOss: t.aOss.replace('{repo}', esc(REPO)),
+    repo: REPO,
+    licenseUrl: LICENSE_URL,
     cta,
     heroDots,
     // a point on the 390×844 phone screen → the tap's place in the frame (the screen starts under the 12.5cqw status bar)
@@ -142,7 +156,7 @@ function render(lang) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
+  const RAW = new Set(['sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);
@@ -177,6 +191,7 @@ const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 </urlset>
 `;
 const e = T.en;
+const strip = (s) => String(s).replace(/<[^>]+>/g, '');
 const llms = `# Real
 
 > ${e.a1}
@@ -187,6 +202,8 @@ ${e.a2} ${e.a3} ${e.a4}
 - ${e.q8} ${e.a8}
 - ${e.qInstall} ${e.aInstall}
 - ${e.q7} ${e.a7}
+- ${e.qOss} ${strip(e.aOss)}
+- Source code (MIT): ${REPO}
 - ${e.a6}
 - Made by ${AUTHOR.name.en}: ${AUTHOR.site} · ${AUTHOR.linkedin}
 
