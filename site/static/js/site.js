@@ -1,12 +1,77 @@
-// Real website: reveal on scroll, clips play only while visible, the demo dialog, the nav background.
+// Real website: reveal on scroll, clips play only while visible, the demo dialog, the nav background,
+// the arrow back to the top and the agent that pulls you down the page.
 (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // nav gets a background once the page scrolls
+  // nav gets a background once the page scrolls; the arrow back to the top shows after the first screen
   const nav = document.getElementById('nav');
-  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
+  const toTop = document.querySelector('.to-top');
+  const onScroll = () => {
+    nav.classList.toggle('scrolled', scrollY > 8);
+    toTop.classList.toggle('show', scrollY > innerHeight * 0.8);
+  };
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
+  toTop.addEventListener('click', (e) => {
+    e.preventDefault();
+    scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    document.querySelector('.brand').focus({ preventScroll: true });
+  });
+
+  // the agent at the right edge: a rope from the top, the agent runs ahead of the scroll as if it pulled you down,
+  // blue and talking while you move, an idle ring when you stop (CSS hides it with reduced motion)
+  const pull = document.querySelector('.pull');
+  if (pull && !reduced) {
+    const head = pull.querySelector('.pull-head');
+    const dot = pull.querySelector('.pull-dot');
+    const rope = pull.querySelector('.pull-rope');
+    const spin = pull.querySelector('.pull-spin');
+    const txt = pull.querySelector('.pull-txt');
+    const marks = [...document.querySelectorAll('[data-pull]')];
+    const FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+    let y = 0, lead = 0, vel = 0, lastY = scrollY, dir = 1, busyUntil = 0, n = 0, raf = 0, label = '';
+    const section = () => {
+      let name = '';
+      for (const s of marks) if (s.getBoundingClientRect().top < innerHeight * 0.45) name = s.dataset.pull;
+      return name;
+    };
+    const tick = (now) => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      const p = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+      const h = pull.clientHeight;
+      const dy = scrollY - lastY;
+      lastY = scrollY;
+      vel += (dy - vel) * 0.25;
+      if (Math.abs(dy) > 0.5) {
+        busyUntil = now + 900;
+        dir = dy > 0 ? 1 : -1;
+      }
+      // the agent leads in the direction you scroll, up to 56 px, and the rope follows it on a spring
+      lead += (Math.max(-56, Math.min(56, vel * 4)) - lead) * 0.15;
+      const target = Math.max(0, Math.min(h, p * h + lead));
+      y += (target - y) * 0.22;
+      const k = Math.min(1, Math.abs(lead) / 56);
+      head.style.transform = `translateY(${y.toFixed(1)}px)`;
+      dot.style.transform = k > 0.02 ? `scale(${(1 - 0.18 * k).toFixed(3)}, ${(1 + 0.4 * k).toFixed(3)})` : '';
+      rope.style.transform = `scaleY(${h ? (y / h).toFixed(4) : 0})`;
+      const busy = now < busyUntil;
+      const done = p > 0.995;
+      pull.classList.toggle('on', scrollY > 40);
+      pull.classList.toggle('busy', busy);
+      pull.classList.toggle('done', done);
+      if (busy && n++ % 5 === 0) {
+        spin.textContent = done ? '✓' : FRAMES[(n / 5 | 0) % FRAMES.length];
+        const next = done ? pull.dataset.done : `${dir > 0 ? pull.dataset.down : pull.dataset.up} · ${section()}`;
+        if (next !== label) txt.textContent = label = next;
+      }
+      const settled = !busy && Math.abs(target - y) < 0.3 && Math.abs(lead) < 0.3;
+      raf = settled ? 0 : requestAnimationFrame(tick);
+    };
+    const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    addEventListener('scroll', wake, { passive: true });
+    addEventListener('resize', wake);
+    wake();
+  }
 
   // reveal
   const reveal = new IntersectionObserver(
