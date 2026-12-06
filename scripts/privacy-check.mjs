@@ -7,7 +7,8 @@
 //
 // It looks at added lines, file names, commit messages and (hooks only) the commit e-mail, and fails on:
 //   - secrets: private keys and common token formats;
-//   - real e-mail addresses (allowed: *.example, example.com/org/net, GitHub noreply, noreply@anthropic.com);
+//   - real e-mail addresses (allowed: *.example, example.com/org/net, GitHub noreply, noreply@anthropic.com, and
+//     Retina image names such as icon@2x + an image extension);
 //   - home-directory paths (/Users/<name>, /home/<name>; allowed: /Users/dev and placeholders);
 //   - new images and videos outside site/static, web/public, demo/assets and app/Resources (their content is not read);
 //   - private patterns from ~/.config/real/private-patterns.txt (or $REAL_PRIVATE_PATTERNS): one regular expression
@@ -30,7 +31,7 @@ const SECRET_RULES = [
   ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/],
 ];
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
-const OK_EMAIL = /(@|\.)example(\.(com|org|net))?$|@users\.noreply\.github\.com$|^noreply@anthropic\.com$|^git@github\.com$/i;
+const OK_EMAIL = /(@|\.)example(\.(com|org|net))?$|@users\.noreply\.github\.com$|^noreply@anthropic\.com$|^git@github\.com$|@\d+x\.(png|jpe?g|gif|webp|tiff?|svg|pdf)$/i; // the last: Retina image names (icon@2x + extension)
 const HOME_PATH = /(?<![A-Za-z0-9_.~-])\/(Users|home)\/(?!(dev|Shared|runner|user|username|you|me|example|name)\b)[A-Za-z0-9._-]+/;
 const OK_IDENTITY = /@users\.noreply\.github\.com$/i;
 // Images and videos are not read, so a screenshot of real data would pass: new ones are allowed only in the folders
