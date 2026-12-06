@@ -35,11 +35,12 @@ const AGENTS = ['Claude Code', 'Codex'];
 // Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
 const REPO = cfg.repoUrl;
 const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
-// Downloads of Real.dmg, summed over all GitHub releases: real numbers only, never made up. The build puts the current
-// number in the page (no layout shift, works without JS); site.js keeps it live. Hidden below downloadsMin.
+// Downloads of Real.dmg, summed over all GitHub releases: real numbers only, never made up. Off unless
+// site.config.json downloadCounter is true. Then it is the first item of the grey facts line under the hero (plain text,
+// not a link), from downloadsMin on; the build puts the current number in the page, site.js keeps it live.
 const DL_API = `https://api.github.com/repos/${new URL(REPO).pathname.replace(/^\/|\/$/g, '')}/releases?per_page=100`;
+const DL_ON = cfg.downloadCounter === true;
 const DL_MIN = Number(cfg.downloadsMin ?? 100);
-const DL_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v8.3M4.4 7 8 10.6 11.6 7M2.8 13.6h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 async function fetchDownloads() {
   try {
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'real-site-build' };
@@ -51,7 +52,7 @@ async function fetchDownloads() {
     return null; // offline build: the page starts hidden and site.js fills it in
   }
 }
-const downloads = await fetchDownloads();
+const downloads = DL_ON ? await fetchDownloads() : null;
 
 // Google Analytics 4: site.config.json gaMeasurementId (empty = none). Strict consent: gtag.js is not even loaded until
 // the visitor clicks Allow in the banner (site.js); the choice stays in localStorage and the footer reopens it. Google
@@ -134,12 +135,13 @@ function render(lang) {
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
   const source = `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`;
-  const showDl = downloads != null && downloads >= DL_MIN;
+  const showDl = DL_ON && downloads != null && downloads >= DL_MIN;
   const dlForm = showDl ? t.dlForms[new Intl.PluralRules(lang).select(downloads)] || t.dlForms.other : '';
-  const dl = `<div class="dl-wrap"><a class="dl" href="${esc(REPO)}/releases" rel="noopener" title="${esc(t.dlTitle)}" data-dl` +
-    ` data-api="${esc(DL_API)}" data-min="${DL_MIN}" data-n="${showDl ? downloads : ''}" data-forms="${esc(JSON.stringify(t.dlForms))}"` +
-    `${showDl ? '' : ' hidden'}>${DL_ICON}<b class="dl-n">${showDl ? new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads) : ''}</b>` +
-    `<span class="dl-w">${esc(dlForm)}</span><i class="dot dot-green" aria-hidden="true"></i></a></div>`;
+  const dl = DL_ON
+    ? `<span class="dl" data-dl data-api="${esc(DL_API)}" data-min="${DL_MIN}" data-n="${showDl ? downloads : ''}"` +
+      ` data-forms="${esc(JSON.stringify(t.dlForms))}"${showDl ? '' : ' hidden'}><span class="dl-n">` +
+      `${showDl ? new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads) : ''}</span> <span class="dl-w">${esc(dlForm)}</span> · </span>`
+    : '';
   const agents = `<div class="agents reveal"><span>${esc(t.agentsLabel)}</span><ul>` +
     AGENTS.map((a) => `<li>${CHECK}${esc(a)}</li>`).join('') + '</ul></div>';
   const ld = {
