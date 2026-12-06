@@ -46,6 +46,7 @@ final class SelfTest {
         testDesktopsReadOnly()
         testHotKey()
         testLoginItem()
+        testQuarantine()
         await testLoginShell()
         await testServer()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
@@ -393,6 +394,22 @@ final class SelfTest {
 
     private func testLoginItem() {
         info("Launch at Login (read only)", "\(LoginItem().state)")
+    }
+
+    private func testQuarantine() {
+        section("quarantine (downloaded copy)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("real-quarantine-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let nested = "\(root)/Contents/Resources/helper"
+        try? FileManager.default.createDirectory(atPath: (nested as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: nested, contents: Data("x".utf8))
+        let value = "0083;00000000;Safari;"
+        for path in [root, "\(root)/Contents", nested] { _ = setxattr(path, Quarantine.attribute, value, value.utf8.count, 0, XATTR_NOFOLLOW) }
+        check("test bundle is quarantined", Quarantine.isQuarantined(root) && Quarantine.isQuarantined(nested))
+        let released = Quarantine.release(root)
+        check("release removes it everywhere", released == 3 && !Quarantine.isQuarantined(root) && !Quarantine.isQuarantined(nested), "\(released) released")
+        check("a second run finds nothing", Quarantine.release(root) == 0)
+        info("this bundle", Quarantine.isQuarantined(Bundle.main.bundlePath) ? "quarantined" : "not quarantined")
     }
 
     private func testLoginShell() async {

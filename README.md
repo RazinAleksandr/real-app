@@ -13,6 +13,13 @@ from a VS Code terminal or from a phone.
 Spaces are the same as the desktop contexts in `~/work/projects/contexts` (`~/.config/contexts/contexts.json`):
 a Space has a root folder, a Chrome profile and a VS Code window. Projects are the folders under the root.
 
+## Install
+
+Download [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg) (latest release),
+open it and drag Real to Applications. Real is not notarized by Apple yet: the first time, macOS says it could not
+verify the app. Open System Settings → Privacy & Security and click Open Anyway (once), or run
+`xattr -dr com.apple.quarantine /Applications/Real.app`. Needs Apple silicon, macOS 13.3+, and Claude Code signed in.
+
 ## Start
 
 ```sh

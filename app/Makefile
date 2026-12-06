@@ -2,13 +2,19 @@
 # (attach only, when one runs); `make test-bundled` starts the bundled server on a spare port with a scratch home.
 BIN := build/Real.app/Contents/MacOS/Real
 
-.PHONY: build install run test test-bundled clean
+.PHONY: build install dmg release run test test-bundled clean
 
 build:
 	./build.sh
 
 install:
 	./build.sh install
+
+dmg:
+	./build.sh dmg
+
+release:
+	./release.sh
 
 run: build
 	$(BIN)

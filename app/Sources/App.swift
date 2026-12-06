@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Lifecycle
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        Quarantine.releaseOwnBundle() // before the bundled server starts: its PTY helper must not be quarantined
         launchedAsLoginItem = Self.isLoginItemLaunch()
     }
 
