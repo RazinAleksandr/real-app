@@ -98,6 +98,42 @@ try {
     await page.waitForSelector('.ml-root:has-text("northwind/")');
   });
 
+  await check('project rows count need-input, working and open chats like their chat rows, also when folded', async () => {
+    // every fully shown project: the numbers on its row = the dots of the chat rows under it
+    const projects = await page.evaluate(() => {
+      const out = [];
+      let cur = null;
+      for (const el of document.querySelectorAll('.row')) {
+        if (el.classList.contains('row-project')) {
+          cur = { name: el.querySelector('.row-label').textContent, row: el, needs: 0, working: 0, open: 0, full: true };
+          out.push(cur);
+        } else if (el.classList.contains('row-section')) cur = null;
+        else if (cur && el.classList.contains('row-more')) cur.full = false;
+        else if (cur && el.classList.contains('row-agent')) {
+          if (el.querySelector('.dot-needs_input')) cur.needs++;
+          if (el.querySelector('.dot-working')) cur.working++;
+          if (el.querySelector('.dot-open, .dot-elsewhere')) cur.open++;
+        }
+      }
+      const num = (row, sel) => Number(row.querySelector(sel)?.textContent || 0);
+      return out.filter((p) => p.full && p.row.getAttribute('aria-expanded') === 'true').map((p) => ({
+        name: p.name, rows: [p.needs, p.working, p.open],
+        shown: [num(p.row, '.count.warn'), num(p.row, '.pc-working'), num(p.row, '.pc-open')],
+      }));
+    });
+    expect(projects.length >= 3, `only ${projects.length} projects checked`);
+    for (const p of projects) expect(p.rows.join() === p.shown.join(), `${p.name}: chat rows ${p.rows} but the row shows ${p.shown}`);
+    expect(projects.some((p) => p.shown[1] > 0) && projects.some((p) => p.shown[2] > 0), 'no working or open counts in the fixtures');
+    const row = page.locator('.row-project:has-text("ledger")');
+    const before = (await row.innerText()).replace(/\s+/g, ' ');
+    await row.click(); // fold
+    await page.waitForSelector('.row-project[aria-expanded="false"]:has-text("ledger")');
+    expect((await row.innerText()).replace(/\s+/g, ' ') === before, 'folding changed the counts');
+    expect(/working · \d+ open · \d+ chats$/.test(await row.getAttribute('title')), `tooltip: ${await row.getAttribute('title')}`);
+    await row.click(); // unfold again
+    await page.waitForSelector('.row-project[aria-expanded="true"]:has-text("ledger")');
+  });
+
   await check('status: open, working, needs input and not running look different; one clock blinks', async () => {
     await page.waitForSelector('.row-agent:has-text("atlas-ui-polish") .dot-open');
     await page.waitForSelector('.row-agent:has-text("atlas-main") .dot-working');

@@ -7,13 +7,24 @@ import {
 } from '../state.js';
 import {
   relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
-  projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount,
+  projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip } from './Accounts.jsx';
+
+// A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
+// how many chats it has. The tooltip spells it out.
+function projectStateSummary(r) {
+  const parts = [
+    r.needs && `${r.needs} need${r.needs === 1 ? 's' : ''} input`,
+    r.working && `${r.working} working`,
+    r.open && `${r.open} open`,
+  ].filter(Boolean);
+  return r.count ? [...parts, `${r.count} chat${r.count === 1 ? '' : 's'}`].join(' · ') : '';
+}
 
 export default function Sidebar() {
   const view = useApp((s) => s.sidebarView);
@@ -148,7 +159,8 @@ function SpaceView() {
       const c = isCol(key, list.length === 0);
       const needs = list.filter((a) => a.status === 'needs_input').length;
       const working = list.filter((a) => a.status === 'working').length;
-      projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, collapsed: c });
+      const open = list.filter((a) => isOpenState(stateOf(a))).length;
+      projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
         projRows.push(...formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id));
         const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
@@ -459,12 +471,13 @@ function SpaceView() {
                   e.preventDefault();
                   showMenu(r, e.clientX, e.clientY);
                 }}
-                title={shortPath(r.project.path)}
+                title={[shortPath(r.project.path), projectStateSummary(r)].filter(Boolean).join('\n')}
               >
                 <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
                 <span className="row-label">{r.project.title}</span>
                 {r.needs > 0 && <span className="count warn">{r.needs}</span>}
-                {!r.needs && r.working > 0 && r.collapsed && <span className="dot dot-working mini" />}
+                {r.working > 0 && <span className="pc pc-working"><span className="dot dot-working mini" />{r.working}</span>}
+                {r.open > 0 && <span className="pc pc-open"><span className="dot dot-open mini" />{r.open}</span>}
                 {r.count > 0 && <span className="count">{r.count}</span>}
                 <IconButton
                   className="row-action"

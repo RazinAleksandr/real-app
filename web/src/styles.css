@@ -2124,6 +2124,24 @@ button.sb-item:hover {
 .row-project .count {
   margin-left: 2px;
 }
+/* project row: working and open chats, beside the need-input badge */
+.pc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.pc .dot.mini {
+  box-shadow: none;
+}
+.pc-working {
+  color: var(--status-working);
+}
+.pc-open {
+  color: var(--status-open);
+}
 
 /* new chat form */
 .nf-field {
