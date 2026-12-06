@@ -62,8 +62,8 @@ cat > "$notes" <<NOTES
 Open System Settings → Privacy & Security, scroll down and click **Open Anyway**. You only do this once.
 Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Real.app\`
 
-Needs a Mac with Apple silicon, macOS 13.3 or later, and [Claude Code](https://claude.com/claude-code) installed and
-signed in.
+Needs a Mac with Apple silicon, macOS 13.3 or later, and a coding agent (today,
+[Claude Code](https://claude.com/claude-code)) installed and signed in.
 NOTES
 step "Publishing $TAG"
 gh release create "$TAG" "$DMG" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes" \
