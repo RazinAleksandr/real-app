@@ -43,6 +43,13 @@ function loadGroups() {
   return [{ tabs: [], active: null }];
 }
 
+// The whole layout survives a restart (the app's WebKit storage persists): tabs and split (groups), which side has
+// the focus, the sidebar's view, width and visibility, folded rows. setState saves the two kept in state alone.
+const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
+const PERSISTED = ['sidebarView', 'activeGroup'];
+const savedGroups = loadGroups();
+const savedView = wls.get('sidebarView', 'space');
+
 let state = {
   boot: 'loading',
   fixtures: false,
@@ -52,13 +59,13 @@ let state = {
   spaces: [],
   agents: [],
   selectedSpaceId: ls.get('selectedSpace', null),
-  sidebarView: 'space',
+  sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
   sidebarWidth: wls.get('sidebarWidth', 290),
   splitRatio: wls.get('splitRatio', 0.5),
   collapsed: ls.get('collapsed', {}),
-  groups: loadGroups(),
-  activeGroup: 0,
+  groups: savedGroups,
+  activeGroup: Math.max(0, Math.min(Number(wls.get('activeGroup', 0)) || 0, savedGroups.length - 1)),
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
@@ -86,6 +93,7 @@ const subs = new Set();
 export const getState = () => state;
 export function setState(patch) {
   const next = typeof patch === 'function' ? patch(state) : patch;
+  for (const k of PERSISTED) if (k in next && next[k] !== state[k]) wls.set(k, next[k]);
   state = { ...state, ...next };
   subs.forEach((fn) => fn());
 }
