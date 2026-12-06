@@ -35,6 +35,23 @@ const AGENTS = ['Claude Code', 'Codex'];
 // Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
 const REPO = cfg.repoUrl;
 const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
+// Downloads of Real.dmg, summed over all GitHub releases: real numbers only, never made up. The build puts the current
+// number in the page (no layout shift, works without JS); site.js keeps it live. Hidden below downloadsMin.
+const DL_API = `https://api.github.com/repos/${new URL(REPO).pathname.replace(/^\/|\/$/g, '')}/releases?per_page=100`;
+const DL_MIN = Number(cfg.downloadsMin ?? 100);
+const DL_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v8.3M4.4 7 8 10.6 11.6 7M2.8 13.6h10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+async function fetchDownloads() {
+  try {
+    const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'real-site-build' };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const r = await fetch(DL_API, { headers, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    return (await r.json()).reduce((s, rel) => s + rel.assets.filter((a) => /\.dmg$/i.test(a.name)).reduce((t, a) => t + a.download_count, 0), 0);
+  } catch {
+    return null; // offline build: the page starts hidden and site.js fills it in
+  }
+}
+const downloads = await fetchDownloads();
 const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -100,6 +117,12 @@ function render(lang) {
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
   const source = `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`;
+  const showDl = downloads != null && downloads >= DL_MIN;
+  const dlForm = showDl ? t.dlForms[new Intl.PluralRules(lang).select(downloads)] || t.dlForms.other : '';
+  const dl = `<div class="dl-wrap"><a class="dl" href="${esc(REPO)}/releases" rel="noopener" title="${esc(t.dlTitle)}" data-dl` +
+    ` data-api="${esc(DL_API)}" data-min="${DL_MIN}" data-n="${showDl ? downloads : ''}" data-forms="${esc(JSON.stringify(t.dlForms))}"` +
+    `${showDl ? '' : ' hidden'}>${DL_ICON}<b class="dl-n">${showDl ? new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads) : ''}</b>` +
+    `<span class="dl-w">${esc(dlForm)}</span><i class="dot dot-green" aria-hidden="true"></i></a></div>`;
   const agents = `<div class="agents reveal"><span>${esc(t.agentsLabel)}</span><ul>` +
     AGENTS.map((a) => `<li>${CHECK}${esc(a)}</li>`).join('') + '</ul></div>';
   const ld = {
@@ -117,6 +140,7 @@ function render(lang) {
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     sameAs: [REPO],
+    ...(showDl ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/DownloadAction', userInteractionCount: downloads } } : {}),
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
     ...(cfg.downloadUrl ? { downloadUrl: cfg.downloadUrl } : {}),
@@ -143,6 +167,7 @@ function render(lang) {
     authorSiteLabel: AUTHOR.site.replace(/^https:\/\/|\/$/g, ''),
     agents,
     sourceBtn: source,
+    dl,
     gh: GH,
     aOss: t.aOss.replace('{repo}', esc(REPO)),
     repo: REPO,
@@ -156,7 +181,7 @@ function render(lang) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
+  const RAW = new Set(['dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
   const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
     return RAW.has(k) ? vars[k] : val(vars[k]);

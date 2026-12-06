@@ -115,6 +115,64 @@
     document.querySelectorAll('#remote, #model').forEach((el) => loops.observe(el));
   }
 
+  // downloads of Real.dmg, summed over the GitHub releases (real numbers, as the API gives them): on load, every five
+  // minutes while the tab is open and when it comes back. One request per five minutes per browser (the API allows 60
+  // an hour without a token). The build already put the number in the page; a rise counts up and blinks the dot.
+  const dls = [...document.querySelectorAll('[data-dl]')];
+  if (dls.length && window.fetch) {
+    const { api, min, forms } = dls[0].dataset;
+    const words = JSON.parse(forms);
+    const lang = document.documentElement.lang;
+    const nf = new Intl.NumberFormat(lang);
+    const plural = new Intl.PluralRules(lang);
+    const KEY = 'real-downloads';
+    const TTL = 5 * 60e3;
+    let cur = dls[0].dataset.n === '' ? null : Number(dls[0].dataset.n);
+    const paint = (v) => dls.forEach((el) => {
+      el.querySelector('.dl-n').textContent = nf.format(v);
+      el.querySelector('.dl-w').textContent = words[plural.select(v)] || words.other;
+    });
+    const update = (n) => {
+      if (n == null || n < Number(min) || n === cur) return;
+      const from = cur ?? 0;
+      dls.forEach((el) => {
+        el.hidden = false;
+        el.classList.remove('bump');
+        void el.offsetWidth; // restart the blink
+        el.classList.add('bump');
+      });
+      cur = n;
+      if (reduced || n < from) return paint(n);
+      const t0 = performance.now();
+      const dur = Math.min(1600, 500 + (n - from) * 30);
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / dur);
+        paint(Math.round(from + (n - from) * (1 - (1 - k) ** 3)));
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    const load = async () => {
+      try {
+        const c = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (c && Date.now() - c.t < TTL) return c.n;
+      } catch {}
+      try {
+        const r = await fetch(api, { headers: { Accept: 'application/vnd.github+json' } });
+        if (!r.ok) return null;
+        const n = (await r.json()).reduce((s, rel) => s + rel.assets.filter((a) => /\.dmg$/i.test(a.name)).reduce((t, a) => t + a.download_count, 0), 0);
+        try { localStorage.setItem(KEY, JSON.stringify({ n, t: Date.now() })); } catch {}
+        return n;
+      } catch {
+        return null;
+      }
+    };
+    const tick = () => { if (!document.hidden) load().then(update); };
+    tick();
+    setInterval(tick, TTL);
+    document.addEventListener('visibilitychange', tick);
+  }
+
   // the video guide (40 s, voice-over)
   const dlg = document.getElementById('demo');
   const video = dlg.querySelector('video');
