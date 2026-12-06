@@ -22,6 +22,14 @@ const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 
+// The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
+const AUTHOR = {
+  name: { en: 'Aleksandr Razin', ru: 'Александр Разин' }, // privacy-check: allow
+  email: 'razin.x.aleks@gmail.com', // privacy-check: allow
+  linkedin: 'https://www.linkedin.com/in/a-razin', // privacy-check: allow
+  site: 'https://razinaleksandr.github.io/', // privacy-check: allow
+};
+
 // Coding agents Real is verified with (hero row, FAQ, JSON-LD). Add one only after it passes the same checks.
 const AGENTS = ['Claude Code'];
 const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -98,6 +106,7 @@ function render(lang) {
     inLanguage: lang,
     operatingSystem: 'macOS 13.3 or later (Apple silicon)',
     applicationCategory: 'DeveloperApplication',
+    author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
     softwareRequirements: `A coding agent, installed and signed in. Verified: ${AGENTS.join(', ')}`,
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
@@ -110,8 +119,6 @@ function render(lang) {
     siteUrl,
     enUrl: siteUrl,
     ruUrl: `${siteUrl}ru/`,
-    otherHref: lang === 'en' ? 'ru/' : '../',
-    otherLang: other,
     otherLocale: T[other].locale,
     // EN | RU with the current page's language lit
     langSwitch: `<div class="lang-switch" role="group" aria-label="${esc(t.langLabel)}">` +
@@ -120,6 +127,11 @@ function render(lang) {
         : `<a href="${lang === 'en' ? 'ru/' : '../'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') +
       '</div>',
     modelVis: modelVis(t),
+    authorName: AUTHOR.name[lang],
+    authorEmail: AUTHOR.email,
+    authorLinkedin: AUTHOR.linkedin,
+    authorSite: AUTHOR.site,
+    authorSiteLabel: AUTHOR.site.replace(/^https:\/\/|\/$/g, ''),
     agents,
     cta,
     heroDots,
@@ -176,6 +188,7 @@ ${e.a2} ${e.a3} ${e.a4}
 - ${e.qInstall} ${e.aInstall}
 - ${e.q7} ${e.a7}
 - ${e.a6}
+- Made by ${AUTHOR.name.en}: ${AUTHOR.site} · ${AUTHOR.linkedin}
 
 ## How it's organized
 
