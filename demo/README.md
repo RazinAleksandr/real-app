@@ -68,7 +68,7 @@ each beat is stretched to its place, so the voice fits.
 | 14.2–21 | ⌥Space | Notes is in front, with "Add tests for login" on a to-do. ⌥Space opens the palette, "add tests for login" is typed and routed to `write-tests` (Acme / api). Enter brings Real forward with that chat open and the text typed in; the camera pulls back to the whole window | Press Option Space, type a task… |
 | 21–29 | Phone | The Mac steps back, a phone comes in on its lock screen. A push: "dark-mode needs input". A tap opens the real phone page on that chat, a tap answers the question, a tap opens the same session's terminal with its key row | Away from your desk? Real pings your phone… |
 | 29–34.4 | Enter a Space | The camera shows the sidebar: Acme's account `you@acme.example` and Enter. Click Enter: a new desktop slides in, and Acme's browser and editor come back where they were | Enter a Space, and your desk comes back… |
-| 34.4–40 | End | The website's header: "All your coding agents. One place.", the two IDE lines as the voice says them, "Verified: Claude Code" and the site's address | You don't need an IDE for code. You need an IDE for agents. |
+| 34.4–40 | End | The website's header: "All your coding agents. One place.", the two IDE lines as the voice says them, "Verified: Claude Code · Codex", "Open source · MIT" and the repository's address | You don't need an IDE for code. You need an IDE for agents. Open source. |
 
 Captions, the end card and the voice-over live in `captions.js`. When another coding agent is verified, add it to
 `endAgents` there (and to `AGENTS` in `site/build.mjs`) and re-render.

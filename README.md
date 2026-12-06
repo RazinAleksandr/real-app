@@ -16,7 +16,7 @@
   <a href="docs/guide.md">Guide</a>
 </p>
 
-<p align="center"><sub>macOS 13.3+ · Apple silicon · verified with Claude Code</sub></p>
+<p align="center"><sub><b>Free and open source</b> (<a href="LICENSE">MIT</a>) · macOS 13.3+ · Apple silicon · verified with Claude Code and Codex</sub></p>
 
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a></sub></p>
 
@@ -132,7 +132,7 @@ it.
 | Agent | Status |
 |---|---|
 | Claude Code | Verified |
-| Codex | New: chats, the map and the terminal; tested with a stand-in CLI |
+| Codex | Verified: chats, the map and the terminal (not in VS Code yet) |
 | Others | Not tested yet |
 
 ## How it works
@@ -166,7 +166,7 @@ flowchart LR
 
 ## Limits
 
-- Claude Code is verified. Codex support is new: a Codex chat starts with a first prompt, stops when Real quits
+- Claude Code and Codex are verified. A Codex chat starts with a first prompt, stops when Real quits
   (it resumes when you open it), and does not open in VS Code.
 - Apple silicon and macOS 13.3 or later only. The app is not notarized yet (see Install).
 - Sessions started interactively in another terminal are read-only in Real. Type `/bg` there to hand one over.
@@ -177,22 +177,31 @@ flowchart LR
 
 ## FAQ
 
-**Does Real replace Claude Code?**\
-No. Real runs on top of the Claude Code you have installed. Every chat stays a regular session you can attach to
+**Does Real replace my coding agent?**\
+No. Real runs on top of the Claude Code or Codex you have installed. Every chat stays a regular session you can attach to
 without Real.
 
 **Which account does it use?**\
 Your own Claude and Codex logins. Each Space can use its own account for each agent, say one for work and one for
 research, without signing out of the other. Pick the agent when you start a chat.
 
-**Is Real made by Anthropic?**\
-No. Real is an independent app. Claude and Claude Code are trademarks of Anthropic.
+**Is Real free?**\
+Yes. Real is free and open source under the [MIT license](LICENSE): use it, read the code, build it yourself, change
+it and share it.
+
+**Is Real made by Anthropic or OpenAI?**\
+No. Real is an independent open-source app. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT
+are trademarks of OpenAI.
 
 ## Docs
 
 - [The full guide](docs/guide.md): every screen, the shortcuts, the CLI
 - [CONTRIBUTING.md](CONTRIBUTING.md): build from source, branches, checks
 - [SPEC.md](SPEC.md) (server API and data model) · [APP.md](APP.md) (native app)
+
+## License
+
+[MIT](LICENSE). Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Author
 

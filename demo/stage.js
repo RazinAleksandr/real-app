@@ -27,6 +27,7 @@ $('#tagline').textContent = L.tagline;
 L.endTitle.forEach((s, i) => ($(`#endT${i}`).textContent = s));
 L.endSub.forEach((s, i) => ($(`#endS${i}`).textContent = s));
 $('#endAgents').textContent = L.endAgents;
+$('#endOss').textContent = L.endOss;
 document.documentElement.lang = LANG;
 if (new URLSearchParams(location.search).get('clean') === '1') document.documentElement.classList.add('clean'); // no captions
 

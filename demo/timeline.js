@@ -43,7 +43,7 @@ export const CAPS = [
 
 // Voice-over cues, video time: one per line of captions.js voice (title, map, session, palette, phone, space, end).
 // record.mjs warns when a clip would run into the next cue.
-export const VOICE = [0.2, 3.5, 9.55, 14.45, 21.35, 29.3, 34.9];
+export const VOICE = [0.2, 3.5, 9.55, 14.45, 21.35, 29.3, 34.5];
 
 // The website's feature clips, cut from the captionless render: name, story from, story to, poster (story s).
 export const CLIPS = [
