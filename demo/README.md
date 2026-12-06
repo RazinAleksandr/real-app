@@ -1,61 +1,91 @@
-# Real: the 30-second video guide
+# Real: the 40-second video guide
 
 Outputs are written to `demo/out/`:
 
 | File | What |
 |---|---|
-| `real-guide-30s-ru.mp4` | main version, Russian captions |
-| `real-guide-30s-en.mp4` | English captions, same visuals |
-| `real-guide-30s-{ru,en}-poster.png` | poster (end card, 29 s), 1920×1200 |
-| `real-guide-30s-ru.gif` | 960×600, 10 fps, about 5 MB |
+| `real-guide-ru.mp4` | main version, Russian captions and voice-over |
+| `real-guide-en.mp4` | English captions and voice-over, same visuals |
+| `real-guide-{ru,en}-poster.png` | poster (end card, 39 s), 1920×1200 |
+| `real-guide-ru.gif` | 960×600, 10 fps, silent |
 
 Each MP4 and its poster are also copied to `web/public/demo/`: the app's "Watch the demo" button (in the guide on
-the main screen and behind "?") plays them. Rebuild `web/` afterwards (`--build` builds before rendering, so run
-`npm run build` once more to ship the new files).
+the main screen and behind "?") plays them, and the website copies them too (`site/build.mjs`). Rebuild `web/`
+afterwards (`--build` builds before rendering, so run `npm run build` once more to ship the new files).
 
-Video: 30.0 s, 30 fps, 1920×1200, H.264 (crf 18, yuv420p, BT.709, `+faststart`), no audio.
+Video: 40.0 s, 30 fps, 1920×1200, H.264 (crf 18, yuv420p, BT.709, `+faststart`). Audio: the voice-over, AAC 160 kb/s,
+loudness-normalised to −16 LUFS.
 
 ## Re-render
 
 ```sh
-cd ~/work/projects/real
 node demo/record.mjs --lang all --build    # npm run build in web/, then RU (+GIF), then EN
 node demo/record.mjs --lang ru             # just the RU video, poster and GIF (web/dist must exist)
-node demo/record.mjs --lang en --stills 3.6,11,16.9,21,23.8   # PNG stills to demo/out/stills/
+node demo/record.mjs --lang en --stills 6.5,24.2,27.5,39.5   # PNG stills to demo/out/stills/ (video seconds)
 ```
 
-`--clean` renders without captions (`real-guide-30s-<lang>-clean.mp4`, not copied to `web/public/demo/`): the
-website's clips are cut from it (`site/tools/make-media.mjs`). Other options are `--scale 2` (device scale; frames are downscaled by ffmpeg), `--poster 29` and `--no-gif`. One render
-takes about 40 s and runs one headless Chromium and one ffmpeg process. The languages render one after the other.
+`--clean` renders without captions or voice (`real-guide-<lang>-clean.mp4`, not copied to `web/public/demo/`): the
+website's clips are cut from it (`site/tools/make-media.mjs`). Other options are `--scale 2` (device scale; frames are
+downscaled by ffmpeg), `--poster 39`, `--no-voice` and `--no-gif`. One render takes about a minute and runs one
+headless Chromium and one ffmpeg process. The languages render one after the other.
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
 
+## Voice-over
+
+The words are in `captions.js` (`voice`, one line per beat; the Russian lines spell English names as they are said,
+"Рил", "Опшн Спейс"). `voice.mjs` speaks them with [Piper](https://github.com/OHF-Voice/piper1-gpl), a local neural
+text-to-speech engine (no account, nothing leaves the machine), and writes `assets/voice/<lang>-<n>.m4a` plus their
+lengths in `voice.json`. The clips are committed, so rendering does not need Piper; run `voice.mjs` only after changing
+the words or the voice:
+
+```sh
+python3 -m venv ~/.cache/real-demo/venv && ~/.cache/real-demo/venv/bin/pip install piper-tts   # once
+node demo/voice.mjs                                   # both languages: en_US-mike-medium, ru_RU-dmitri-medium
+node demo/voice.mjs --lang en --en en_US-joe-medium   # another voice (they download to ~/.cache/real-demo/voices)
+node demo/record.mjs --lang all --voice-only         # put the new clips on the last render, no frames rendered
+```
+
+Pick a voice by the licence of the recordings it was trained on (the `MODEL_CARD` of each voice in
+[piper-voices](https://huggingface.co/rhasspy/piper-voices)): the video is public, so only CC0, public-domain or CC BY
+voices. Many good-sounding ones (ryan, ruslan, lessac, hfc_male) are trained on non-commercial recordings.
+
+`record.mjs` starts each clip at its cue (`timeline.js` → `VOICE`) and warns if a clip would run into the next one;
+then shorten the line or move the cue. Any other engine works too: put its clips in `assets/voice/` under the same
+names and write their lengths into `voice.json`.
+
 ## Storyboard
 
-One idea per beat, each final state held 1.5 s or more.
+One idea per beat, each final state held 1.5 s or more. Video seconds; the times live in `timeline.js`, shared with
+the recorder and the website's clip cutter. The Mac story keeps its own clock ("story time", the first 30 s cut) and
+each beat is stretched to its place, so the voice fits.
 
-| Time, s | Beat | What happens on screen |
-|---|---|---|
-| 0–3 | Title | The R. icon, "Real" and the tagline |
-| 3–8 | Map | The three Spaces fill the screen. A ring marks the working chat (`onboarding-flow`), then the one that needs input (`dark-mode`) |
-| 8–13 | Open a chat | The cursor double-clicks `dark-mode`; its terminal tab opens on a Claude Code session asking a question |
-| 13–19.7 | ⌥Space | Notes is in front, with "Add tests for login" on a to-do. ⌥Space opens the palette, "add tests for login" is typed and routed to `write-tests` (Acme / api). Enter brings Real forward with that chat open and the text typed in |
-| 19.8–25 | Enter a Space | The camera shows the sidebar: Acme's account `you@acme.example` and Enter. Click Enter: a new desktop slides in, and Acme's browser and editor (one Claude terminal) come back where they were |
-| 25–30 | End | R. Real and three lines, held still |
+| Time, s | Beat | What happens on screen | Voice-over (EN) |
+|---|---|---|---|
+| 0–3.2 | Title | The R. icon, "Real" and "All your coding agents. One place." | Real. All your coding agents, in one place. |
+| 3.2–9.2 | Map | The three Spaces fill the screen. A ring marks the working chat (`onboarding-flow`), then the one that needs input (`dark-mode`) | Every Space, project and chat, on one live map… |
+| 9.2–14.2 | Open a chat | The cursor double-clicks `dark-mode`; its terminal tab opens on the agent's session asking a question | Double-click, and you are in the real session… |
+| 14.2–21 | ⌥Space | Notes is in front, with "Add tests for login" on a to-do. ⌥Space opens the palette, "add tests for login" is typed and routed to `write-tests` (Acme / api). Enter brings Real forward with that chat open and the text typed in; the camera pulls back to the whole window | Press Option Space, type a task… |
+| 21–29 | Phone | The Mac steps back, a phone comes in on its lock screen. A push: "dark-mode needs input". A tap opens the real phone page on that chat, a tap answers the question, a tap opens the same session's terminal with its key row | Away from your desk? Real pings your phone… |
+| 29–34.4 | Enter a Space | The camera shows the sidebar: Acme's account `you@acme.example` and Enter. Click Enter: a new desktop slides in, and Acme's browser and editor come back where they were | Enter a Space, and your desk comes back… |
+| 34.4–40 | End | The website's header: "All your coding agents. One place.", the two IDE lines as the voice says them, "Verified: Claude Code" and the site's address | You don't need an IDE for code. You need an IDE for agents. |
 
-Captions and all other non-UI text live in `captions.js`.
+Captions, the end card and the voice-over live in `captions.js`. When another coding agent is verified, add it to
+`endAgents` there (and to `AGENTS` in `site/build.mjs`) and re-render.
 
 ## How it works
 
 - `stage.html`, `stage.css` and `stage.js` form the stage page. It draws a 1920×1200 frame with a mock Mac screen
-  (1280×800 logical, so the UI reads large). The real built web UI (`web/dist`) runs in two iframes: the main window
-  and the palette. The stage draws everything else: the desktops, the menu bar, the Notes, browser and editor windows,
-  the cursor, the keycaps and the highlight rings.
-- `stage.frame(t)` is a pure function of the time t. It sets the camera, captions and overlays, and returns input
+  (1280×800 logical, so the UI reads large). The real built web UI (`web/dist`) runs in three iframes: the main window,
+  the palette and the phone (390 px wide, which is the UI's phone layout; `&stage=phone` keeps the recorder from
+  stubbing the native bridge there). The stage draws everything else: the desktops, the menu bar, the Notes, browser
+  and editor windows, the phone's body, lock screen and push, the cursor, the taps, the keycaps and the highlight rings.
+- `stage.frame(t)` is a pure function of the video time t (it maps t to story time for the Mac, timeline.js). It sets the camera, captions and overlays, and returns input
   actions (mouse moves, clicks, a double-click, typing, key presses) that the recorder sends with Playwright's real
   mouse and keyboard. The UI reacts to these as it would to real input.
 - The stage also plays the native app. The UI's `webkit.messageHandlers` bridge is stubbed into
   `parent.stageBridge`, and the stage calls back `orbitApp.openPalette`, `openAgent` and `spaceEvent` at fixed times.
+  On the phone it opens `dark-mode` before the video starts and clicks the answer and the Terminal tab itself.
 - `record.mjs` serves `web/dist` and `demo/` from its own local static server. It installs Playwright's fake clock and
   steps virtual time one frame at a time (timers, rAF and CSS animations included), so every render gives the same
   frames whatever the machine's load. Frames are captured at device scale 2 and piped into ffmpeg.
@@ -78,4 +108,6 @@ Captions and all other non-UI text live in `captions.js`.
 ## Simulated
 
 The macOS Space switch, the restored windows, the keycaps and the menu bar are drawn by the stage, not recorded from
-macOS. The Claude Code terminal is the fixtures fake TUI.
+macOS. So are the phone's body, its lock screen and the push (worded as Real's server words it: "<chat> needs input"
+and the agent's question); the page on the phone is the real web UI. The Claude Code terminal is the fixtures fake
+TUI. The voice is synthetic (Piper).

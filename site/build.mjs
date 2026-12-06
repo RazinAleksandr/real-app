@@ -228,7 +228,7 @@ await writeFile(path.join(dist, 'ru', 'index.html'), render('ru'));
 await writeFile(path.join(dist, '404.html'), notFound());
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap);
 await writeFile(path.join(dist, 'llms.txt'), llms);
-// the 30-second guide (one copy in the repo, under web/public/demo, where the app's player uses it too)
+// the video guide (one copy in the repo, under web/public/demo, where the app's player uses it too)
 const demo = path.join(here, '..', 'web', 'public', 'demo');
-for (const lang of ['en', 'ru']) await copyFile(path.join(demo, `real-guide-30s-${lang}.mp4`), path.join(dist, 'media', `guide-${lang}.mp4`));
+for (const lang of ['en', 'ru']) await copyFile(path.join(demo, `real-guide-${lang}.mp4`), path.join(dist, 'media', `guide-${lang}.mp4`));
 console.log(`[site] built ${path.relative(process.cwd(), dist) || dist} for ${siteUrl} (assets v=${v})`);

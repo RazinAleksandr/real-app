@@ -20,7 +20,7 @@ node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # s
 
 The build also writes `sitemap.xml` (with hreflang), `llms.txt` and `404.html`. The Space → Project → Chat columns
 (`#model`) are HTML that `build.mjs` makes from `WORLD`, the fixture world of the screenshots; CSS plays them in a 15 s
-loop while they are on screen. The 30-second guide videos are copied
+loop while they are on screen. The video guide's files are copied
 from `web/public/demo/`, so the repo keeps only one copy.
 
 ## Media

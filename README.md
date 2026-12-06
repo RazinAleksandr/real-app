@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Download for macOS</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/">Website</a> ·
-  <a href="#see-it-in-30-seconds">30-second demo</a> ·
+  <a href="#see-it-in-40-seconds">40-second demo</a> ·
   <a href="docs/guide.md">Guide</a>
 </p>
 
@@ -44,10 +44,10 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **In your pocket.** Pair your phone with a 6-digit code. Answer a waiting agent with a tap, or open the real
   terminal.
 
-## See it in 30 seconds
+## See it in 40 seconds
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-en.webp" width="100%" alt="Watch the 30-second demo of Real"></a>
+  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-en.webp" width="100%" alt="Watch the 40-second demo of Real"></a>
 </p>
 
 ## Install

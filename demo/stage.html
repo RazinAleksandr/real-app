@@ -100,7 +100,37 @@
 
     <!-- screen level: does not zoom with the camera -->
     <div id="keys"></div>
+    <div id="screenDim"></div>
   </div>
+
+  <!-- The phone (Remote): a push on the lock screen, then the real web UI at phone size (390 wide) -->
+  <div id="phone">
+    <div class="ph-screen">
+      <iframe id="phoneFrame" title="Real on the phone"></iframe>
+      <div class="ph-lock" id="phLock">
+        <div class="pl-date">Saturday 5 December</div>
+        <div class="pl-time">9:41</div>
+        <div class="pl-push" id="phPush">
+          <img src="assets/app-icon.png" alt="">
+          <div class="pp-body">
+            <div class="pp-top"><b>Real</b><span>now</span></div>
+            <div class="pp-title">dark-mode needs input</div>
+            <div class="pp-text">The toggle is ready. Should dark mode follow the system setting by default?</div>
+          </div>
+        </div>
+        <div class="pl-bar"></div>
+      </div>
+      <div class="ph-sbar" id="phSbar">
+        <span class="ph-time">9:41</span><span class="ph-island"></span>
+        <span class="ph-icons">
+          <svg viewBox="0 0 18 12" width="18" height="12"><rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg viewBox="0 0 20 14" width="17" height="12"><path d="M10 12.6l2.2-2.6a3.3 3.3 0 0 0-4.4 0zM5.6 7.4l1.4 1.6a4.6 4.6 0 0 1 6 0l1.4-1.6a6.8 6.8 0 0 0-8.8 0zM2.9 4.3l1.4 1.6a8.9 8.9 0 0 1 11.4 0l1.4-1.6a11 11 0 0 0-14.2 0z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 27 13" width="26" height="12"><rect x="0.5" y="0.5" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.3" y="2.3" width="17" height="8.4" rx="2" fill="currentColor"/><rect x="23.8" y="4.4" width="1.8" height="4.2" rx=".9" fill="currentColor" opacity=".45"/></svg>
+        </span>
+      </div>
+    </div>
+  </div>
+  <div id="tap"></div>
 
   <div id="titleCard">
     <img class="tc-icon" src="assets/app-icon.png" alt="">
@@ -108,12 +138,14 @@
     <div class="tc-tag" id="tagline"></div>
   </div>
 
+  <!-- the website's header, held for the voice-over's last line -->
   <div id="endCard">
     <div class="ec-brand"><img src="assets/app-icon.png" alt=""><span>Real</span></div>
-    <div class="ec-lines">
-      <div class="ec-line"><i class="d-open"></i><span id="end0"></span></div>
-      <div class="ec-line"><i class="d-work"></i><span id="end1"></span></div>
-      <div class="ec-line"><i class="d-needs"></i><span id="end2"></span></div>
+    <div class="ec-title"><div id="endT0"></div><div class="grad" id="endT1"></div></div>
+    <div class="ec-sub"><div id="endS0"></div><div class="b" id="endS1"></div></div>
+    <div class="ec-foot">
+      <span class="ec-agent"><svg viewBox="0 0 14 14" width="26" height="26"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="endAgents"></span></span>
+      <span class="ec-url">razinaleksandr.github.io/real-app</span>
     </div>
   </div>
 </div>

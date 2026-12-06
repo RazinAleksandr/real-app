@@ -1,13 +1,14 @@
-// The Real video guide (30 s) as one timeline. record.mjs calls window.stage.frame(t) for t = 0, 1/30, … 29.967 s;
-// frame(t) sets every stage property for that moment, plays the "native side" of the story (desktops, windows,
-// the ⌥Space panel) and returns the input record.mjs must send (mouse, keys) so the real web UI inside the
-// iframes reacts by itself. The web UI runs in fixtures mode with ?demo=simple: a small made-up world.
+// The Real video guide (40 s) as one timeline. record.mjs calls window.stage.frame(t) for t = 0, 1/30, … of video
+// time; frame(t) sets every stage property for that moment, plays the "native side" of the story (desktops, windows,
+// the ⌥Space panel, the phone) and returns the input record.mjs must send (mouse, keys) so the real web UI inside
+// the iframes reacts by itself. The web UI runs in fixtures mode with ?demo=simple: a small made-up world.
+// The Mac story keeps its own clock (story time, see timeline.js); the phone beat and the end card use video time.
 import TEXT from './captions.js';
+import { DURATION, PHONE, END, CAPS, story, video } from './timeline.js';
 
 const LANG = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'ru';
 const L = TEXT[LANG];
 const $ = (s) => document.querySelector(s);
-const DURATION = 30;
 
 // ------------------------------------------------------------------ easing
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -18,18 +19,14 @@ const inOutQuart = (p) => (p < 0.5 ? 8 * p ** 4 : 1 - Math.pow(-2 * p + 2, 4) / 
 const out = (p) => 1 - Math.pow(1 - p, 3);
 const outQuint = (p) => 1 - Math.pow(1 - p, 5);
 
-// ------------------------------------------------------------------ the beats (seconds)
-// 0 title · 3 Map · 8 open a chat · 13 ⌥Space · 19.8 enter a Space · 25 end card
-const CAPS = [
-  [3.2, 7.95],
-  [8.05, 12.9],
-  [13.0, 19.7],
-  [19.8, 24.7],
-];
+// ------------------------------------------------------------------ the beats (story seconds)
+// 0 title · 3 Map · 8 open a chat · 13 ⌥Space · (the phone, video time) · 19.8 enter a Space · 25 end card
 
 // ------------------------------------------------------------------ static text
 $('#tagline').textContent = L.tagline;
-L.endLines.forEach((s, i) => ($(`#end${i}`).textContent = s));
+L.endTitle.forEach((s, i) => ($(`#endT${i}`).textContent = s));
+L.endSub.forEach((s, i) => ($(`#endS${i}`).textContent = s));
+$('#endAgents').textContent = L.endAgents;
 document.documentElement.lang = LANG;
 if (new URLSearchParams(location.search).get('clean') === '1') document.documentElement.classList.add('clean'); // no captions
 
@@ -45,6 +42,11 @@ const mw = () => mainEl.contentWindow;
 const md = () => mainEl.contentDocument;
 const pw = () => palEl.contentWindow;
 const pd = () => palEl.contentDocument;
+// The phone runs the same build at 390 px wide, which is the web UI's phone layout. stage=phone keeps record.mjs
+// from stubbing the native bridge there: a phone has none.
+const phEl = $('#phoneFrame');
+const phw = () => phEl.contentWindow;
+const phd = () => phEl.contentDocument;
 
 // Hide what only fixtures mode shows and the dismissible key hints; leave room for the traffic lights.
 const MAIN_CSS = `
@@ -57,6 +59,20 @@ function injectCss(doc, css) {
   st.id = 'demo-css';
   st.textContent = css;
   doc.head.appendChild(st);
+}
+
+// The phone page: no fixtures banner, no "turn on notifications" card (the push on the lock screen stands for it).
+const PHONE_CSS = `
+  .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }
+`;
+// Fixtures mode marks a few labels (" · fixtures", "Fixtures mode…"): leave them out of the picture.
+function scrubFixtures(doc) {
+  for (const el of doc.body.querySelectorAll('*')) {
+    if (el.childElementCount) continue;
+    const s = el.textContent;
+    if (s.includes(' · fixtures')) el.textContent = s.replace(' · fixtures', '');
+    else if (s.startsWith('Fixtures mode')) el.style.display = 'none';
+  }
 }
 
 // Messages the web UI posts to "native" (window.webkit.messageHandlers.orbit, stubbed by record.mjs).
@@ -174,7 +190,8 @@ const CAMERA = [
   [16.6, A('palTop')],
   [17.3, A('palTop')],
   [18.2, A('term')],
-  [19.8, A('term')],
+  [19.0, A('term')],
+  [19.8, HOME], // the phone beat holds here: the whole Real window, small beside the phone
   [20.7, A('sideFocus')],
   [21.3, A('sideFocus')],
   [22.1, HOME],
@@ -203,8 +220,8 @@ function applyCamera(c) {
 
 // ------------------------------------------------------------------ highlight rings (Map beat)
 const RINGS = [
-  { a: 4.4, b: 6.05, at: 'ringWork', color: '55, 148, 255' },
-  { a: 6.2, b: 8.7, at: 'ringNeeds', color: '226, 183, 27' },
+  { a: 5.2, b: 6.7, at: 'ringWork', color: '55, 148, 255' },
+  { a: 6.85, b: 8.7, at: 'ringNeeds', color: '226, 183, 27' },
 ];
 
 // ------------------------------------------------------------------ cursor (desktop coordinates)
@@ -279,12 +296,48 @@ const EVENTS = [
 ];
 let eventsDone = 0;
 
+// ------------------------------------------------------------------ the phone beat (video time: s after PHONE.from)
+// The Mac steps back, the phone comes in on its lock screen, a push lands, a tap opens the chat that needs input,
+// a tap answers it, a tap opens the same session's terminal, and the phone leaves.
+const PH = { in: [0, 0.85], push: 1.0, unlock: 2.62, answer: 4.3, term: 5.9, out: [7.3, 8.0] };
+const phoneEl = (sel, re) => {
+  const d = phd();
+  return d && [...d.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0 && (!re || re.test(e.textContent)));
+};
+// a point of the phone page, in frame coordinates (the iframe is scaled with the phone)
+function inPhone(sel, re, dx) {
+  const el = phoneEl(sel, re);
+  if (!el) return null;
+  const f = phEl.getBoundingClientRect();
+  const k = f.width / 390;
+  const r = el.getBoundingClientRect();
+  return { x: f.left + (r.left + (dx ?? r.width / 2)) * k, y: f.top + (r.top + r.height / 2) * k };
+}
+const frameCenter = (el) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+const TAPS = [
+  { p: PH.unlock, at: () => frameCenter($('#phPush')) },
+  { p: PH.answer, at: () => inPhone('.c-question button', null, 70) },
+  { p: PH.term, at: () => inPhone('.m-seg-btn', /Terminal/) },
+];
+const PHONE_EVENTS = [
+  [PH.answer + 0.02, () => phoneEl('.c-question button')?.click()],
+  [PH.term + 0.02, () => phoneEl('.m-seg-btn', /Terminal/)?.click()],
+];
+let phoneDone = 0;
+let tapAt = null;
+
 // ------------------------------------------------------------------ frame
 const style = (sel, css) => Object.assign(typeof sel === 'string' ? $(sel).style : sel.style, css);
 let lastT = -1;
 
-function frame(t) {
+function frame(tv) {
+  const t = story(tv); // the Mac story's clock; tv is video time
   const actions = [];
+  const p = tv - PHONE.from; // the phone beat's clock
+  const q = inOutQuart(prog(p, ...PH.in)) * (1 - inOutQuart(prog(p, ...PH.out))); // 1 while the phone is in front
 
   // title card
   {
@@ -304,13 +357,47 @@ function frame(t) {
     const o = pin * (1 - pout);
     style('#screen', {
       opacity: o,
-      transform: `translateY(${lerp(46, 0, pin) - 26 * pout}px) scale(${lerp(0.965, 1, pin) - 0.03 * pout})`,
+      transform: `translate(${-185 * q}px, ${lerp(46, 0, pin) - 26 * pout + 18 * q}px) scale(${(lerp(0.965, 1, pin) - 0.03 * pout) * lerp(1, 0.64, q)})`,
       visibility: o > 0.001 ? 'visible' : 'hidden',
     });
+    style('#screenDim', { opacity: 0.42 * q });
+  }
+
+  // the phone: in from the right, lock screen and push, then the real phone page; taps stand for the finger
+  {
+    style('#phone', {
+      visibility: q > 0.001 ? 'visible' : 'hidden',
+      opacity: q > 0.001 ? 1 : 0,
+      transform: `translateX(${(1 - q) * 760}px) rotate(${(1 - q) * 8}deg) scale(0.98)`,
+    });
+    if (q > 0.001) {
+      const open = inOut(prog(p, PH.unlock + 0.08, PH.unlock + 0.45));
+      style('#phLock', { opacity: 1 - open, transform: `scale(${lerp(1, 1.06, open)})`, visibility: open < 0.999 ? 'visible' : 'hidden' });
+      const pin = prog(p, PH.push, PH.push + 0.5);
+      const press = Math.sin(Math.PI * prog(p, PH.unlock - 0.05, PH.unlock + 0.2));
+      style('#phPush', { opacity: out(prog(p, PH.push, PH.push + 0.3)), transform: `translateY(${lerp(-150, 0, outQuint(pin))}px) scale(${1 - 0.03 * press})` });
+      if (p > PH.unlock) scrubFixtures(phd());
+    }
+    const tap = TAPS.find((k) => p >= k.p - 0.45 && p <= k.p + 0.5);
+    if (tap) {
+      if (!tapAt || tapAt.k !== tap) tapAt = { k: tap, at: tap.at() };
+      const pt = tapAt.at || { x: -100, y: -100 };
+      const o = out(prog(p, tap.p - 0.45, tap.p - 0.2)) * (1 - prog(p, tap.p + 0.2, tap.p + 0.5));
+      const sc = p < tap.p ? lerp(1.4, 1, outQuint(prog(p, tap.p - 0.45, tap.p - 0.05))) : lerp(0.82, 1.25, out(prog(p, tap.p, tap.p + 0.5)));
+      style('#tap', { opacity: o, transform: `translate(${pt.x}px, ${pt.y}px) scale(${sc})` });
+    } else {
+      tapAt = null;
+      style('#tap', { opacity: 0 });
+    }
+    while (phoneDone < PHONE_EVENTS.length && PHONE_EVENTS[phoneDone][0] <= p) {
+      PHONE_EVENTS[phoneDone][1]();
+      phoneDone++;
+    }
   }
 
   // captions: a main line and an optional subline; two slots so one can fade out while the next fades in
   CAPS.forEach(([a, b], i) => {
+    const t = tv; // captions run on video time (timeline.js)
     const el = i % 2 ? $('#capB') : $('#capA');
     if (t < a - 0.01 || t > b + 0.01) {
       if (el.dataset.i === String(i)) el.style.opacity = 0;
@@ -410,16 +497,20 @@ function frame(t) {
     }
   }
 
-  // end card, held still for the last 3.5 s
+  // end card (video time): the website's header, then the two lines the voice says, then who it works with
   {
-    const on = t >= 25.1;
+    const on = tv >= END + 0.05;
     style('#endCard', { opacity: on ? 1 : 0, visibility: on ? 'visible' : 'hidden' });
     const show = (el, a, dy = 18) => {
-      const p = prog(t, a, a + 0.55);
-      style(el, { opacity: out(p), transform: `translateY(${lerp(dy, 0, outQuint(p))}px)` });
+      const pp = prog(tv, a, a + 0.55);
+      style(el, { opacity: out(pp), transform: `translateY(${lerp(dy, 0, outQuint(pp))}px)` });
     };
-    show($('.ec-brand'), 25.15, 14);
-    document.querySelectorAll('.ec-line').forEach((el, i) => show(el, 25.55 + i * 0.22));
+    show($('.ec-brand'), END + 0.1, 14);
+    show($('#endT0'), END + 0.3);
+    show($('#endT1'), END + 0.48);
+    show($('#endS0'), END + 0.6, 12);
+    show($('#endS1'), END + 2.25, 12);
+    show($('.ec-foot'), END + 3.3, 10);
   }
 
   // native side effects, once each, in order
@@ -444,7 +535,8 @@ function frame(t) {
     // while the cursor is hidden, the real mouse waits in the wallpaper corner (no stray hover in the UI)
     const r = cursorOpacity(t) > 0 ? $('#cursor').getBoundingClientRect() : null;
     const sr = $('#screen').getBoundingClientRect();
-    actions.push(r ? { type: 'move', x: r.left, y: r.top } : { type: 'move', x: sr.right - 6, y: sr.bottom - 6 });
+    const park = q > 0.001 ? { x: 1916, y: 1196 } : { x: sr.right - 6, y: sr.bottom - 6 };
+    actions.push(r ? { type: 'move', x: r.left, y: r.top } : { type: 'move', ...park });
     for (const k of CLICKS) if (lastT < k.t && t >= k.t) actions.push({ type: k.n === 2 ? 'dblclick' : 'click' });
   }
 
@@ -466,7 +558,7 @@ function frame(t) {
 // so frames that take longer to capture still show each animation at the right moment.
 const tracked = new WeakMap();
 function syncAnimations(t) {
-  for (const doc of [md(), pd()]) {
+  for (const doc of [md(), pd(), phd()]) {
     if (!doc) continue;
     for (const a of doc.getAnimations()) {
       if (!tracked.has(a)) {
@@ -480,11 +572,29 @@ function syncAnimations(t) {
 
 // App time (s) for stage time t. Right after the typing ends the web UI runs at double speed, so the
 // router's debounce and answer do not leave the viewer waiting.
-const WARP = [[15.45, 15.85, 2]];
+const WARP = [[15.45, 15.85, 2]].map(([a, b, k]) => [video(a), video(b), k]); // story → video seconds
 function appTime(t) {
   let extra = 0;
   for (const [a, b, k] of WARP) extra += (Math.min(t, b) - Math.min(t, a)) * (k - 1);
   return t + extra;
+}
+
+let phoneOpened = false;
+function phoneReady() {
+  if (!phEl.getAttribute('src')) phEl.src = `${APP}&stage=phone`;
+  const w = phw();
+  const d = phd();
+  if (!w || !w.orbitApp || !w.__realDemo || !d || !d.querySelector('.app.mobile')) return false;
+  injectCss(d, PHONE_CSS);
+  if (!phoneOpened) {
+    w.orbitApp.openAgent(w.__realDemo.agentId('dark-mode'));
+    phoneOpened = true;
+  }
+  if (!d.querySelector('.c-question button')) return false;
+  scrubFixtures(d);
+  $('.ph-screen').style.background = getComputedStyle(d.body).backgroundColor; // under the status bar
+  $('#phSbar').style.background = 'transparent';
+  return true;
 }
 
 function isReady() {
@@ -495,7 +605,7 @@ function isReady() {
   if (!p.querySelector('.palette.panel .pal-input:not([disabled])')) return false;
   if (!m.__realDemo || !m.orbitApp || !pw().orbitApp) return false;
   injectCss(md(), MAIN_CSS);
-  return true;
+  return phoneReady();
 }
 
 window.stage = { frame, appTime, syncAnimations, isReady, bridgeLog, lang: LANG, duration: DURATION, fps: 30 };

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>下载 macOS 版</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/">官网</a> ·
-  <a href="#30-秒看懂-real">30 秒演示</a> ·
+  <a href="#40-秒看懂-real">40 秒演示</a> ·
   <a href="docs/guide.md">使用指南</a>
 </p>
 
@@ -38,10 +38,10 @@
 - **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 账号，以及带浏览器标签页和编辑器的 macOS 桌面。
 - **装进口袋。** 用 6 位配对码连接手机。点一下就能回复等待中的智能体，也可以打开真实的终端。
 
-## 30 秒看懂 Real
+## 40 秒看懂 Real
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 30 秒演示（英文）"></a>
+  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 40 秒演示（英文）"></a>
 </p>
 
 ## 安装

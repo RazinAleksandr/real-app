@@ -11,7 +11,7 @@ branch flow and the checks a change must pass.
 | Web UI | [`web/`](web/) | React, xterm.js and Cytoscape, built into `web/dist` and served by the server. Also the phone UI. |
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
-| Demo | [`demo/`](demo/) | The 30-second video guide, see [demo/README.md](demo/README.md). |
+| Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 
 The app was called Orbit before. Internal names keep it: the `orbit` CLI, `~/.config/orbit`, the `ORBIT_*`
 variables and the bundle id `local.orbit.app` (keeping the bundle id keeps macOS permissions and settings).

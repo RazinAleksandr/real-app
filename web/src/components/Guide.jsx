@@ -1,5 +1,5 @@
 // The guide: a short "how Real works" card (always open on the main screen, also behind the "?" button) and the
-// 30-second demo video. English and Russian; the language follows the system and can be switched in the card.
+// 40-second demo video (with a voice-over). English and Russian; the language follows the system and can be switched in the card.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Icon from '../icons.jsx';
 import { openMapAt } from '../state.js';
@@ -22,7 +22,7 @@ const TEXT = {
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the demo',
-    secs: '30 s',
+    secs: '40 s',
     help: 'Guide',
     close: 'Close',
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
@@ -39,7 +39,7 @@ const TEXT = {
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть демо',
-    secs: '30 с',
+    secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
@@ -174,8 +174,8 @@ export function HelpLayer() {
             <video
               ref={video}
               key={lang}
-              src={`${BASE}demo/real-guide-30s-${lang}.mp4`}
-              poster={`${BASE}demo/real-guide-30s-${lang}-poster.png`}
+              src={`${BASE}demo/real-guide-${lang}.mp4`}
+              poster={`${BASE}demo/real-guide-${lang}-poster.png`}
               controls
               playsInline
               autoPlay
