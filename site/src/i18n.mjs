@@ -132,7 +132,8 @@ export default {
     q7: 'Can I use Real from my phone?',
     a7: 'Yes. Turn on Remote in Real on the Mac and pair the phone with the 6-digit code. It works over Wi‑Fi, or from anywhere through Tailscale. Each chat has two views: the chat, where you answer with a tap, and the real terminal with a row of keys. Push notifications need the Tailscale https address and, on iPhone, Real added to the Home Screen.',
 
-    endTitle: 'Not an IDE for code.<br><span class="grad">An IDE for agents.</span>',
+    endTitle: 'All your Claude&nbsp;Code agents.<br><span class="grad">One place.</span>',
+    endText: 'You don’t need an IDE for code.<br><b>You need an IDE for agents.</b>',
     footNote: 'Real is an independent app, not affiliated with Anthropic.',
     demoTitle: 'Real in 30 seconds',
     close: 'Close',
@@ -272,7 +273,8 @@ export default {
     q7: 'Можно пользоваться Real с телефона?',
     a7: 'Да. Включите Remote в Real на Mac и свяжите телефон 6-значным кодом. Работает по Wi‑Fi или откуда угодно через Tailscale. У каждого чата два вида: чат, где вы отвечаете одним касанием, и настоящий терминал со строкой клавиш. Для пушей нужен https-адрес Tailscale, а на iPhone — Real на экране «Домой».',
 
-    endTitle: 'Не IDE для кода.<br><span class="grad">IDE для агентов.</span>',
+    endTitle: 'Все агенты Claude&nbsp;Code.<br><span class="grad">В одном месте.</span>',
+    endText: 'Вам не нужен IDE для кода.<br><b>Вам нужен IDE для агентов.</b>',
     footNote: 'Real — независимое приложение, не связанное с Anthropic.',
     demoTitle: 'Real за 30 секунд',
     close: 'Закрыть',

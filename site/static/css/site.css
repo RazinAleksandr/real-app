@@ -347,6 +347,8 @@ kbd {
 .end-in { display: grid; justify-items: center; }
 .end-icon { filter: drop-shadow(0 20px 50px rgba(59, 155, 255, 0.35)); }
 .end h2 { margin-top: 30px; font-size: clamp(36px, 5.4vw, 68px); line-height: 1.03; letter-spacing: -0.035em; }
+.end-text { margin-top: 26px; color: var(--muted); font-size: clamp(18px, 2vw, 23px); line-height: 1.4; letter-spacing: -0.01em; }
+.end-text b { color: var(--fg); font-weight: 600; }
 .foot { border-top: 1px solid var(--line); }
 .foot-in { display: flex; align-items: center; gap: 22px; padding: 26px 0 34px; font-size: 13.5px; color: var(--dim); flex-wrap: wrap; }
 .brand-sm { font-size: 15px; color: var(--fg); gap: 8px; }
