@@ -89,6 +89,20 @@ try {
     await page.waitForSelector('.welcome', { state: 'detached' });
   });
 
+  await check('the Real mark in the title bar opens Home (start keys and the guide) as one tab', async () => {
+    await page.click('.titlebar .brand');
+    await page.waitForSelector('.tab.active:has-text("Home")');
+    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+    await page.click('.tab:has-text("Map")');
+    await page.click('.titlebar .brand');
+    await page.waitForSelector('.tab.active:has-text("Home")');
+    expect((await page.locator('.tab:has-text("Home")').count()) === 1, 'Home opened twice');
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.tab:has-text("Home")', { state: 'detached' });
+    await page.waitForSelector('.tab.active:has-text("Map")');
+  });
+
   await check('the Map is the first tab and draws every Space', async () => {
     await page.waitForSelector('.tab.active:has-text("Map")');
     await page.waitForSelector('.map-canvas canvas');

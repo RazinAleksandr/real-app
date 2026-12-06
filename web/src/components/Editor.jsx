@@ -104,6 +104,7 @@ function EditorGroup({ gi, group, active, count, flex }) {
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
+            {group.active === 'home' && <EmptyEditor />}
           </div>
         )}
         {!group.active && <EmptyEditor />}
@@ -116,6 +117,7 @@ function EditorGroup({ gi, group, active, count, flex }) {
 function tabInfo(key, agents) {
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
+  if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
   const a = agents.find((x) => x.id === id);
   return {
@@ -236,6 +238,7 @@ function TabStrip({ gi, group, count }) {
   );
 }
 
+// The main screen: an empty group shows it, and so does the Home tab (the Real mark in the title bar opens it).
 function EmptyEditor() {
   const showGuide = useApp((s) => s.settings.showGuide !== false);
   return (

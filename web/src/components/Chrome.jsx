@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt } from '../state.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
@@ -10,7 +10,9 @@ export function TitleBar() {
   return (
     <header className="titlebar">
       <div className="titlebar-left">
-        <span className="brand"><img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real</span>
+        <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide">
+          <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
+        </button>
       </div>
       <button type="button" className="command-center" onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
         <Icon name="search" size={13} />
