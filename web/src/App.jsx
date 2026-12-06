@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import {
-  useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, newAgentHere, openMapAt,
+  useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
   showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings,
 } from './state.js';
 import { isMac } from './lib.js';
@@ -22,6 +22,12 @@ function onGlobalKey(e) {
   const st = getState();
   if (st.isMobile || st.dialog || st.accountDialog || st.signIn) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
+    closeAllTabs(); // ⌥⌘W: close all tabs, both groups
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   if (!mod || e.altKey) return;
   const c = e.code;
   let handled = true;

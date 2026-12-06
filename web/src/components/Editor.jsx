@@ -3,11 +3,12 @@ import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import {
-  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, focusGroup, moveTab, moveTabToOtherGroup,
+  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
+  moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -134,11 +135,24 @@ function TabStrip({ gi, group, count }) {
     if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [group.active]);
 
+  // Close Others / to the Right / All, as in an IDE: in the tab's menu (for that tab) and in the "…" menu (active tab).
+  const closeItems = (key) => {
+    const i = group.tabs.indexOf(key);
+    return [
+      { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: !key || group.tabs.length < 2 },
+      { label: 'Close to the Right', run: () => closeTabsToRight(gi, key), disabled: !key || i === group.tabs.length - 1 },
+      count === 2
+        ? { label: 'Close All in This Group', run: () => closeAllTabs(gi) }
+        : { label: 'Close All', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
+      count === 2 && { label: 'Close All (Both Groups)', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
+    ].filter(Boolean);
+  };
+
   const menu = (key, x, y) => {
     const info = tabInfo(key, agents);
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
-      { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: group.tabs.length < 2 },
+      ...closeItems(key),
       { separator: true },
       { label: 'Move to Other Group', kbd: `${MOD}\\`, run: () => moveTabToOtherGroup(gi, key) },
     ];
@@ -224,6 +238,17 @@ function TabStrip({ gi, group, count }) {
         />
       </div>
       <div className="tabs-actions">
+        {group.tabs.length > 0 && (
+          <IconButton
+            className="tabs-more"
+            icon={<Icon name="more" size={14} />}
+            title="More: close others, to the right, all"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              openContextMenu(r.left, r.bottom + 2, closeItems(group.active)); // the menu keeps itself on screen
+            }}
+          />
+        )}
         {group.active && (
           <IconButton
             icon={<Icon name="split" size={14} />}
