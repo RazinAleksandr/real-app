@@ -4,6 +4,8 @@
 #
 #   ./build.sh            build app/build/Orbit.app
 #   ./build.sh install    build, then replace /Applications/Orbit.app (quits a running Orbit first)
+#   ./build.sh dmg        build, then package app/build/Real.dmg: the app and an Applications link to drag it onto
+#                         (release.sh publishes it; the first run installs dmgbuild into app/build/.dmgbuild)
 #
 # Needs: node v22 on PATH, server/ (npm install done once), web/dist (npm run build in web/), and
 # ~/work/projects/contexts/ctx (or ORBIT_CTX_SRC=<dir with ctx.py>).
@@ -25,6 +27,8 @@ KEYCHAIN_PASSWORD_FILE=$SIGN_DIR/keychain-password
 IDENTITY="Orbit Local Signing"
 OPENSSL=/usr/bin/openssl                # LibreSSL: its PKCS#12 files import with `security`
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+DMG=$BUILD/Real.dmg
+DMGBUILD_VERSION=1.6.5
 
 step() { print -P "%F{cyan}==>%f $*" }
 warn() { print -u2 -P "%F{yellow}warning:%f $*" }
@@ -264,6 +268,29 @@ install_app() {
   step "Installed. Start it with: open -a Real"
 }
 
+# ---------------------------------------------------------------------------------------------- dmg
+#
+# The usual Mac installer: a disk image whose window shows Real.app, an arrow and a link to /Applications. dmgbuild
+# writes the window layout (.DS_Store) itself, without scripting Finder, so it also works headless.
+
+package_dmg() {
+  local venv=$BUILD/.dmgbuild
+  if [[ ! -x $venv/bin/dmgbuild ]]; then
+    step "Installing dmgbuild $DMGBUILD_VERSION into $venv (first time only)"
+    rm -rf "$venv"
+    /usr/bin/python3 -m venv "$venv" \
+      && "$venv/bin/pip" install -q --disable-pip-version-check "dmgbuild==$DMGBUILD_VERSION" \
+      || die "could not install dmgbuild (it needs the network once)"
+  fi
+  step "Packaging $DMG"
+  rm -f "$DMG"
+  "$venv/bin/dmgbuild" -s "$APP_DIR/dmg/settings.py" -D app="$APP" -D icon="$APP/Contents/Resources/Real.icns" \
+      -D background="$APP_DIR/Resources/dmg-background.png" "Real" "$DMG" >"$BUILD/dmg.log" 2>&1 \
+    || die "dmgbuild failed (see $BUILD/dmg.log)"
+  hdiutil verify -quiet "$DMG" || die "$DMG does not verify"
+  step "Built $DMG ($(du -h "$DMG" | cut -f1))"
+}
+
 # ---------------------------------------------------------------------------------------------- main
 
 main() {
@@ -282,6 +309,7 @@ main() {
   mv "$STAGE" "$APP"
   step "Built $APP ($(du -sh "$APP" | cut -f1))"
   [[ ${1:-} == install ]] && install_app
+  [[ ${1:-} == dmg ]] && package_dmg
   return 0
 }
 
