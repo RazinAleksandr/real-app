@@ -3,5 +3,6 @@
   "repoUrl": "https://github.com/RazinAleksandr/real-app",
   "downloadUrl": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg",
   "downloadsMin": 1,
-  "googleVerification": ""
+  "googleVerification": "",
+  "gaMeasurementId": ""
 }
