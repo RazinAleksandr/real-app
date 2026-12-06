@@ -3,13 +3,13 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
-  setRemote, setTheme, refresh, closeActiveTab, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
+  setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner } from './common.jsx';
 import { Dialog } from './Overlays.jsx';
 
@@ -153,6 +153,8 @@ function buildCommands(s) {
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
     { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
     { id: 'close', label: 'Close Tab', kbd: `${MOD}W`, run: closeActiveTab },
+    { id: 'close-others', label: 'Close Other Tabs', run: () => { const st = getState(); const g = st.groups[st.activeGroup]; if (g?.active) closeOtherTabs(st.activeGroup, g.active); } },
+    { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
   ];
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });

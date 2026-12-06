@@ -162,6 +162,7 @@ function shortcuts(app) {
     ['Go to tab 1 – 9', ['Mod', '1…9']],
     ['Next / previous tab', ['Mod', '⇧', ']  [']],
     ['Close tab', ['Mod', 'W']],
+    ['Close all tabs', ['⌥', 'Mod', 'W']],
     ['Move tab to the other side', ['Mod', '\\']],
     [app ? 'Zoom in / out / actual size' : 'Browser zoom in / out / reset', ['Mod', '+  −  0']],
     ['New line in a chat', ['⇧', 'Enter']],

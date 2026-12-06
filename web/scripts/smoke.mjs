@@ -1544,6 +1544,59 @@ try {
       await ctx.close();
     }
   });
+
+  await check('tabs close like in an IDE: to the right, all in a group, all (⌥⌘W, the … menu, the palette)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const tabs = () => p.evaluate(() => [...document.querySelectorAll('.group')].map((g) =>
+      [...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')).join(' | '));
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await open('atlas-main');
+      await open('query-helper');
+      await p.keyboard.press('Meta+g');
+      await p.waitForSelector('.tab.active:has-text("Map")');
+      await p.click('.tab:has-text("atlas-main")', { button: 'right' });
+      await p.click('.cm-item:has-text("Close to the Right")');
+      expect((await tabs()) === 'atlas-main', `after Close to the Right: ${await tabs()}`);
+
+      await open('query-helper');
+      await p.keyboard.press('Meta+Backslash'); // query-helper to the right
+      await p.waitForSelector('.group.split .tab.active:has-text("query-helper")');
+      await p.click('.tab:has-text("atlas-main")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Close All (Both Groups)")');
+      await p.click('.cm-item:has-text("Close All in This Group")');
+      expect((await tabs()) === 'query-helper', `after Close All in This Group: ${await tabs()}`);
+
+      await open('atlas-main');
+      await p.keyboard.press('Meta+Backslash');
+      await p.waitForSelector('.group.split');
+      await p.keyboard.press('Meta+Alt+KeyW');
+      await p.waitForSelector('.welcome');
+      expect((await p.locator('.tab').count()) === 0, `⌥⌘W left tabs: ${await tabs()}`);
+
+      await open('atlas-main');
+      await open('query-helper');
+      await p.click('.tabs-more');
+      await p.click('.cm-item:has-text("Close All")');
+      await p.waitForSelector('.welcome');
+
+      await open('atlas-main');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('>close all tabs'); // commands start with >, as in VS Code
+      await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.welcome');
+    } finally {
+      await ctx.close();
+    }
+  });
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

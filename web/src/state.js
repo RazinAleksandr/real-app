@@ -457,6 +457,21 @@ export function closeOtherTabs(gi, key) {
   g.tabs.filter((t) => t !== key).forEach((t) => closeTab(gi, t));
 }
 
+export function closeTabsToRight(gi, key) {
+  const g = state.groups[gi];
+  if (!g) return;
+  g.tabs.slice(g.tabs.indexOf(key) + 1).forEach((t) => closeTab(gi, t));
+}
+
+// Every tab of one group, or of both (no group given): the window goes back to the main screen.
+export function closeAllTabs(gi) {
+  const closing = gi == null ? state.groups.flatMap((g) => g.tabs) : [...(state.groups[gi]?.tabs || [])];
+  if (!closing.length) return;
+  const groups = gi == null ? [{ tabs: [], active: null }] : state.groups.map((g, i) => (i === gi ? { tabs: [], active: null } : g));
+  setGroups(groups, 0);
+  closing.forEach((k) => findTab(k) < 0 && onTabClosed(k));
+}
+
 export function closeActiveTab() {
   const g = state.groups[state.activeGroup];
   if (g && g.active) closeTab(state.activeGroup, g.active);
