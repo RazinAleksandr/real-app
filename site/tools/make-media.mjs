@@ -7,7 +7,7 @@
 // Writes site/static/media/* and site/static/{og.png,apple-touch-icon.png,favicon.ico,icon.svg}. Commit the results:
 // the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile, copyFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -247,7 +247,8 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
   await copyFile(path.join(repo, 'web', 'public', 'icon.svg'), path.join(out, 'icon.svg'));
   const b = await chromium.launch();
   const page = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  const img = (f) => `file://${f}`;
+  // inline the pictures: Chromium does not load file:// URLs into a setContent page
+  const img = (f) => `data:image/${path.extname(f).slice(1)};base64,${readFileSync(f).toString('base64')}`;
   await page.setContent(`<!doctype html><html><head><style>
     html,body{margin:0;width:1200px;height:630px;overflow:hidden;background:#0a0b0e;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;color:#f2f4f7}
     .glow{position:absolute;inset:0;background:radial-gradient(60% 80% at 85% 60%,rgba(59,155,255,.30),transparent 60%),radial-gradient(50% 60% at 10% 0%,rgba(255,255,255,.06),transparent 70%)}
@@ -264,7 +265,7 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
     <img class="shot" src="${img(path.join(media, 'hero-2880.webp'))}">
     <div class="phone"><img src="${img(path.join(media, 'phone-chat.webp'))}"></div>
     <div class="t"><div class="brand"><img src="${img(appIcon)}">Real</div>
-    <h1>All your Claude Code agents. <span>One place.</span></h1><p>Native macOS app · and on your phone</p></div>
+    <h1>All your coding agents. <span>One place.</span></h1><p>Native macOS app · and on your phone</p></div>
   </body></html>`);
   await wait(500);
   await page.screenshot({ path: path.join(out, 'og.png') });
