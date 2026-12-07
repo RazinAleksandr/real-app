@@ -1205,7 +1205,9 @@ export class FakeTermSocket {
           this.buf = this.buf.slice(0, -1);
           this._out('\b \b');
         }
-      } else if (ch === '\x03') {
+      } else if (ch === '\x03' || ch === '\x15') {
+        // Ctrl+C clears the prompt; Ctrl+U (Cmd+Backspace) deletes the line before the cursor, which is the end here
+        if (ch === '\x15') (globalThis.__orbitFakeKills ||= []).push({ agent: this.agent.name, text: this.buf });
         this.buf = '';
         this._out(`\r${ESC}2K> `);
       } else if (ch === '\t' || ch === '\n') {

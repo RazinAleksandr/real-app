@@ -221,6 +221,15 @@ class TermSession {
         if (e.type === 'keydown') this.send('\x1b\r');
         return false;
       }
+      // Cmd+Backspace deletes the line before the cursor, as in macOS text fields. Sent as Ctrl+U, like iTerm2 and
+      // VS Code's terminal; it never closes the chat.
+      if (e.key === 'Backspace' && e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.type === 'keydown') {
+          e.preventDefault();
+          this.send('\x15');
+        }
+        return false;
+      }
       // App shortcuts (Cmd+K, Cmd+1..9, ...) are handled by the window listener; keep xterm out of them.
       if (e.metaKey && !['c', 'v', 'a', 'x'].includes(String(e.key).toLowerCase())) return false;
       return true;
