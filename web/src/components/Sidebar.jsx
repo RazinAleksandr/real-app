@@ -16,7 +16,7 @@ import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
-import { AccountChip, CodexBadge } from './Accounts.jsx';
+import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
 
 // A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
@@ -562,9 +562,9 @@ function SpaceView() {
                 {a.name}
                 {r.showProject && <span className="row-sub"> {projectTitle(space, a.projectId)}</span>}
               </span>
-              <CodexBadge agent={a} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && !r.showProject && <Icon name="pin" size={11} className="pin" />}
+              <ChatAgentMark agent={a} />
               <span className="row-time">{relTime(a.lastActive, now)}</span>
             </div>
           );
@@ -762,8 +762,8 @@ export function InboxList({ items, spaces, now, compact }) {
             <div className="inbox-line">
               <StatusDot agent={a} />
               <span className="inbox-name">{a.name}</span>
-              <CodexBadge agent={a} />
               <span className={cx('tag', kind === 'done' ? 'tag-done' : 'tag-warn')}>{kind === 'done' ? 'done' : 'needs input'}</span>
+              <ChatAgentMark agent={a} />
               <span className="row-time">{relTime(ts, now)}</span>
             </div>
             <div className="inbox-sub muted">

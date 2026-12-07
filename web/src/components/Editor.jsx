@@ -11,7 +11,6 @@ import {
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
-import { AgentMark } from './Accounts.jsx';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -229,8 +228,7 @@ function tabInfo(key, agents) {
     label: a ? a.name : id.slice(0, 8),
     agent: a,
     icon: <StatusDot agent={a} />,
-    // which coding agent runs the chat: Claude Code or Codex
-    mark: a ? <AgentMark kind={a.agentKind === 'codex' ? 'codex' : 'claude'} size={11} className="tab-agent" /> : null,
+    // a tab is status and name; which agent runs the chat is in the tooltip (the chat list shows its mark)
     title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[a.agentKind === 'codex' ? 'codex' : 'claude']}\n${shortPath(a.cwd)}` : id,
   };
 }
@@ -386,7 +384,6 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
               }}
             >
               {info.icon}
-              {info.mark}
               <span className="tab-label">{info.label}</span>
               {i < 9 && <span className="tab-index">{i + 1}</span>}
               <button

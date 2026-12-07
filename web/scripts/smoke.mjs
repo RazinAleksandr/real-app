@@ -2093,7 +2093,7 @@ try {
       await p.keyboard.type('List the files here');
       await p.keyboard.press('Meta+Enter');
       await p.waitForSelector('.tab.active:has-text("codex-smoke")');
-      await p.waitForSelector('.row-agent:has-text("codex-smoke") .codex-badge');
+      await p.waitForSelector('.row-agent:has-text("codex-smoke") .chat-agent.codex');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
 
       // Its menu: no VS Code, a codex resume command
@@ -2534,17 +2534,25 @@ try {
     t.on('pageerror', (e) => errors.push(e.message));
     try {
       await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await check('tabs: a micro mark says which agent runs the chat (Claude Code ✻, Codex >_), not part of the name', async () => {
+      await check('tabs are status and name only; the chat list marks every chat with its agent (Claude Code ✻, Codex >_)', async () => {
         await t.click('.row-agent:has(.row-label:text-is("atlas-main"))');
         await t.click('.row-agent:has-text("ledger-csv-import")');
-        await t.waitForSelector('.tab:has-text("ledger-csv-import") .tab-agent.codex');
         const claudeTab = t.locator('.tab:has-text("atlas-main")');
-        await claudeTab.locator('.tab-agent.claude').waitFor();
-        const glyph = await claudeTab.locator('.tab-agent.claude').evaluate((el) => getComputedStyle(el, '::before').content);
-        expect(glyph === '"✻"', `Claude mark: ${glyph}`);
-        expect((await claudeTab.locator('.tab-label').innerText()) === 'atlas-main', 'the mark is in the name');
-        expect(/Claude Code/.test(await claudeTab.getAttribute('title')) && /Codex/.test(await t.locator('.tab:has-text("ledger-csv-import")').getAttribute('title')),
-          'the tooltip does not name the agent');
+        const codexTab = t.locator('.tab:has-text("ledger-csv-import")');
+        await codexTab.waitFor();
+        expect((await t.locator('.tab .agent-mark').count()) === 0, 'a tab still shows an agent mark');
+        expect((await claudeTab.locator('.tab-label').innerText()) === 'atlas-main', 'the tab name is not clean');
+        expect(/Claude Code/.test(await claudeTab.getAttribute('title')) && /Codex/.test(await codexTab.getAttribute('title')),
+          'the tab tooltip does not name the agent');
+        const claudeRow = t.locator('.row-agent:has(.row-label:text-is("atlas-main"))').first();
+        const codexRow = t.locator('.row-agent:has-text("ledger-csv-import")').first();
+        expect((await codexRow.locator('.chat-agent.codex').count()) === 1, 'the Codex chat has no >_ in the list');
+        const glyph = await claudeRow.locator('.chat-agent.claude .agent-mark').evaluate((el) => getComputedStyle(el, '::before').content);
+        expect(glyph === '"✻"', `Claude mark in the list: ${glyph}`);
+        expect((await t.locator('.row-label .agent-mark, .inbox-name .agent-mark').count()) === 0, 'the mark is in the chat name');
+        const grey = await claudeRow.locator('.chat-agent .agent-mark').evaluate((el) => getComputedStyle(el).color);
+        expect(!/217, 119, 87/.test(grey), `the mark is colored: ${grey}`);
+        expect((await t.locator('.row-agent').count()) === (await t.locator('.row-agent .chat-agent').count()), 'a chat in the list has no agent mark');
       });
     } finally {
       await ctx.close();
