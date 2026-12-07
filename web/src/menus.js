@@ -130,7 +130,7 @@ export function agentMenuItems(a, extra = []) {
         codex
           ? copy(`codex resume ${a.id}`, 'Resume command copied')
           : running
-            ? copy(`claude attach ${a.short}`, 'Attach command copied')
+            ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
             : copy(`claude --resume ${a.id}`, 'Resume command copied'),
       disabled: a.status === 'live_elsewhere',
     },
