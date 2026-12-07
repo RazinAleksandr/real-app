@@ -6,10 +6,10 @@ import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
-  selectSpace, visibleSpaces, closeSpaceSide,
+  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -19,7 +19,9 @@ const DND = 'application/x-orbit-tab';
 
 // The selected Space's screen: its tabs and split, framed in the Space's colour. Switching Spaces slides the new
 // screen in from the side the Space sits on in the activity bar, like moving between desktops. Two Spaces side by
-// side (⌥-click a Space): each half is one Space's whole screen, framed in its own colour.
+// side (⌥-click a Space, or drag it from the activity bar onto a half): each half is one Space's whole screen, framed
+// in its own colour. A folded Space (click its name) gives up its half: the other one fills the window and the folded
+// one waits as its name in the other's tabs.
 export default function Editor() {
   const groups = useApp((s) => s.groups);
   const activeGroup = useApp((s) => s.activeGroup);
@@ -28,8 +30,10 @@ export default function Editor() {
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
   const order = useApp((s) => visibleSpaces(s).map((sp) => sp.id).join('\n'));
+  const folded = useApp((s) => s.folded);
   const ref = useRef(null);
   const pair = groups.length === 2 && !!groups[0].space;
+  const foldedSide = pair ? groups.findIndex((g) => folded[g.space]) : -1;
   const view = pair ? `pair:${groups[0].space}|${groups[1].space}` : spaceId || '';
   const shown = useRef({ view, slide: null });
   if (shown.current.view !== view) {
@@ -46,20 +50,81 @@ export default function Editor() {
       style={{ '--space': spaceAccent(spaces, pair ? groups[0].space : spaceId, theme) }}
       ref={ref}
     >
-      {groups.map((g, gi) => (
-        <Fragment key={gi}>
-          {gi === 1 && <SplitSash containerRef={ref} />}
-          <EditorGroup
-            gi={gi}
-            group={g}
-            active={gi === activeGroup}
-            count={groups.length}
-            pair={pair}
-            accent={pair ? spaceAccent(spaces, g.space, theme) : null}
-            flex={groups.length === 2 ? (gi === 0 ? ratio : 1 - ratio) : 1}
-          />
-        </Fragment>
-      ))}
+      {groups.map((g, gi) =>
+        gi === foldedSide ? null : (
+          <Fragment key={gi}>
+            {gi === 1 && foldedSide < 0 && <SplitSash containerRef={ref} />}
+            <EditorGroup
+              gi={gi}
+              group={g}
+              active={gi === activeGroup}
+              count={groups.length}
+              pair={pair}
+              accent={pair ? spaceAccent(spaces, g.space, theme) : null}
+              flex={groups.length === 2 && foldedSide < 0 ? (gi === 0 ? ratio : 1 - ratio) : 1}
+              foldedPeer={foldedSide >= 0 ? { gi: foldedSide, space: groups[foldedSide].space, tabs: groups[foldedSide].tabs.length } : null}
+            />
+          </Fragment>
+        ),
+      )}
+      <SpaceDropZones pair={pair ? groups.map((g) => g.space) : null} />
+    </div>
+  );
+}
+
+// While a Space is dragged from the activity bar: the two halves of the window, each a place to drop it. It opens on
+// that half, beside the Space on the other one (openSpaceAt). A drop that would change nothing has no zone.
+function SpaceDropZones({ pair }) {
+  const dragging = useApp((s) => s.spaceDrag);
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === s.spaceDrag));
+  const here = useApp((s) => s.selectedSpaceId);
+  const theme = useApp((s) => s.resolvedTheme);
+  const spaces = useApp((s) => s.spaces);
+  const folded = useApp((s) => s.folded);
+  const [over, setOver] = useState(null);
+  useEffect(() => setOver(null), [dragging]);
+  if (!dragging || !space) return null;
+  // (a folded Space dropped on its own half unfolds there)
+  const noop = (side) => (pair ? pair[side] === dragging && !folded[dragging] : here === dragging);
+  return (
+    // No mouse moves reach the page while it drags: one here means the drag ended without a dragend (a safety net).
+    <div className="space-drop" style={{ '--space': spaceAccent(spaces, dragging, theme) }} onMouseMove={() => setSpaceDrag(null)}>
+      {[0, 1].map((side) => {
+        const off = noop(side);
+        const other = pair ? (pair[1 - side] === dragging ? pair[side] : pair[1 - side]) : here;
+        const otherTitle = spaces.find((sp) => sp.id === other)?.title;
+        return (
+          <div
+            key={side}
+            className={cx('space-drop-half', side ? 'right' : 'left', over === side && 'over', off && 'off')}
+            data-side={side}
+            onDragOver={(e) => {
+              if (off || !e.dataTransfer.types.includes(SPACE_DND)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (over !== side) setOver(side);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget) && over === side) setOver(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setSpaceDrag(null);
+              if (!off) openSpaceAt(dragging, side);
+            }}
+          >
+            {!off && (
+              <div className="space-drop-label">
+                <span className="space-chip-mark" />
+                <span>
+                  {space.title} {side ? 'on the right' : 'on the left'}
+                  {otherTitle && <span className="space-drop-sub"> · {otherTitle} beside</span>}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -91,7 +156,7 @@ function readDrag(e) {
   }
 }
 
-function EditorGroup({ gi, group, active, count, pair, accent, flex }) {
+function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer }) {
   const [zone, setZone] = useState(null); // 'center' | 'right'
   const hasMap = group.tabs.includes('map');
 
@@ -120,7 +185,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex }) {
       style={accent ? { flex, '--space': accent } : { flex }}
       onMouseDownCapture={() => focusGroup(gi)}
     >
-      <TabStrip gi={gi} group={group} count={count} pair={pair} />
+      <TabStrip gi={gi} group={group} count={count} pair={pair} foldedPeer={foldedPeer} />
       <div
         className="group-body"
         onDragOver={onDragOver}
@@ -165,20 +230,26 @@ function tabInfo(key, agents) {
 }
 
 // The screen's name at the start of the tab strip: which Space these tabs belong to. Side by side, each half has its
-// own, with a × that leaves the other Space alone on screen.
-function SpaceChip({ spaceId, gi, pair }) {
+// own, with a × that leaves the other Space alone on screen. A click folds the Space's chats into its name (a count)
+// and back (toggleSpaceFold).
+function SpaceChip({ spaceId, gi, pair, tabs }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === (spaceId || s.selectedSpaceId)));
+  const folded = useApp((s) => !!space && !!s.folded[space.id]);
+  const waits = useApp((s) => !!space && folded && tabsWaiting(s, pair ? s.groups.filter((g) => g.space === space.id) : s.groups));
   if (!space) return null;
+  const what = pair ? `fold ${space.title} away: the other Space fills the window` : 'fold its chats into here';
   return (
-    <div className={cx('space-chip', pair && 'paired')}>
+    <div className={cx('space-chip', pair && 'paired', folded && 'folded')} data-space={space.id}>
       <button
         type="button"
         className="space-chip-main"
-        title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.${pair ? '' : ' ⌥-click another Space in the left bar to show it beside this one.'}`}
-        onClick={() => selectSpace(space.id)}
+        aria-expanded={!folded}
+        title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
+        onClick={() => toggleSpaceFold(space.id)}
       >
         <span className="space-chip-mark" />
         <span className="space-chip-name">{space.title}</span>
+        {folded && tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{tabs}</span>}
       </button>
       {pair && (
         <button type="button" className="space-chip-close" title={`Close ${space.title}'s side (its tabs stay on its screen)`} aria-label={`Close ${space.title}'s side`} onClick={() => closeSpaceSide(gi)}>
@@ -189,8 +260,43 @@ function SpaceChip({ spaceId, gi, pair }) {
   );
 }
 
-function TabStrip({ gi, group, count, pair }) {
+// Whether a chat open in these groups waits for an answer (the count of folded chats turns amber).
+function tabsWaiting(s, groups) {
+  return groups.some((g) => g?.tabs.some((k) => k.startsWith('agent:') && agentById(k.slice(6), s)?.status === 'needs_input'));
+}
+
+// Side by side with one Space folded: its name, in its colour, at its end of the open Space's tabs. A click unfolds
+// it back to two halves.
+function FoldedSpace({ peer }) {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === peer.space));
+  const accent = useApp((s) => spaceAccent(s.spaces, peer.space, s.resolvedTheme));
+  const waits = useApp((s) => tabsWaiting(s, [s.groups[peer.gi]]));
+  if (!space) return null;
+  return (
+    <div className={cx('space-fold', peer.gi ? 'end' : 'start')} data-space={space.id} style={{ '--space': accent }}>
+      <button
+        type="button"
+        className="space-fold-main"
+        aria-expanded="false"
+        title={`${space.title}: folded, ${peer.tabs} tab${peer.tabs === 1 ? '' : 's'}${waits ? ', a chat needs input' : ''}. Click to show it beside again.`}
+        onClick={() => toggleSpaceFold(space.id)}
+      >
+        <span className="space-chip-mark" />
+        <span className="space-fold-name">{space.title}</span>
+        {peer.tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{peer.tabs}</span>}
+      </button>
+      <button type="button" className="space-chip-close" title={`Close ${space.title}'s side (its tabs stay on its screen)`} aria-label={`Close ${space.title}'s side`} onClick={() => closeSpaceSide(peer.gi)}>
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  );
+}
+
+function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const agents = useApp((s) => s.agents);
+  // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
+  const soloFolded = useApp((s) => !pair && !!s.folded[s.selectedSpaceId]);
+  const screenTabCount = useApp((s) => (pair ? group.tabs.length : s.groups.reduce((n, g) => n + g.tabs.length, 0)));
   const stripRef = useRef(null);
   useEffect(() => {
     const el = stripRef.current?.querySelector('.tab.active');
@@ -227,11 +333,13 @@ function TabStrip({ gi, group, count, pair }) {
 
   return (
     <div className="tabs" role="tablist" ref={stripRef}>
-      {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} />}
+      {foldedPeer?.gi === 0 && <FoldedSpace peer={foldedPeer} />}
+      {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} tabs={screenTabCount} />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
           const info = tabInfo(key, agents);
           const isActive = key === group.active;
+          if (soloFolded && !isActive) return null;
           return (
             <div
               key={key}
@@ -320,6 +428,7 @@ function TabStrip({ gi, group, count, pair }) {
           />
         )}
       </div>
+      {foldedPeer?.gi === 1 && <FoldedSpace peer={foldedPeer} />}
     </div>
   );
 }

@@ -1707,6 +1707,125 @@ try {
     }
   });
 
+  await check('a Space folds into its name: side by side the other fills the window, swap, restart, its chat unfolds it; alone only the chat on view stays', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    const chip = (id) => p.click(`.space-chip[data-space="${id}"] .space-chip-main`);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await open('atlas-main');
+      await open('atlas-evals'); // needs input in the fixtures
+      await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
+      await open('voice-wakeword');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword', 'side by side');
+
+      // Northwind folds: Research fills the window, Northwind waits as its name (2 tabs, one needs input) before it.
+      await chip('northwind');
+      await want('Research:voice-wakeword', 'after folding Northwind');
+      const fold = p.locator('.space-fold.start[data-space="northwind"]');
+      const foldText = `${await fold.locator('.space-fold-name').textContent()} ${await fold.locator('.space-chip-count').textContent()}`;
+      expect(foldText === 'Northwind 2', `folded chip: ${foldText}`);
+      expect((await fold.locator('.space-chip-count.warn').count()) === 1, 'the count does not show the chat that needs input');
+      const [g, ed] = await Promise.all([p.locator('.editor .group').boundingBox(), p.locator('.editor').boundingBox()]);
+      expect(g.width > ed.width - 4, `Research fills ${g.width} of ${ed.width}`);
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      expect((await p.locator('.sash-split').count()) === 0, 'split sash shown with one side folded');
+      await p.reload();
+      await want('Research:voice-wakeword', 'folded after a restart');
+      await p.waitForSelector('.space-fold[data-space="northwind"]');
+
+      // Folding the open one swaps: one of the two is always open. Research waits at the end of Northwind's tabs.
+      await chip('research');
+      await want('Northwind:atlas-main,atlas-evals', 'after folding Research');
+      await p.waitForSelector('.space-fold.end[data-space="research"]');
+      await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
+
+      // A click on the folded name: back to two halves, the focus on it.
+      await p.click('.space-fold[data-space="research"] .space-fold-main');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword', 'after unfolding Research');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      await p.waitForSelector('.sash-split');
+
+      // A chat of the folded Space opened (from the Inbox) unfolds it, on its side.
+      await chip('research');
+      await want('Northwind:atlas-main,atlas-evals', 'Research folded again');
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword,voice-latency', 'a chat of the folded Space');
+
+      // Alone on screen: the chats fold into the name, the one on view keeps its tab.
+      await p.click('.space-chip[data-space="research"] .space-chip-close');
+      await p.waitForSelector('.editor:not(.pair)');
+      await want('Northwind:atlas-main,atlas-evals', 'Northwind alone');
+      await chip('northwind');
+      await want('Northwind:atlas-evals', 'alone and folded');
+      expect((await p.locator('.space-chip .space-chip-count').innerText()) === '2', 'count of the folded chats');
+      expect((await p.locator('.space-chip-main').getAttribute('aria-expanded')) === 'false', 'aria-expanded');
+      await chip('northwind');
+      await want('Northwind:atlas-main,atlas-evals', 'unfolded');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('drag a Space from the activity bar onto a half: it opens there beside, replaces that side, swaps; none onto itself', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) => g.querySelector('.space-chip-name')?.textContent || '').join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) => g.querySelector('.space-chip-name')?.textContent || '').join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    // HTML drag and drop with the mouse: the drop zones exist only while a Space is dragged.
+    const drag = async (id, x, during) => {
+      const src = await p.locator(`.ab-space[data-space="${id}"]`).boundingBox();
+      const ed = await p.locator('.editor').boundingBox();
+      await p.mouse.move(src.x + src.width / 2, src.y + src.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(ed.x + ed.width * x, ed.y + 300, { steps: 8 });
+      await p.mouse.move(ed.x + ed.width * x + 5, ed.y + 310, { steps: 3 });
+      if (during) await during();
+      await p.mouse.up();
+      await p.waitForSelector('.space-drop', { state: 'detached', timeout: 3000 });
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.waitForSelector('.tab.active:has-text("atlas-main")');
+      await drag('research', 0.25, async () => {
+        const label = (await p.locator('.space-drop-half.over .space-drop-label').innerText()).replace(/\s+/g, ' ').trim();
+        expect(label === 'Research on the left · Northwind beside', `drop label: ${label}`);
+        expect((await p.locator('.space-drop-half').count()) === 2, 'two drop zones');
+      });
+      await want('Research | Northwind', 'Research dropped on the left');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      await drag('personal', 0.75);
+      await want('Research | Personal', 'Personal dropped on the right side');
+      await drag('research', 0.75);
+      await want('Personal | Research', 'Research dropped on the other side: they swap');
+      await drag('personal', 0.25, async () => {
+        expect((await p.locator('.space-drop-half.off[data-side="0"]').count()) === 1, 'a zone on the side it is already on');
+      });
+      await want('Personal | Research', 'dropped onto itself');
+      await p.waitForSelector('.tab:has-text("atlas-main")', { state: 'detached' }); // Northwind's tabs stay on its screen
+      await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.tab:has-text("atlas-main")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();

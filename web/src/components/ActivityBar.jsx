@@ -1,9 +1,9 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag,
 } from '../state.js';
-import { initials, cx, MOD, spaceAccent } from '../lib.js';
+import { initials, cx, MOD, spaceAccent, SPACE_DND } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -53,7 +53,14 @@ export default function ActivityBar() {
               data-space={sp.id}
               className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}`}
+              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(SPACE_DND, sp.id);
+                e.dataTransfer.effectAllowed = 'move';
+                setSpaceDrag(sp.id);
+              }}
+              onDragEnd={() => setSpaceDrag(null)}
               onClick={(e) => clickSpace(e, sp.id)}
               onContextMenu={(e) => spaceMenu(e, sp)}
             >
