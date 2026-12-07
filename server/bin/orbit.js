@@ -22,7 +22,11 @@ const USAGE = `usage:
   orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator] [--agent claude|codex]
   orbit send <name|id> "text"
   orbit tail <name|id>
-  orbit spaces [--json]`;
+  orbit spaces [--json]
+  orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
+      journal notes, newest first; with no place given, those of the current folder's Space and project
+  orbit note "text" [--space S] [--project P] [--chat NAME|ID]
+      add a journal note; without a place Real places it (Space → project → chat)`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -161,6 +165,36 @@ async function main() {
       for (const p of s.projects) console.log(`  ${pad(p.id, 32)} ${pad(`${p.agentCount} agents`, 10)} ${p.lastActive ? rel(p.lastActive) : ''}`);
     }
     return;
+  }
+
+  if (cmd === 'notes') {
+    const qs = new URLSearchParams();
+    if (flags.chat) qs.set('chat', (await resolveAgent(flags.chat)).id);
+    if (flags.space) qs.set('space', flags.space);
+    if (flags.project) qs.set('project', flags.project === 'general' ? '' : flags.project);
+    if (flags.search) qs.set('q', flags.search);
+    if (!flags.all && !flags.space && !flags.chat) qs.set('cwd', process.cwd());
+    const { notes, total } = await call('GET', `/api/notes?${qs}`);
+    if (flags.json) return console.log(JSON.stringify(notes, null, 2));
+    if (!notes.length) return console.log(flags.all || flags.space || flags.chat ? '(no notes)' : '(no notes here; --all for every note)');
+    for (const n of notes) {
+      const place = n.spaceId ? [n.spaceId, n.projectId || 'General', n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : 'Unsorted';
+      console.log(`── ${new Date(n.createdAt).toLocaleString()} · ${place} · ${n.id}`);
+      console.log(n.text.trim() || '(no text)');
+      for (const f of n.attachments) console.log(`  ${f.kind}: ${f.path}`);
+      console.log('');
+    }
+    if (total > notes.length) console.log(`(${total - notes.length} more)`);
+    return;
+  }
+
+  if (cmd === 'note') {
+    const text = pos.join(' ').trim();
+    if (!text) die('usage: orbit note "text" [--space S] [--project P] [--chat NAME|ID]');
+    const agentId = flags.chat ? (await resolveAgent(flags.chat)).id : undefined;
+    const n = await call('POST', '/api/notes', { text, spaceId: flags.space, projectId: flags.project, agentId });
+    if (flags.json) return console.log(JSON.stringify(n, null, 2));
+    return console.log(n.placing ? `noted (${n.id}); Real is placing it` : `noted (${n.id}) in ${n.spaceId ? `${n.spaceId}/${n.projectId || 'General'}` : 'Unsorted'}`);
   }
 
   die(`orbit: unknown command ${cmd}\n${USAGE}`);

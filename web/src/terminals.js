@@ -91,6 +91,13 @@ export function dropPaths(paths, at) {
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
   if (!list.length) return;
   const el = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementFromPoint(at.x, at.y) : null;
+  // Over the Journal: the files go to the note under the pointer, else to the note being written.
+  const journal = el?.closest?.('[data-path-drop]');
+  if (journal) {
+    const into = journal.matches('.journal-panel') ? journal.querySelector('.jn-compose [data-path-drop]') : journal;
+    (into || journal).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
+    return;
+  }
   let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
   if (!target) {
     const a = activeAgent();

@@ -137,6 +137,24 @@ Space header → account chip, or "…" → *Claude account…*.
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
 can keep working the old way. The Contexts extension (0.1.4+) remembers it across Close/Open.
 
+## Journal
+
+Short notes with pictures and voice, each in a Space, a project or a chat. ⌘J or the book icon above the Map opens
+the panel on the right.
+
+- Write and press ⌘↵. Leave the place on **Auto**: Real reads the note (Claude haiku on your default account, like
+  ⌥Space) and files it in the right Space, project or chat; until then the card says *Placing…*. Click the place chip
+  to choose yourself, or a card's place to move it later. Your moves teach Auto.
+- Pictures: the photo button, ⌘V, or a drop (from Finder too). Voice: the microphone; macOS asks once.
+- **Here** shows the notes about the chat you are in, its project and its Space; **All** shows every note by day.
+- **Add to chat** (on a card, or *Add all*) types the note into the chat's input with its date and place; pictures go
+  in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes themselves: `orbit notes`.
+- On the phone: the book icon on the home screen or in a Space, a big **+** to write, a tap to open a note. In a chat,
+  the book button next to the input puts a note into your message. Recording needs https (Tailscale); keyboard
+  dictation works anywhere.
+- Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
+  `"classifyNotes": false` in `~/.config/orbit/config.json`.
+
 ## Phone (Remote)
 
 - The Remote panel turns on LAN access with a token and shows a QR code and a 6-digit pairing code. Type the code in
@@ -156,6 +174,7 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 | ⌘N | new chat |
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
+| ⌘J | Journal |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
@@ -164,8 +183,9 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 ## CLI
 
-`orbit agents|new|send|tail|spaces` (the CLI keeps the app's former name), see [server/README.md](../server/README.md).
-Orchestrators use the same commands.
+`orbit agents|new|send|tail|spaces|notes|note` (the CLI keeps the app's former name), see
+[server/README.md](../server/README.md). Orchestrators use the same commands; `orbit notes` lists the Journal notes
+about the folder it runs in.
 
 ## Usage: limits and cost per account
 

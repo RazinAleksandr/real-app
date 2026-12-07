@@ -267,7 +267,7 @@ function QuickPickInner({ qp }) {
   }, [q]);
   const pick = (it) => {
     if (!it) return;
-    closeQuickPick();
+    closeQuickPick(true);
     qp.onPick(it);
   };
   const onKey = (e) => {

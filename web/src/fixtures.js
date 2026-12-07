@@ -758,6 +758,199 @@ function answerQuestion(a, keys) {
 
 const delay = (ms) => new Promise((res) => setTimeout(res, ms));
 
+// ---------------------------------------------------------------- journal
+
+// Pictures for the sample notes, drawn here (no image files): a whiteboard sketch and a desk photo.
+const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+const SKETCH = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
+<rect width="800" height="520" fill="#f4f1ea"/><rect x="24" y="24" width="752" height="472" rx="10" fill="#fbfaf6" stroke="#d9d3c4" stroke-width="3"/>
+<g font-family="Marker Felt, Comic Sans MS, sans-serif" font-size="30" fill="#2f5aa8" stroke="none">
+<text x="78" y="128">router</text><text x="330" y="128">tools</text><text x="560" y="128">ranking</text><text x="300" y="380">doc_search → top 5</text></g>
+<g fill="none" stroke="#2f5aa8" stroke-width="4" stroke-linecap="round"><rect x="60" y="80" width="150" height="70" rx="14"/><rect x="310" y="80" width="130" height="70" rx="14"/><rect x="540" y="80" width="170" height="70" rx="14"/>
+<path d="M215 115h85M445 115h85M296 108l10 7-10 7M526 108l10 7-10 7"/><path d="M375 160c0 70 0 120 0 170"/></g>
+<g fill="none" stroke="#c0392b" stroke-width="4" stroke-linecap="round"><path d="M280 400c60 18 160 18 240 0"/></g></svg>`);
+const DESK = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9d8c4"/><stop offset="1" stop-color="#b8916b"/></linearGradient></defs>
+<rect width="800" height="600" fill="url(#g)"/><rect x="0" y="380" width="800" height="220" fill="#8a6446"/>
+<rect x="190" y="150" width="420" height="250" rx="12" fill="#2b2f36"/><rect x="206" y="166" width="388" height="218" rx="4" fill="#1c3b5a"/>
+<g fill="#7fb3e6"><rect x="226" y="190" width="200" height="10" rx="5"/><rect x="226" y="214" width="290" height="10" rx="5"/><rect x="226" y="238" width="160" height="10" rx="5"/></g>
+<rect x="150" y="400" width="500" height="22" rx="8" fill="#3a3f47"/><circle cx="660" cy="350" r="38" fill="#f3efe6"/><circle cx="660" cy="350" r="26" fill="#6b4226"/></svg>`);
+
+// A short, soft "voice" (a hum), built as a WAV so the player has something to play.
+function humUrl(seconds = 3) {
+  if (typeof Blob === 'undefined' || !globalThis.URL?.createObjectURL) return '';
+  const rate = 8000;
+  const n = rate * seconds;
+  const buf = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o, t) => [...t].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); buf.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true);
+  buf.setUint16(22, 1, true); buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true);
+  str(36, 'data'); buf.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const env = Math.sin(Math.PI * Math.min(1, t / seconds)) * (0.5 + 0.5 * Math.sin(t * 7));
+    buf.setInt16(44 + i * 2, Math.round(env * 2600 * Math.sin(2 * Math.PI * 180 * t)), true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+const NOTE_DIR = `${HOME}/.config/orbit/journal`;
+let noteSeq = 0;
+const newNoteId = () => `${Date.now().toString(36)}${(++noteSeq).toString(16).padStart(6, '0')}`;
+function attachment(name, extra = {}) {
+  const ext = name.split('.').pop().toLowerCase();
+  const kind = /^(png|jpe?g|gif|webp|heic|svg)$/.test(ext) ? 'image' : /^(m4a|mp3|wav|webm|ogg|aac|caf)$/.test(ext) ? 'audio' : 'file';
+  return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
+}
+
+function buildNotes(d) {
+  if (DEMO) return [];
+  const now = Date.now();
+  const chat = (name) => d.agents.find((a) => a.name === name);
+  const evals = chat('atlas-evals');
+  const latency = chat('voice-latency');
+  const mk = (age, text, place, extra = {}) => ({
+    id: `fx${(1000 + noteSeq++).toString(36)}`,
+    text,
+    createdAt: now - age,
+    updatedAt: now - age,
+    spaceId: place[0] || null,
+    projectId: place[1] || null,
+    agentId: place[2]?.id || null,
+    placedBy: extra.by === undefined ? 'auto' : extra.by,
+    placing: false,
+    reason: extra.reason || null,
+    confidence: extra.by === 'user' ? null : 0.8,
+    attachments: extra.files || [],
+  });
+  return [
+    mk(9 * MIN, 'Rerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas', evals], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(2 * HOUR + 14 * MIN, 'Sketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
+    mk(4 * HOUR + 3 * MIN, 'Call with the lab: they want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents', latency], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
+    mk(DAY + 6 * HOUR, 'Desk setup that finally works: laptop on the stand, notes on the left. Try the same in the office.', ['personal'], { by: 'user', files: [attachment('desk.svg', { url: DESK, size: 30544 })] }),
+    mk(3 * DAY + 2 * HOUR, 'Book idea: what changes when the IDE remembers what you were thinking, not only what you typed?', [], { by: null }),
+    mk(9 * DAY, 'Quarterly planning: ask for two more eval engineers and a shared GPU budget.', ['northwind'], { reason: 'Team planning for Northwind' }),
+  ];
+}
+
+function notesDb(d) {
+  if (!d.notes) d.notes = buildNotes(d);
+  return d.notes;
+}
+function noteView(d, n) {
+  const a = n.agentId ? d.agents.find((x) => x.id === n.agentId) : null;
+  return {
+    ...n,
+    agentName: a ? a.name : null,
+    mdPath: `${NOTE_DIR}/${n.id}/note.md`,
+    attachments: n.attachments.map((f) => ({ ...f, path: `${NOTE_DIR}/${n.id}/${f.name}` })),
+  };
+}
+function emitNote(d, n) {
+  emit({ type: 'note', note: noteView(d, n) });
+}
+function requireNote(d, id) {
+  const n = notesDb(d).find((x) => x.id === id);
+  if (!n) throw new FixtureHttpError(404, { error: 'not_found', message: 'no such note' });
+  return n;
+}
+function notePlace(d, body) {
+  const a = body.agentId ? d.agents.find((x) => x.id === body.agentId || x.short === body.agentId) : null;
+  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id };
+  return { spaceId: body.spaceId || null, projectId: body.spaceId ? body.projectId || null : null, agentId: null };
+}
+// Pretend to be the haiku classifier: a chat, project or Space named in the note, else where the user was.
+function classifyNote(d, text, context = {}) {
+  const t = ` ${text.toLowerCase()} `;
+  const has = (w) => w && t.includes(w.toLowerCase());
+  const a = d.agents.find((x) => !x.archived && has(x.name));
+  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id, reason: `Mentions the chat ${a.name}` };
+  for (const sp of d.spaces) {
+    const p = sp.projects.find((x) => has(x.id) || has(x.title));
+    if (p) return { spaceId: sp.id, projectId: p.id, agentId: null, reason: `About ${p.title} in ${sp.title}` };
+  }
+  const sp = d.spaces.find((x) => has(x.title));
+  if (sp) return { spaceId: sp.id, projectId: null, agentId: null, reason: `About ${sp.title}` };
+  const ctx = context.agentId ? d.agents.find((x) => x.id === context.agentId) : null;
+  if (ctx) return { spaceId: ctx.spaceId, projectId: ctx.projectId || null, agentId: null, reason: 'Where you were when you wrote it' };
+  if (context.spaceId && d.spaces.some((x) => x.id === context.spaceId)) return { spaceId: context.spaceId, projectId: null, agentId: null, reason: 'Where you were when you wrote it' };
+  return { spaceId: null, projectId: null, agentId: null, reason: 'Nothing in it points to a Space' };
+}
+function placeLater(d, n, context) {
+  n.placing = true;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || !n.placing) return;
+    Object.assign(n, classifyNote(d, n.text, context), { placing: false, placedBy: 'auto', confidence: 0.7, updatedAt: Date.now() });
+    emitNote(d, n);
+  }, DEMO ? 300 : 1100);
+}
+
+function notesRoute(d, method, path, q, body) {
+  const notes = notesDb(d);
+  if (path === '/api/notes' && method === 'GET') {
+    const list = notes.slice().sort((x, y) => y.createdAt - x.createdAt).map((n) => noteView(d, n));
+    return { notes: list, total: list.length };
+  }
+  if (path === '/api/notes' && method === 'POST') {
+    const b = body || {};
+    const placed = !!(b.spaceId || b.agentId);
+    const now = Date.now();
+    const n = { id: newNoteId(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    notes.unshift(n);
+    if (!placed && n.text.trim()) placeLater(d, n, b.context);
+    else if (!placed && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  let m = path.match(/^\/api\/notes\/([^/]+)$/);
+  if (m) {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    if (method === 'GET') return noteView(d, n);
+    if (method === 'DELETE') {
+      d.notes = notes.filter((x) => x !== n);
+      emit({ type: 'note', id: n.id, deleted: true });
+      return { ok: true };
+    }
+    if (method === 'PATCH') {
+      const b = body || {};
+      if (typeof b.text === 'string') n.text = b.text;
+      if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      n.updatedAt = Date.now();
+      emitNote(d, n);
+      return noteView(d, n);
+    }
+  }
+  m = path.match(/^\/api\/notes\/([^/]+)\/place$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    placeLater(d, n, body?.context);
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    const raw = m[2] ? String(body?.path || '').split('/').pop() : q.get('name') || 'file';
+    let name = raw;
+    for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
+    const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
+    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  m = path.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    n.attachments = n.attachments.filter((f) => f.name !== decodeURIComponent(m[2]));
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  return undefined;
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -840,6 +1033,10 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true };
   }
   if (method === 'GET' && path === '/api/accounts') return accountsView();
+  if (path === '/api/notes' || path.startsWith('/api/notes/')) {
+    const r = notesRoute(d, method, path, q, body);
+    if (r !== undefined) return r;
+  }
   // Usage tab: limits per account (the default near its weekly limit, Northwind signed out, Codex from its last turn)
   if (method === 'GET' && path === '/api/usage') {
     (globalThis.__orbitFixtureUsage ||= []).push(q.get('refresh') === '1' ? 'refresh' : 'get');
