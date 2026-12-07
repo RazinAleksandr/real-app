@@ -23,7 +23,7 @@ import { noise, nodePrims } from './noise-node.js';
 import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './relay-wire.js';
 
 // The relay Real uses unless relay.json or ORBIT_RELAY_URL names another (a self-hosted copy of relay/).
-export const DEFAULT_RELAY_URL = null;
+export const DEFAULT_RELAY_URL = 'https://real-relay.real-agents.workers.dev';
 
 const FILE = path.join(ORBIT_HOME, 'relay.json');
 const OFFER_TTL = 10 * 60 * 1000;

@@ -34,6 +34,8 @@ different code, which is true of any hosted web app. Self-host the relay if that
 - `build.mjs` builds the phone web app (`web` in `relay` mode) into `./public`.
 - `../server/test/dev-relay.mjs` is the same protocol on Node, for tests. Keep the two in step.
 
+Real uses `https://real-relay.real-agents.workers.dev` unless told otherwise.
+
 ## Deploy (your own Cloudflare account; the free plan is enough)
 
 ```sh
