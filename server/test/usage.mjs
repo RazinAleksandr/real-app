@@ -149,6 +149,34 @@ try {
   const cached = fs.readFileSync(cacheFile, 'utf8');
   check('… which holds counts only, no message text', !cached.includes('"content"') && !cached.includes('"role"'), `${cached.length} bytes`);
   check('dayKey is the local date', dayKey(new Date(2026, 0, 2, 0, 30).getTime()) === '2026-01-02');
+
+  // Two config dirs signed in as the same person (another Space's login to the same team): one card, the limits
+  // asked once, the costs added up, and what each dir used kept apart.
+  const twinDir = path.join(T, 'twin');
+  const twinProjects = path.join(twinDir, 'projects', '-Users-dev-acme-api');
+  fs.mkdirSync(twinProjects, { recursive: true });
+  fs.writeFileSync(path.join(twinProjects, 'sess-2.jsonl'), `${asst('t1', 'claude-test', { input_tokens: 0, output_tokens: 100000 })}\n`); // $1
+  fs.rmSync(path.join(T, 'probe.log'), { force: true });
+  const same = new Usage({
+    ...make().o,
+    cacheFile: path.join(T, 'home', 'usage-cache-2.json'),
+    claudeAccounts: () => [
+      { id: 'acme', label: 'Acme team', configDir: claudeDir, loggedIn: true, email: 'dev@acme.example', orgName: 'Acme', path: '~/.claude', spaces: ['acme'] },
+      { id: 'twin', label: 'Acme team', configDir: twinDir, loggedIn: true, email: 'Dev@Acme.example', orgName: 'Acme', path: '~/.claude-accounts/api', spaces: ['api'] },
+      { id: 'other-org', label: 'Other team', configDir: path.join(T, 'other-org'), loggedIn: true, email: 'dev@acme.example', orgName: 'Other', spaces: [] },
+    ],
+    accountOfClaudeFile: ({ sessionId }) => (sessionId === 'sess-1' ? 'acme' : sessionId === 'sess-2' ? 'twin' : 'nobody'),
+  });
+  const rs = await same.report();
+  const card = rs.accounts.find((a) => a.id === 'acme');
+  const probes = fs.readFileSync(path.join(T, 'probe.log'), 'utf8');
+  check('one card per signed-in account: two config dirs with the same email and organisation share it',
+    rs.accounts.filter((a) => a.agent === 'claude').length === 2 && !rs.accounts.some((a) => a.id === 'twin')
+      && card.ids?.join() === 'acme,twin' && card.spaces.join() === 'acme,api', rs.accounts.map((a) => `${a.id}:${a.ids || ''}`).join(' '));
+  check('… its limits are asked once; the costs add up; each config dir\'s part is kept',
+    !probes.includes(`cfg=${twinDir}`) && Math.abs(card.today.cost - (todayCost + 2 + 1)) < 1e-9
+      && card.parts?.map((x) => `${x.path}=${x.today.cost.toFixed(4)}`).join(' ') === `~/.claude=${(todayCost + 2).toFixed(4)} ~/.claude-accounts/api=1.0000`,
+    `${card.today.cost} ${JSON.stringify(card.parts)}`);
 } finally {
   fs.rmSync(T, { recursive: true, force: true });
 }

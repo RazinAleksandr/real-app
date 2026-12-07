@@ -848,6 +848,10 @@ try {
     expect(/Signed out\. Sign in to see its limits/.test(cards[1]), `signed out: ${cards[1]}`);
     expect(/Codex.*plus/.test(cards[2]) && /1\.9M/.test(cards[2]) && /As of the last Codex turn, 25m ago/.test(cards[2]), `codex: ${cards[2]}`);
     expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
+    // one account signed in from two config folders (Personal and Research): one card, each folder's part under it
+    const parts = await page.locator('.us-card').first().locator('.us-part').allInnerTexts();
+    expect(parts.length === 2 && /~\/\.claude\s*· Personal\s*\$30\.12\s*\$201/.test(parts[0]) && /~\/\.claude-accounts\/research\s*· Research\s*\$11\.25\s*\$85\.10/.test(parts[1])
+      && /Signed in from 2 config folders/.test(cards[0]), `parts: ${parts.join(' | ')}`);
     expect((await page.locator('.us-meter.high .us-fill').count()) === 1, 'the near-limit bar is not marked');
     await page.click('.us-top .btn:has-text("Refresh")');
     await page.waitForFunction(() => (globalThis.__orbitFixtureUsage || []).includes('refresh'));
