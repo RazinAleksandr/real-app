@@ -19,6 +19,7 @@ site/.media-tmp/
 .claude/settings.local.json
 private-patterns.txt
 CLAUDE.local.md
+AGENTS.local.md
 *.bundle
 .vscode/
 .idea/

@@ -31,25 +31,12 @@ cd app && ./build.sh install                     # Real.app in /Applications
 `ORBIT_CTX_SRC`. Those sources are not public yet, so outside contributors can run the server and the web UI, but
 not build the `.app`; use the [release](https://github.com/RazinAleksandr/real-app/releases/latest) for that.
 
-## Branches
+## Branches, checks and coding patterns
 
-- `main` is the stable branch. Nothing is committed to it directly.
-- `deploy` is the test branch. The app built from it is the test build.
-- Each change starts as its own branch from `main`, named `<type>/<short-description>` (`fix/…`, `feat/…`,
-  `refactor/…`, `docs/…`, `chore/…`). One change per branch.
-- When it is done and the checks pass, it is merged into `deploy` (`--no-ff`) for testing.
-- When a batch in `deploy` is tested, `deploy` is merged into `main` by pull request.
-
-## Checks
-
-| Part | Command |
-|---|---|
-| server | `cd server && node test/smoke.mjs` (starts its own haiku test sessions in `.sandbox/`, removes them after) |
-| web | `cd web && npm run build && npm run smoke` (fixture data) |
-| app | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
-
-For a bug, add a check that fails before the fix. Tests never stop, resume, attach to or type into anyone's own
-sessions.
+[AGENTS.md](AGENTS.md) has them, for people and coding agents alike: one branch per change from `main`
+(`feat/…`, `fix/…`, `refactor/…`, `docs/…`, `chore/…`), merged into the staging branch `deploy` once its checks pass,
+and `deploy` → `main` by a pull request the owner approves. For a bug, add a check that fails before the fix. Tests
+never stop, resume, attach to or type into anyone's own sessions.
 
 ## Keep personal data out
 
