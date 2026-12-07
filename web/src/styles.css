@@ -346,6 +346,13 @@ body.resizing-col * {
 .ab-space.paired .ab-initials {
   border-color: var(--space, var(--fg-faint));
 }
+/* A chat dragged over the Space: drop to move it there. */
+.ab-space.chat-drop .ab-initials {
+  color: var(--fg-strong);
+  border-color: var(--accent);
+  background: var(--list-sel-bg);
+  box-shadow: 0 0 0 2px var(--accent);
+}
 /* On screen beside the selected Space. */
 .ab-space.paired .ab-initials {
   color: var(--fg-strong);

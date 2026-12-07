@@ -229,6 +229,19 @@ async function main() {
   check('PATCH projectId auto → inference (no refs yet → General)', toAuto.data.projectId === null && toAuto.data.projectSource === null, `${toAuto.data.projectId}/${toAuto.data.projectSource}`);
   const badProj = await api('PATCH', `/api/agents/${rootChat.data.id}`, { projectId: 'nope' });
   check('PATCH unknown project → 400', badProj.status === 400, `${badProj.status} ${badProj.data.error}`);
+  // Move to Space: the chat shows in another Space (it keeps its folder), then goes back to its folder's Space.
+  const toDemo2 = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'demo2' });
+  const inDemo2 = (await api('GET', '/api/agents?space=demo2')).data.some((x) => x.id === rootChat.data.id);
+  check('PATCH spaceId → another Space (manual; same folder; its project starts over)',
+    toDemo2.data.spaceId === 'demo2' && toDemo2.data.spaceSource === 'manual' && toDemo2.data.folderSpaceId === 'demo' && toDemo2.data.cwd === DEMO
+      && toDemo2.data.projectId === null && inDemo2,
+    `${toDemo2.status} ${toDemo2.data.spaceId}/${toDemo2.data.spaceSource}/${toDemo2.data.folderSpaceId} project=${toDemo2.data.projectId} listed=${inDemo2}`);
+  const toOther = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'other' });
+  const toNowhere = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'no-such-space' });
+  const backHome = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'auto' });
+  check('PATCH spaceId other/unknown → 400; auto → back to the folder\'s Space',
+    toOther.status === 400 && toNowhere.status === 400 && backHome.data.spaceId === 'demo' && backHome.data.spaceSource === 'folder',
+    `${toOther.status} ${toNowhere.status} ${backHome.data.spaceId}/${backHome.data.spaceSource}`);
 
   const g2 = await api('GET', '/api/graph?space=demo');
   check('Graph has delegates edge', g2.data.edges.some((e) => e.type === 'delegates' && e.source === orch.data.id && e.target === worker.id), `${g2.data.nodes.length} nodes`);

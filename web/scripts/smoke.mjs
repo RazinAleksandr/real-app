@@ -2074,6 +2074,54 @@ try {
       await ctx.close();
     }
   });
+
+  await check('Move to Space: a chat goes to another Space from its menu or by dragging it onto the Space; it can go back', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const patches = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.body && 'spaceId' in r.body).map((r) => r.body.spaceId));
+    const row = (name) => `.space-view .row-agent:has-text("${name}")`;
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click(row('atlas-streaming'));
+      await p.waitForSelector('.tab.active:has-text("atlas-streaming")');
+
+      // The menu: every other Space; the chat lands there, its tab goes with it.
+      await p.click(row('atlas-streaming'), { button: 'right' });
+      await p.click('.cm-item:has-text("Move to Space…")');
+      await p.waitForSelector('.quick-pick .qp-title:has-text("Move atlas-streaming to a Space")');
+      const offered = await p.locator('.quick-pick .qp-item .pal-label').allTextContents();
+      expect(offered.join(',') === 'Research,Personal', `offered: ${offered}`);
+      await p.click('.qp-item:has-text("Research")');
+      await p.waitForSelector('.toast:has-text("atlas-streaming → Research")');
+      await p.waitForSelector(row('atlas-streaming'), { state: 'detached' });
+      expect((await p.locator('.tab:has-text("atlas-streaming")').count()) === 0, 'the tab stayed on Northwind’s screen');
+      await p.click('.ab-space[data-space="research"]');
+      await p.waitForSelector(row('atlas-streaming'));
+      await p.waitForSelector('.tab:has-text("atlas-streaming")');
+      const tip = await p.locator(row('atlas-streaming')).getAttribute('title');
+      expect(tip.includes('Runs in ~/work/northwind/atlas/'), `tooltip: ${tip}`);
+
+      // Back to the Space of its folder.
+      await p.click(row('atlas-streaming'), { button: 'right' });
+      await p.click('.cm-item:has-text("Move to Space…")');
+      await p.click('.qp-item:has-text("Back to Northwind")');
+      await p.waitForSelector(row('atlas-streaming'), { state: 'detached' });
+      await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector(row('atlas-streaming'));
+
+      // Drag the row onto a Space in the left bar.
+      await p.dragAndDrop(row('atlas-streaming'), '.ab-space[data-space="personal"]');
+      await p.waitForSelector(row('atlas-streaming'), { state: 'detached', timeout: 4000 });
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector(row('atlas-streaming'));
+      const sent = await patches();
+      expect(sent.join(',') === 'research,auto,personal', `PATCH spaceId: ${sent}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

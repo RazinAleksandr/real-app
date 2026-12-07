@@ -886,6 +886,15 @@ export async function fixtureRequest(method, rawPath, body) {
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'PATCH' && !action) {
       for (const k of ['pinned', 'archived', 'role']) if (body && k in body) a[k] = body[k];
+      if (body && 'spaceId' in body) {
+        // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
+        a.home ||= { spaceId: a.spaceId, projectId: a.projectId, projectSource: a.projectSource, runsIn: a.runsIn };
+        const v = body.spaceId === 'auto' || !body.spaceId ? a.home.spaceId : body.spaceId;
+        if (!d.spaces.some((x) => x.id === v)) throw new FixtureHttpError(400, { error: 'bad_space', message: `Unknown Space ${v}` });
+        if (v === a.home.spaceId) Object.assign(a, a.home, { spaceSource: 'folder' });
+        else Object.assign(a, { spaceId: v, spaceSource: 'manual', projectId: null, projectSource: null, runsIn: 'root' });
+        a.folderSpaceId = a.home.spaceId;
+      }
       if (body && 'projectId' in body) {
         const space = d.spaces.find((x) => x.id === a.spaceId);
         const v = body.projectId;

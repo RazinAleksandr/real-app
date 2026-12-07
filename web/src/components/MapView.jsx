@@ -10,7 +10,7 @@ import {
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
   openNewForm, scopeSpaces, accountNameOf, openAccountDialog,
 } from '../state.js';
-import { agentMenuItems, pickProject, canMoveProject } from '../menus.js';
+import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
   spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
@@ -1402,7 +1402,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
       </div>
       <div className="kv mc-kv">
         <span>Space</span>
-        <span>{space?.title || a.spaceId}</span>
+        <span>
+          {space?.title || a.spaceId}
+          {a.spaceSource === 'manual' && <span className="muted"> (moved by you)</span>}
+          <button type="button" className="link mc-move mc-move-space" onClick={() => pickSpace(a)} title="Show this chat in another Space; it keeps running where it is">
+            change
+          </button>
+        </span>
         <span>Project</span>
         <span>
           {projectLine(a, space)}

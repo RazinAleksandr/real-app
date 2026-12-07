@@ -69,6 +69,7 @@ Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefau
             email, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
+            spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             role: "orchestrator"|"agent", parent: string|null,
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
@@ -112,7 +113,7 @@ every subscription while remote is on, if nobody has touched the Mac for 2 minut
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
-| PATCH | `/api/agents/:id` | `{pinned?, archived?, role?}` | `Agent` |
+| PATCH | `/api/agents/:id` | `{pinned?, archived?, role?, projectId?, parent?, spaceId?}` | `Agent`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project |
 | POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |

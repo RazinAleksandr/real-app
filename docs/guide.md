@@ -48,6 +48,10 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
   General (not about one project), Orchestrators (only when the Space has one; "…" → New Orchestrator).
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+- **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
+  the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
+  shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
+  its folder.
 - **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
   remembered per Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in

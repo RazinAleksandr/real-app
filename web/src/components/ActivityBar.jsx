@@ -1,9 +1,10 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace,
 } from '../state.js';
-import { initials, cx, MOD, spaceAccent, SPACE_DND } from '../lib.js';
+import { useState } from 'react';
+import { initials, cx, MOD, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -21,6 +22,8 @@ export default function ActivityBar() {
   const theme = useApp((s) => s.resolvedTheme);
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
+  const [dropOn, setDropOn] = useState(null); // the Space a chat is being dragged over (Move to Space)
+  const chatDrag = (e) => e.dataTransfer.types.includes(AGENT_DND);
   const inboxCount = inboxItems({ agents, done }).length;
   const clickSpace = (e, id) => (e.altKey ? openSpaceBeside(id) : selectSpace(id, { toggle: true }));
   const beside = spacesSideBySide({ groups }) || [];
@@ -51,7 +54,7 @@ export default function ActivityBar() {
               key={sp.id}
               type="button"
               data-space={sp.id}
-              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired')}
+              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
               title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
@@ -61,6 +64,20 @@ export default function ActivityBar() {
                 setSpaceDrag(sp.id);
               }}
               onDragEnd={() => setSpaceDrag(null)}
+              onDragOver={(e) => {
+                if (!chatDrag(e) || sp.virtual) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dropOn !== sp.id) setDropOn(sp.id);
+              }}
+              onDragLeave={() => dropOn === sp.id && setDropOn(null)}
+              onDrop={(e) => {
+                setDropOn(null);
+                const id = chatDrag(e) && e.dataTransfer.getData(AGENT_DND);
+                if (!id || sp.virtual) return;
+                e.preventDefault();
+                assignSpace(id, sp.id);
+              }}
               onClick={(e) => clickSpace(e, sp.id)}
               onContextMenu={(e) => spaceMenu(e, sp)}
             >
