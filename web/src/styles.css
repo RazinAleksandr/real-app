@@ -1604,6 +1604,11 @@ body.mod-held .tab-index {
   width: 100%;
   height: 100%;
 }
+/* A file dragged over a chat's terminal (in a browser; Real.app takes Finder drops natively). */
+.term-host.file-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -6px;
+}
 .term-host .xterm {
   height: 100%;
 }

@@ -190,6 +190,13 @@ final class SelfTest {
         check("call script shape", BridgeCall.selectSpace("nw").script == #"window.orbitApp && window.orbitApp.selectSpace("nw")"#,
               BridgeCall.selectSpace("nw").script)
         check("openMap without Space", BridgeCall.openMap(nil).script.hasSuffix("openMap()"))
+        let drop = BridgeCall.dropFiles(["/Users/dev/My shot.png", "/tmp/it's \"x\".png"], at: CGPoint(x: 10, y: 20.5))
+        check("dropFiles call shape", drop.script
+              == #"window.orbitApp && window.orbitApp.dropFiles(["/Users/dev/My shot.png","/tmp/it's \"x\".png"], {"x":10,"y":20.5})"#,
+              drop.script)
+        check("a drop point in page pixels", FileDropWebView.pagePoint(CGPoint(x: 250, y: 100), height: 800, flipped: true, zoom: 1.25)
+              == CGPoint(x: 200, y: 80)
+              && FileDropWebView.pagePoint(CGPoint(x: 100, y: 700), height: 800, flipped: false, zoom: 1) == CGPoint(x: 100, y: 100))
     }
 
     private func testBridgeRoundTrip() async {

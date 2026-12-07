@@ -59,6 +59,9 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   on a half's name (or ⌥-click again) closes it; its tabs stay on its screen. Side by side, a Space's own split is
   folded into one tab row, and ⌘\ does not move chats across Spaces.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
+  Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
+  a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code
+  and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 - **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the

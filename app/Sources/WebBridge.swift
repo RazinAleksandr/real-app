@@ -89,6 +89,12 @@ struct BridgeCall: Equatable, Sendable {
         return BridgeCall("zoomChanged", [json(level), json(Options(announce: announce))])
     }
 
+    /// Files dragged onto the window: their paths and the drop point in page pixels (FileDrop.swift).
+    static func dropFiles(_ paths: [String], at point: CGPoint) -> BridgeCall {
+        struct At: Encodable { let x: Double; let y: Double }
+        return BridgeCall("dropFiles", [json(paths), json(At(x: Double(point.x), y: Double(point.y)))])
+    }
+
     static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {
         struct Event: Encodable { let spaceId: String; let phase: String; let message: String }
         return BridgeCall("spaceEvent", [json(Event(spaceId: spaceId, phase: phase.rawValue, message: message))])
@@ -213,9 +219,17 @@ enum WebViews {
         return configuration
     }
 
+    /// `acceptsFiles`: files dragged in from Finder go to the page by path (the main window; FileDrop.swift).
     @MainActor
-    static func make(bridge: WebBridge) -> WKWebView {
-        let webView = WKWebView(frame: .zero, configuration: configuration(bridge: bridge))
+    static func make(bridge: WebBridge, acceptsFiles: Bool = false) -> WKWebView {
+        let webView: WKWebView
+        if acceptsFiles {
+            let dropView = FileDropWebView(frame: .zero, configuration: configuration(bridge: bridge))
+            dropView.onDropFiles = { [weak bridge] paths, point in bridge?.call(.dropFiles(paths, at: point)) }
+            webView = dropView
+        } else {
+            webView = WKWebView(frame: .zero, configuration: configuration(bridge: bridge))
+        }
         webView.allowsBackForwardNavigationGestures = false
         webView.isInspectable = true
         bridge.attach(webView)
