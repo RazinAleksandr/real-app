@@ -4609,6 +4609,22 @@ html.palette-page #root {
 .acct-chip.signed-out .agent-mark {
   color: inherit;
 }
+.agent-mark.claude::before {
+  content: '\273B';
+}
+.agent-mark.claude {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #d97757;
+}
+.tab-agent {
+  margin-right: -2px;
+  opacity: 0.9;
+}
+.tab-agent.codex {
+  font-size: 9px !important;
+}
 .codex-badge {
   flex: none;
   padding: 0 3px;
