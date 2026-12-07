@@ -5,7 +5,7 @@ import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, syncTheme, openSettings,
+  openMapAt, syncTheme, openSettings, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -157,6 +157,27 @@ function buildCommands(s) {
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
   ];
+  // Two Spaces side by side (⌥-click a Space in the left bar).
+  const beside = spacesSideBySide(s);
+  const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
+  if (others.length && !s.isMobile) {
+    cmds.push({
+      id: 'space-beside',
+      label: beside ? 'Spaces: Replace the Other Side…' : 'Spaces: Open a Space Beside…',
+      run: () => openQuickPick({
+        title: beside ? 'Show beside the focused Space' : 'Open beside the current Space',
+        placeholder: 'Space',
+        items: others.map((x) => ({ id: x.id, label: x.title })),
+        onPick: (item) => {
+          const st = getState();
+          const pair = spacesSideBySide(st);
+          if (pair) openSpaceBeside(pair[1 - st.activeGroup]); // close the other side, then open the pick beside
+          openSpaceBeside(item.id);
+        },
+      }),
+    });
+  }
+  if (beside) cmds.push({ id: 'space-one', label: 'Spaces: Show One Space', run: () => { const st = getState(); closeSpaceSide(1 - st.activeGroup); } });
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
   if (hasWindows(sp)) {
     cmds.push(

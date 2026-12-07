@@ -342,8 +342,14 @@ body.resizing-col * {
 .ab-space:hover .ab-initials {
   color: var(--fg-strong);
 }
-.ab-space.selected .ab-initials {
+.ab-space.selected .ab-initials,
+.ab-space.paired .ab-initials {
   border-color: var(--space, var(--fg-faint));
+}
+/* On screen beside the selected Space. */
+.ab-space.paired .ab-initials {
+  color: var(--fg-strong);
+  border-style: dashed;
 }
 /* The Space has tabs open on its screen (like a running app's dot in the Dock). */
 .ab-screen {
@@ -1112,14 +1118,21 @@ kbd {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
-  max-width: 170px;
+  max-width: 190px;
   height: 35px;
   margin-bottom: -1px;
-  padding: 0 12px 0 11px;
-  border: 0;
   border-right: 1px solid var(--tab-border);
   background: var(--bg-tabs);
+}
+.space-chip-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px 0 11px;
+  border: 0;
+  background: none;
   color: var(--space, var(--fg-muted));
   font: inherit;
   font-size: 11px;
@@ -1128,8 +1141,50 @@ kbd {
   text-transform: uppercase;
   cursor: pointer;
 }
-.space-chip:hover {
+.space-chip.paired .space-chip-main {
+  padding-right: 4px;
+}
+.space-chip-main:hover,
+.space-chip-close:hover {
   background: var(--bg-hover);
+}
+.space-chip-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.space-chip-close:hover {
+  color: var(--fg-strong);
+}
+/* Two Spaces side by side: each half is framed in its own Space's colour; the unfocused half's name dims. */
+.editor.pair::before {
+  display: none;
+}
+.editor.pair .group {
+  position: relative;
+}
+.editor.pair .group::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--space);
+  z-index: 4;
+  pointer-events: none;
+}
+.editor.pair .group:not(.active) .space-chip-main {
+  opacity: 0.6;
 }
 .space-chip-mark {
   flex: none;
@@ -1149,6 +1204,11 @@ kbd {
     transform: translateX(36px);
   }
 }
+@keyframes screen-in-fade {
+  from {
+    opacity: 0.25;
+  }
+}
 @keyframes screen-in-prev {
   from {
     opacity: 0.25;
@@ -1161,9 +1221,13 @@ kbd {
 .editor.slide-prev {
   animation: screen-in-prev 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.editor.slide-fade {
+  animation: screen-in-fade 180ms ease-out;
+}
 @media (prefers-reduced-motion: reduce) {
   .editor.slide-next,
-  .editor.slide-prev {
+  .editor.slide-prev,
+  .editor.slide-fade {
     animation: none;
   }
 }
