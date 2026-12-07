@@ -83,8 +83,10 @@ function setup() {
 
 async function startServer(ctxFile) {
   const log = fs.openSync(path.join(SANDBOX, 'smoke-server.log'), 'w');
+  // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
+  const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
+    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
       CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts') },
     stdio: ['ignore', log, log],
   });
