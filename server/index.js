@@ -271,8 +271,9 @@ async function api(req, res, url) {
     const q = url.searchParams;
     return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
+    if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
     if (mm[2] === 'resume') return agents.resume(id);
     if (mm[2] === 'stop') return agents.stop(id);

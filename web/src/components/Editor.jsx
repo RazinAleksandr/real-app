@@ -5,7 +5,7 @@ import SettingsPage from './SettingsPage.jsx';
 import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
-  openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
@@ -520,6 +520,13 @@ function AgentFacts({ agent }) {
 }
 
 function LiveElsewherePanel({ agent }) {
+  const [busy, setBusy] = useState(false);
+  const codex = agent.agentKind === 'codex';
+  const move = async () => {
+    setBusy(true);
+    await takeOverAgent(agent.id);
+    setBusy(false);
+  };
   return (
     <div className="agent-panel">
       <h2>
@@ -529,13 +536,25 @@ function LiveElsewherePanel({ agent }) {
         It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
       </p>
       <p>
-        To make it attachable, type <code>/bg</code> in that terminal. The session moves to the background under the same id, and
-        this tab connects as soon as Real sees it.
+        <b>Move here</b> closes it in that terminal and continues it in Real with the same history. Anything typed there and not
+        sent is lost.
+        {codex ? null : (
+          <>
+            {' '}
+            To keep it open there as well, type <code>/bg</code> in that terminal instead: the session moves to the background under
+            the same id, and this tab connects as soon as Real sees it.
+          </>
+        )}
       </p>
       <div className="btn-row">
-        <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
-          Copy /bg
+        <button type="button" className="btn primary" onClick={move} disabled={busy}>
+          {busy ? <Spinner size={10} /> : null} Move here
         </button>
+        {codex ? null : (
+          <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
+            Copy /bg
+          </button>
+        )}
       </div>
       <AgentFacts agent={agent} />
     </div>

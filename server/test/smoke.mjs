@@ -14,6 +14,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
+import { claudeProcess, endProcess } from '../lib/takeover.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO = path.dirname(SERVER_DIR);
@@ -173,6 +174,28 @@ async function main() {
   check('DNS-rebinding guard (foreign Host on loopback → 403)', badHost === 403, badHost);
   const badOrigin = await api('POST', '/api/route/feedback', { text: 'x', chosenId: 'y' }, { headers: { origin: 'https://evil.example' } });
   check('Cross-site Origin → 403', badOrigin.status === 403, badOrigin.status);
+
+  // "Move here" for Claude: its process is the one its session file names (a bg session never is), and it ends on
+  // SIGHUP. A stand-in process and a scratch config dir; never a real session.
+  const takeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-take-'));
+  fs.mkdirSync(path.join(takeDir, 'sessions'));
+  const standIn = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const bgStandIn = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const started = (pid) => execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)]).toString().trim();
+  const session = (pid, o) => fs.writeFileSync(path.join(takeDir, 'sessions', `${pid}.json`), JSON.stringify({ pid, ...o }));
+  session(standIn.pid, { sessionId: 'take-1', kind: 'interactive', procStart: started(standIn.pid) });
+  session(bgStandIn.pid, { sessionId: 'take-2', kind: 'bg', procStart: started(bgStandIn.pid) });
+  session(process.pid, { sessionId: 'take-3', kind: 'interactive', procStart: 'Thu Jan  1 00:00:00 2026' }); // a reused pid
+  const found = await claudeProcess('take-1', [takeDir]);
+  const notBg = await claudeProcess('take-2', [takeDir]);
+  const reused = await claudeProcess('take-3', [takeDir]);
+  const standInExit = new Promise((r) => standIn.on('exit', (code, sig) => r(sig)));
+  const endedIt = await endProcess(found, 2000);
+  check('Move here (Claude): the session file\'s process is found (not a bg one, not a reused pid) and ends on SIGHUP',
+    found === standIn.pid && notBg === null && reused === null && endedIt.ok && await standInExit === 'SIGHUP',
+    `${found}/${standIn.pid} bg=${notBg} reused=${reused} ${JSON.stringify(endedIt)}`);
+  bgStandIn.kill();
+  fs.rmSync(takeDir, { recursive: true, force: true });
 
   // ---- events socket ----
   const events = openWs('/ws/events');

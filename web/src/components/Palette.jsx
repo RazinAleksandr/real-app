@@ -679,7 +679,7 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
         </div>
         {item.rank === 0 && item.reason && <div className="pal-reason muted">{item.reason}</div>}
         {item.rank === 0 && !a.attachable && (
-          <div className="pal-reason muted">{a.status === 'live_elsewhere' ? 'Runs in another terminal: /bg there first.' : 'Dormant: will be resumed first.'}</div>
+          <div className="pal-reason muted">{a.status === 'live_elsewhere' ? 'Runs in another terminal: opens its tab, Move here to type.' : 'Dormant: will be resumed first.'}</div>
         )}
       </div>
     );

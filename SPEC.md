@@ -108,7 +108,8 @@ every subscription while remote is on, if nobody has touched the Mac for 2 minut
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status,role}], edges:[{source,target,type:"contains"|"delegates"}]}` |
 | POST | `/api/agents` | `{spaceId, projectId|null, name, role?, prompt?, agentKind?: "claude"\|"codex"}` | `Agent`: creates a background session in the project folder; orchestrators get the rendered prompt. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; it needs `prompt` (400 `prompt_required`; Codex writes a session only with its first message) and is never an orchestrator |
-| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>` |
+| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal |
+| POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only on the user's confirmation. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches. Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
@@ -144,7 +145,9 @@ closing every view leaves it running; it ends with the server, and opening or me
 `codex resume <id> [prompt]`. Chats, names, status and replies come from `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl`
 and `session_index.jsonl` of every Codex account (sub-agent and `codex exec` sessions are left out). Status: working /
 needs_input / idle from the last turn events while the server runs it; `live_elsewhere` when a turn is open in a file
-written in the last 3 minutes (another terminal: Real does not type into it); else `dormant`. Open in VS Code: 400.
+written in the last 3 minutes (another terminal: Real does not type into it); else `dormant`. Resume refuses (409
+`live_elsewhere` with `pid`) while a `codex` process holds the rollout open, so a chat idle in another terminal is never
+started twice; Move here takes it over. Open in VS Code: 400.
 Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
 attach use the account that runs the session.
 

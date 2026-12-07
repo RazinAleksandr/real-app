@@ -6,7 +6,7 @@ import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import {
-  useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent,
+  useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
   openNewForm, scopeSpaces, accountNameOf, openAccountDialog,
 } from '../state.js';
@@ -1379,7 +1379,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     const t = text.trim();
     if (!t || busy) return;
     if (a.status === 'live_elsewhere') {
-      toast({ kind: 'warn', title: `${a.name} runs in another terminal`, body: 'Type /bg there to make it attachable.' });
+      toast({
+        kind: 'warn',
+        title: `${a.name} runs in another terminal`,
+        body: 'Move it here to send from Real: it closes there.',
+        actions: [{ label: 'Move here', run: () => takeOverAgent(a.id) }],
+        timeout: 10000,
+      });
       return;
     }
     setBusy(true);

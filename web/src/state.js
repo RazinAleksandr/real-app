@@ -112,7 +112,7 @@ let state = {
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
-  dialog: null, // { kind: 'trust', path, message, resolve }
+  dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
@@ -944,6 +944,13 @@ async function withTrust(fn, spaceId) {
   }
 }
 
+// A yes/no question in the modal. → true when the user confirms.
+export async function confirmDialog({ title, body, ok }) {
+  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, resolve }, contextMenu: null, quickPick: null }));
+  setState({ dialog: null });
+  return yes;
+}
+
 export function resolveDialog(value) {
   const d = state.dialog;
   if (d && d.resolve) d.resolve(value);
@@ -965,7 +972,39 @@ export async function resumeAgent(id) {
     upsertAgent(agent);
     return agent;
   } catch (e) {
-    errorToast(e, 'Resume failed');
+    if (e instanceof ApiError && e.code === 'live_elsewhere') {
+      const name = agentById(id)?.name || id.slice(0, 8);
+      toast({
+        kind: 'warn',
+        title: `${name} runs in another terminal`,
+        body: 'Move it here to continue in Real: it closes there.',
+        actions: [{ label: 'Move here', run: () => takeOverAgent(id) }],
+        timeout: 10000,
+      });
+    } else errorToast(e, 'Resume failed');
+    return null;
+  }
+}
+
+// "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
+// not sent is lost) and continues it under the same session id, then opens its tab.
+export async function takeOverAgent(id) {
+  const a = agentById(id);
+  const name = a?.name || id.slice(0, 8);
+  const yes = await confirmDialog({
+    title: `Move ${name} here?`,
+    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
+    ok: 'Move here',
+  });
+  if (!yes) return null;
+  try {
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    upsertAgent(agent);
+    openAgent(agent.id);
+    toast({ kind: 'info', title: `${name} moved here`, timeout: 3000 });
+    return agent;
+  } catch (e) {
+    errorToast(e, 'Move here failed');
     return null;
   }
 }

@@ -519,6 +519,25 @@ try {
     await page.waitForSelector('.xterm-rows', { timeout: 4000 });
   });
 
+  await check('Move here: a chat in another terminal offers it (tab, menu); Cancel keeps it; confirmed → it attaches here', async () => {
+    await page.click('.row-agent:has-text("ledger-filters")', { button: 'right' });
+    await page.waitForSelector('.cm-item:has-text("Move Here (close it there)")');
+    await page.keyboard.press('Escape');
+    await page.click('.row-agent:has-text("ledger-filters")');
+    await page.waitForSelector('.agent-panel:has-text("running in another terminal")');
+    await page.click('.agent-panel .btn.primary:has-text("Move here")');
+    await page.waitForSelector('.modal:has-text("Move ledger-filters here?")');
+    await page.click('.modal .btn:has-text("Cancel")');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'Cancel still took it over');
+    await page.click('.agent-panel .btn.primary:has-text("Move here")');
+    await page.click('.modal .btn.primary:has-text("Move here")');
+    await page.waitForSelector('.xterm-rows', { timeout: 4000 });
+    await page.waitForSelector('.row-agent:has-text("ledger-filters") .dot-elsewhere', { state: 'detached' });
+    const calls = await page.evaluate(() => globalThis.__orbitFixtureTakeOvers);
+    expect(calls?.length === 1, `take-over calls: ${JSON.stringify(calls)}`);
+  });
+
   await check('Cmd+N opens the new-agent form in the current project', async () => {
     await page.click('.row-agent:has-text("ledger-perf")');
     await page.keyboard.press('Meta+n');

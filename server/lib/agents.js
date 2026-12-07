@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
 import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
-import { requireSignedIn } from './accounts.js';
+import { accountDirs, requireSignedIn } from './accounts.js';
+import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
@@ -155,10 +156,15 @@ export class Agents {
   }
 
   // `codex resume` in a PTY of Real's, under the account whose sessions folder has the rollout. A prompt is sent as
-  // Codex starts.
+  // Codex starts. A Codex that still has it open in another terminal (even idle) is not started twice: 409, and the UI
+  // offers Move here.
   resumeCodex(a, prompt) {
     if (this.resuming.has(a.id)) return this.resuming.get(a.id);
     const job = (async () => {
+      const elsewhere = await this.externalProcess(a);
+      if (elsewhere) {
+        throw new HttpError(409, { error: 'live_elsewhere', pid: elsewhere, message: `${a.name} is open in another terminal (pid ${elsewhere})` });
+      }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
       await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: this.config.codexArgs, prompt });
@@ -167,6 +173,35 @@ export class Agents {
     })().finally(() => this.resuming.delete(a.id));
     this.resuming.set(a.id, job);
     return job;
+  }
+
+  // The process that runs this chat in another terminal, or null. Claude: its interactive session file; Codex: whoever
+  // holds its rollout file open, unless Real runs it itself.
+  async externalProcess(a) {
+    if (a.agentKind === 'codex') {
+      if (codexRuntime.get(a.id)?.alive) return null;
+      return codexHolder(this.registry.meta.get(a.id)?.transcript);
+    }
+    return claudeProcess(a.id, accountDirs());
+  }
+
+  // Move here: end the chat in the terminal it runs in, then continue it in Real (same session id). The user confirmed
+  // in the UI that anything typed there and not sent is lost.
+  async takeOver(id) {
+    const a = this.require(id);
+    if (a.attachable) return a; // already Real's
+    const pid = await this.externalProcess(a);
+    if (!pid && a.status === 'live_elsewhere' && a.agentKind !== 'codex') {
+      throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });
+    }
+    if (pid) {
+      const r = await endProcess(pid);
+      if (!r.ok) throw new HttpError(409, { error: 'still_running', pid, message: `${a.name} did not stop in its terminal (pid ${pid}). Close it there, then open it here.` });
+    }
+    await this.registry.refresh(true);
+    const now = this.require(a.id);
+    // Codex counts an unfinished turn as "open elsewhere" for a few minutes after its file changed; nobody holds it now.
+    return now.agentKind === 'codex' ? this.resumeCodex(now) : this.resume(now.id);
   }
 
   // Make the agent attachable. Stopped background sessions are woken by `claude attach` itself;
