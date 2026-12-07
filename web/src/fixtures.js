@@ -806,9 +806,6 @@ function attachment(name, extra = {}) {
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
-  const chat = (name) => d.agents.find((a) => a.name === name);
-  const evals = chat('atlas-evals');
-  const latency = chat('voice-latency');
   // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
@@ -818,7 +815,6 @@ function buildNotes(d) {
     updatedAt: now - age,
     spaceId: place[0] || null,
     projectId: place[1] || null,
-    agentId: place[2]?.id || null,
     placedBy: extra.by === undefined ? 'auto' : extra.by,
     placing: false,
     reason: extra.reason || null,
@@ -826,9 +822,9 @@ function buildNotes(d) {
     attachments: extra.files || [],
   });
   return [
-    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas', evals], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], { reason: 'About the eval drop atlas-evals is looking at' }),
     mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents', latency], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
@@ -852,10 +848,8 @@ function notesDb(d) {
   return d.notes;
 }
 function noteView(d, n) {
-  const a = n.agentId ? d.agents.find((x) => x.id === n.agentId) : null;
   return {
     ...n,
-    agentName: a ? a.name : null,
     mdPath: `${NOTE_DIR}/${n.id}/note.md`,
     attachments: n.attachments.map((f) => ({ ...f, path: `${NOTE_DIR}/${n.id}/${f.name}` })),
   };
@@ -868,35 +862,36 @@ function requireNote(d, id) {
   if (!n) throw new FixtureHttpError(404, { error: 'not_found', message: 'no such note' });
   return n;
 }
+// A note is in a Space and a project (or its General); a chat given as the place stands for its project.
 function notePlace(d, body) {
   const a = body.agentId ? d.agents.find((x) => x.id === body.agentId || x.short === body.agentId) : null;
-  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id };
-  return { spaceId: body.spaceId || null, projectId: body.spaceId ? body.projectId || null : null, agentId: null };
+  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null };
+  return { spaceId: body.spaceId || null, projectId: body.spaceId ? body.projectId || null : null };
 }
-// Pretend to be the haiku classifier: a chat, project or Space named in the note, else where the user was.
-// within: written in that Space's journal, so it stays in that Space.
+// Pretend to be the haiku classifier: a project (or one of its chats) or a Space named in the note, else where the
+// user was. within: written in that Space's journal, so it stays in that Space.
 function classifyNote(d, text, context = {}) {
   const t = ` ${text.toLowerCase()} `;
   const has = (w) => w && t.includes(w.toLowerCase());
   const inside = (spaceId) => !context.within || spaceId === context.within;
   const a = d.agents.find((x) => !x.archived && inside(x.spaceId) && has(x.name));
-  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id, reason: `Mentions the chat ${a.name}` };
+  if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, reason: `Mentions ${a.name}, a chat of ${a.projectId || 'its General'}` };
   if (context.within) {
     const sp = d.spaces.find((x) => x.id === context.within);
     const p = sp?.projects.find((x) => has(x.id) || has(x.title));
-    if (p) return { spaceId: sp.id, projectId: p.id, agentId: null, reason: `About ${p.title} in ${sp.title}` };
-    return { spaceId: context.within, projectId: null, agentId: null, reason: 'Written in this Space; no project or chat in it fits better' };
+    if (p) return { spaceId: sp.id, projectId: p.id, reason: `About ${p.title} in ${sp.title}` };
+    return { spaceId: context.within, projectId: null, reason: 'Written in this Space; no project in it fits better' };
   }
   for (const sp of d.spaces) {
     const p = sp.projects.find((x) => has(x.id) || has(x.title));
-    if (p) return { spaceId: sp.id, projectId: p.id, agentId: null, reason: `About ${p.title} in ${sp.title}` };
+    if (p) return { spaceId: sp.id, projectId: p.id, reason: `About ${p.title} in ${sp.title}` };
   }
   const sp = d.spaces.find((x) => has(x.title));
-  if (sp) return { spaceId: sp.id, projectId: null, agentId: null, reason: `About ${sp.title}` };
+  if (sp) return { spaceId: sp.id, projectId: null, reason: `About ${sp.title}` };
   const ctx = context.agentId ? d.agents.find((x) => x.id === context.agentId) : null;
-  if (ctx) return { spaceId: ctx.spaceId, projectId: ctx.projectId || null, agentId: null, reason: 'Where you were when you wrote it' };
-  if (context.spaceId && d.spaces.some((x) => x.id === context.spaceId)) return { spaceId: context.spaceId, projectId: null, agentId: null, reason: 'Where you were when you wrote it' };
-  return { spaceId: null, projectId: null, agentId: null, reason: 'Nothing in it points to a Space' };
+  if (ctx) return { spaceId: ctx.spaceId, projectId: ctx.projectId || null, reason: 'Where you were when you wrote it' };
+  if (context.spaceId && d.spaces.some((x) => x.id === context.spaceId)) return { spaceId: context.spaceId, projectId: null, reason: 'Where you were when you wrote it' };
+  return { spaceId: null, projectId: null, reason: 'Nothing in it points to a Space' };
 }
 function placeLater(d, n, context) {
   n.placing = true;

@@ -25,8 +25,9 @@ const USAGE = `usage:
   orbit spaces [--json]
   orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
       journal notes, newest first; with no place given, those of the current folder's Space and project
+      (--chat: those of the chat's project)
   orbit note "text" [--space S] [--project P] [--chat NAME|ID]
-      add a journal note; without a place Real places it (Space → project → chat)`;
+      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -178,7 +179,7 @@ async function main() {
     if (flags.json) return console.log(JSON.stringify(notes, null, 2));
     if (!notes.length) return console.log(flags.all || flags.space || flags.chat ? '(no notes)' : '(no notes here; --all for every note)');
     for (const n of notes) {
-      const place = n.spaceId ? [n.spaceId, n.projectId || 'General', n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : 'Unsorted';
+      const place = n.spaceId ? `${n.spaceId} › ${n.projectId || 'General'}` : 'Unsorted';
       console.log(`── ${new Date(n.createdAt).toLocaleString()} · ${place} · ${n.id}`);
       if (n.title) console.log(n.title);
       console.log(n.text.trim() || (n.title ? '' : '(no text)'));

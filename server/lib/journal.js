@@ -1,8 +1,9 @@
 // AJournal: notes about the work, kept on this Mac and shown on every device (the Mac's window, the phone). A note
-// is text with images, voice recordings and files, placed in Space → project (or the Space's General) → chat, or not
-// placed yet (Unsorted). A note written without a place is placed by a one-shot haiku call, like the ⌥Space router,
-// with where the user was as a hint; a note moved by hand becomes an example for the next ones. Chats get notes on
-// request: the page pastes one into a chat's input, and agents read them with `orbit notes`.
+// is a title and text with images, voice recordings and files, placed in Space → project (or the Space's General), or
+// not placed yet (Unsorted). Notes belong to a project, never to one chat: every chat of the project can use them. A
+// note written without a place is placed by a one-shot haiku call, like the ⌥Space router, with where the user was as
+// a hint; a note moved by hand becomes an example for the next ones. Chats get notes on request: the page pastes one
+// into a chat's input, and agents read them with `orbit notes`.
 //
 //   ORBIT_HOME/journal/<id>/meta.json   the note (the source of truth)
 //   ORBIT_HOME/journal/<id>/note.md     the same note for agents and people: text, place, attachments by path
@@ -32,11 +33,10 @@ const SCHEMA = {
   properties: {
     spaceId: { type: ['string', 'null'], description: 'the Space id, or null when the note fits no Space' },
     projectId: { type: ['string', 'null'], description: "a project id of that Space, or null for the Space's General" },
-    chat: { type: ['string', 'null'], description: 'id8 of the chat the note is about, or null' },
     confidence: { type: 'number', minimum: 0, maximum: 1 },
     reason: { type: 'string', description: 'one short sentence' },
   },
-  required: ['spaceId', 'projectId', 'chat', 'confidence', 'reason'],
+  required: ['spaceId', 'projectId', 'confidence', 'reason'],
 };
 
 const MIME = {
@@ -75,6 +75,9 @@ export class Journal extends EventEmitter {
       // A placement cut short by a restart: the note stays where it was (or Unsorted).
       if (n.placing) n.placing = false;
       n.attachments = Array.isArray(n.attachments) ? n.attachments : [];
+      // Notes written when a note could belong to a chat: they stay in that chat's project.
+      delete n.agentId;
+      delete n.agentName;
       this.notes.set(n.id, n);
     }
     const ex = readJson(EXAMPLES_FILE, []);
@@ -86,14 +89,12 @@ export class Journal extends EventEmitter {
     return path.join(JOURNAL_DIR, id);
   }
 
-  // The note as the API gives it: with the chat's current name and the paths an agent or a chat needs.
+  // The note as the API gives it: with the paths an agent or a chat needs.
   view(n) {
-    const a = n.agentId ? this.registry.get(n.agentId) : null;
     const dir = this.dir(n.id);
     return {
       ...n,
       title: n.title || '',
-      agentName: a?.name || n.agentName || null,
       mdPath: path.join(dir, 'note.md'),
       attachments: n.attachments.map((f) => ({ ...f, path: path.join(dir, f.name) })),
     };
@@ -105,9 +106,15 @@ export class Journal extends EventEmitter {
     return n;
   }
 
-  // Newest first. space/project/chat narrow it (project "" or "general": the Space's General); cwd stands for the
-  // Space and project of a folder (`orbit notes` run in a project); q searches the text.
+  // Newest first. space/project narrow it (project "" or "general": the Space's General); a chat stands for its
+  // project (or its Space's General), cwd for the Space and project of a folder (`orbit notes` run in a project);
+  // q searches the text.
   list({ spaceId, projectId, agentId, cwd, q, limit } = {}) {
+    if (agentId) {
+      const a = this.registry.get(agentId);
+      if (!a || a.spaceId === OTHER_SPACE) return { notes: [], total: 0 };
+      ({ spaceId, projectId } = { spaceId: a.spaceId, projectId: a.projectId || 'general' });
+    }
     if (cwd && !spaceId) {
       const loc = locate(path.resolve(cwd));
       if (loc.spaceId !== OTHER_SPACE) ({ spaceId, projectId } = { spaceId: loc.spaceId, projectId: loc.projectId ?? 'general' });
@@ -118,24 +125,24 @@ export class Journal extends EventEmitter {
     else if (spaceId) out = out.filter((n) => n.spaceId === spaceId);
     if (projectId === 'general' || projectId === '') out = out.filter((n) => !n.projectId);
     else if (projectId) out = out.filter((n) => n.projectId === projectId);
-    if (agentId) out = out.filter((n) => n.agentId === agentId || this.registry.get(agentId)?.id === n.agentId);
     if (needle) out = out.filter((n) => noteWords(n).toLowerCase().includes(needle) || n.attachments.some((f) => f.name.toLowerCase().includes(needle)));
     out.sort((x, y) => y.createdAt - x.createdAt);
     const max = Math.max(1, Math.min(Number(limit) || 1000, 5000));
     return { notes: out.slice(0, max).map((n) => this.view(n)), total: out.length };
   }
 
-  // A place from the page or the CLI, checked: a known Space, a project of it (or General), a chat of it.
+  // A place from the page or the CLI, checked: a known Space and a project of it (or General). A chat (`orbit note
+  // --chat`) stands for its project.
   place({ spaceId, projectId, agentId } = {}) {
     if (agentId) {
       const a = this.registry.get(agentId);
       if (!a) throw new HttpError(400, { error: 'bad_place', message: 'unknown chat' });
-      return { spaceId: a.spaceId === OTHER_SPACE ? null : a.spaceId, projectId: a.projectId || null, agentId: a.id, agentName: a.name };
+      return a.spaceId === OTHER_SPACE ? { spaceId: null, projectId: null } : { spaceId: a.spaceId, projectId: a.projectId || null };
     }
-    if (!spaceId) return { spaceId: null, projectId: null, agentId: null, agentName: null };
+    if (!spaceId) return { spaceId: null, projectId: null };
     const sp = getSpace(spaceId);
     if (!sp) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${spaceId}` });
-    return { spaceId: sp.id, projectId: projectId || null, agentId: null, agentName: null };
+    return { spaceId: sp.id, projectId: projectId || null };
   }
 
   save(n) {
@@ -162,12 +169,12 @@ export class Journal extends EventEmitter {
     if (!v.spaceId) return 'Unsorted';
     const sp = getSpace(v.spaceId);
     const proj = v.projectId ? discoverProjects(sp || { id: v.spaceId, root: null, overrides: {}, ignore: new Set() }).find((p) => p.id === v.projectId)?.title || v.projectId : 'General';
-    return [sp?.title || v.spaceId, proj, v.agentName ? `chat ${v.agentName}` : null].filter(Boolean).join(' › ');
+    return `${sp?.title || v.spaceId} › ${proj}`;
   }
 
   // title and text, a place (or none: placed automatically when it has words), context = where the user was
   // ({ spaceId, agentId }).
-  // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project or chat in it.
+  // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   create({ title = '', text = '', spaceId, projectId, agentId, within, context } = {}) {
     text = String(text || '');
     title = String(title || '').trim();
@@ -204,7 +211,7 @@ export class Journal extends EventEmitter {
     }
     if ('spaceId' in patch || 'agentId' in patch) {
       const place = this.place(patch);
-      const moved = place.spaceId !== n.spaceId || place.projectId !== n.projectId || place.agentId !== n.agentId;
+      const moved = place.spaceId !== n.spaceId || place.projectId !== n.projectId;
       Object.assign(next, place, { placedBy: place.spaceId ? 'user' : null, placing: false, reason: null, confidence: null });
       if (moved && place.spaceId && n.placedBy !== 'user' && noteWords(next)) this.learn(next);
     }
@@ -295,20 +302,19 @@ export class Journal extends EventEmitter {
     }
     if (!out) out = this.guess(noteWords(n), context);
     if (context.within && out.spaceId !== context.within) {
-      out = { spaceId: context.within, projectId: null, agentId: null, agentName: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project or chat in it fits better' };
+      out = { spaceId: context.within, projectId: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project in it fits better' };
     }
     n = this.notes.get(id);
     if (!n || !n.placing) return; // removed, or placed by hand meanwhile
     this.save({ ...n, ...out, placing: false, placedBy: out.spaceId ? 'auto' : null, updatedAt: Date.now() });
   }
 
-  // haiku picks the place. → { spaceId, projectId, agentId, agentName, confidence, reason } or null when it fails.
-  // context.within: only that Space's projects and chats are offered.
+  // haiku picks the place. → { spaceId, projectId, confidence, reason } or null when it fails. The recent chats tell it
+  // what each project is about. context.within: only that Space's projects are offered.
   async classify(text, context = {}, attachments = []) {
     const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within));
     if (!spaces.length) return null;
     const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within)).slice(0, MAX_CHATS);
-    const byShort = new Map(chats.map((a) => [a.short, a]));
     const prompt = this.buildPrompt(text, spaces, chats, context, attachments);
     fs.mkdirSync(CLASSIFY_DIR, { recursive: true });
     const r = await run(
@@ -326,31 +332,28 @@ export class Journal extends EventEmitter {
     if (!out) return null;
     const confidence = Math.max(0, Math.min(1, Number(out.confidence) || 0));
     const reason = clip(out.reason, 300) || null;
-    const chat = out.chat ? byShort.get(String(out.chat).slice(0, 8).toLowerCase()) : null;
-    if (chat) return { spaceId: chat.spaceId, projectId: chat.projectId || null, agentId: chat.id, agentName: chat.name, confidence, reason };
     const sp = out.spaceId && spaces.find((s) => s.id === out.spaceId);
-    if (!sp) return { spaceId: null, projectId: null, agentId: null, agentName: null, confidence, reason };
+    if (!sp) return { spaceId: null, projectId: null, confidence, reason };
     const projects = new Set([...discoverProjects(sp).map((p) => p.id), ...chats.filter((a) => a.spaceId === sp.id && a.projectId).map((a) => a.projectId)]);
     const projectId = out.projectId && projects.has(out.projectId) ? out.projectId : null;
-    return { spaceId: sp.id, projectId, agentId: null, agentName: null, confidence, reason };
+    return { spaceId: sp.id, projectId, confidence, reason };
   }
 
   buildPrompt(text, spaces, chats, context, attachments) {
     const now = Date.now();
     const here = context.agentId ? this.registry.get(context.agentId) : null;
     const hereSpace = context.spaceId ? getSpace(context.spaceId) : here ? getSpace(here.spaceId) : null;
-    const examples = this.examples.slice(-MAX_EXAMPLES).map((e) => `- "${clip(e.text, 160)}" → ${e.spaceId} / ${e.projectId || 'General'}${e.agentName ? ` / chat ${e.agentName}` : ''}`);
+    const examples = this.examples.slice(-MAX_EXAMPLES).map((e) => `- "${clip(e.text, 160)}" → ${e.spaceId} / ${e.projectId || 'General'}`);
     const kinds = [...new Set(attachments.map((f) => f.kind))];
     return [
-      'You file notes in Real, a workspace of coding agents organised as Space → project → chat.',
-      'A Space is a part of the user\'s life or work (a company, research, personal); a project is a folder in it; a chat is a',
-      'long-lived conversation with a coding agent. Choose where the note below belongs:',
-      '- a chat, when the note is clearly about that chat\'s task (its name or its last prompt);',
-      '- else a project of the Space, when it is about that project;',
+      'You file notes in Real, a workspace of coding agents organised as Space → project.',
+      'A Space is a part of the user\'s life or work (a company, research, personal); a project is a folder in it, where',
+      'coding agents work in chats. Choose where the note below belongs:',
+      '- a project of a Space, when it is about that project (its name, or the work of its recent chats);',
       '- else the Space with projectId null (its General), when it belongs to that part of life or work but no project;',
       '- spaceId null only when it fits none of the Spaces.',
-      context.within ? `The user wrote it in the journal of Space "${context.within}": it stays in that Space; pick its chat, its project, or its General.` : '',
-      hereSpace && !context.within ? `The user wrote it while in Space "${hereSpace.id}" (${hereSpace.title})${here ? `, looking at chat ${here.short} (${here.name})` : ''}: a weak hint, follow the content first.` : '',
+      context.within ? `The user wrote it in the journal of Space "${context.within}": it stays in that Space; pick its project, or its General.` : '',
+      hereSpace && !context.within ? `The user wrote it while in Space "${hereSpace.id}" (${hereSpace.title})${here ? `, in its project ${here.projectId || 'General'}` : ''}: a weak hint, follow the content first.` : '',
       'Answer with a confidence between 0 and 1 and a one-sentence reason.',
       '',
       'Spaces (id (title): projects):',
@@ -359,16 +362,16 @@ export class Journal extends EventEmitter {
       examples.length ? 'Notes the user placed by hand (note → place):' : '',
       ...examples,
       examples.length ? '' : '',
-      'Chats (id8 | name | space/project | last active | last prompt):',
-      ...chats.map((a) => [a.short, a.name, `${a.spaceId}/${a.projectId || 'General'}`, relTime(a.lastActive, now), clip(a.lastPrompt, 140)].join(' | ')),
+      'Recent chats, what each project is about (space/project | chat name | last active | last prompt):',
+      ...chats.map((a) => [`${a.spaceId}/${a.projectId || 'General'}`, a.name, relTime(a.lastActive, now), clip(a.lastPrompt, 140)].join(' | ')),
       '',
       `Note${kinds.length ? ` (with ${kinds.join(', ')} attached)` : ''}:`,
       clip(text, 4000),
     ].filter((l, i, arr) => l !== '' || arr[i - 1] !== '').join('\n');
   }
 
-  // Without haiku (off, signed out, offline): a project or chat whose name the note mentions, else the Space the
-  // user was in, else Unsorted.
+  // Without haiku (off, signed out, offline): a project whose name (or one of whose chats' names) the note mentions,
+  // else the Space the user was in, else Unsorted.
   guess(text, context = {}) {
     const only = (spaceId) => !context.within || spaceId === context.within;
     const w = new Set(words(text));
@@ -381,20 +384,20 @@ export class Journal extends EventEmitter {
       if (score > (best?.score || 0)) best = { score, place, reason };
     };
     for (const a of this.registry.list().filter((x) => !x.archived && x.spaceId !== OTHER_SPACE && only(x.spaceId))) {
-      consider(hit(a.name) + 1, { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id, agentName: a.name }, `Mentions the chat ${a.name}`);
+      consider(hit(a.name) + 1, { spaceId: a.spaceId, projectId: a.projectId || null }, `Mentions ${a.name}, a chat of ${a.projectId || 'its General'}`);
     }
     for (const s of loadSpaces().filter((x) => x.id !== OTHER_SPACE && only(x.id))) {
-      for (const p of discoverProjects(s)) consider(Math.max(hit(p.id), hit(p.title)), { spaceId: s.id, projectId: p.id, agentId: null, agentName: null }, `Mentions the project ${p.title}`);
-      consider(hit(s.title), { spaceId: s.id, projectId: null, agentId: null, agentName: null }, `Mentions ${s.title}`);
+      for (const p of discoverProjects(s)) consider(Math.max(hit(p.id), hit(p.title)), { spaceId: s.id, projectId: p.id }, `Mentions the project ${p.title}`);
+      consider(hit(s.title), { spaceId: s.id, projectId: null }, `Mentions ${s.title}`);
     }
     if (best && best.score > 1) return { ...best.place, confidence: 0.4, reason: best.reason };
     const sp = context.within ? getSpace(context.within) : context.spaceId ? getSpace(context.spaceId) : context.agentId ? getSpace(this.registry.get(context.agentId)?.spaceId) : null;
-    if (sp && sp.id !== OTHER_SPACE) return { spaceId: sp.id, projectId: null, agentId: null, agentName: null, confidence: 0.2, reason: 'Where you were when you wrote it' };
-    return { spaceId: null, projectId: null, agentId: null, agentName: null, confidence: 0, reason: 'No place fits yet' };
+    if (sp && sp.id !== OTHER_SPACE) return { spaceId: sp.id, projectId: null, confidence: 0.2, reason: 'Where you were when you wrote it' };
+    return { spaceId: null, projectId: null, confidence: 0, reason: 'No place fits yet' };
   }
 
   learn(n) {
-    this.examples.push({ text: clip(noteWords(n), 300), spaceId: n.spaceId, projectId: n.projectId, agentName: n.agentName || null, at: Date.now() });
+    this.examples.push({ text: clip(noteWords(n), 300), spaceId: n.spaceId, projectId: n.projectId, at: Date.now() });
     if (this.examples.length > MAX_EXAMPLES) this.examples.splice(0, this.examples.length - MAX_EXAMPLES);
     try { writeJsonAtomic(EXAMPLES_FILE, this.examples); } catch (e) { console.error('[orbit] journal: examples:', e.message); }
   }

@@ -330,7 +330,7 @@ async function api(req, res, url) {
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
   }
-  // Journal (lib/journal.js): notes with attachments, placed in Space → project → chat
+  // Journal (lib/journal.js): notes with attachments, placed in Space → project
   if (p === '/api/notes') {
     if (m === 'GET') {
       return journal.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, agentId: q.get('chat') || undefined,
