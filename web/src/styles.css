@@ -4608,26 +4608,22 @@ html.palette-page #root {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-weight: 400;
   letter-spacing: 0;
-  color: #d97757;
 }
-.tab-agent {
-  margin-right: -2px;
-  opacity: 0.9;
-}
-.tab-agent.codex {
-  font-size: 9px !important;
-}
-.codex-badge {
+/* chat list and Inbox: one column of agent marks before the time */
+.chat-agent {
   flex: none;
-  padding: 0 3px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 12px;
-  letter-spacing: -0.5px;
-  color: var(--fg-muted);
+  width: 14px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--fg-faint);
+}
+.chat-agent .agent-mark {
+  color: inherit;
+}
+.row-agent .row-time,
+.inbox-line .row-time {
+  min-width: 27px;
+  text-align: right;
 }
 .acct-agents {
   margin-top: 8px;

@@ -169,8 +169,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Orchestrator, windows, Show on Map). Sections:
   - Pinned;
-  - Projects (collapsible; every chat whose `projectId` is the project, most recent first, with a status dot, name and relative
-    time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover);
+  - Projects (collapsible; every chat whose `projectId` is the project, most recent first, with a status dot, name, a grey
+    agent mark (✻ Claude Code, `>_` Codex) and relative time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover);
   - General (chats with no project);
   - Orchestrators (only when the Space has one);
   - Archived (collapsed).
@@ -180,7 +180,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
-  The tab shows a status dot. Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
+  The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
   Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
