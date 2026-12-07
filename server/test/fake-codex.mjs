@@ -61,6 +61,9 @@ const stamp = () => new Date().toISOString();
 let file = null;
 let id = null;
 const write = (type, payload) => fs.appendFileSync(file, JSON.stringify({ timestamp: stamp(), type, payload }) + '\n');
+// Like Codex, keep the rollout open while running: Real finds a Codex in another terminal by who holds the file.
+let held = null;
+const hold = () => { held ??= fs.openSync(file, 'a'); };
 
 function composer() {
   out('\r\n› Ask Codex to do anything\r\n');
@@ -78,6 +81,7 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
     const dir = path.join(HOME, 'sessions');
     file = fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).find((f) => f.endsWith(`${id}.jsonl`));
     if (!file) { console.error(`No saved session found with ID ${id}`); process.exit(1); }
+    hold();
   }
   out(`\x1b[?2004h>_ Fake Codex${isResume ? ` (resumed ${id})` : ''}\r\n`);
   composer();
@@ -93,6 +97,7 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
         fs.mkdirSync(dir, { recursive: true });
         file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
         fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+        hold();
       }
       const turnId = crypto.randomUUID();
       write('event_msg', { type: 'task_started', turn_id: turnId });

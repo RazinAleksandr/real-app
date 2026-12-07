@@ -153,7 +153,9 @@ Orchestrators use the same commands.
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
 - Interactive sessions in other terminals show as "runs elsewhere": Real can read them but not type into them.
-  Use `/bg` there to hand one over.
+  **Move here** (in its tab or the chat menu) closes it in that terminal and continues it in Real with the same
+  history; anything typed there and not sent is lost. For Claude, `/bg` in that terminal hands it over without closing
+  it.
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
   open or send.
 - Remote access over the internet needs Tailscale or similar. Real only listens on the LAN when Remote is on.

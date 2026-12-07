@@ -878,7 +878,7 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
@@ -911,6 +911,22 @@ export async function fixtureRequest(method, rawPath, body) {
           }
         }
       }
+      emitAgents();
+      return { ...a };
+    }
+    if (method === 'POST' && action === 'resume' && a.status === 'live_elsewhere') {
+      throw new FixtureHttpError(409, { error: 'live_elsewhere', pid: a.pid, message: `${a.name} is open in another terminal (pid ${a.pid})` });
+    }
+    // Move here: the other terminal's process ends, the chat continues in Real (calls are kept for the smoke test).
+    if (method === 'POST' && action === 'take-over') {
+      (globalThis.__orbitFixtureTakeOvers ||= []).push(a.id);
+      if (a.status !== 'live_elsewhere' || a.attachable) return { ...a };
+      requireSignedIn(a.spaceId, a.agentKind);
+      await delay(500);
+      a.status = 'idle';
+      a.attachable = true;
+      a.pid = 40000 + Math.floor(rnd() * 20000);
+      a.lastActive = Date.now();
       emitAgents();
       return { ...a };
     }

@@ -118,6 +118,7 @@ export const api = {
   resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
+  takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),
   send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
   // the chat as normalized messages (phone chat view): { limit } | { after: cursor } | { before: messageId, limit }
   messages: (id, params = {}) => {
