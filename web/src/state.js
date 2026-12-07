@@ -560,31 +560,32 @@ export function noteContext(s = state) {
   return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
 }
 
-// The notes about where the user is: the chat's, then its project's, then its Space's General, then Unsorted.
+// The notes about where the user is: the chat's project's (notes belong to a project, never to one chat), then its
+// Space's General, then Unsorted.
 export function notesHere(s = state, ctx = noteContext(s)) {
   const a = ctx.agentId ? agentById(ctx.agentId, s) : null;
   const spaceId = a?.spaceId || ctx.spaceId;
   const projectId = a ? a.projectId || null : null;
-  const chat = a ? s.notes.filter((n) => n.agentId === a.id) : [];
-  const project = projectId ? s.notes.filter((n) => n.spaceId === spaceId && n.projectId === projectId && n.agentId !== a?.id) : [];
-  const space = spaceId ? s.notes.filter((n) => n.spaceId === spaceId && !n.projectId && n.agentId !== a?.id) : [];
+  const project = projectId ? s.notes.filter((n) => n.spaceId === spaceId && n.projectId === projectId) : [];
+  const space = spaceId ? s.notes.filter((n) => n.spaceId === spaceId && !n.projectId) : [];
   const unsorted = s.notes.filter((n) => !n.spaceId && !n.placing);
-  return { agent: a, spaceId, projectId, chat, project, space, unsorted };
+  return { agent: a, spaceId, projectId, project, space, unsorted };
 }
 
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
-// that Space, or { spaceId, projectId, agentId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
+// that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
 export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
   let note;
   try {
     if (!id) {
-      note = await api.createNote({ title, text, ...(place && place !== 'auto' ? place : {}), context: noteContext() });
+      const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
+      note = await api.createNote({ title, text, ...at, context: noteContext() });
     } else {
       const patch = { title, text };
       const within = place?.within || null;
-      if (within) Object.assign(patch, { spaceId: within, projectId: null, agentId: null });
-      else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
+      if (within) Object.assign(patch, { spaceId: within, projectId: null });
+      else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
       note = await api.updateNote(id, patch);
       if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
@@ -608,7 +609,7 @@ export async function saveNote({ id, title = '', text = '', place, files = [], p
 
 export async function moveNote(id, place) {
   try {
-    const note = place === 'auto' ? await api.placeNote(id, noteContext()) : await api.updateNote(id, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
+    const note = place === 'auto' ? await api.placeNote(id, noteContext()) : await api.updateNote(id, { spaceId: place.spaceId || null, projectId: place.projectId || null });
     upsertNote(note);
     return note;
   } catch (e) {
@@ -648,13 +649,13 @@ export function defaultNotePlace(s = state) {
     a = activeAgent(s);
   }
   if (!spaceId) return 'auto';
-  return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null, agentId: null };
+  return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
 }
 
 // A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
 export function noteForChat(n, { withImages = false, s = state } = {}) {
   const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
-  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null, n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : null;
+  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
   const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
   return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');

@@ -137,8 +137,9 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 ## AJournal
 
-Short notes with pictures and voice, each in a Space, a project or a chat. ⌘J or the book icon above the Map opens
-the panel on the right, laid out like Apple's Journal.
+Short notes with pictures and voice, each in a Space and one of its projects (or its General). A note belongs to the
+project, not to one chat: every chat of the project can use it. ⌘J or the book icon above the Map opens the panel on
+the right, laid out like Apple's Journal.
 
 - The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
   large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal
@@ -147,20 +148,23 @@ the panel on the right, laid out like Apple's Journal.
   entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
   as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
   moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
-- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. Under it, a line per step
-  says where it goes, each a plain list: in a Space only its **Project** (Auto: Real picks one of its projects, or
-  General, or one), then **Chat** (none, or one of the project's); in a project only the chat; on the home **Space**
-  first (Auto: Real picks the Space, project and chat), then project (General or one) and chat. On the home it starts
-  on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are side by side.
-  Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says *Placing…*. Your
-  choices teach Auto.
-- Pictures: the photo button, ⌘V, or a drop. Files from Finder dropped on the panel start a new entry with them, or go
-  into the entry under the pointer. Voice: the microphone; macOS asks once.
-- **Add to chat** (the arrow on an entry, or *Add to …* in its ⋯) types the note into the chat's input with its
-  date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
+- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. At the bottom of the page
+  are its **Images** (**+** adds, or ⌘V, or a drop) and its **Audio** (**Record**; while recording, **Discard** throws
+  the take away and **Save** keeps it; macOS asks for the microphone once), and **Files** when there are any.
+- Under it all, one button says where the note goes, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto
+  (Real picks the Space and project) and the Spaces; a Space opens its projects, with Auto (Real picks one of its
+  projects), General first and *‹ Spaces* to go back. A pick, a click outside or Esc closes it; ↑↓ move, → opens a
+  Space, ← goes back. In a Space's journal the menu is only its projects; in a project's the place is settled. On the
+  home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
+  side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
+  *Placing…*. Your choices teach Auto.
+- Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
+- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
+  input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
   themselves: `orbit notes`.
 - On the phone: the book icon (on the home screen or in a Space) opens the AJournal home; **+** to write, a tap to
-  open an entry. In a chat, the book button next to the input puts a note into your message.
+  open an entry. In a chat, the book button next to the input lists the notes of its project and of its Space's
+  General; a tap puts one into your message.
   Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.

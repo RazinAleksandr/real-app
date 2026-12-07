@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The journal (lib/journal.js), without a model call: a stand-in `claude` answers the placing call from words in the
-// note ("beta" → the beta project, a chat's name → that chat, "FAIL" → an error, so the local guess takes over).
+// note ("beta" → the beta project, a chat's name → its project, "FAIL" → an error, so the local guess takes over).
 // First the Journal class with a stand-in registry, then a server of its own on SMOKE_JOURNAL_PORT (API, events,
 // attachments with byte ranges, the orbit CLI). Everything lives in .sandbox/journal; the user's notes, sessions and
 // accounts are never touched.
@@ -59,10 +59,10 @@ process.stdin.on('end', () => {
   fs.appendFileSync(${JSON.stringify(PROMPTS)}, prompt + '\\n=====\\n');
   const note = prompt.slice(prompt.lastIndexOf('\\nNote'));
   if (/FAIL/.test(note)) process.exit(2);
-  let out = { spaceId: 'jdemo', projectId: null, chat: null, confidence: 0.6, reason: 'Belongs to the demo Space' };
-  if (/beta/i.test(note)) out = { spaceId: 'jdemo', projectId: 'beta', chat: null, confidence: 0.9, reason: 'About the beta project' };
-  if (/alpha-fix/.test(note)) out = { spaceId: 'jdemo', projectId: 'alpha', chat: 'abcd1234', confidence: 0.95, reason: 'Continues alpha-fix' };
-  if (/nowhere/.test(note)) out = { spaceId: null, projectId: null, chat: null, confidence: 0.1, reason: 'Fits no Space' };
+  let out = { spaceId: 'jdemo', projectId: null, confidence: 0.6, reason: 'Belongs to the demo Space' };
+  if (/beta/i.test(note)) out = { spaceId: 'jdemo', projectId: 'beta', confidence: 0.9, reason: 'About the beta project' };
+  if (/alpha-fix/.test(note)) out = { spaceId: 'jdemo', projectId: 'alpha', confidence: 0.95, reason: 'Continues alpha-fix' };
+  if (/nowhere/.test(note)) out = { spaceId: null, projectId: null, confidence: 0.1, reason: 'Fits no Space' };
   process.stdout.write(JSON.stringify({ type: 'result', structured_output: out }));
 });
 `);
@@ -92,9 +92,13 @@ async function unitChecks() {
   check('no place: placing, then haiku puts it in a project', b.placing === true && b2.spaceId === 'jdemo' && b2.projectId === 'beta' && b2.placedBy === 'auto' && b2.reason === 'About the beta project', JSON.stringify({ p: b.placing, s: b2.spaceId, pr: b2.projectId, by: b2.placedBy }));
 
   const c = await settled(j.create({ text: 'alpha-fix: try the slower retry', context: { spaceId: 'jdemo' } }).id);
-  check('…or in a chat (id8 → the chat, its project too)', c.agentId === chat.id && c.agentName === 'alpha-fix' && c.projectId === 'alpha', `${c.agentId} ${c.projectId}`);
+  check('about a chat\'s work → that chat\'s project, never the chat itself', c.spaceId === 'jdemo' && c.projectId === 'alpha' && !('agentId' in c) && !('agentName' in c), JSON.stringify(c).slice(0, 160));
   const prompt = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();
-  check('the placing prompt lists the Spaces, projects, chats and where the user was', prompt.includes('- jdemo (Journal demo (sandbox)): alpha, beta') && prompt.includes('abcd1234 | alpha-fix | jdemo/alpha') && prompt.includes('while in Space "jdemo"'), prompt.slice(0, 120));
+  check('the placing prompt: Spaces, projects, recent chats as hints of a project\'s work, where the user was; no chat to pick', prompt.includes('- jdemo (Journal demo (sandbox)): alpha, beta') && prompt.includes('jdemo/alpha | alpha-fix |') && prompt.includes('while in Space "jdemo"') && !prompt.includes('id8') && prompt.includes('organised as Space → project.'), prompt.slice(0, 120));
+  const viaChat = j.create({ text: 'from the CLI', agentId: chat.short });
+  check('a chat given as the place (orbit note --chat) → its project, no chat kept', viaChat.spaceId === 'jdemo' && viaChat.projectId === 'alpha' && viaChat.placedBy === 'user' && !('agentId' in viaChat), JSON.stringify(viaChat).slice(0, 160));
+  const guessed = await settled(j.create({ text: 'FAIL: alpha-fix needs a look' }).id);
+  check('the local guess: a chat\'s name → its project', guessed.spaceId === 'jdemo' && guessed.projectId === 'alpha' && !('agentId' in guessed), `${guessed.projectId} ${guessed.reason}`);
 
   const d = await settled(j.create({ text: 'FAIL: the beta flag again' }).id);
   check('haiku fails → the local guess: a project the note names', d.spaceId === 'jdemo' && d.projectId === 'beta' && d.placedBy === 'auto' && d.confidence === 0.4, `${d.spaceId} ${d.projectId} ${d.reason}`);
@@ -140,7 +144,7 @@ async function unitChecks() {
   const ids = (o) => o.notes.map((n) => n.id);
   const all = j.list();
   check('list: newest first', all.notes[0].createdAt >= all.notes.at(-1).createdAt && all.total === j.notes.size, all.total);
-  check('list by project, by chat, General, Unsorted', ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).includes(f.id) && ids(j.list({ agentId: chat.short })).join() === c.id &&
+  check('list by project, by chat (its project\'s notes), General, Unsorted', ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).includes(f.id) && ids(j.list({ agentId: chat.short })).join() === ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).join() && ids(j.list({ agentId: chat.short })).includes(c.id) &&
     ids(j.list({ spaceId: 'jdemo', projectId: 'general' })).includes(e.id) && ids(j.list({ spaceId: 'unsorted' })).includes(g.id), '');
   check('list by folder (cwd of a project) and by text', ids(j.list({ cwd: path.join(WORK, 'beta') })).includes(b.id) && !ids(j.list({ cwd: path.join(WORK, 'beta') })).includes(f.id) &&
     ids(j.list({ q: 'CHANGELOG' })).join() === b.id, '');
@@ -149,9 +153,13 @@ async function unitChecks() {
   check('a note removed with its folder', !j.notes.has(g.id) && !fs.existsSync(path.join(JOURNAL_DIR, g.id)), '');
   const meta = path.join(JOURNAL_DIR, h.id, 'meta.json');
   fs.writeFileSync(meta, JSON.stringify({ ...JSON.parse(fs.readFileSync(meta, 'utf8')), placing: true }));
+  const oldMeta = path.join(JOURNAL_DIR, c.id, 'meta.json');
+  fs.writeFileSync(oldMeta, JSON.stringify({ ...JSON.parse(fs.readFileSync(oldMeta, 'utf8')), agentId: chat.id, agentName: 'alpha-fix' }));
   const again = new Journal({ registry, config: {} }).load();
+  const old = again.view(again.notes.get(c.id));
   check('loaded again from disk: every note, a cut-short placing no longer pending', again.notes.size === j.notes.size && again.notes.get(h.id).placing === false && again.examples.length === examples.length, again.notes.size);
-  // Written in a Space's journal: in that Space at once, then its project or chat; never another Space.
+  check('a note kept in a chat before: in that chat\'s project now, the chat dropped', old.projectId === 'alpha' && !('agentId' in old) && !('agentName' in old), JSON.stringify(old).slice(0, 160));
+  // Written in a Space's journal: in that Space at once, then its project; never another Space.
   const w1 = j.create({ text: 'The beta deploy needs a rollback plan', within: 'jdemo' });
   const w2 = await settled(w1.id);
   const wp = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();

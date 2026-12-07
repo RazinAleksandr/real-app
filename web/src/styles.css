@@ -5000,6 +5000,8 @@ html.palette-page #root {
   --jn-soft-strong: rgba(255, 255, 255, 0.1);
   --jn-map: #1c2420;
   --jn-map-line: rgba(255, 255, 255, 0.07);
+  --jn-red: #ff453a;
+  --jn-menu: #2c2c2e;
 }
 :root[data-theme='light'] {
   --jn-bg: #f3ecd9;
@@ -5013,6 +5015,8 @@ html.palette-page #root {
   --jn-soft-strong: rgba(88, 72, 30, 0.09);
   --jn-map: #e5ead6;
   --jn-map-line: rgba(70, 90, 40, 0.14);
+  --jn-red: #e0352b;
+  --jn-menu: #fffdf7;
 }
 
 .ab-note-dot {
@@ -5084,41 +5088,6 @@ html.palette-page #root {
   background: var(--space, var(--fg-faint));
 }
 
-.jn-rec {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 6px;
-}
-.jn-rec-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #ff453a;
-  animation: jn-pulse 1.2s ease-in-out infinite;
-}
-@keyframes jn-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-.jn-rec-time {
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-strong);
-  min-width: 34px;
-}
-.jn-rec-stop {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 12px;
-  background: rgba(255, 69, 58, 0.14);
-  color: #ff453a;
-  font-size: 11.5px;
-  font-weight: 600;
-}
 .jn-drop-hint {
   position: absolute;
   inset: 0;
@@ -5853,7 +5822,7 @@ button.jn-place:hover {
   font-size: 19px;
 }
 
-/* a note being written: Apple's Journal page, no box; where it goes and the picture and voice buttons at the bottom */
+/* a note being written: Apple's Journal page, no box; its attachments at the bottom, where it goes under them */
 .jn-sheet-head {
   flex: none;
   display: flex;
@@ -5884,12 +5853,15 @@ button.jn-place:hover {
 .jn-compose {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 6px 22px 20px;
   cursor: text;
 }
 .jn-title-input {
+  flex: none;
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -5902,6 +5874,7 @@ button.jn-place:hover {
   font: 700 20px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 .jn-text {
+  flex: none;
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -5957,10 +5930,6 @@ button.jn-place:hover {
   top: -6px;
   right: -6px;
 }
-.jn-compose .jn-voices,
-.jn-compose .jn-files {
-  margin-top: 10px;
-}
 .jn-sheet-body {
   flex: 1;
   min-height: 0;
@@ -5968,95 +5937,361 @@ button.jn-place:hover {
   -webkit-overflow-scrolling: touch;
   padding: 4px 14px calc(24px + env(safe-area-inset-bottom));
 }
-.jn-compose-foot {
-  flex: none;
+
+/* the note's attachments, at the bottom of the page: Images (+ adds), Audio (Record), Files when there are any */
+.jn-attach {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--jn-line);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
+  gap: 16px;
+  cursor: default;
 }
-.jn-where {
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--jn-card);
-  box-shadow: var(--jn-shadow);
+.jn-attach-head {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fg-muted);
 }
-.jn-where:empty {
-  display: none;
+.jn-attach .jn-thumbs {
+  margin: 0;
 }
-.jn-choice {
-  position: relative;
-  height: 44px;
+.jn-attach .jn-thumb {
+  width: 76px;
+  height: 76px;
+}
+.jn-thumb-add {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 1.5px dashed var(--jn-line);
+  border-color: color-mix(in srgb, var(--fg-muted) 35%, transparent);
+  color: var(--fg-muted);
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.jn-thumb-add:hover {
+  background: var(--jn-soft);
+  border-color: var(--jn-accent);
+  color: var(--jn-accent);
+}
+.jn-attach .jn-voices {
+  grid-template-columns: 1fr;
+  margin: 0 0 8px;
+}
+.jn-attach .jn-files {
+  padding: 0;
+}
+
+/* Record, then while recording: the time, Discard (red: it throws the take away) and Save (the accent: keeps it) */
+.jn-rec-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border-radius: 17px;
+  background: var(--jn-soft-strong);
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.jn-rec-btn:hover {
+  background: color-mix(in srgb, var(--jn-soft-strong) 100%, var(--fg) 6%);
+}
+.jn-rec-btn.off {
+  opacity: 0.45;
+}
+.jn-rec-btn-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--jn-red);
+}
+.jn-rec {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--jn-red) 11%, transparent);
+}
+.jn-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--jn-red);
+  animation: jn-pulse 1.2s ease-in-out infinite;
+}
+@keyframes jn-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.jn-rec-time {
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
-  cursor: pointer;
+  font-weight: 600;
+  color: var(--fg-strong);
 }
-.jn-choice + .jn-choice {
-  border-top: 1px solid var(--jn-line);
+.jn-rec-discard,
+.jn-rec-save {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 600;
 }
-.jn-choice:hover {
-  background: var(--jn-soft);
+.jn-rec-discard {
+  color: var(--jn-red);
 }
-.jn-choice-label {
+.jn-rec-discard:hover {
+  background: color-mix(in srgb, var(--jn-red) 14%, transparent);
+}
+.jn-rec-save {
+  background: var(--jn-accent);
+  color: #fff;
+}
+.jn-rec-save:hover {
+  filter: brightness(1.08);
+}
+
+/* where the note goes: a button (the place, or Auto) and its menu, opening upwards */
+.jn-compose-foot {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px calc(12px + env(safe-area-inset-bottom));
+}
+.jn-place-menu {
+  position: relative;
+  min-width: 0;
+}
+.jn-place-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 11px 0 12px;
+  border-radius: 16px;
+  background: var(--jn-soft-strong);
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+button.jn-place-btn:hover,
+.jn-place-btn.open {
+  background: color-mix(in srgb, var(--jn-soft-strong) 100%, var(--fg) 7%);
+}
+.jn-place-btn.auto {
+  background: var(--jn-accent-soft);
+  color: var(--jn-accent);
+}
+.jn-place-btn.auto:hover,
+.jn-place-btn.auto.open {
+  background: color-mix(in srgb, var(--jn-accent-soft) 100%, var(--jn-accent) 10%);
+}
+.jn-place-btn.unsorted {
   color: var(--fg-muted);
 }
-.jn-choice-value {
+.jn-place-btn.static {
+  background: none;
+  padding-left: 4px;
+  color: var(--fg-muted);
+}
+.jn-place-btn-text {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.jn-place-btn:focus-visible {
+  outline: 2px solid var(--jn-accent);
+  outline-offset: 2px;
+}
+.jn-place-btn-space {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+.jn-place-btn-sep {
+  flex: none;
+  margin: 0 6px;
+  color: var(--fg-faint);
+}
+.jn-place-btn-here {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jn-place-btn-here.auto {
+  color: var(--jn-accent);
+}
+.jn-place-btn-chev {
+  flex: none;
+  color: var(--fg-muted);
+  transition: transform 0.15s;
+}
+.jn-place-btn.open .jn-place-btn-chev {
+  transform: rotate(180deg);
+}
+.jn-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  width: 270px;
+  max-height: min(400px, 60vh);
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  border-radius: 13px;
+  background: var(--jn-menu);
+  border: 1px solid var(--jn-line);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.26), 0 2px 8px rgba(0, 0, 0, 0.14);
+  transform-origin: 20px 100%;
+  animation: jn-menu-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes jn-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+.jn-menu-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.jn-menu-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 6px 5px 2px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--jn-line);
+}
+.jn-menu-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 8px 0 4px;
+  border-radius: 13px;
+  color: var(--jn-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.jn-menu-back:hover {
+  background: var(--jn-soft);
+}
+.jn-menu-title {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 7px;
+  padding-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--fg-strong);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.jn-choice-value.auto {
+.jn-menu-head:not(:has(.jn-menu-back)) .jn-menu-title {
+  justify-content: flex-start;
+}
+.jn-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--fg-strong);
+  font-size: 13.5px;
+  outline: none;
+}
+.jn-menu-item:hover,
+.jn-menu-item:focus-visible {
+  background: var(--jn-soft-strong);
+}
+.jn-menu-check {
+  flex: none;
+  width: 16px;
+  display: grid;
+  place-items: center;
   color: var(--jn-accent);
 }
-.jn-choice-chev {
+.jn-menu-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.jn-menu-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jn-menu-label small {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.jn-menu-auto {
+  flex: none;
+  color: var(--jn-accent);
+}
+.jn-menu-glyph {
+  flex: none;
+  color: var(--fg-muted);
+}
+.jn-menu-more {
   flex: none;
   color: var(--fg-faint);
 }
-.jn-choice select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 16px;
+.jn-menu-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--jn-line);
 }
-.jn-toolbar {
-  align-self: flex-start;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 26px;
-  background: var(--jn-soft-strong);
-}
-.jn-tool {
-  width: 42px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: 20px;
-  color: var(--fg-strong);
-}
-.jn-tool:hover {
-  background: var(--jn-soft-strong);
-}
-.jn-tool.off {
-  opacity: 0.45;
-}
-.jn-toolbar .jn-rec {
-  padding: 0 4px 0 10px;
+@media (pointer: coarse) {
+  .jn-place-btn {
+    height: 36px;
+    border-radius: 18px;
+    font-size: 14px;
+  }
+  .jn-menu {
+    width: min(300px, calc(100vw - 28px));
+  }
+  .jn-menu-item {
+    min-height: 44px;
+    font-size: 15px;
+  }
 }
 
 /* an entry's pictures (a mosaic) and voice notes (one line each, two to a row), under its text */

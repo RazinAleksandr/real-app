@@ -153,8 +153,13 @@ const P = {
   trash: <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5" />,
   // "Real picks the place": a small spark
   sparkle: <path d="M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8 6.8 6.8Z" />,
-  // a note into a chat: an arrow into a tray
-  insert: <path d="M8 2v7.5M5 6.5 8 9.5l3-3M2.5 10v3.5h11V10" />,
+  // a note into a chat's input: a speech bubble with a plus
+  chatAdd: (
+    <>
+      <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2Z" />
+      <path d="M8 5.1v3.3M6.35 6.75h3.3" />
+    </>
+  ),
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>
