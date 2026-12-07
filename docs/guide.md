@@ -53,6 +53,11 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
+- **Two Spaces side by side**: ⌥-click a Space in the left bar (or right-click → *Open Beside*, or ⌘K →
+  *Spaces: Open a Space Beside…*). Each half is that Space's whole screen in its own colour; the sidebar follows the
+  half you click into, and a chat opens on its Space's half. Clicking a third Space replaces the focused half. The ×
+  on a half's name (or ⌥-click again) closes it; its tabs stay on its screen. Side by side, a Space's own split is
+  folded into one tab row, and ⌘\ does not move chats across Spaces.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.

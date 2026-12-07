@@ -1658,6 +1658,55 @@ try {
     }
   });
 
+  await check('two Spaces side by side: ⌥-click, chats open on their side, ⌘\\ keeps them, a third replaces, restart, close', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await open('atlas-main');
+      await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
+      await want('Northwind:atlas-main | Research:', 'after ⌥-click on Research');
+      await p.waitForSelector('.editor.pair');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]'); // the new side has the focus and the sidebar
+      await p.waitForSelector('.ab-space.paired[data-space="northwind"]');
+      await open('voice-wakeword');
+      await want('Northwind:atlas-main | Research:voice-wakeword', 'a Research chat from the sidebar');
+      await p.click('.tab:has-text("atlas-main")');
+      await p.waitForSelector('.ab-space.selected[data-space="northwind"]'); // the sidebar follows the focused side
+
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")'); // a chat of the other side's Space opens on that side
+      await want('Northwind:atlas-main | Research:voice-wakeword,voice-latency', 'a Research chat from the Inbox');
+      await p.keyboard.press('Meta+Backslash'); // no moving a chat to the other Space's side
+      await p.waitForTimeout(150);
+      await want('Northwind:atlas-main | Research:voice-wakeword,voice-latency', 'after ⌘\\');
+
+      await p.click('.ab-space[data-space="personal"]'); // a third Space takes the focused (Research) side
+      await want('Northwind:atlas-main | Personal:', 'after clicking Personal');
+      await p.reload();
+      await want('Northwind:atlas-main | Personal:', 'after a restart');
+
+      await p.click('.group:has(.space-chip-name:has-text("Personal")) .space-chip-close');
+      await p.waitForSelector('.editor:not(.pair)');
+      await want('Northwind:atlas-main', 'after closing Personal\'s side');
+      await p.click('.ab-space[data-space="research"]');
+      await want('Research:voice-wakeword,voice-latency', 'Research kept its tabs');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
