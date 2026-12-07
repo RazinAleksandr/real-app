@@ -56,6 +56,9 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 1. Download **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**, open it
    and drag Real to Applications.
 2. Open Real. It starts its own local server; the Node runtime and everything else are inside the app.
+3. Make your first Space: **+** in the left bar, then pick a folder you work in, such as `~/work/acme`. Real
+   suggests the folders your earlier chats ran in. The folders inside it become its projects, and those chats show
+   up in it.
 
 You need a Mac with Apple silicon, macOS 13.3 or later, and [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 installed and signed in.

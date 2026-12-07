@@ -4978,3 +4978,71 @@ html.palette-page #root {
   .us-card-body { grid-template-columns: 1fr; }
 }
 .sp-update { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- New Space (left bar "+", dialog, start panel) and New Project (name field in Projects) ---- */
+.ab-add-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-strong);
+  color: var(--fg-faint);
+}
+.ab-add:hover .ab-add-box {
+  border-style: solid;
+  border-color: var(--fg-muted);
+  color: var(--fg-strong);
+}
+.row-add { color: var(--fg-muted); font-size: 12px; }
+.row-add .row-label { color: inherit; }
+.row-add-icon { flex: none; opacity: 0.8; }
+.row-add:hover, .row-add.cursor { color: var(--fg-strong); }
+.row-add .row-sub { color: var(--fg-faint); }
+.new-project { padding: 2px 8px 4px 20px; }
+.np-row { display: flex; align-items: center; gap: 6px; }
+.np-icon { flex: none; color: var(--fg-muted); }
+.np-input { flex: 1; height: 22px; padding: 1px 6px; }
+.np-hint { margin: 2px 0 0 19px; font-size: 11px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-hint.np-error { color: var(--status-failed); white-space: normal; }
+.ns-dialog { width: min(520px, calc(100vw - 32px)); padding-bottom: 12px; }
+.ns-label { display: block; margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-strong); }
+.ns-row { display: flex; gap: 8px; }
+.ns-root { flex: 1; }
+.ns-name { width: 100%; box-sizing: border-box; }
+.ns-hint { margin: 6px 0 4px; font-size: 11.5px; color: var(--fg-muted); }
+.ns-suggest { display: flex; flex-direction: column; gap: 2px; }
+.ns-sugg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  text-align: left;
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.ns-sugg:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.ns-sugg.on { border-color: var(--focus); background: var(--bg-hover); }
+.ns-sugg svg { flex: none; color: var(--fg-muted); }
+.ns-sugg-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.ns-sugg-meta { flex: none; font-size: 11.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.ns-error { margin: 10px 0 0 !important; color: var(--status-failed); }
+.ns-dialog .btn-row { margin-top: 16px; }
+.start-panel { padding: 18px 14px 20px 16px; }
+.start-panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg-strong); }
+.start-panel p { margin: 0 0 14px; font-size: 12px; line-height: 1.5; color: var(--fg-muted); }
+.start-panel code { font-size: 11.5px; }
+.start-new { display: inline-flex; align-items: center; gap: 6px; }
+.start-from { margin-top: 18px; }
+.start-panel .ns-sugg { padding-left: 4px; }
+.start-other { display: inline-block; margin-top: 14px; font-size: 12px; background: none; border: 0; padding: 0; }
+.watermark-row.primary { color: var(--accent); font-weight: 600; }
+:root[data-theme='dark'] .watermark-row.primary { color: #4daafc; }
+.start-panel code { white-space: nowrap; }
+/* the section "+" (New project, New General chat) is always there, quietly; rows show theirs on hover */
+.row-section .row-action { opacity: 0.55; }
+.row-section:hover .row-action, .row-section.cursor .row-action { opacity: 1; }

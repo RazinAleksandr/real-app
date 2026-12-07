@@ -1400,7 +1400,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2244,6 +2244,122 @@ try {
       await ctx.close();
     }
   });
+
+  // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
+  // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
+  // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => {
+        window.__posted.push(m);
+        if (m.type === 'pickFolder') setTimeout(() => window.orbitApp.folderPicked({ requestId: m.requestId, path: window.__pickAnswer ?? null }), 20);
+      } } } };
+    });
+    const n = await ctx.newPage();
+    n.on('pageerror', (e) => errors.push(e.message));
+    n.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    const projectRow = (name) => `.row-project:has(.row-label:text-is("${name}"))`;
+    try {
+      await n.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+
+      await check('first start: the sidebar says what a Space is, offers New Space and the folders chats ran in; ⌘N opens New Space', async () => {
+        await n.waitForSelector('.start-panel h2:has-text("Start with a Space")');
+        const sugg = await n.locator('.start-panel .ns-sugg').allInnerTexts();
+        expect(sugg.length === 2 && /~\/work\/acme\s*3 chats · 2 projects/.test(sugg[0]) && /~\/side-project\s*2 chats · 2 projects/.test(sugg[1]), `suggestions: ${sugg.join(' | ')}`);
+        expect((await n.locator('.ab-space').count()) === 0, 'a Space shows in the left bar');
+        expect(/See all 6 chats first/.test(await n.locator('.start-other').innerText()), 'no link to the 6 chats');
+        await n.waitForSelector('.welcome .watermark-row.primary:has-text("New Space…")');
+        await n.keyboard.press('Meta+n');
+        await n.waitForSelector('.ns-dialog');
+        expect(await n.evaluate(() => document.activeElement?.id === 'ns-root'), 'the folder field has no focus');
+        await n.keyboard.press('Escape');
+        await n.waitForSelector('.ns-dialog', { state: 'detached' });
+      });
+
+      await check('New Space from a suggestion: the folder names it; Create moves its chats in, with its projects', async () => {
+        await n.click('.start-panel .ns-sugg:has-text("~/work/acme")');
+        await n.waitForSelector('.ns-dialog');
+        expect((await n.inputValue('#ns-root')) === '~/work/acme' && (await n.inputValue('#ns-title-input')) === 'Acme', 'not filled in');
+        expect(await n.evaluate(() => document.activeElement?.id === 'ns-title-input'), 'the name field has no focus');
+        await n.keyboard.press('Enter');
+        await n.waitForSelector('.ns-dialog', { state: 'detached' });
+        await n.waitForSelector('.ab-space[data-space="acme"]');
+        await n.waitForSelector('.space-view .pane-title:has-text("Acme")');
+        for (const p of ['api', 'website']) await n.waitForSelector(projectRow(p));
+        expect((await n.locator('.space-view .row-agent').count()) === 3, 'the 3 chats from ~/work/acme are not in it');
+        await n.waitForSelector('.toast:has-text("Space Acme is ready")');
+        const header = await n.locator('.space-view .pane-header .pane-actions button').evaluateAll((els) => els.map((e) => e.title));
+        expect(!header.some((t) => /^New chat/i.test(t)), `the header still has a New chat "+": ${header}`);
+        await n.waitForSelector('.row-add.add-chat:has-text("New chat") >> text=not about one project');
+      });
+
+      await check('New Space dialog: Choose… asks the Mac\'s folder picker; the server refuses / and a folder that is a Space already', async () => {
+        await n.click('.ab-add');
+        await n.waitForSelector('.ns-dialog');
+        await n.evaluate(() => { window.__pickAnswer = '/Users/dev/work/newco'; });
+        await n.click('.ns-choose');
+        await n.waitForFunction(() => document.querySelector('#ns-root')?.value === '~/work/newco');
+        expect((await n.inputValue('#ns-title-input')) === 'Newco', 'the picked folder did not name the Space');
+        const pick = (await n.evaluate(() => window.__posted.filter((m) => m.type === 'pickFolder'))).pop();
+        expect(pick && pick.requestId && pick.start === '', `pickFolder: ${JSON.stringify(pick)}`);
+        await n.fill('#ns-root', '/');
+        await n.fill('#ns-title-input', 'Disk');
+        await n.click('.ns-create');
+        await n.waitForSelector('.ns-error:has-text("holds every other folder")');
+        await n.fill('#ns-root', '~/work/acme');
+        await n.click('.ns-create');
+        await n.waitForSelector('.ns-error:has-text("already the Space Acme")');
+        await n.keyboard.press('Escape');
+        await n.waitForSelector('.ns-dialog', { state: 'detached' });
+        expect((await n.locator('.ab-space').count()) === 1, 'a Space was created');
+      });
+
+      await check('New Project: "+" next to Projects asks a name; Enter makes it, shown open with New chat; a taken name is refused', async () => {
+        await n.click('.row-section:has-text("Projects") .row-action');
+        await n.waitForSelector('.np-input');
+        await n.keyboard.type('billing');
+        expect((await n.locator('.np-hint').innerText()) === '~/work/acme/billing', `hint: ${await n.locator('.np-hint').innerText()}`);
+        await n.keyboard.press('Enter');
+        await n.waitForSelector('.np-input', { state: 'detached' });
+        await n.waitForSelector(projectRow('billing'));
+        await n.click('.row-add.add-chat:has-text("in billing")');
+        await n.waitForSelector('.new-form');
+        expect((await n.inputValue('.new-form .nf-project')) === 'billing', 'the new chat is not in billing');
+        await n.keyboard.press('Escape');
+        await n.waitForSelector('.new-form', { state: 'detached' });
+        await n.click('.row-section:has-text("Projects") .row-action');
+        await n.keyboard.type('api');
+        await n.keyboard.press('Enter');
+        await n.waitForSelector('.np-hint.np-error:has-text("already exists")');
+        await n.keyboard.press('Escape');
+        await n.waitForSelector('.np-input', { state: 'detached' });
+        expect((await n.locator(projectRow('api')).count()) === 1, 'two api projects');
+      });
+
+      await check('Remove Space: asks first; the chats go back to Other and the start screen offers the folder again', async () => {
+        await n.click('.space-menu-btn');
+        await n.click('.cm-item:has-text("Remove Space…")');
+        await n.waitForSelector('.modal h3:has-text("Remove the Space Acme?")');
+        await n.click('.modal .btn:has-text("Cancel")');
+        expect((await n.locator('.ab-space').count()) === 1, 'Cancel removed it');
+        await n.click('.space-menu-btn');
+        await n.click('.cm-item:has-text("Remove Space…")');
+        await n.click('.modal .btn.primary:has-text("Remove Space")');
+        await n.waitForSelector('.start-panel .ns-sugg:has-text("~/work/acme")');
+        expect((await n.locator('.ab-space').count()) === 0, 'still in the left bar');
+        await n.click('.start-other');
+        await n.waitForSelector('.space-view .pane-title:has-text("Other")');
+        expect((await n.locator('.space-view .row-agent').count()) === 6, 'the 6 chats are not in Other');
+        await n.click('.row-add.add-space');
+        await n.waitForSelector('.ns-dialog');
+        await n.keyboard.press('Escape');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

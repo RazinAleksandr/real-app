@@ -1,7 +1,7 @@
 // Spaces come from the contexts.json shared with `ctx`; projects are the root's immediate subdirectories.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONTEXTS_FILE, CTX_BIN, expandHome, isUnder, readJson, run } from './util.js';
+import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, run, writeJsonAtomic } from './util.js';
 
 export const OTHER_SPACE = 'other';
 
@@ -104,6 +104,78 @@ export function findProject(space, projectIdOrTitle) {
   const q = String(projectIdOrTitle).toLowerCase();
   const list = discoverProjects(space);
   return list.find((p) => p.id === projectIdOrTitle) || list.find((p) => p.id.toLowerCase() === q || p.title.toLowerCase() === q) || null;
+}
+
+// ---- create and remove (the New Space dialog, the Projects "+") ---------------------------------------------------
+
+const tilde = (p) => (isUnder(p, HOME) && p !== HOME ? `~/${path.relative(HOME, p)}` : p);
+const slug = (text) => String(text || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
+
+// contexts.json as written by ctx, or a new one. A file that does not parse is never overwritten.
+function readContexts() {
+  if (!fs.existsSync(CONTEXTS_FILE)) return { contexts: {} };
+  const raw = readJson(CONTEXTS_FILE, null);
+  if (!raw || typeof raw !== 'object') throw new HttpError(500, { error: 'bad_config', message: `${tilde(CONTEXTS_FILE)} does not parse: fix it first` });
+  if (!raw.contexts || typeof raw.contexts !== 'object') raw.contexts = {};
+  return raw;
+}
+
+function writeContexts(raw) {
+  writeJsonAtomic(CONTEXTS_FILE, raw);
+  cfgCache.mtimeMs = -1;
+  loadSpaces();
+}
+
+// A Space is a folder: { title, folders: [root] } in contexts.json (ctx reads the same entry). The folder is created
+// when it does not exist. Refused: the home folder or / (every chat would land there), a folder that is already
+// a Space's root. → the new Space's id.
+export function createSpace({ title, root } = {}) {
+  title = String(title || '').trim();
+  const where = String(root || '').trim();
+  if (!title) throw new HttpError(400, { error: 'title_required', message: 'Name the Space' });
+  if (title.length > 60) throw new HttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
+  if (!where || !(where.startsWith('/') || where === '~' || where.startsWith('~/')))
+    throw new HttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
+  const dir = expandHome(where);
+  if (dir === path.parse(dir).root || dir === HOME || isUnder(HOME, dir))
+    throw new HttpError(400, { error: 'too_broad', message: `${tilde(dir)} holds every other folder: pick one inside it, such as ~/work` });
+  const raw = readContexts();
+  const same = loadSpaces().find((s) => s.root === dir);
+  if (same) throw new HttpError(409, { error: 'exists', spaceId: same.id, message: `${tilde(dir)} is already the Space ${same.title}` });
+  let stat = null;
+  try { stat = fs.statSync(dir); } catch {}
+  if (stat && !stat.isDirectory()) throw new HttpError(400, { error: 'not_a_folder', message: `${tilde(dir)} is a file, not a folder` });
+  if (!stat) fs.mkdirSync(dir, { recursive: true });
+  const base = slug(title) || slug(path.basename(dir)) || 'space';
+  let id = base;
+  for (let i = 2; raw.contexts[id] || id === OTHER_SPACE; i++) id = `${base}-${i}`;
+  raw.contexts[id] = { title, folders: [tilde(dir)] };
+  writeContexts(raw);
+  return { id, created: !stat };
+}
+
+// Removes the Space from contexts.json (Real and ctx forget it). Its folder, chats and window snapshots stay.
+export function removeSpace(id) {
+  const raw = readContexts();
+  if (!raw.contexts[id]) throw new HttpError(404, { error: 'not_found', message: `no Space ${id}` });
+  delete raw.contexts[id];
+  writeContexts(raw);
+  return { ok: true };
+}
+
+// A project is a folder in the Space root: creates <root>/<name>. → { id, title, path }
+export function createProject(space, name) {
+  name = String(name || '').trim();
+  if (!space.root) throw new HttpError(400, { error: 'no_root', message: `${space.title} has no folder` });
+  if (!name) throw new HttpError(400, { error: 'name_required', message: 'Name the project' });
+  if (name.length > 80 || /[/\\:\0]/.test(name) || name.startsWith('.'))
+    throw new HttpError(400, { error: 'bad_name', message: 'A project name is a folder name: no / or :, and not starting with a dot' });
+  const dir = path.join(space.root, name);
+  if (fs.existsSync(dir)) throw new HttpError(409, { error: 'exists', message: `${tilde(dir)} already exists` });
+  fs.mkdirSync(space.root, { recursive: true });
+  fs.mkdirSync(dir);
+  projCache.delete(space.id);
+  return { id: name, title: name, path: dir };
 }
 
 // ---- ctx (window state and actions) --------------------------------------------------------

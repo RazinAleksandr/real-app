@@ -267,6 +267,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             zoom.apply(action)
         case .update(let action):
             update(action)
+        case .pickFolder(let requestId, let start):
+            // only the main window has the New Space dialog; the palette panel gets no picker
+            guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
+            mainWindow.pickFolder(start: start) { [weak self] url in
+                self?.mainWindow.bridge.call(.folderPicked(requestId: requestId, path: url?.path))
+            }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {

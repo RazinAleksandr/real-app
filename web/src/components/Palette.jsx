@@ -6,6 +6,7 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  openNewSpace, openNewProject, removeSpace,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -150,6 +151,7 @@ function buildCommands(s) {
   const cmds = [
     { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
     { id: 'new-orch', label: 'New Orchestrator', run: () => openNewForm({ spaceId: s.selectedSpaceId, role: 'orchestrator' }) },
+    { id: 'new-space', label: 'Spaces: New Space…', run: () => openNewSpace() },
     { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
     { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
@@ -180,6 +182,12 @@ function buildCommands(s) {
   }
   if (beside) cmds.push({ id: 'space-one', label: 'Spaces: Show One Space', run: () => { const st = getState(); closeSpaceSide(1 - st.activeGroup); } });
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
+  if (sp && !sp.virtual && sp.root) {
+    cmds.push(
+      { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
+      { id: 'remove-space', label: `Spaces: Remove ${sp.title}…`, run: () => removeSpace(sp.id) },
+    );
+  }
   if (hasWindows(sp)) {
     cmds.push(
       { id: 'w-enter', label: `Space: Enter ${sp.title}`, run: () => enterSpace(sp.id) },
