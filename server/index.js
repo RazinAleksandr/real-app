@@ -6,12 +6,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  HttpError, VERSION, WEB_DIST, isUnder, loadConfig, loadState, newToken, run, saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
+  saveRemoteConfig,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
-import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, startAutosave } from './lib/spaces.js';
+import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, startAutosave } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
@@ -24,12 +25,30 @@ import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { starRepo, starStatus } from './lib/star.js';
+import { Usage } from './lib/usage.js';
 
 const config = loadConfig();
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+// Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
+const usage = new Usage({
+  claudeAccounts: () => listAccounts('claude'),
+  codexAccounts: () => listAccounts('codex'),
+  claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
+  claudePricesFile: (dir) => (dir ? path.join(dir, '.claude.json') : path.join(HOME, '.claude.json')),
+  codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
+  claudeEnv: (dir) => claudeEnv(dir),
+  claudeBin: CLAUDE_BIN,
+  probeDir: path.join(ORBIT_HOME, 'usage-probe'),
+  cacheFile: path.join(ORBIT_HOME, 'usage-cache.json'),
+  accountOfClaudeFile: ({ sessionId, cwd }) => {
+    const a = registry.agents.get(sessionId);
+    if (a?.account && a.agentKind !== 'codex') return a.account;
+    return accountForSpace(a?.spaceId || (cwd ? locate(cwd).spaceId : null), 'claude').id;
+  },
+});
 codexRuntime.onExpired = (home) => markCodexExpired(home);
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
@@ -252,6 +271,8 @@ async function api(req, res, url) {
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();
+  // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
+  if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);

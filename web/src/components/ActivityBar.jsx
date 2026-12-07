@@ -1,6 +1,6 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace,
 } from '../state.js';
 import { useState } from 'react';
@@ -17,6 +17,7 @@ export default function ActivityBar() {
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
+  const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
   const screens = useApp((s) => s.screens);
   const theme = useApp((s) => s.resolvedTheme);
@@ -111,6 +112,9 @@ export default function ActivityBar() {
         >
           <Icon name="remote" size={22} strokeWidth={1.1} />
           {remoteOn && <span className="ab-on" />}
+        </button>
+        <button type="button" className={cx('ab-item ab-usage', usageActive && 'active-tab')} title="Usage: limits and cost per account" onClick={openUsage}>
+          <Icon name="gauge" size={22} strokeWidth={1.1} />
         </button>
         <button type="button" className={cx('ab-item ab-settings', settingsActive && 'active-tab')} title={`Settings (${MOD},)`} onClick={openSettings}>
           <Icon name="settings" size={22} strokeWidth={1.1} />

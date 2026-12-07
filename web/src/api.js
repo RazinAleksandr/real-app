@@ -140,6 +140,8 @@ export const api = {
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
   trust: (path) => request('POST', '/api/trust', { path }),
   starStatus: () => request('GET', '/api/star'),
+  // Limits (5 hours, week) and usage per account; refresh asks the agents again now
+  usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),
   star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),

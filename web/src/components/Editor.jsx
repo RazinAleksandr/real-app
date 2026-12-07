@@ -2,6 +2,7 @@ import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } fro
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import SettingsPage from './SettingsPage.jsx';
+import UsagePage from './UsagePage.jsx';
 import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
@@ -205,6 +206,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
+            {group.active === 'usage' && <UsagePage />}
             {group.active === 'home' && <EmptyEditor />}
           </div>
         )}
@@ -218,6 +220,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
 function tabInfo(key, agents) {
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
+  if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
   const a = agents.find((x) => x.id === id);
