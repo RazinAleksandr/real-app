@@ -5,7 +5,7 @@ import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, syncTheme, openSettings, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -193,6 +193,7 @@ function buildCommands(s) {
     { id: 'theme-l', label: 'Theme: Light (Solarized)', run: () => setTheme('light') },
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
+    { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;

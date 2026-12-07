@@ -778,6 +778,33 @@ try {
   });
   const savedSettings = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings') || '{}'));
 
+  await check('Usage tab: limits per account (words past 80%), cost or tokens, signed out offers sign-in; Refresh asks again', async () => {
+    await page.click('.ab-usage');
+    await page.waitForSelector('.tab.active:has-text("Usage")');
+    await page.waitForSelector('.us-card');
+    const cards = await page.locator('.us-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+    expect(cards.length >= 3, `cards: ${cards.length}`); // the account checks above may have added one
+    const codexCard = cards.find((c) => / Codex /.test(c)) || '';
+    const outCard = cards.find((c) => /^northwind /.test(c)) || '';
+    expect(/Fabrikam.*Claude Code.*max/.test(cards[0]) && /5-hour window 62% used/.test(cards[0]) && /84% used · near the limit/.test(cards[0])
+      && /Opus this week/.test(cards[0]) && /\$41\.37/.test(cards[0]) && /\$287/.test(cards[0]), `default: ${cards[0]}`);
+    expect(/Signed out\. Sign in to see its limits/.test(cards[1]), `signed out: ${cards[1]}`);
+    expect(/Codex.*plus/.test(cards[2]) && /1\.9M/.test(cards[2]) && /As of the last Codex turn, 25m ago/.test(cards[2]), `codex: ${cards[2]}`);
+    expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
+    expect((await page.locator('.us-meter.high .us-fill').count()) === 1, 'the near-limit bar is not marked');
+    await page.click('.us-top .btn:has-text("Refresh")');
+    await page.waitForFunction(() => (globalThis.__orbitFixtureUsage || []).includes('refresh'));
+    await page.click('.us-card:has-text("northwind") .link:has-text("Sign in")');
+    await page.waitForSelector('.modal, .account-dialog, [role="dialog"]:has-text("account")', { timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('>usage');
+    await page.waitForSelector('.pal-item:has-text("Open Usage")');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.tab:has-text("Usage")', { state: 'detached' });
+  });
+
   await check('Settings: Cmd+, opens it as a tab; the gear shows it is open', async () => {
     while ((await page.locator('.group').count()) > 1 || (await page.locator('.tab').count()) > 0) {
       await page.keyboard.press('Meta+w');

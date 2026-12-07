@@ -23,6 +23,7 @@
 ## Checks before merging into `deploy`
 
 - server: `cd server && node test/smoke.mjs` (starts its own haiku test sessions in `.sandbox/`, removes them after)
+  and `node test/usage.mjs` (the Usage page's limits and cost, from scratch files and a stand-in `claude`)
 - web: `cd web && npm run build && npm run smoke`
 - app: `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test`
 

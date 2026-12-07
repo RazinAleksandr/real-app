@@ -351,6 +351,41 @@ function accountsView() {
   };
 }
 
+function usageView() {
+  const now = Date.now();
+  const H = 3600e3;
+  const claude = (cost, tok, models) => ({ cost, tokens: tok, unpricedTokens: 0, models });
+  const codex = (tok, models) => ({ input: tok * 0.8, cached: tok * 0.5, output: tok * 0.2, reasoning: 0, tokens: tok, models });
+  const byId = {
+    default: {
+      plan: 'max',
+      limits: { source: 'claude', asOf: now, plan: 'max', available: true, fiveHour: { pct: 62.4, resetsAt: now + 2.25 * H },
+        week: { pct: 84.1, resetsAt: now + 53 * H }, more: [{ label: 'Opus this week', pct: 35, resetsAt: now + 53 * H }] },
+      today: claude(41.37, 52.4e6, [{ model: 'claude-opus-5-5', cost: 35.2, tokens: 40.1e6 }, { model: 'claude-sonnet-5-5', cost: 6.17, tokens: 12.3e6 }]),
+      week: claude(286.5, 391e6, [{ model: 'claude-opus-5-5', cost: 241.8, tokens: 301e6 }, { model: 'claude-sonnet-5-5', cost: 43.9, tokens: 86e6 },
+        { model: 'claude-haiku-5-5', cost: 0.8, tokens: 4e6 }]),
+    },
+    northwind: {
+      plan: null,
+      limits: { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] },
+      today: claude(0, 0, []),
+      week: claude(12.8, 9.6e6, [{ model: 'claude-opus-5-5', cost: 12.8, tokens: 9.6e6 }]),
+    },
+    codex: {
+      plan: 'plus',
+      limits: { source: 'last turn', asOf: now - 25 * 60e3, plan: 'plus', available: true, fiveHour: { pct: 18, resetsAt: now + 3 * H, minutes: 300 },
+        week: { pct: 41, resetsAt: now + 98 * H, minutes: 10080 }, more: [] },
+      today: codex(1.9e6, [{ model: 'gpt-5-codex', tokens: 1.9e6 }]),
+      week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
+    },
+  };
+  const accounts = accountsView().accounts.map((a) => ({
+    id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
+    ...(byId[a.id] || { plan: null, limits: { available: false, fiveHour: null, week: null, more: [] }, today: claude(0, 0, []), week: claude(0, 0, []) }),
+  }));
+  return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
+}
+
 // Sign-in: starting → waiting (with a url, then needsCode after ~2 s) → done when a code is submitted or after
 // ~4.5 s. An email containing "fail", or a code containing "wrong", fails instead; DELETE cancels.
 // Advanced lazily on each GET.
@@ -761,6 +796,11 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true };
   }
   if (method === 'GET' && path === '/api/accounts') return accountsView();
+  // Usage tab: limits per account (the default near its weekly limit, Northwind signed out, Codex from its last turn)
+  if (method === 'GET' && path === '/api/usage') {
+    (globalThis.__orbitFixtureUsage ||= []).push(q.get('refresh') === '1' ? 'refresh' : 'get');
+    return usageView();
+  }
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     const s = d.spaces.find((x) => x.id === m[1]);

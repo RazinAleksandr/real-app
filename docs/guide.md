@@ -145,6 +145,17 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 `orbit agents|new|send|tail|spaces` (the CLI keeps the app's former name), see [server/README.md](../server/README.md).
 Orchestrators use the same commands.
 
+## Usage: limits and cost per account
+
+The gauge in the left bar (or *Open Usage* in ⌘K) shows every account: its 5-hour window and its week, how much of
+each is used and when it resets, and what the chats used today and in the last 7 days.
+
+- Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
+  the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
+- Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
+- A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
+  open; Refresh asks the agents again now.
+
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.

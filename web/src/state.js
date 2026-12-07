@@ -831,6 +831,12 @@ export function openSettings() {
   openTab('settings');
 }
 
+/** The Usage tab: plan limits and what the chats used, per account. */
+export function openUsage() {
+  if (state.isMobile) return;
+  openTab('usage');
+}
+
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
