@@ -75,6 +75,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
+            job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear or
+                                      // compaction gives the session a new id); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
             pinned: boolean, archived: boolean }
 ```
@@ -83,6 +85,8 @@ Status mapping:
 - Background session: `status:"busy"` gives `working`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
   `state:"failed"` gives `failed`. Anything else gives `idle`. `attachable:true` for all of these.
 - Interactive session running in some terminal (kind interactive) gives `live_elsewhere`, `attachable:false`.
+- A session listed by two accounts' services counts where it runs: the live entry, then the one at work (busy, then
+  waiting), then the newest start. (A chat resumed in a second account while the first still runs it.)
 - A transcript with no running process gives `dormant`. By default only agents active within `activeDays` are listed,
   plus pinned and orchestrator agents; `?all=1` lists everything.
 - Ignore transcripts with fewer than 2 user messages (empty sessions), and anything under `~/.config/orbit`.

@@ -241,7 +241,7 @@ export class Agents {
       return r;
     }
     closeSenderFor(a.id);
-    const r = await stopSession(a.short, a.pid, a.configDir);
+    const r = await stopSession(a.job || a.short, a.pid, a.configDir);
     await this.registry.refresh(true);
     return { ok: r.ok, output: r.output };
   }
