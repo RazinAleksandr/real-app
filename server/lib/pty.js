@@ -37,7 +37,7 @@ export function spawnPty(cmd, args, { cwd, cols = 120, rows = 36, env = process.
 
 // Attach under the account whose background service runs the session (agent.configDir, null = default).
 export function spawnAttach(agent, size = {}) {
-  return spawnPty(CLAUDE_BIN, ['attach', agent.short], { ...size, cwd: agent.cwd, env: claudeEnv(agent.configDir) });
+  return spawnPty(CLAUDE_BIN, ['attach', agent.job || agent.short], { ...size, cwd: agent.cwd, env: claudeEnv(agent.configDir) });
 }
 
 // Wait until the PTY has printed something and then been quiet for `quietMs` (the TUI has drawn).
