@@ -167,6 +167,12 @@ each is used and when it resets, and what the chats used today and in the last 7
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 
+## Updates
+
+Real checks for a new release every few hours. When there is one, a toast offers **Update**: Real downloads it, checks
+that it is signed like the copy you run, and then offers **Restart to update**. Real → Check for Updates… and
+Settings → About check now. Real only updates a copy in an Applications folder.
+
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.

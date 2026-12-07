@@ -4977,3 +4977,4 @@ html.palette-page #root {
 @media (max-width: 760px) {
   .us-card-body { grid-template-columns: 1fr; }
 }
+.sp-update { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }

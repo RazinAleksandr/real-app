@@ -49,6 +49,7 @@ final class SelfTest {
         testHotKey()
         testLoginItem()
         testQuarantine()
+        await testUpdater()
         await testLoginShell()
         await testServer()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
@@ -469,6 +470,121 @@ final class SelfTest {
         check("release removes it everywhere", released == 3 && !Quarantine.isQuarantined(root) && !Quarantine.isQuarantined(nested), "\(released) released")
         check("a second run finds nothing", Quarantine.release(root) == 0)
         info("this bundle", Quarantine.isQuarantined(Bundle.main.bundlePath) ? "quarantined" : "not quarantined")
+    }
+
+    private func testUpdater() async {
+        section("updates")
+        let v = { (text: String) in Version(text) }
+        check("versions compare part by part", v("0.3.0")! < v("0.4.0")! && v("0.10.0")! > v("0.9.9")! && v("1.0")! == v("1.0.0")!
+              && v("v1.2.3")?.description == "1.2.3" && v("1.x") == nil && v("") == nil && v("1..2") == nil)
+        func feed(_ tag: String, dmg: String = "https://github.com/o/r/releases/download/v9/Real.dmg", draft: Bool = false, pre: Bool = false) -> Data {
+            Data("""
+            {"tag_name":"\(tag)","html_url":"https://github.com/o/r/releases/tag/\(tag)","draft":\(draft),"prerelease":\(pre),
+             "assets":[{"name":"notes.txt","browser_download_url":"https://x.example/n"},{"name":"Real.dmg","browser_download_url":"\(dmg)"}]}
+            """.utf8)
+        }
+        let good = Release.parse(feed("v0.9.0"))
+        check("release: its version and its Real.dmg", good?.version == "0.9.0" && good?.dmgURL.lastPathComponent == "Real.dmg"
+              && good?.pageURL.absoluteString == "https://github.com/o/r/releases/tag/v0.9.0")
+        check("release: plain http, a draft and a prerelease are refused", Release.parse(feed("v1", dmg: "http://x.example/Real.dmg")) == nil
+              && Release.parse(feed("v1", draft: true)) == nil && Release.parse(feed("v1", pre: true)) == nil && Release.parse(Data("[]".utf8)) == nil)
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("real-update-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        // The check, against a feed file: newer → available, the same version → up to date. No network.
+        let feedFile = dir.appendingPathComponent("latest.json")
+        try? feed("v99.0.0").write(to: feedFile)
+        let updater = Updater(feed: feedFile, currentVersion: "0.3.0", stagingRoot: dir.appendingPathComponent("stage"))
+        var seen: [String] = []
+        updater.onChange = { phase, announce in seen.append("\(phase.name)\(announce ? "!" : "")") }
+        await updater.check(announce: true)
+        check("check: a newer release is available (and the user asked)", updater.phase.release?.version == "99.0.0" && seen == ["checking!", "available!"],
+              "\(seen)")
+        try? feed("v0.3.0").write(to: feedFile)
+        let same = Updater(feed: feedFile, currentVersion: "0.3.0")
+        await same.check()
+        check("check: the same version is up to date", same.phase == .upToDate)
+        let missing = Updater(feed: dir.appendingPathComponent("none.json"), currentVersion: "0.3.0")
+        await missing.check()
+        check("check: no feed → failed, with a message", missing.phase.name == "failed")
+        info("this copy installs updates", updater.canInstall ? "yes (\(Bundle.main.bundlePath))" : "no: not in an Applications folder")
+
+        // Signatures: a copy of this app passes; the copy with one changed file does not.
+        let own = CodeSignature.designatedRequirement(of: Bundle.main.bundleURL)
+        info("designated requirement", own.map(CodeSignature.text) ?? "none")
+        let copy = dir.appendingPathComponent("Copy/Real.app")
+        try? fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let copied = (try? Updater.run("/usr/bin/ditto", [Bundle.main.bundlePath, copy.path])) != nil
+        check("a copy of this app is signed like it", copied && CodeSignature.check(copy, satisfies: own) == errSecSuccess)
+        let here = Release(version: Bundle.main.shortVersion, pageURL: URL(string: "https://x.example")!, dmgURL: URL(string: "https://x.example/Real.dmg")!)
+        let accepted = Updater.refusal(app: copy, release: here, current: Bundle.main.bundleURL)
+        if own.map(CodeSignature.text)?.hasPrefix("cdhash") == true {
+            check("an ad-hoc signed copy is never replaced", accepted?.contains("ad hoc") == true, accepted ?? "accepted")
+        } else {
+            check("… so it is accepted as an update", accepted == nil, accepted ?? "")
+        }
+        let icon = copy.appendingPathComponent("Contents/Resources/Real.icns")
+        if let handle = try? FileHandle(forWritingTo: icon) {
+            handle.seekToEndOfFile()
+            handle.write(Data([0]))
+            try? handle.close()
+        }
+        check("one changed file breaks the signature", CodeSignature.check(copy, satisfies: own) != errSecSuccess)
+        check("… and the update is refused", Updater.refusal(app: copy, release: here, current: Bundle.main.bundleURL) != nil)
+
+        // An image: its Real.app is copied out and the image detached; an unsigned app is refused.
+        let image = dir.appendingPathComponent("image")
+        let fake = image.appendingPathComponent("Real.app/Contents")
+        try? fm.createDirectory(at: fake.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+        let plist: [String: Any] = ["CFBundleIdentifier": Bundle.main.bundleIdentifier ?? "local.orbit.app", "CFBundleShortVersionString": "99.0.0",
+                                    "CFBundleExecutable": "Real", "CFBundlePackageType": "APPL"]
+        (plist as NSDictionary).write(to: fake.appendingPathComponent("Info.plist"), atomically: true)
+        fm.createFile(atPath: fake.appendingPathComponent("MacOS/Real").path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        let dmg = dir.appendingPathComponent("Real.dmg")
+        let made = (try? Updater.run("/usr/bin/hdiutil", ["create", "-quiet", "-volname", "Real", "-srcfolder", image.path, "-format", "UDZO", dmg.path])) != nil
+        let into = dir.appendingPathComponent("stage/Real-99.0.0")
+        let staged = try? await Task.detached { try Updater.stage(dmg: dmg, into: into) }.value
+        check("image: Real.app copied out, the image detached", made && staged.map { fm.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path) } == true
+              && !fm.fileExists(atPath: into.appendingPathComponent("mnt").path))
+        let latest = Release(version: "99.0.0", pageURL: here.pageURL, dmgURL: here.dmgURL)
+        let unsigned = staged.flatMap { Updater.refusal(app: $0, release: latest, current: Bundle.main.bundleURL) }
+        check("… an unsigned app is refused", unsigned != nil, unsigned ?? "accepted")
+        let wrong = staged.flatMap { Updater.refusal(app: $0, release: Release(version: "98.0.0", pageURL: here.pageURL, dmgURL: here.dmgURL),
+                                                     current: Bundle.main.bundleURL) }
+        check("… and so is one whose version is not the release's", wrong?.contains("not version") == true, wrong ?? "")
+
+        // The install script: waits for the app to quit, swaps the bundle, cleans up; a failed copy keeps the old one.
+        let dest = dir.appendingPathComponent("Apps/Real.app")
+        let new = dir.appendingPathComponent("New/Real.app")
+        let aside = dir.appendingPathComponent("New/Real-old.app")
+        for (bundle, marker) in [(dest, "old"), (new, "new")] {
+            try? fm.createDirectory(at: bundle, withIntermediateDirectories: true)
+            fm.createFile(atPath: bundle.appendingPathComponent(marker).path, contents: Data())
+        }
+        let env = ["REAL_UPDATE_NO_OPEN": "1", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        app.arguments = ["0.6"]
+        try? app.run()
+        let started = Date()
+        let script = try? Updater.launchInstall(pid: app.processIdentifier, new: new, dest: dest, aside: aside, environment: env)
+        await Task.detached { script?.waitUntilExit() }.value
+        let waited = Date().timeIntervalSince(started)
+        check("install: waits for the app to quit, then swaps the bundle and cleans up",
+              waited >= 0.5 && fm.fileExists(atPath: dest.appendingPathComponent("new").path) && !fm.fileExists(atPath: dest.appendingPathComponent("old").path)
+              && !fm.fileExists(atPath: new.path) && !fm.fileExists(atPath: aside.path), String(format: "%.1f s", waited))
+        let gone = try? Updater.launchInstall(pid: 999_999, new: dir.appendingPathComponent("Missing/Real.app"), dest: dest, aside: aside, environment: env)
+        await Task.detached { gone?.waitUntilExit() }.value
+        check("… a failed copy puts the old app back", fm.fileExists(atPath: dest.appendingPathComponent("new").path) && !fm.fileExists(atPath: aside.path))
+
+        check("update messages parse", BridgeMessage(body: ["type": "update", "action": "download"]) == .update(.download)
+              && BridgeMessage(body: ["type": "update", "action": "rm"]) == nil)
+        let call = BridgeCall.updateState(UpdateState(.available(latest), current: "0.3.0", canInstall: true, announce: false)).script
+        check("updateState call shape", call.contains(#""phase":"available""#) && call.contains(#""version":"99.0.0""#) && call.hasPrefix("window.orbitApp && window.orbitApp.updateState("),
+              call)
     }
 
     private func testLoginShell() async {
