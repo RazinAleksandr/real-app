@@ -1,0 +1,92 @@
+# Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude,
+# macOS or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Jobs run side by side;
+# "checks" at the end is the one required status, so the list of jobs can change without touching the rulesets.
+name: checks
+on:
+  pull_request:
+    branches: [main, deploy]
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (${{ matrix.test }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Stand-in claude and codex, scratch homes: no account, no model call. smoke.mjs and deliver.mjs start real
+        # Claude sessions and stay local.
+        test: [chat, registry, topics, usage, codex, journal, term-size, noise, relay, remote]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: node test/${{ matrix.test }}.mjs
+        working-directory: server
+
+  web:
+    name: web (build, smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npm run smoke
+        working-directory: web
+
+  relay:
+    name: relay (phone through the relay)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npm run relay-smoke
+        working-directory: web
+
+  checks:
+    if: always()
+    needs: [server, web, relay]
+    runs-on: ubuntu-latest
+    steps:
+      - name: all checks passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = false
