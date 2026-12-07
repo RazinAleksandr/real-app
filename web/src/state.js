@@ -450,8 +450,9 @@ function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
+// AJournal always opens on its home.
 export function toggleJournal(open = !state.journalOpen) {
-  setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  setState({ journalOpen: open, journalAt: null, ...(open ? {} : { noteSheet: null }) });
 }
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
@@ -483,8 +484,8 @@ export function notesHere(s = state, ctx = noteContext(s)) {
   return { agent: a, spaceId, projectId, chat, project, space, unsorted };
 }
 
-// Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, or { spaceId, projectId,
-// agentId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
+// Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
+// that Space, or { spaceId, projectId, agentId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
 export async function saveNote({ id, text = '', place, files = [], paths = [], removed = [] }) {
   let note;
@@ -493,9 +494,11 @@ export async function saveNote({ id, text = '', place, files = [], paths = [], r
       note = await api.createNote({ text, ...(place && place !== 'auto' ? place : {}), context: noteContext() });
     } else {
       const patch = { text };
-      if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
+      const within = place?.within || null;
+      if (within) Object.assign(patch, { spaceId: within, projectId: null, agentId: null });
+      else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
       note = await api.updateNote(id, patch);
-      if (place === 'auto') note = await api.placeNote(id, noteContext());
+      if ((place === 'auto' || within) && text.trim()) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
     upsertNote(note);
@@ -541,34 +544,23 @@ export async function deleteNote(id) {
   }
 }
 
-// The places a note can go, for the picker: Auto (inside a Space too), each Space's General, its projects and its chats.
-export function placeItems({ auto = true, within = null, s = state } = {}) {
-  const items = auto ? [{ id: 'auto', label: 'Auto', detail: 'Real picks the Space, project and chat', place: 'auto' }] : [];
-  const inside = within && s.spaces.find((x) => x.id === within);
-  if (auto && inside) items.unshift({ id: 'within', label: `Auto in ${inside.title}`, detail: 'Real picks the project or chat in it', place: { within: inside.id } });
-  for (const sp of visibleSpaces(s).filter((x) => x.id !== 'other')) {
-    items.push({ id: `s:${sp.id}`, label: `${sp.title} · General`, detail: 'the Space, no project', place: { spaceId: sp.id, projectId: null, agentId: null } });
-    for (const p of sp.projects) items.push({ id: `p:${sp.id}/${p.id}`, label: `${sp.title} › ${p.title}`, detail: 'project', place: { spaceId: sp.id, projectId: p.id, agentId: null } });
-    const chats = sortAgents(s.agents.filter((a) => a.spaceId === sp.id && !a.archived)).slice(0, 60);
-    for (const a of chats) {
-      items.push({
-        id: `c:${a.id}`,
-        label: `${sp.title} › ${a.projectId ? projectTitle(sp, a.projectId) : 'General'} › ${a.name}`,
-        detail: a.lastPrompt || 'chat',
-        place: { spaceId: sp.id, projectId: a.projectId || null, agentId: a.id },
-      });
-    }
+// Where a new note goes when the journal does not say: the one Space on screen (with the project of the chat in focus
+// there), else Auto. On the phone: the Space or the chat AJournal was opened from.
+export function defaultNotePlace(s = state) {
+  const space = (id) => (id && id !== 'other' && s.spaces.some((x) => x.id === id) ? id : null);
+  let spaceId = null;
+  let a = null;
+  if (s.isMobile) {
+    const m = s.mobile;
+    a = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    spaceId = space(a ? a.spaceId : m.journalFrom === 'space' ? m.spaceId : null);
+  } else {
+    const shown = spacesSideBySide(s) || [s.selectedSpaceId];
+    spaceId = shown.length === 1 ? space(shown[0]) : null;
+    a = activeAgent(s);
   }
-  return items;
-}
-
-// Ask where a note goes. → 'auto', a place, or null (Esc).
-export function pickNotePlace({ title = 'Put the note in…', auto = true, within = null, current = null } = {}) {
-  return new Promise((resolve) => {
-    const same = (p) => !!current && p !== 'auto' && !p.within && p.spaceId === current.spaceId && (p.projectId || null) === (current.projectId || null) && (p.agentId || null) === (current.agentId || null);
-    const items = placeItems({ auto, within }).map((it) => ({ ...it, current: same(it.place) }));
-    openQuickPick({ title, placeholder: 'Space, project or chat', items, onPick: (it) => resolve(it.place), onClose: () => resolve(null) });
-  });
+  if (!spaceId) return 'auto';
+  return a && a.spaceId === spaceId && a.projectId ? { spaceId, projectId: a.projectId, agentId: null } : { within: spaceId };
 }
 
 // A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.

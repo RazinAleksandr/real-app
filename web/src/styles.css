@@ -5127,31 +5127,6 @@ html.palette-page #root {
 .jn-tool.off {
   opacity: 0.45;
 }
-.jn-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 150px;
-  height: 24px;
-  margin-left: 4px;
-  padding: 0 9px;
-  border-radius: 12px;
-  background: var(--jn-soft);
-  color: var(--fg);
-  font-size: 11.5px;
-}
-.jn-chip.auto {
-  color: var(--jn-accent);
-  background: var(--jn-accent-soft);
-}
-.jn-chip:hover {
-  filter: brightness(1.12);
-}
-.jn-chip-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .jn-dot {
   flex: none;
   width: 7px;
@@ -5602,12 +5577,6 @@ button.jn-place:hover {
   border-radius: 12px;
   background: var(--jn-soft);
 }
-.jn-editor.sheet .jn-chip {
-  height: 34px;
-  max-width: 190px;
-  border-radius: 17px;
-  font-size: 14px;
-}
 .jn-editor.sheet .jn-thumbs {
   padding: 12px 12px 0;
 }
@@ -5619,6 +5588,56 @@ button.jn-place:hover {
 .jn-editor.sheet .jn-x {
   width: 24px;
   height: 24px;
+}
+/* where the note goes: Space, then project, then chat, under the note */
+.jn-where {
+  margin-top: 14px;
+}
+.jn-where-head {
+  padding: 0 4px 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.jn-where-head b {
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.jn-where-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 2px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+}
+.jn-where-row::-webkit-scrollbar {
+  display: none;
+}
+.jn-pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: var(--jn-soft-strong);
+  color: var(--fg);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.jn-pick:hover {
+  color: var(--fg-strong);
+  filter: brightness(1.1);
+}
+.jn-pick.auto {
+  color: var(--jn-accent);
+}
+.jn-pick.on {
+  background: var(--space, var(--jn-accent));
+  color: #fff;
+  font-weight: 600;
 }
 .jn-sheet-delete {
   display: block;
@@ -5924,6 +5943,12 @@ button.jn-place:hover {
 }
 .jn-row-chev {
   color: var(--fg-faint);
+}
+.jn-view .jn-list {
+  background: var(--jn-entry, var(--jn-card));
+}
+.jn-view .jn-row-icon {
+  color: var(--tint, var(--jn-accent));
 }
 
 /* a journal: its entries by month */

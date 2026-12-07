@@ -2249,7 +2249,7 @@ try {
     }
   });
 
-  await check('AJournal: ⌘J opens its home (Insights, Places, journals); a chat’s journal from its Space’s ⋯; + in a Space files the note inside it; a picture and Finder files; Add to chat types it (not sent); move; delete', async () => {
+  await check('AJournal: ⌘J opens its home (Insights, Places, journals); Space → project → notes; + in a Space files the note inside it; a picture and Finder files; Add to chat types it (not sent); move; delete; it always opens on its home', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2262,8 +2262,7 @@ try {
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
-      // ⌘J: the home, like Apple's Journal: Insights, Places, then All Entries, each Space, Unsorted (no chat: a chat is
-      // in its Space's journal).
+      // ⌘J: the home, like Apple's Journal: Insights, Places, then All Entries, each Space, Unsorted.
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-insights');
       expect((await title()) === 'AJournal', `title: ${await title()}`);
@@ -2274,16 +2273,27 @@ try {
       const total = Number(await p.locator('[data-journal="all"] .jn-row-count').textContent());
       expect(total >= 10, `All Entries: ${total}`);
 
-      // The chat's journal, from its Space's ⋯: its note, its project's and its Space's, by month (this month has no
-      // heading). Back goes to the Space.
+      // + on the home: one Space on screen (Northwind, atlas-evals in focus), so Northwind › Atlas, shown under the note.
+      await p.click('.journal-panel .jn-fab');
+      await p.waitForSelector('.jn-sheet [data-pick="space:northwind"].on');
+      await p.waitForSelector('.jn-sheet [data-pick="project:atlas"].on');
+      await p.waitForSelector('.jn-sheet .jn-where-head:has-text("Northwind › Atlas")');
+      await p.waitForSelector('.jn-sheet [data-pick="chat:atlas-evals"]');
+      await p.click('.jn-sheet .jn-sheet-btn:text-is("Cancel")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+
+      // A Space: All Entries, General and its projects; a project: its notes by month (this month has no heading).
       await p.click('[data-journal="space:northwind"]');
-      await p.click('.journal-panel .jn-pill button[aria-label="More"]');
-      await p.click('.cm-item:has-text("atlas-evals · this chat")');
+      await p.waitForSelector('.journal-panel .jn-view[style*="--tint"] [data-journal="project:atlas"]');
+      const parts = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
+      expect(parts.slice(0, 3).join('|') === 'space-all|project:general|project:atlas' && parts.includes('project:ledger'), `Northwind: ${parts}`);
+      expect((await p.locator('[data-journal="project:atlas"] .jn-row-count').textContent()) === '3', 'Atlas: 3 notes');
+      await p.click('[data-journal="project:atlas"]');
       await p.waitForSelector(entry('Rerun the evals'));
-      expect((await title()) === 'atlas-evals', `title: ${await title()}`);
+      expect((await title()) === 'Atlas', `title: ${await title()}`);
       const months = await p.locator('.journal-panel .jn-month').allTextContents();
-      expect(months.join('|') === 'November|October', `months: ${months}`);
-      expect((await p.locator('.journal-panel .jn-entry').count()) === 4, 'chat, Atlas and Northwind notes');
+      expect(months.join('|') === 'October', `months: ${months}`);
+      expect((await p.locator('.journal-panel .jn-entry').count()) === 3, 'the Atlas notes');
 
       // Add to chat: the note's text goes into the chat's input as a paste; nothing is sent.
       await p.click(`${entry('Rerun the evals')} .jn-entry-btn[title^="Add to atlas-evals"]`);
@@ -2294,12 +2304,12 @@ try {
       const sends = await p.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.endsWith('/send')).length);
       expect(sends === 0, `sent ${sends} times`);
 
-      // A Space's journal, tinted; its + writes a note that Real files inside that Space.
+      // Back: the Space; its + writes a note that Real files in one of its projects.
       await p.click('.journal-panel .jn-circle[aria-label="Back"]');
       await p.waitForSelector('.journal-panel .jn-bar-main:text-is("Northwind")');
-      await p.waitForSelector('.journal-panel .jn-view[style*="--tint"]');
       await p.click('.journal-panel .jn-fab');
-      await p.waitForSelector('.journal-panel .jn-sheet .jn-chip.auto:has-text("Auto · Northwind")');
+      await p.waitForSelector('.journal-panel .jn-sheet [data-pick="space:northwind"].on');
+      await p.waitForSelector('.jn-sheet [data-pick="project:auto"].on');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       await p.keyboard.type('Ask the ledger team about the reconciliation job');
       await p.setInputFiles('.jn-sheet input[type=file]', { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1]) });
@@ -2309,6 +2319,7 @@ try {
       await p.waitForSelector('.jn-sheet .jn-file:has-text("plan.pdf")');
       await p.keyboard.press('Meta+Enter');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.click('[data-journal="space-all"]');
       await p.waitForSelector(`${entry('Ask the ledger')} .jn-place.placing`);
       await p.waitForSelector(`${entry('Ask the ledger')} .jn-place .jn-crumb:text-is("ledger")`, { timeout: 5000 });
       const [created] = await reqs('POST', '^/api/notes$');
@@ -2326,17 +2337,21 @@ try {
       await p.click('.jn-sheet .jn-sheet-btn:text-is("Cancel")');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
 
-      // Move: the picker, then its place (it leaves Northwind's journal).
+      // Move: the note opens with its place under it; Space, then project; Done (it leaves Northwind's journal).
       await p.click(entry('Ask the ledger'), { button: 'right' });
       await p.click('.cm-item:has-text("Move to…")');
-      await p.waitForSelector('.quick-pick .qp-title:has-text("Move the note to")');
-      await p.keyboard.type('Research proposals');
-      await p.click('.qp-item:has-text("Research › proposals")');
+      await p.waitForSelector('.jn-sheet [data-pick="project:ledger"].on');
+      await p.click('.jn-sheet [data-pick="space:research"]');
+      await p.waitForSelector('.jn-sheet [data-pick="project:general"].on');
+      await p.click('.jn-sheet [data-pick="project:proposals"]');
+      await p.waitForSelector('.jn-sheet .jn-where-head:has-text("Research › Proposals")');
+      await p.click('.jn-sheet .jn-sheet-btn.done');
       await p.waitForSelector(entry('Ask the ledger'), { state: 'detached' });
       const moved = (await reqs('PATCH', '^/api/notes/')).pop();
       expect(moved?.body?.spaceId === 'research' && moved.body.projectId === 'proposals' && moved.body.agentId === null, `move: ${JSON.stringify(moved?.body)}`);
 
-      // Back to the home; All Entries; delete from ⋯ asks first.
+      // Back, back: the home; All Entries; delete from ⋯ asks first.
+      await p.click('.journal-panel .jn-circle[aria-label="Back"]');
       await p.click('.journal-panel .jn-circle[aria-label="Back"]');
       await p.click('[data-journal="all"]');
       await p.click(`${entry('Ask the ledger')} .jn-entry-btn[aria-label="More"]`);
@@ -2345,10 +2360,11 @@ try {
       await p.waitForSelector(entry('Ask the ledger'), { state: 'detached' });
       expect((await reqs('DELETE', '^/api/notes/[^/]+$')).length === 1, 'DELETE sent');
 
-      // ⌘J again closes it; it comes back open after a reload.
+      // ⌘J again closes it; opened again it is on its home; it comes back open after a reload.
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel', { state: 'detached' });
       await p.click('.ab-journal');
+      await p.waitForSelector('.journal-panel .jn-insights');
       await p.reload();
       await p.waitForSelector('.journal-panel');
       expect(!(await p.evaluate(() => document.activeElement?.matches('.jn-text'))), 'a reload does not take the focus');
@@ -2357,7 +2373,7 @@ try {
     }
   });
 
-  await check('phone AJournal: its home; a Space’s journal with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
+  await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();
     watch(m);
@@ -2369,9 +2385,10 @@ try {
       await m.waitForSelector('.m-journal .jn-insights');
       expect((await m.locator('.m-journal [data-journal]').count()) >= 4, 'the journals');
 
-      // Research: its entries, only their project or chat shown; four voice notes as a mosaic.
+      // Research → All Entries: only their project or chat shown; four voice notes as a mosaic.
       await m.click('[data-journal="space:research"]');
-      await m.waitForSelector('.m-journal .jn-bar-main:text-is("Research")');
+      await m.click('[data-journal="space-all"]');
+      await m.waitForSelector(entry('Voice memos'));
       expect((await m.locator(`${entry('Voice memos')} .jn-voice`).count()) === 4, 'four voice tiles');
       expect((await m.locator(`${entry('Voice memos')} .jn-entry-body li`).count()) === 3, 'the list');
       const places = await m.locator('.m-journal .jn-entry .jn-place').allTextContents();
@@ -2379,7 +2396,8 @@ try {
 
       // +: a full-screen note, Auto in Research; it names another Space's project but stays in Research.
       await m.click('.m-journal .jn-fab');
-      await m.waitForSelector('.jn-sheet .jn-chip.auto:has-text("Auto · Research")');
+      await m.waitForSelector('.jn-sheet [data-pick="space:research"].on');
+      await m.waitForSelector('.jn-sheet [data-pick="project:auto"].on');
       await m.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       await m.keyboard.type('Calibrate the plant-monitor soil sensor');
       await m.click('.jn-sheet-btn.done');
@@ -2394,7 +2412,9 @@ try {
       await m.click('.jn-sheet-btn.done');
       await m.waitForSelector(entry('soil sensor today'));
 
-      // Back: the AJournal home, then the screen it was opened from.
+      // Back: Research, the AJournal home, then the screen it was opened from.
+      await m.click('.m-journal .jn-circle[aria-label="Back"]');
+      await m.waitForSelector('.m-journal [data-journal="space-all"]');
       await m.click('.m-journal .jn-circle[aria-label="Back"]');
       await m.waitForSelector('.m-journal .jn-insights');
       await m.click('.m-journal .jn-circle[aria-label="Back"]');
