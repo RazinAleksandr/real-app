@@ -848,6 +848,44 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
+  await check('Real.app updates: a new version offers Update; a downloaded one Restart to update; Settings → About shows it', async () => {
+    // Stand in for Real.app's bridge (Updater.swift sends updateState, the page posts {type:'update', action})
+    await page.evaluate(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+    });
+    const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type === 'update').map((m) => m.action));
+    const state = (st) => page.evaluate((x) => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, ...x }), st);
+    await state({ phase: 'available', version: '9.9.0', notesUrl: 'https://github.example/r/v9.9.0' });
+    await page.waitForSelector('.toast:has-text("Real 9.9.0 is available")');
+    await state({ phase: 'available', version: '9.9.0' }); // the next background check: no second toast
+    expect((await page.locator('.toast:has-text("is available")').count()) === 1, 'the toast came twice');
+    await page.click('.toast:has-text("9.9.0") .btn:has-text("Update")');
+    expect((await posted()).join() === 'download', `posted: ${await posted()}`);
+    await state({ phase: 'downloading', version: '9.9.0' });
+    await page.waitForSelector('.toast:has-text("Downloading Real 9.9.0")');
+    await state({ phase: 'ready', version: '9.9.0' });
+    await page.waitForSelector('.toast:has-text("Real 9.9.0 is ready")');
+    expect((await page.locator('.toast:has-text("Downloading")').count()) === 0, 'the download toast stayed');
+    await page.keyboard.press('Meta+,');
+    await page.waitForSelector('.settings-page');
+    await page.click('.sp-nav button:has-text("About")');
+    await page.waitForSelector('.sp-update:has-text("Real 9.9.0 is ready")');
+    await page.click('.sp-update .btn:has-text("Restart to update")');
+    expect((await posted()).join() === 'download,install', `posted: ${await posted()}`);
+    await state({ phase: 'failed', message: 'Could not check for updates: offline', announce: true });
+    await page.waitForSelector('.toast:has-text("offline")');
+    await page.waitForSelector('.sp-update:has-text("offline") .btn:has-text("Check now")');
+    await page.click('.sp-update .btn:has-text("Check now")');
+    expect((await posted()).join() === 'download,install,check', `posted: ${await posted()}`);
+    await page.evaluate(() => {
+      delete window.webkit;
+      document.querySelectorAll('.toast .toast-close, .toast [aria-label="Dismiss"]').forEach((b) => b.click());
+    });
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.settings-page', { state: 'detached' });
+  });
+
   await check('mobile: Map, tap a region to zoom, tap a chat for the sheet', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
@@ -1278,7 +1316,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {

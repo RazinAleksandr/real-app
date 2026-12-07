@@ -112,6 +112,7 @@ let state = {
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, message, canInstall } (app.js)
   dialog: null, // { kind: 'trust', path, message, resolve }
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"

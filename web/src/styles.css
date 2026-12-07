@@ -4902,3 +4902,4 @@ html.palette-page #root {
   animation: zoom-hud-in 0.12s ease-out;
 }
 @keyframes zoom-hud-in { from { opacity: 0; transform: translate(-50%, -4px); } }
+.sp-update { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }

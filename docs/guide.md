@@ -145,6 +145,12 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 `orbit agents|new|send|tail|spaces` (the CLI keeps the app's former name), see [server/README.md](../server/README.md).
 Orchestrators use the same commands.
 
+## Updates
+
+Real checks for a new release every few hours. When there is one, a toast offers **Update**: Real downloads it, checks
+that it is signed like the copy you run, and then offers **Restart to update**. Real → Check for Updates… and
+Settings → About check now. Real only updates a copy in an Applications folder.
+
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
