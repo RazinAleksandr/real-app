@@ -26,6 +26,27 @@ export function post(type, payload = {}) {
   }
 }
 
+// Real.app's folder picker (NSOpenPanel, APP.md): → the chosen folder's path, or null when cancelled.
+// In a browser there is no picker: null at once (the folder is typed instead).
+let pickSeq = 0;
+const picks = new Map(); // requestId → resolve
+export function pickFolder(start = '') {
+  const requestId = `folder-${++pickSeq}`;
+  return new Promise((resolve) => {
+    picks.set(requestId, resolve);
+    if (!post('pickFolder', { requestId, start })) {
+      picks.delete(requestId);
+      resolve(null);
+    }
+  });
+}
+function folderPicked({ requestId, path } = {}) {
+  const resolve = picks.get(requestId);
+  if (!resolve) return;
+  picks.delete(requestId);
+  resolve(typeof path === 'string' && path ? path : null);
+}
+
 // Run fn once the first data load is done (native calls may arrive before that).
 function whenBooted(fn) {
   if (getState().boot === 'ready') {
@@ -280,6 +301,10 @@ export function initBridge({ page = 'main' } = {}) {
     },
     updateState(st) {
       whenBooted(() => updateState(st));
+    },
+    // The answer to pickFolder: { requestId, path } (path null when cancelled).
+    folderPicked(result) {
+      folderPicked(result);
     },
   };
   whenBooted(() => {

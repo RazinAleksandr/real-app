@@ -184,6 +184,15 @@ final class SelfTest {
         check("openAgent empty draft is nil", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": ""])
               == .openAgent(agentId: "a", draft: nil))
         check("ready with page", BridgeMessage(body: ["type": "ready", "page": "palette"]) == .ready(page: "palette"))
+        check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
+              == .pickFolder(requestId: "folder-1", start: "~/work")
+              && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
+              && BridgeMessage(body: ["type": "pickFolder"]) == nil)
+        check("folderPicked call shape (null when cancelled)",
+              BridgeCall.folderPicked(requestId: "folder-1", path: "/Users/dev/work/acme").script
+                == #"window.orbitApp && window.orbitApp.folderPicked({"path":"/Users/dev/work/acme","requestId":"folder-1"})"#
+              && BridgeCall.folderPicked(requestId: "folder-2", path: nil).script.hasSuffix(#"folderPicked({"path":null,"requestId":"folder-2"})"#),
+              BridgeCall.folderPicked(requestId: "folder-2", path: nil).script)
         check("missing field rejected", BridgeMessage(body: ["type": "enterSpace"]) == nil)
         check("wrong field type rejected", BridgeMessage(body: ["type": "enterSpace", "spaceId": 5]) == nil)
         check("unknown type rejected", BridgeMessage(body: ["type": "rm -rf"]) == nil)

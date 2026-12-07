@@ -112,6 +112,10 @@ export async function uploadFile(blob, name) {
 export const api = {
   health: () => request('GET', '/api/health'),
   spaces: () => request('GET', '/api/spaces'),
+  // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
+  createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
+  createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),

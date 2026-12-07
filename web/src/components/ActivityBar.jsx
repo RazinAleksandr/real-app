@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, removeSpace,
 } from '../state.js';
 import { useState } from 'react';
 import { initials, cx, MOD, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
@@ -36,6 +36,9 @@ export default function ActivityBar() {
       beside.includes(sp.id)
         ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
         : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+      { separator: true },
+      { label: 'New Space…', run: () => openNewSpace() },
+      !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
     ]);
   };
 
@@ -89,6 +92,11 @@ export default function ActivityBar() {
             </button>
           );
         })}
+        <button type="button" className="ab-item ab-add" title="New Space: a folder you work in; its folders are its projects" onClick={() => openNewSpace()}>
+          <span className="ab-add-box">
+            <Icon name="plus" size={16} strokeWidth={1.4} />
+          </span>
+        </button>
         <div className="ab-sep" />
         <button type="button" className={cx('ab-item ab-map', mapActive && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />

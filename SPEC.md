@@ -117,6 +117,9 @@ every subscription while remote is on, if nobody has touched the Mac for 2 minut
 | PATCH | `/api/agents/:id` | `{pinned?, archived?, role?, projectId?, parent?, spaceId?}` | `Agent`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project |
 | POST | `/api/route` | `{text, spaceId?, agentId?, mode: "auto"|"orchestrator"}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name} | {kind:"orchestrator", spaceId}, alternatives: [agentId], confidence: 0..1, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
+| POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
+| DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
+| POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only) |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
@@ -170,12 +173,22 @@ These are thin HTTP clients of the server. The orchestrator prompt tells the orc
 
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
 
-- **Activity bar** (left, 48px): one badge per Space (initials, plus a counter of agents needing input), then Map, Inbox and Remote/Settings.
+- **Activity bar** (left, 48px): one badge per Space (initials, plus a counter of agents needing input), a dashed **+** (New Space),
+  then Map, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
+- **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
+  Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
+  home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
+- **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
+  N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
-  "…" menu (New Chat, New Orchestrator, windows, Show on Map). Sections:
+  "…" menu (New Chat, New Project…, New Orchestrator, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
+  a chat starts where it lands. Sections:
   - Pinned;
   - Projects (collapsible; every chat whose `projectId` is the project, most recent first, with a status dot, name and relative
-    time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover);
+    time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover = new chat in it).
+    The section's own "+" is New Project: a name field at the top (Enter → `POST /api/spaces/:id/projects`, Esc cancels);
+    the new project shows open. An empty project, an empty General and a Space without projects show a "+ New chat" /
+    "+ New project" row instead of nothing;
   - General (chats with no project);
   - Orchestrators (only when the Space has one);
   - Archived (collapsed).
