@@ -40,7 +40,7 @@ function MobileScreen() {
 const openJournal = (filter = 'all') => go({ screen: 'journal', journalFrom: getState().mobile.screen, journalFilter: filter });
 function JournalButton({ filter }) {
   return (
-    <button type="button" className="m-back m-journal-btn" aria-label="Journal" onClick={() => openJournal(filter)}>
+    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={() => openJournal(filter)}>
       <Icon name="journal" size={20} />
     </button>
   );
@@ -53,7 +53,7 @@ function MobileJournal() {
   return (
     <div className="m-screen m-journal">
       <TopBar
-        title="Journal"
+        title="AJournal"
         onBack={() => go({ screen: from === 'space' && !m.spaceId ? 'home' : from })}
         right={
           <button type="button" className={cx('m-back', searching && 'on')} aria-label="Search notes" onClick={() => setSearching((x) => !x)}>

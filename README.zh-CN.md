@@ -142,7 +142,7 @@ flowchart LR
 - Real 没有云端、没有账号、没有统计分析。你的会话与 Anthropic 的通信方式和 Claude Code 本身完全一致。
 - 服务器只监听 `127.0.0.1`。打开 Remote 后它也会监听本地网络，每台设备都需要配对时获得的令牌。Remote 默认关闭。
 - 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。
-- 日志笔记保存在 `~/.config/orbit/journal`。位置为 Auto 的笔记会由你默认账号上的 Claude haiku 读取一次来决定位置；在 `~/.config/orbit/config.json` 中设置 `"classifyNotes": false` 即可关闭。
+- AJournal 笔记保存在 `~/.config/orbit/journal`。位置为 Auto 的笔记会由你默认账号上的 Claude haiku 读取一次来决定位置；在 `~/.config/orbit/config.json` 中设置 `"classifyNotes": false` 即可关闭。
 
 ## 限制
 
