@@ -5900,8 +5900,7 @@ button.jn-place:hover {
   place-items: center;
   color: var(--jn-accent);
 }
-.jn-glyph,
-.jn-chat-glyph {
+.jn-glyph {
   display: grid;
   place-items: center;
   border-radius: 8px;
@@ -5910,10 +5909,6 @@ button.jn-place:hover {
   font-size: 11px;
   font-weight: 700;
 }
-.jn-chat-glyph {
-  width: 28px;
-  height: 28px;
-}
 .jn-row-label {
   flex: 1;
   min-width: 0;
@@ -5921,11 +5916,6 @@ button.jn-place:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.jn-row-label small {
-  display: block;
-  font-size: 11.5px;
-  color: var(--fg-muted);
 }
 .jn-row-count {
   font-size: 14px;

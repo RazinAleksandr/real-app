@@ -2249,7 +2249,7 @@ try {
     }
   });
 
-  await check('AJournal: ⌘J opens its home (Insights, Places, journals); a chat’s journal; + in a Space files the note inside it; a picture and Finder files; Add to chat types it (not sent); move; delete', async () => {
+  await check('AJournal: ⌘J opens its home (Insights, Places, journals); a chat’s journal from its Space’s ⋯; + in a Space files the note inside it; a picture and Finder files; Add to chat types it (not sent); move; delete', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2262,19 +2262,23 @@ try {
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
-      // ⌘J: the home, like Apple's Journal: Insights, Places, then All Entries, this chat, each Space, Unsorted.
+      // ⌘J: the home, like Apple's Journal: Insights, Places, then All Entries, each Space, Unsorted (no chat: a chat is
+      // in its Space's journal).
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-insights');
       expect((await title()) === 'AJournal', `title: ${await title()}`);
       expect(Number(await p.locator('.jn-streak-n').textContent()) >= 1, 'a weeks streak');
       expect((await p.locator('.jn-places .jn-place-dot').count()) === 3, 'a circle for each Space with notes');
       const rows = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
-      expect(rows.join('|') === 'all|chat|space:northwind|space:research|space:personal|unsorted', `journals: ${rows}`);
+      expect(rows.join('|') === 'all|space:northwind|space:research|space:personal|unsorted', `journals: ${rows}`);
       const total = Number(await p.locator('[data-journal="all"] .jn-row-count').textContent());
       expect(total >= 10, `All Entries: ${total}`);
 
-      // The chat's journal: its note, its project's and its Space's, by month (this month has no heading).
-      await p.click('[data-journal="chat"]');
+      // The chat's journal, from its Space's ⋯: its note, its project's and its Space's, by month (this month has no
+      // heading). Back goes to the Space.
+      await p.click('[data-journal="space:northwind"]');
+      await p.click('.journal-panel .jn-pill button[aria-label="More"]');
+      await p.click('.cm-item:has-text("atlas-evals · this chat")');
       await p.waitForSelector(entry('Rerun the evals'));
       expect((await title()) === 'atlas-evals', `title: ${await title()}`);
       const months = await p.locator('.journal-panel .jn-month').allTextContents();
@@ -2292,7 +2296,7 @@ try {
 
       // A Space's journal, tinted; its + writes a note that Real files inside that Space.
       await p.click('.journal-panel .jn-circle[aria-label="Back"]');
-      await p.click('[data-journal="space:northwind"]');
+      await p.waitForSelector('.journal-panel .jn-bar-main:text-is("Northwind")');
       await p.waitForSelector('.journal-panel .jn-view[style*="--tint"]');
       await p.click('.journal-panel .jn-fab');
       await p.waitForSelector('.journal-panel .jn-sheet .jn-chip.auto:has-text("Auto · Northwind")');
