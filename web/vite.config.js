@@ -22,6 +22,8 @@ export default defineConfig({
   },
   server: {
     port: 47810,
+    // web/src/relay.js shares server/lib/noise.js and relay-wire.js (plain modules, no imports)
+    fs: { allow: ['..'] },
     proxy: {
       '/api': { target, changeOrigin: false },
       '/ws': { target, ws: true },

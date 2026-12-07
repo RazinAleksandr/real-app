@@ -4,9 +4,9 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, removeSpace,
+  createProject, removeSpace, loadRelay, setRelayOn,
 } from '../state.js';
-import { api } from '../api.js';
+import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
@@ -781,6 +781,7 @@ export function RemoteView() {
         <span className="pane-title">Remote access</span>
       </div>
       <div className="pane-body">
+        {!RELAY_MODE && <RelaySection />}
         {!remote ? (
           <p className="muted">Remote status unavailable.</p>
         ) : (
@@ -855,6 +856,114 @@ export function RemoteView() {
         )}
       </div>
     </div>
+  );
+}
+
+const RELAY_STATUS = {
+  online: 'Connected to the relay',
+  connecting: 'Connecting to the relay…',
+  offline: 'Relay unreachable, retrying',
+  unconfigured: 'No relay address set',
+};
+
+// Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
+function RelaySection() {
+  const relay = useApp((s) => s.relay);
+  const fixtures = useApp((s) => s.fixtures);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    loadRelay();
+  }, []);
+  if (!relay || !Array.isArray(relay.devices)) return null;
+  const toggle = async () => {
+    setBusy(true);
+    await setRelayOn(!relay.enabled);
+    setBusy(false);
+  };
+  const remove = async (dv) => {
+    try {
+      await api.relayRemove(dv.id);
+      toast({ kind: 'info', title: `${dv.label} removed`, body: 'It needs a new QR code to connect again.' });
+    } catch (e) {
+      errorToast(e, 'Could not remove the device');
+    }
+    loadRelay();
+  };
+  return (
+    <div className="relay-section">
+      <label className="switch-row">
+        <span>
+          <b>Use from anywhere</b>
+          <span className="muted small block">
+            The phone reaches this Mac through the Real relay on any network: no Tailscale, no same Wi‑Fi. End-to-end
+            encrypted: the relay sees only ciphertext.
+          </span>
+        </span>
+        <button type="button" className={cx('switch', relay.enabled && 'on')} role="switch" aria-checked={!!relay.enabled} aria-label="Use from anywhere" onClick={toggle} disabled={busy}>
+          <span />
+        </button>
+      </label>
+      {relay.enabled && (
+        <div className="relay-status">
+          <span className={cx('relay-dot', relay.status === 'online' ? 'on' : 'warn')} />
+          <span>{RELAY_STATUS[relay.status] || relay.status}</span>
+          {relay.error && <span className="muted">· {relay.error}</span>}
+        </div>
+      )}
+      {relay.enabled && relay.status === 'unconfigured' && (
+        <div className="note-box">
+          Set the relay address: <code>ORBIT_RELAY_URL</code>, or <code>"url"</code> in <code>~/.config/orbit/relay.json</code> (see
+          relay/README.md).
+        </div>
+      )}
+      {relay.enabled && relay.pair && <RelayCode key={relay.pair.link} pair={relay.pair} fixtures={fixtures} />}
+      {relay.devices.length > 0 && (
+        <>
+          <div className="field-label">Paired phones</div>
+          {relay.devices.map((dv) => (
+            <div key={dv.id} className="relay-device">
+              <span className={cx('relay-dot', dv.online && 'on')} />
+              <span className="grow">
+                {dv.label} <span className="muted small">{dv.online ? '· connected' : `· seen ${relTime(dv.lastSeen) === 'now' ? 'just now' : `${relTime(dv.lastSeen)} ago`}`}</span>
+              </span>
+              <button type="button" className="link small" onClick={() => remove(dv)}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The QR a phone scans with its camera: the relay address, this Mac's key and a one-time secret (10 min).
+function RelayCode({ pair, fixtures }) {
+  const now = useNow(1000);
+  const left = Math.max(0, Math.ceil((pair.expiresAt - now) / 1000));
+  useEffect(() => {
+    if (left === 0) loadRelay();
+  }, [left === 0]);
+  const fresh = async () => {
+    try {
+      setState({ relay: await api.relayNewCode() });
+    } catch (e) {
+      errorToast(e, 'Could not make a new code');
+    }
+  };
+  return (
+    <>
+      <div className="field-label">Scan with the phone’s camera</div>
+      <div className="qr relay-qr" dangerouslySetInnerHTML={{ __html: pair.qrSvg }} />
+      {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
+      <div className="url-row">
+        <span className="muted small">
+          Works once · {left ? `new code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'getting a new code…'}
+        </span>
+        <IconButton icon={<Icon name="refresh" size={13} />} title="New code" onClick={fresh} />
+        <IconButton icon={<Icon name="copy" size={13} />} title="Copy pairing link" onClick={() => copy(pair.link, 'Pairing link copied')} />
+      </div>
+    </>
   );
 }
 

@@ -1020,6 +1020,32 @@ try {
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
     await ctx.close();
   });
+  await check('Remote panel: Use from anywhere (relay) shows the one-time QR, paired phones, Remove', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await pg.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await pg.click('.ab-item[title^="Remote"]');
+      await pg.waitForSelector('.relay-section .switch-row:has-text("Use from anywhere")');
+      expect(!(await pg.locator('.relay-qr').count()), 'a QR shows while the relay is off');
+      await pg.waitForSelector('.relay-device:has-text("iPhone") :text("seen 3h ago")');
+      await pg.click('.relay-section .switch');
+      await pg.waitForSelector('.relay-section .relay-qr svg');
+      await pg.waitForSelector('.relay-status:has-text("Connected to the relay")');
+      const left = await pg.locator('.relay-section .url-row .muted').innerText();
+      expect(/Works once · new code in (9|10):\d\d/.test(left), `countdown: ${left}`);
+      await pg.waitForSelector('.relay-device:has-text("iPhone"):has-text("connected")');
+      await pg.click('.relay-device button:has-text("Remove")');
+      await pg.waitForSelector('.toast:has-text("iPhone removed")');
+      await pg.waitForFunction(() => !document.querySelector('.relay-device'));
+      const calls = await pg.evaluate(() => globalThis.__orbitFixtureCalls.filter((c) => c.includes('/api/relay')));
+      expect(calls.join() === 'POST /api/relay,DELETE /api/relay/devices/dev1', `calls: ${calls.join()}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- remote phone: pairing code, push, service worker
   // A live server is mocked with page routes (every /api and /ws request), so nothing reaches 127.0.0.1:47800.
   {

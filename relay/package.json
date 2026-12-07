@@ -1,0 +1,16 @@
+{
+  "name": "real-relay",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Real relay: reach Real on a Mac from a phone on any network, end-to-end encrypted (Cloudflare Worker)",
+  "scripts": {
+    "build": "node build.mjs",
+    "deploy": "node build.mjs && wrangler deploy",
+    "dev": "node build.mjs && wrangler dev --port 47830"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

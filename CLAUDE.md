@@ -24,6 +24,8 @@
 
 - server: `cd server && node test/smoke.mjs` (starts its own haiku test sessions in `.sandbox/`, removes them after)
   and `node test/usage.mjs` (the Usage page's limits and cost, from scratch files and a stand-in `claude`)
+  - relay changes (`server/lib/relay.js`, `noise.js`, `relay-wire.js`, `relay/`, `web/src/relay.js`): also
+    `node test/noise.mjs`, `node test/relay.mjs` and `cd web && npm run relay-smoke`
 - web: `cd web && npm run build && npm run smoke`
 - app: `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test`
 
