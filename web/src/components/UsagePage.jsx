@@ -98,6 +98,44 @@ function Limits({ a, now }) {
   );
 }
 
+// Config folders signed in to this same account (two Spaces, one login): what each used. The plan and its limits are one.
+function Parts({ a, spaces }) {
+  if (!(a.parts?.length > 1)) return null;
+  const claude = a.agent === 'claude';
+  const value = (t) => (claude ? money(t?.cost) : tokens(t?.tokens));
+  return (
+    <div className="us-parts">
+      <div className="us-parts-title">
+        Signed in from {a.parts.length} config folders. It is one account, so its limits show once and the totals add up.
+      </div>
+      <table className="us-models" aria-label="By config folder">
+        <thead>
+          <tr>
+            <td />
+            <td className="us-num muted">Today</td>
+            <td className="us-num muted">7 days</td>
+          </tr>
+        </thead>
+        <tbody>
+          {a.parts.map((p) => {
+            const names = (p.spaces || []).map((id) => spaces.find((s) => s.id === id)?.title || id).join(', ');
+            return (
+              <tr key={p.id} className="us-part">
+                <td className="us-model" title={[p.path, names].filter(Boolean).join(' · ')}>
+                  <code>{p.path || p.id}</code>
+                  {names && <span className="muted"> · {names}</span>}
+                </td>
+                <td className="us-num">{value(p.today)}</td>
+                <td className="us-num">{value(p.week)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function AccountCard({ a, spaces, now }) {
   const names = (a.spaces || []).map((id) => spaces.find((s) => s.id === id)?.title || id);
   const claude = a.agent === 'claude';
@@ -146,6 +184,7 @@ function AccountCard({ a, spaces, now }) {
           )}
         </div>
       </div>
+      <Parts a={a} spaces={spaces} />
     </section>
   );
 }

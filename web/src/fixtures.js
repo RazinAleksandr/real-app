@@ -374,6 +374,12 @@ function usageView() {
       today: claude(41.37, 52.4e6, [{ model: 'claude-opus-5-5', cost: 35.2, tokens: 40.1e6 }, { model: 'claude-sonnet-5-5', cost: 6.17, tokens: 12.3e6 }]),
       week: claude(286.5, 391e6, [{ model: 'claude-opus-5-5', cost: 241.8, tokens: 301e6 }, { model: 'claude-sonnet-5-5', cost: 43.9, tokens: 86e6 },
         { model: 'claude-haiku-5-5', cost: 0.8, tokens: 4e6 }]),
+      // Research signed in to the same Fabrikam account from a config folder of its own: one card, both parts
+      ids: ['default', 'research-login'],
+      parts: [
+        { id: 'default', path: '~/.claude', spaces: ['personal'], today: { cost: 30.12, tokens: 38.1e6 }, week: { cost: 201.4, tokens: 270e6 } },
+        { id: 'research-login', path: '~/.claude-accounts/research', spaces: ['research'], today: { cost: 11.25, tokens: 14.3e6 }, week: { cost: 85.1, tokens: 121e6 } },
+      ],
     },
     northwind: {
       plan: null,
