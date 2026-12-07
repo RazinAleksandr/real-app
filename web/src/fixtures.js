@@ -776,8 +776,8 @@ const DESK = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height=
 <g fill="#7fb3e6"><rect x="226" y="190" width="200" height="10" rx="5"/><rect x="226" y="214" width="290" height="10" rx="5"/><rect x="226" y="238" width="160" height="10" rx="5"/></g>
 <rect x="150" y="400" width="500" height="22" rx="8" fill="#3a3f47"/><circle cx="660" cy="350" r="38" fill="#f3efe6"/><circle cx="660" cy="350" r="26" fill="#6b4226"/></svg>`);
 
-// A short, soft "voice" (a hum), built as a WAV so the player has something to play.
-function humUrl(seconds = 3) {
+// A short, soft "voice" (a hum), built as a WAV so the player has something to play; syllables: how fast it swells.
+function humUrl(seconds = 3, syllables = 7, pitch = 180) {
   if (typeof Blob === 'undefined' || !globalThis.URL?.createObjectURL) return '';
   const rate = 8000;
   const n = rate * seconds;
@@ -788,8 +788,8 @@ function humUrl(seconds = 3) {
   str(36, 'data'); buf.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) {
     const t = i / rate;
-    const env = Math.sin(Math.PI * Math.min(1, t / seconds)) * (0.5 + 0.5 * Math.sin(t * 7));
-    buf.setInt16(44 + i * 2, Math.round(env * 2600 * Math.sin(2 * Math.PI * 180 * t)), true);
+    const env = Math.sin(Math.PI * Math.min(1, t / seconds)) * (0.2 + 0.8 * Math.abs(Math.sin(t * syllables) * Math.sin(t * syllables * 0.37 + 1)));
+    buf.setInt16(44 + i * 2, Math.round(env * 2600 * Math.sin(2 * Math.PI * pitch * t)), true);
   }
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
@@ -827,10 +827,21 @@ function buildNotes(d) {
     mk(9 * MIN, 'Rerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas', evals], { reason: 'About the eval drop atlas-evals is looking at' }),
     mk(2 * HOUR + 14 * MIN, 'Sketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
     mk(4 * HOUR + 3 * MIN, 'Call with the lab: they want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents', latency], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
+      reason: 'Lab notes for the voice-agents project',
+      files: [
+        attachment('lab-intro.wav', { url: humUrl(6, 5, 170), size: 96044, mime: 'audio/wav' }),
+        attachment('vocoder-demo.wav', { url: humUrl(3, 9, 210), size: 48044, mime: 'audio/wav' }),
+        attachment('barge-in.wav', { url: humUrl(2, 12, 190), size: 32044, mime: 'audio/wav' }),
+        attachment('next-steps.wav', { url: humUrl(2, 4, 160), size: 32044, mime: 'audio/wav' }),
+      ],
+    }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
     mk(DAY + 6 * HOUR, 'Desk setup that finally works: laptop on the stand, notes on the left. Try the same in the office.', ['personal'], { by: 'user', files: [attachment('desk.svg', { url: DESK, size: 30544 })] }),
     mk(3 * DAY + 2 * HOUR, 'Book idea: what changes when the IDE remembers what you were thinking, not only what you typed?', [], { by: null }),
     mk(9 * DAY, 'Quarterly planning: ask for two more eval engineers and a shared GPU budget.', ['northwind'], { reason: 'Team planning for Northwind' }),
+    mk(16 * DAY, 'Reading group picks\n1. Speculative decoding survey\n2. The long-context eval paper\n3. Something on on-device ASR', ['research'], { by: 'user' }),
+    mk(40 * DAY, 'Atlas launch retro\nWhat went well: the staged rollout, the dashboards.\n- Eval set was stale by launch week\n- Too many flags left on after GA', ['northwind', 'atlas'], { reason: 'A retro of the atlas launch' }),
   ];
 }
 
@@ -861,11 +872,19 @@ function notePlace(d, body) {
   return { spaceId: body.spaceId || null, projectId: body.spaceId ? body.projectId || null : null, agentId: null };
 }
 // Pretend to be the haiku classifier: a chat, project or Space named in the note, else where the user was.
+// within: written in that Space's journal, so it stays in that Space.
 function classifyNote(d, text, context = {}) {
   const t = ` ${text.toLowerCase()} `;
   const has = (w) => w && t.includes(w.toLowerCase());
-  const a = d.agents.find((x) => !x.archived && has(x.name));
+  const inside = (spaceId) => !context.within || spaceId === context.within;
+  const a = d.agents.find((x) => !x.archived && inside(x.spaceId) && has(x.name));
   if (a) return { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id, reason: `Mentions the chat ${a.name}` };
+  if (context.within) {
+    const sp = d.spaces.find((x) => x.id === context.within);
+    const p = sp?.projects.find((x) => has(x.id) || has(x.title));
+    if (p) return { spaceId: sp.id, projectId: p.id, agentId: null, reason: `About ${p.title} in ${sp.title}` };
+    return { spaceId: context.within, projectId: null, agentId: null, reason: 'Written in this Space; no project or chat in it fits better' };
+  }
   for (const sp of d.spaces) {
     const p = sp.projects.find((x) => has(x.id) || has(x.title));
     if (p) return { spaceId: sp.id, projectId: p.id, agentId: null, reason: `About ${p.title} in ${sp.title}` };
@@ -895,11 +914,14 @@ function notesRoute(d, method, path, q, body) {
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
     const placed = !!(b.spaceId || b.agentId);
+    const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
+    if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
     const n = { id: newNoteId(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    if (within) Object.assign(n, { spaceId: within.id, placedBy: n.text.trim() ? null : 'user' });
     notes.unshift(n);
-    if (!placed && n.text.trim()) placeLater(d, n, b.context);
-    else if (!placed && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    if (!placed && n.text.trim()) placeLater(d, n, { ...b.context, within: within?.id });
+    else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
   }

@@ -151,6 +151,18 @@ async function unitChecks() {
   fs.writeFileSync(meta, JSON.stringify({ ...JSON.parse(fs.readFileSync(meta, 'utf8')), placing: true }));
   const again = new Journal({ registry, config: {} }).load();
   check('loaded again from disk: every note, a cut-short placing no longer pending', again.notes.size === j.notes.size && again.notes.get(h.id).placing === false && again.examples.length === examples.length, again.notes.size);
+  // Written in a Space's journal: in that Space at once, then its project or chat; never another Space.
+  const w1 = j.create({ text: 'The beta deploy needs a rollback plan', within: 'jdemo' });
+  const w2 = await settled(w1.id);
+  const wp = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();
+  check('within a Space: in it while placing, then its project', w1.placing === true && w1.spaceId === 'jdemo' && w2.projectId === 'beta' && w2.placedBy === 'auto' && wp.includes('journal of Space "jdemo"'), JSON.stringify({ p: w1.placing, s: w1.spaceId, pr: w2.projectId }));
+  const w3 = await settled(j.create({ text: 'nowhere to be found', within: 'jdemo' }).id);
+  check('within a Space: haiku finds no place → that Space\'s General, not Unsorted', w3.spaceId === 'jdemo' && w3.projectId === null && w3.placedBy === 'auto', `${w3.spaceId} ${w3.reason}`);
+  const w4 = await settled(j.create({ text: 'FAIL nowhere', within: 'jdemo' }).id);
+  check('within a Space, haiku fails → its General', w4.spaceId === 'jdemo' && w4.projectId === null, `${w4.spaceId} ${w4.reason}`);
+  let wbad = null;
+  try { j.create({ text: 'x', within: 'no-such-space' }); } catch (e) { wbad = e; }
+  check('within an unknown Space → 400 bad_place', wbad?.status === 400 && wbad.body?.error === 'bad_place', wbad?.message);
   const off = new Journal({ registry, config: { classifyNotes: false } }).load();
   const quiet = off.create({ text: 'beta beta' });
   check('classifyNotes: false → nothing placed automatically', quiet.placing === false && quiet.spaceId === null, '');

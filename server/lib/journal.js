@@ -162,20 +162,23 @@ export class Journal extends EventEmitter {
   }
 
   // text, a place (or none: placed automatically when it has text), context = where the user was ({ spaceId, agentId }).
-  create({ text = '', spaceId, projectId, agentId, context } = {}) {
+  // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project or chat in it.
+  create({ text = '', spaceId, projectId, agentId, within, context } = {}) {
     text = String(text || '');
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
     const place = this.place({ spaceId, projectId, agentId });
+    const inSpace = !place.spaceId && within ? getSpace(within) : null;
+    if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
     const auto = !place.spaceId && !!text.trim() && this.config.classifyNotes !== false;
     const n = {
-      id: newId(), text, createdAt: now, updatedAt: now, ...place,
-      placedBy: place.spaceId ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
+      id: newId(), text, createdAt: now, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
-    if (!place.spaceId && !auto && context?.spaceId && getSpace(context.spaceId)) Object.assign(n, { spaceId: getSpace(context.spaceId).id, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    if (!n.spaceId && !auto && context?.spaceId && getSpace(context.spaceId)) Object.assign(n, { spaceId: getSpace(context.spaceId).id, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     this.save(n);
-    if (auto) this.autoPlace(n.id, context).catch((e) => console.error('[orbit] journal: placing failed:', e.message));
+    if (auto) this.autoPlace(n.id, { ...context, within: inSpace?.id }).catch((e) => console.error('[orbit] journal: placing failed:', e.message));
     return this.view(n);
   }
 
@@ -280,16 +283,20 @@ export class Journal extends EventEmitter {
       console.error('[orbit] journal: classify:', e.message);
     }
     if (!out) out = this.guess(n.text, context);
+    if (context.within && out.spaceId !== context.within) {
+      out = { spaceId: context.within, projectId: null, agentId: null, agentName: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project or chat in it fits better' };
+    }
     n = this.notes.get(id);
     if (!n || !n.placing) return; // removed, or placed by hand meanwhile
     this.save({ ...n, ...out, placing: false, placedBy: out.spaceId ? 'auto' : null, updatedAt: Date.now() });
   }
 
   // haiku picks the place. → { spaceId, projectId, agentId, agentName, confidence, reason } or null when it fails.
+  // context.within: only that Space's projects and chats are offered.
   async classify(text, context = {}, attachments = []) {
-    const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE);
+    const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within));
     if (!spaces.length) return null;
-    const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE).slice(0, MAX_CHATS);
+    const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within)).slice(0, MAX_CHATS);
     const byShort = new Map(chats.map((a) => [a.short, a]));
     const prompt = this.buildPrompt(text, spaces, chats, context, attachments);
     fs.mkdirSync(CLASSIFY_DIR, { recursive: true });
@@ -331,7 +338,8 @@ export class Journal extends EventEmitter {
       '- else a project of the Space, when it is about that project;',
       '- else the Space with projectId null (its General), when it belongs to that part of life or work but no project;',
       '- spaceId null only when it fits none of the Spaces.',
-      hereSpace ? `The user wrote it while in Space "${hereSpace.id}" (${hereSpace.title})${here ? `, looking at chat ${here.short} (${here.name})` : ''}: a weak hint, follow the content first.` : '',
+      context.within ? `The user wrote it in the journal of Space "${context.within}": it stays in that Space; pick its chat, its project, or its General.` : '',
+      hereSpace && !context.within ? `The user wrote it while in Space "${hereSpace.id}" (${hereSpace.title})${here ? `, looking at chat ${here.short} (${here.name})` : ''}: a weak hint, follow the content first.` : '',
       'Answer with a confidence between 0 and 1 and a one-sentence reason.',
       '',
       'Spaces (id (title): projects):',
@@ -351,6 +359,7 @@ export class Journal extends EventEmitter {
   // Without haiku (off, signed out, offline): a project or chat whose name the note mentions, else the Space the
   // user was in, else Unsorted.
   guess(text, context = {}) {
+    const only = (spaceId) => !context.within || spaceId === context.within;
     const w = new Set(words(text));
     const hit = (name) => {
       const parts = words(String(name).replace(/[-_.]/g, ' '));
@@ -360,15 +369,15 @@ export class Journal extends EventEmitter {
     const consider = (score, place, reason) => {
       if (score > (best?.score || 0)) best = { score, place, reason };
     };
-    for (const a of this.registry.list().filter((x) => !x.archived && x.spaceId !== OTHER_SPACE)) {
+    for (const a of this.registry.list().filter((x) => !x.archived && x.spaceId !== OTHER_SPACE && only(x.spaceId))) {
       consider(hit(a.name) + 1, { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id, agentName: a.name }, `Mentions the chat ${a.name}`);
     }
-    for (const s of loadSpaces().filter((x) => x.id !== OTHER_SPACE)) {
+    for (const s of loadSpaces().filter((x) => x.id !== OTHER_SPACE && only(x.id))) {
       for (const p of discoverProjects(s)) consider(Math.max(hit(p.id), hit(p.title)), { spaceId: s.id, projectId: p.id, agentId: null, agentName: null }, `Mentions the project ${p.title}`);
       consider(hit(s.title), { spaceId: s.id, projectId: null, agentId: null, agentName: null }, `Mentions ${s.title}`);
     }
     if (best && best.score > 1) return { ...best.place, confidence: 0.4, reason: best.reason };
-    const sp = context.spaceId ? getSpace(context.spaceId) : context.agentId ? getSpace(this.registry.get(context.agentId)?.spaceId) : null;
+    const sp = context.within ? getSpace(context.within) : context.spaceId ? getSpace(context.spaceId) : context.agentId ? getSpace(this.registry.get(context.agentId)?.spaceId) : null;
     if (sp && sp.id !== OTHER_SPACE) return { spaceId: sp.id, projectId: null, agentId: null, agentName: null, confidence: 0.2, reason: 'Where you were when you wrote it' };
     return { spaceId: null, projectId: null, agentId: null, agentName: null, confidence: 0, reason: 'No place fits yet' };
   }

@@ -123,6 +123,14 @@ const P = {
   stop: <rect x="4" y="4" width="8" height="8" rx="1" />,
   pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
   // the Journal: a notebook with a ribbon
+  grid: (
+    <>
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1.2" />
+    </>
+  ),
   journal: (
     <>
       <path d="M3.5 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8Z" />
