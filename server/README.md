@@ -23,6 +23,8 @@ orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--ro
 orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
+orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
+orbit note "text" [--space S] [--project P] [--chat NAME|ID]                                    # a new note (Auto)
 ```
 
 Inside a Claude session `orbit send`/`orbit new` pass `CLAUDE_CODE_SESSION_ID` as the sender, so the graph shows who

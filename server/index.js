@@ -24,6 +24,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { Journal } from './lib/journal.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
 
@@ -32,6 +33,7 @@ const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+const journal = new Journal({ registry, config }).load();
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -231,13 +233,17 @@ function serveStatic(req, res, url) {
   }
   const ext = path.extname(file).toLowerCase();
   const immutable = /[/\\]assets[/\\]/.test(file) && ext !== '.html';
-  const headers = {
+  sendFile(req, res, file, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'accept-ranges': 'bytes',
-  };
-  // Byte ranges: WebKit plays <video> only from servers that answer Range requests.
-  const size = (st && file !== index) ? st.size : fs.statSync(file).size;
+  });
+}
+
+// A file with the given headers, whole or a byte range: WebKit plays <video> and <audio> only from servers that
+// answer Range requests.
+function sendFile(req, res, file, extra) {
+  const headers = { ...extra, 'accept-ranges': 'bytes' };
+  const size = fs.statSync(file).size;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m && (m[1] || m[2])) {
     let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
@@ -301,6 +307,31 @@ async function api(req, res, url) {
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
   }
+  // Journal (lib/journal.js): notes with attachments, placed in Space → project → chat
+  if (p === '/api/notes') {
+    if (m === 'GET') {
+      return journal.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, agentId: q.get('chat') || undefined,
+        cwd: q.get('cwd') || undefined, q: q.get('q') || undefined, limit: q.get('limit') || undefined });
+    }
+    if (m === 'POST') {
+      const b = await readBody(req);
+      return journal.create({ text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, context: b.context });
+    }
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return journal.view(journal.require(id));
+    if (m === 'PATCH') return journal.update(id, await readBody(req));
+    if (m === 'DELETE') return journal.remove(id);
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
+  // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
+    if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this Mac can attach files by path.' });
+    return journal.importFile(decodeURIComponent(mm[1]), (await readBody(req)).path);
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
@@ -373,6 +404,16 @@ async function handle(req, res) {
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
   if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
+  // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
+  const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
+  if (fm) {
+    try {
+      const { file, mime } = journal.filePath(decodeURIComponent(fm[1]), decodeURIComponent(fm[2]));
+      return sendFile(req, res, file, { ...headers, 'content-type': mime, 'cache-control': 'private, max-age=3600' });
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
   try {
     const out = await api(req, res, url);
     if (url.pathname === '/api/health') out.authed = auth.ok;
@@ -435,6 +476,8 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+journal.on('note', (note) => broadcast({ type: 'note', note }));
+journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', () => registry.refresh().catch(() => {}));

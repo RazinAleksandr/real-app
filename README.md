@@ -42,6 +42,8 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **A Space for every part of your work.** A company, a client, research, your own projects: each Space has its own
   folder, Claude and Codex accounts, its own screen of open chats in Real, and a macOS desktop with its browser tabs
   and editor.
+- **A journal your chats can read.** Notes with pictures and voice, on the Mac and the phone. Leave the place on Auto
+  and Real files each note in the right Space, project or chat; one click puts it into a chat's input.
 - **In your pocket.** Pair your phone with a 6-digit code. Answer a waiting agent with a tap, or open the real
   terminal.
 
@@ -164,6 +166,8 @@ flowchart LR
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - Push notifications go through your phone's browser push service, only after you turn them on.
+- Journal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
+  account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.
 
 ## Limits
 

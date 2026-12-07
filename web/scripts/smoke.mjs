@@ -2244,6 +2244,138 @@ try {
       await ctx.close();
     }
   });
+
+  await check('Journal: ⌘J opens it; a note with no place files itself; a picture and a Finder file; Here; Add to chat types it (not sent); move; delete', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
+    const card = (text) => `.journal-panel .jn-card:has-text("${text}")`;
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+
+      // ⌘J: the panel, the cursor in its composer; Here: this chat's note, its project's, its Space's.
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-compose .jn-text'));
+      const sections = await p.locator('.journal-panel .jn-section-title').allTextContents();
+      expect(sections.slice(0, 3).join('|') === 'This chat|Atlas|Northwind', `sections: ${sections}`);
+      expect((await p.locator(`.jn-section:has-text("This chat") .jn-card`).count()) === 1, 'the chat note under This chat');
+
+      // A note with no place, a picture by the button, a file from Finder (Real.app gives its path).
+      await p.keyboard.type('Ask the ledger team about the reconciliation job');
+      await p.setInputFiles('.jn-compose input[type=file]', { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1]) });
+      await p.waitForSelector('.jn-compose .jn-thumb img');
+      const box = await p.locator('.jn-compose .jn-editor').boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/Desktop/plan.pdf'], { x, y }), { x: box.x + 40, y: box.y + 20 });
+      await p.waitForSelector('.jn-compose .jn-file:has-text("plan.pdf")');
+      await p.keyboard.press('Meta+Enter');
+      await p.waitForSelector(`${card('Ask the ledger')} .jn-place.placing`);
+      await p.waitForSelector(`${card('Ask the ledger')} .jn-place:has-text("ledger")`, { timeout: 5000 });
+      const [created] = await reqs('POST', '^/api/notes$');
+      expect(created && !created.body.spaceId && !created.body.agentId && created.body.context?.spaceId === 'northwind' && created.body.context.agentId,
+        `create: ${JSON.stringify(created?.body)}`);
+      const files = (await reqs('POST', '^/api/notes/[^/]+/files')).map((r) => r.path.replace(/^.*\/files/, ''));
+      expect(files.join(',') === ',/import', `files: ${files}`);
+      expect((await reqs('POST', '/files/import$'))[0]?.body?.path === '/Users/dev/Desktop/plan.pdf', 'import by path');
+      await p.waitForSelector(`${card('Ask the ledger')} .jn-media img`);
+      await p.waitForSelector(`${card('Ask the ledger')} .jn-file:has-text("plan.pdf")`);
+      expect((await p.locator('.jn-compose .jn-text').inputValue()) === '' && !(await p.locator('.jn-compose .jn-thumb').count()), 'the composer is cleared');
+
+      // Add to chat: the note's text goes into the chat's input as a paste; nothing is sent.
+      await p.hover(card('Rerun the evals'));
+      await p.click(`${card('Rerun the evals')} .jn-act[title^="Add to atlas-evals"]`);
+      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text.includes('[Journal note')), null, { timeout: 4000 });
+      const pasted = await p.evaluate(() => globalThis.__orbitFakePastes.map((x) => x.text).join('\n'));
+      expect(pasted.includes('Rerun the evals with the old system prompt') && pasted.includes('Northwind › Atlas › chat atlas-evals'), `pasted: ${pasted}`);
+      await p.waitForSelector('.toast:has-text("Note added to atlas-evals")');
+      const sends = await p.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.endsWith('/send')).length);
+      expect(sends === 0, `sent ${sends} times`);
+
+      // Move: the picker, then its place.
+      await p.click(card('Ask the ledger'), { button: 'right' });
+      await p.click('.cm-item:has-text("Move to…")');
+      await p.waitForSelector('.quick-pick .qp-title:has-text("Move the note to")');
+      await p.keyboard.type('Research proposals');
+      await p.click('.qp-item:has-text("Research › proposals")');
+      await p.waitForSelector(`.journal-panel .jn-card:has-text("Ask the ledger") .jn-place:has-text("proposals")`);
+      const moved = (await reqs('PATCH', '^/api/notes/')).pop();
+      expect(moved?.body?.spaceId === 'research' && moved.body.projectId === 'proposals' && moved.body.agentId === null, `move: ${JSON.stringify(moved?.body)}`);
+
+      // All: by day; delete asks first.
+      await p.click('.jn-seg button:has-text("All")');
+      await p.waitForSelector('.journal-panel .jn-section-head.day:has-text("Today")');
+      await p.click(card('Ask the ledger'), { button: 'right' });
+      await p.click('.cm-item:has-text("Delete…")');
+      await p.click('.modal .btn.primary:has-text("Delete")');
+      await p.waitForSelector(card('Ask the ledger'), { state: 'detached' });
+      expect((await reqs('DELETE', '^/api/notes/[^/]+$')).length === 1, 'DELETE sent');
+
+      // ⌘J again closes it; it comes back open after a reload.
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel', { state: 'detached' });
+      await p.click('.ab-journal');
+      await p.reload();
+      await p.waitForSelector('.journal-panel');
+      expect(!(await p.evaluate(() => document.activeElement?.matches('.jn-text'))), 'a reload does not take the focus');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('phone Journal: + writes a note that files itself; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-screen');
+      await m.click('.m-journal-btn');
+      await m.waitForSelector('.m-journal .jn-m-day:has-text("Today")');
+      const all = await m.locator('.m-journal .jn-card').count();
+      expect(all >= 7, `cards: ${all}`);
+      await m.click('.jn-m-chip:has-text("Research")');
+      const places = await m.locator('.m-journal .jn-card .jn-place').allTextContents();
+      expect(places.length >= 1 && places.every((t) => t.startsWith('Research')), `Research: ${places}`);
+      await m.click('.jn-m-chip:has-text("All")');
+
+      // +: a full-screen note, Auto; Done saves and it files itself.
+      await m.click('.jn-fab');
+      await m.waitForSelector('.jn-sheet .jn-chip.auto');
+      await m.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await m.keyboard.type('Calibrate the plant-monitor soil sensor');
+      await m.click('.jn-sheet-btn.done');
+      await m.waitForSelector('.jn-sheet', { state: 'detached' });
+      await m.waitForSelector('.m-journal .jn-card:has-text("Calibrate the plant-monitor") .jn-place:has-text("plant-monitor")', { timeout: 5000 });
+
+      // Tap: the note full screen; an edit is saved with Done.
+      await m.click('.m-journal .jn-card:has-text("Calibrate the plant-monitor")');
+      await m.waitForSelector('.jn-sheet .jn-sheet-delete');
+      await m.locator('.jn-sheet .jn-text').press('End');
+      await m.keyboard.type(' today');
+      await m.click('.jn-sheet-btn.done');
+      await m.waitForSelector('.m-journal .jn-card:has-text("soil sensor today")');
+
+      // A chat's Notes: its notes, a tap puts one in the message; nothing is sent.
+      await m.click('.m-top .m-back');
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-evals")');
+      await m.waitForSelector('.c-notes .c-notes-count');
+      await m.click('.c-notes');
+      await m.waitForSelector('.jn-picker .jn-section-title:has-text("This chat")');
+      await m.click('.jn-picker .jn-card:has-text("Rerun the evals")');
+      await m.waitForSelector('.jn-picker', { state: 'detached' });
+      const text = await m.locator('.c-text').inputValue();
+      expect(text.startsWith('[Journal note') && text.includes('Rerun the evals'), `message: ${text}`);
+      const sends = await m.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.endsWith('/send')).length);
+      expect(sends === 0, `sent ${sends} times`);
+    } finally {
+      await ctx.close();
+    }
+  });
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

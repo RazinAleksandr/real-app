@@ -195,6 +195,12 @@ final class SelfTest {
         check("dropFiles call shape", drop.script
               == #"window.orbitApp && window.orbitApp.dropFiles(["/Users/dev/My shot.png","/tmp/it's \"x\".png"], {"x":10,"y":20.5})"#,
               drop.script)
+        let own = ServerEndpoint(port: 47803)
+        check("microphone: Real's page only, never the camera",
+              MediaCapture.decision(scheme: "http", host: "127.0.0.1", port: 47803, microphoneOnly: true, endpoint: own) == .grant
+              && MediaCapture.decision(scheme: "https", host: "example.com", port: 0, microphoneOnly: true, endpoint: own) == .deny
+              && MediaCapture.decision(scheme: "http", host: "127.0.0.1", port: 47803, microphoneOnly: false, endpoint: own) == .deny)
+        check("Info.plist explains the microphone", (Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)?.isEmpty == false)
         check("a drop point in page pixels", FileDropWebView.pagePoint(CGPoint(x: 250, y: 100), height: 800, flipped: true, zoom: 1.25)
               == CGPoint(x: 200, y: 80)
               && FileDropWebView.pagePoint(CGPoint(x: 100, y: 700), height: 800, flipped: false, zoom: 1) == CGPoint(x: 100, y: 100))

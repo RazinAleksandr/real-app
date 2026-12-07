@@ -1,7 +1,7 @@
 // App state: a tiny external store (useSyncExternalStore) plus actions.
 
 import { useSyncExternalStore } from 'react';
-import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile } from './api.js';
 import { noteFinishedTurn } from './star.js';
 import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
@@ -83,7 +83,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'journalScope'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -109,6 +109,12 @@ let state = {
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
+  notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
+  notesLoaded: false,
+  journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
+  journalScope: wls.get('journalScope', 'here') === 'all' ? 'all' : 'here', // here: the focused chat, its project, its Space
+  noteSheet: null, // phone: the note being written or read { id | null, place, nonce }
+  journalFocus: 0, // set when the Journal opens on purpose: its composer takes the focus
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
@@ -335,7 +341,10 @@ export async function refresh() {
   }
   setState({ spaces, agents, ...patch });
   saveSelected(state.selectedSpaceId);
-  if (!state.paletteMode) loadAccounts();
+  if (!state.paletteMode) {
+    loadAccounts();
+    loadNotes();
+  }
 }
 
 export async function refreshSpaces() {
@@ -377,6 +386,9 @@ function startEvents() {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
+      } else if (msg.type === 'note') {
+        if (msg.deleted) dropNote(msg.id);
+        else if (msg.note) upsertNote(msg.note);
       }
     },
   });
@@ -413,6 +425,153 @@ function onNotify(msg) {
       /* ignore */
     }
   }
+}
+
+// ------------------------------------------------------------------ journal
+
+// Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
+// them in step across the Mac and the phone.
+export async function loadNotes() {
+  try {
+    const r = await api.notes({ limit: 5000 });
+    setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+  } catch {
+    setState({ notesLoaded: true }); // an older server without the journal
+  }
+}
+const byNewest = (x, y) => y.createdAt - x.createdAt;
+function upsertNote(note) {
+  setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
+}
+function dropNote(id) {
+  if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
+}
+
+// focus: put the cursor in the composer (⌘J, the activity bar); not when the panel comes back open after a reload.
+export function toggleJournal(open = !state.journalOpen, { focus = true } = {}) {
+  setState({ journalOpen: open, journalFocus: open && focus ? Date.now() : 0 });
+}
+// Phone: the full-screen note: an existing one ({ id }) or a new one, Auto or in a given place.
+export function openNoteSheet({ id = null, place = null } = {}) {
+  setState({ noteSheet: { id, place, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+export function closeNoteSheet() {
+  if (state.noteSheet) setState({ noteSheet: null });
+}
+export function setJournalScope(scope) {
+  setState({ journalScope: scope === 'all' ? 'all' : 'here' });
+}
+
+// Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
+export function noteContext(s = state) {
+  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: s.mobile.screen === 'agent' ? s.mobile.agentId : null };
+  return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
+}
+
+// The notes about where the user is: the chat's, then its project's, then its Space's General, then Unsorted.
+export function notesHere(s = state, ctx = noteContext(s)) {
+  const a = ctx.agentId ? agentById(ctx.agentId, s) : null;
+  const spaceId = a?.spaceId || ctx.spaceId;
+  const projectId = a ? a.projectId || null : null;
+  const chat = a ? s.notes.filter((n) => n.agentId === a.id) : [];
+  const project = projectId ? s.notes.filter((n) => n.spaceId === spaceId && n.projectId === projectId && n.agentId !== a?.id) : [];
+  const space = spaceId ? s.notes.filter((n) => n.spaceId === spaceId && !n.projectId && n.agentId !== a?.id) : [];
+  const unsorted = s.notes.filter((n) => !n.spaceId && !n.placing);
+  return { agent: a, spaceId, projectId, chat, project, space, unsorted };
+}
+
+// Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, or { spaceId, projectId,
+// agentId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
+// drop); removed: names of attachments to drop. → the note.
+export async function saveNote({ id, text = '', place, files = [], paths = [], removed = [] }) {
+  let note;
+  try {
+    if (!id) {
+      note = await api.createNote({ text, ...(place && place !== 'auto' ? place : {}), context: noteContext() });
+    } else {
+      const patch = { text };
+      if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
+      note = await api.updateNote(id, patch);
+      if (place === 'auto') note = await api.placeNote(id, noteContext());
+      for (const name of removed) note = await api.deleteNoteFile(id, name);
+    }
+    upsertNote(note);
+    for (const f of files) {
+      note = await uploadNoteFile(note.id, f, f.name);
+      upsertNote(note);
+    }
+    for (const p of paths) {
+      note = await api.importNoteFile(note.id, p);
+      upsertNote(note);
+    }
+    return note;
+  } catch (e) {
+    errorToast(e, 'Could not save the note');
+    if (note) upsertNote(note);
+    return null;
+  }
+}
+
+export async function moveNote(id, place) {
+  try {
+    const note = place === 'auto' ? await api.placeNote(id, noteContext()) : await api.updateNote(id, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
+    upsertNote(note);
+    return note;
+  } catch (e) {
+    errorToast(e, 'Could not move the note');
+    return null;
+  }
+}
+
+export async function deleteNote(id) {
+  const n = state.notes.find((x) => x.id === id);
+  if (!n) return false;
+  const files = n.attachments.length ? ` and its ${n.attachments.length === 1 ? 'attachment' : `${n.attachments.length} attachments`}` : '';
+  if (!(await confirmDialog({ title: 'Delete this note?', body: `The note${files} will be gone from every device.`, ok: 'Delete' }))) return false;
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+    return true;
+  } catch (e) {
+    errorToast(e, 'Could not delete the note');
+    return false;
+  }
+}
+
+// The places a note can go, for the picker: Auto, each Space's General, its projects and its chats.
+export function placeItems({ auto = true, s = state } = {}) {
+  const items = auto ? [{ id: 'auto', label: 'Auto', detail: 'Real picks the Space, project and chat', place: 'auto' }] : [];
+  for (const sp of visibleSpaces(s).filter((x) => x.id !== 'other')) {
+    items.push({ id: `s:${sp.id}`, label: `${sp.title} · General`, detail: 'the Space, no project', place: { spaceId: sp.id, projectId: null, agentId: null } });
+    for (const p of sp.projects) items.push({ id: `p:${sp.id}/${p.id}`, label: `${sp.title} › ${p.title}`, detail: 'project', place: { spaceId: sp.id, projectId: p.id, agentId: null } });
+    const chats = sortAgents(s.agents.filter((a) => a.spaceId === sp.id && !a.archived)).slice(0, 60);
+    for (const a of chats) {
+      items.push({
+        id: `c:${a.id}`,
+        label: `${sp.title} › ${a.projectId ? projectTitle(sp, a.projectId) : 'General'} › ${a.name}`,
+        detail: a.lastPrompt || 'chat',
+        place: { spaceId: sp.id, projectId: a.projectId || null, agentId: a.id },
+      });
+    }
+  }
+  return items;
+}
+
+// Ask where a note goes. → 'auto', a place, or null (Esc).
+export function pickNotePlace({ title = 'Put the note in…', auto = true, current = null } = {}) {
+  return new Promise((resolve) => {
+    const items = placeItems({ auto }).map((it) => ({ ...it, current: current && it.place !== 'auto' && it.place.spaceId === current.spaceId && (it.place.projectId || null) === (current.projectId || null) && (it.place.agentId || null) === (current.agentId || null) }));
+    openQuickPick({ title, placeholder: 'Space, project or chat', items, onPick: (it) => resolve(it.place), onClose: () => resolve(null) });
+  });
+}
+
+// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
+export function noteForChat(n, { withImages = false, s = state } = {}) {
+  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
+  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null, n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : null;
+  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
+  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -849,8 +1008,12 @@ export function closePalette() {
 export function openQuickPick(qp) {
   setState({ quickPick: { ...qp, nonce: Date.now() }, contextMenu: null, palette: null });
 }
-export function closeQuickPick() {
-  if (state.quickPick) setState({ quickPick: null });
+// picked: closed by a choice; otherwise (Esc, a click outside) the list's onClose runs.
+export function closeQuickPick(picked = false) {
+  const qp = state.quickPick;
+  if (!qp) return;
+  setState({ quickPick: null });
+  if (!picked) qp.onClose?.();
 }
 export function openContextMenu(x, y, items) {
   setState({ contextMenu: { x, y, items } });

@@ -21,11 +21,22 @@ export function uploadName(name) {
 }
 
 export async function saveUpload(req, name) {
-  const declared = Number(req.headers['content-length']);
-  if (declared > MAX_UPLOAD) throw tooLarge();
   const dir = path.join(UPLOADS_DIR, `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(4).toString('hex')}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, uploadName(name));
+  try {
+    const size = await writeBody(req, file);
+    return { path: file, name: path.basename(file), size };
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw e;
+  }
+}
+
+// The request body into file (at most 30 MB, not empty) → its size. A failed write leaves no file.
+export async function writeBody(req, file) {
+  const declared = Number(req.headers['content-length']);
+  if (declared > MAX_UPLOAD) throw tooLarge();
   let size = 0;
   const limit = new Transform({
     transform(chunk, _enc, done) {
@@ -36,14 +47,14 @@ export async function saveUpload(req, name) {
   try {
     await pipeline(req, limit, fs.createWriteStream(file, { mode: 0o600 }));
   } catch (e) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(file, { force: true });
     throw e instanceof HttpError ? e : new HttpError(400, `upload failed: ${e.message}`);
   }
   if (!size) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(file, { force: true });
     throw new HttpError(400, 'empty file');
   }
-  return { path: file, name: path.basename(file), size };
+  return size;
 }
 
 // Removes uploads older than a week.

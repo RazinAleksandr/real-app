@@ -1,10 +1,11 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, toggleJournal,
 } from '../state.js';
+import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
-import { initials, cx, MOD, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -21,6 +22,8 @@ export default function ActivityBar() {
   const groups = useApp((s) => s.groups);
   const screens = useApp((s) => s.screens);
   const theme = useApp((s) => s.resolvedTheme);
+  const journalOpen = useApp((s) => s.journalOpen);
+  const chatNotes = useChatNoteCount();
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const [dropOn, setDropOn] = useState(null); // the Space a chat is being dragged over (Move to Space)
@@ -90,6 +93,16 @@ export default function ActivityBar() {
           );
         })}
         <div className="ab-sep" />
+        <button
+          type="button"
+          className={cx('ab-item ab-journal', journalOpen && 'active-tab')}
+          title={`Journal${isMac ? ` (${MOD}J)` : ''}${chatNotes ? `: ${chatNotes} note${chatNotes === 1 ? '' : 's'} about this chat` : ''}`}
+          aria-pressed={journalOpen}
+          onClick={() => toggleJournal()}
+        >
+          <Icon name="journal" size={22} strokeWidth={1.1} />
+          {chatNotes > 0 && !journalOpen && <span className="ab-note-dot" />}
+        </button>
         <button type="button" className={cx('ab-item ab-map', mapActive && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />
         </button>

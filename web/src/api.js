@@ -109,8 +109,44 @@ export async function uploadFile(blob, name) {
   return data;
 }
 
+// A note's attachment (Journal): the body is the file → the note with it.
+export async function uploadNoteFile(noteId, blob, name) {
+  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
+  if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
+  const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = await fetch(path, { method: 'POST', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
+export function noteFileUrl(note, att) {
+  if (att.url) return att.url; // fixtures: an object URL
+  const u = `/api/notes/${encodeURIComponent(note.id)}/files/${encodeURIComponent(att.name)}`;
+  return token ? `${u}?token=${encodeURIComponent(token)}` : u;
+}
+
 export const api = {
   health: () => request('GET', '/api/health'),
+  // Journal: notes in Space → project → chat (server lib/journal.js)
+  notes: (params = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+    return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
+  },
+  createNote: (body) => request('POST', '/api/notes', body),
+  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
+  placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
+  importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
+  deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),

@@ -172,6 +172,31 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
     }
+
+    /// <input type=file> (the Journal's photo button): the Open panel, as a sheet on the window.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+
+    /// The Journal's voice notes: the microphone for Real's own page only (macOS asks once, NSMicrophoneUsageDescription).
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
+        decisionHandler(MediaCapture.decision(scheme: origin.protocol, host: origin.host, port: origin.port,
+                                              microphoneOnly: type == .microphone, endpoint: endpoint))
+    }
+}
+
+enum MediaCapture {
+    /// The microphone, asked for by a page of this server: granted; the camera, or any other page: denied.
+    static func decision(scheme: String, host: String, port: Int, microphoneOnly: Bool, endpoint: ServerEndpoint) -> WKPermissionDecision {
+        let effectivePort = port == 0 ? (scheme == "https" ? 443 : 80) : port
+        return microphoneOnly && endpoint.isOwnOrigin(scheme: scheme, host: host, port: effectivePort) ? .grant : .deny
+    }
 }
 
 enum ExternalLinks {

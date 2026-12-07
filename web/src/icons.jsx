@@ -121,6 +121,32 @@ const P = {
   ),
   home: <path d="M2.5 7.5 8 3l5.5 4.5M4 6.5v7h8v-7" />,
   stop: <rect x="4" y="4" width="8" height="8" rx="1" />,
+  pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
+  // the Journal: a notebook with a ribbon
+  journal: (
+    <>
+      <path d="M3.5 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8Z" />
+      <path d="M5.5 2.5v11M8.5 2.5v3.5l1.25-1 1.25 1V2.5" />
+    </>
+  ),
+  mic: (
+    <>
+      <rect x="6" y="2" width="4" height="7.5" rx="2" />
+      <path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <circle cx="5.75" cy="6.25" r="1.1" />
+      <path d="m2.5 12 3.8-3.6 2.4 2.2 2-1.8 2.8 2.7" />
+    </>
+  ),
+  trash: <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.75 6.5v4.5M9.25 6.5v4.5" />,
+  // "Real picks the place": a small spark
+  sparkle: <path d="M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8 6.8 6.8Z" />,
+  // a note into a chat: an arrow into a tray
+  insert: <path d="M8 2v7.5M5 6.5 8 9.5l3-3M2.5 10v3.5h11V10" />,
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>
