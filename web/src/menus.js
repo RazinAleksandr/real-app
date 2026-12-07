@@ -108,16 +108,10 @@ export function agentMenuItems(a, extra = []) {
       run: () => pickProject(a),
       disabled: !movable,
       hint: !movable && a.projectId ? `Runs inside ${shortPath(a.cwd)}: its folder decides the project` : undefined,
-      hidden: a.role === 'orchestrator',
     },
     { label: 'Move to Space…', run: () => pickSpace(a) },
     { label: a.pinned ? 'Unpin' : 'Pin', run: () => patchAgent(a.id, { pinned: !a.pinned }) },
     { label: a.archived ? 'Unarchive' : 'Archive', run: () => (a.archived ? patchAgent(a.id, { archived: false }) : archiveAgent(a.id)) },
-    {
-      label: a.role === 'orchestrator' ? 'Make Regular Chat' : 'Make Orchestrator',
-      run: () => patchAgent(a.id, { role: a.role === 'orchestrator' ? 'agent' : 'orchestrator' }),
-      hidden: codex && a.role !== 'orchestrator',
-    },
     { separator: true },
     { label: 'Move Here (close it there)…', run: () => takeOverAgent(a.id), hidden: a.status !== 'live_elsewhere' || a.attachable },
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
@@ -139,7 +133,7 @@ export function agentMenuItems(a, extra = []) {
 
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
-    { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id, role: 'agent' }) },
+    { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id }) },
     { label: isCollapsed ? 'Expand' : 'Collapse', run: () => toggleCollapsed(collapsedKey) },
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },

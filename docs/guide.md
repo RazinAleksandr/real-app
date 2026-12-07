@@ -46,7 +46,7 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
 - **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
-  General (not about one project), Orchestrators (only when the Space has one; "…" → New Orchestrator).
+  General (not about one project, or about the whole Space).
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
@@ -74,8 +74,6 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
-- **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the
-  right chat (`orbit send`) or creates one (`orbit new`).
 
 ## ⌘K: send a request to the right chat
 
@@ -191,7 +189,7 @@ the panel on the right, laid out like Apple's Journal.
 ## CLI
 
 `orbit agents|new|send|tail|spaces|notes|note` (the CLI keeps the app's former name), see
-[server/README.md](../server/README.md). Orchestrators use the same commands; `orbit notes` lists the Journal notes
+[server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
 about the folder it runs in.
 
 ## Usage: limits and cost per account

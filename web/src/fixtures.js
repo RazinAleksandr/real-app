@@ -99,16 +99,16 @@ const AGENT_DEFS = [
   ['northwind', null, 'perf-review-notes', 'dormant', 10 * D, 'Collect what I shipped this half', { uc: 8 }],
 
   // Research
-  ['research', null, 'research-orchestrator', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { role: 'orchestrator', uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
+  ['research', null, 'research-planning', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
-  ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-orchestrator', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
+  ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
   ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
   ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
   ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
   ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
   ['research', 'proposals', 'proposal-budget', 'dormant', 5 * D, 'Recompute the budget table with the new GPU-hour rates', { run: 'root', uc: 7 }],
   ['research', 'proposals', 'proposal-related-work', 'dormant', 9 * D, 'Related work for the speech section', { run: 'root', uc: 12 }],
-  ['research', 'lab-dashboard', 'dash-gpu-usage', 'idle', 50, 'Add a per-team GPU usage panel with a 7-day trend', { parent: 'research-orchestrator', uc: 11, reply: 'Panel added with a 7-day trend per team; deployed to staging.' }],
+  ['research', 'lab-dashboard', 'dash-gpu-usage', 'idle', 50, 'Add a per-team GPU usage panel with a 7-day trend', { parent: 'research-planning', uc: 11, reply: 'Panel added with a 7-day trend per team; deployed to staging.' }],
   ['research', 'lab-dashboard', 'dash-alerts', 'failed', 130, 'Route node-down alerts to the on-call channel', { run: 'root', uc: 6 }],
   ['research', 'wiki', 'wiki-cleanup', 'dormant', 9 * D, 'Merge the duplicate onboarding pages and fix broken links', { run: 'root', src: 'manual', uc: 5 }],
   ['research', null, 'research-inbox-triage', 'idle', 7 * H, 'Triage the shared inbox and draft replies for the urgent ones', { uc: 10 }],
@@ -206,7 +206,6 @@ function buildState() {
       runsIn: root ? 'root' : 'project',
       projectSource: !projectId ? null : root ? extra.src || 'inferred' : 'folder',
       cwd: root ? space.root : `${space.root}/${projectId}`,
-      role: extra.role || 'agent',
       parent: null,
       status,
       attachable: !['live_elsewhere', 'dormant'].includes(status),
@@ -506,13 +505,13 @@ function graphView(spaceId) {
   const edges = [];
   const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
   for (const s of spaces) {
-    nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null, role: null });
+    nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     for (const p of s.projects) {
-      nodes.push({ id: `project:${s.id}/${p.id}`, type: 'project', label: p.title, spaceId: s.id, projectId: p.id, status: null, role: null });
+      nodes.push({ id: `project:${s.id}/${p.id}`, type: 'project', label: p.title, spaceId: s.id, projectId: p.id, status: null });
       edges.push({ source: `space:${s.id}`, target: `project:${s.id}/${p.id}`, type: 'contains' });
     }
     for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
-      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, role: a.role, runsIn: a.runsIn, projectSource: a.projectSource });
+      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, runsIn: a.runsIn, projectSource: a.projectSource });
       edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
       if (a.parent && d.agents.some((x) => x.id === a.parent && !x.archived)) {
         edges.push({ source: a.parent, target: a.id, type: 'delegates' });
@@ -524,7 +523,7 @@ function graphView(spaceId) {
 
 const STOP = new Set('the a an and or to of in on for with from into is it this that be by at as please can you we i me my our run make add fix check'.split(' '));
 
-function route({ text, spaceId, mode }) {
+function route({ text, spaceId }) {
   const d = getDb();
   const words = String(text).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
   const candidates = d.agents.filter((a) => !a.archived && (!spaceId || a.spaceId === spaceId || true));
@@ -539,20 +538,11 @@ function route({ text, spaceId, mode }) {
         else if (hay.includes(w)) { s += 1; hits.push(w); }
       }
       if (spaceId && a.spaceId === spaceId) s += 0.5;
-      if (a.role === 'orchestrator') s -= 0.5;
       return { a, s, hits };
     })
     .sort((x, y) => y.s - x.s || y.a.lastActive - x.a.lastActive);
 
   const space = d.spaces.find((s) => s.id === spaceId) || d.spaces[0];
-  if (mode === 'orchestrator') {
-    return {
-      target: { kind: 'orchestrator', spaceId: space.id },
-      alternatives: scored.filter((x) => x.a.role !== 'orchestrator').slice(0, 3).map((x) => x.a.id),
-      confidence: 1,
-      reason: `Orchestrator mode: ${space.title} orchestrator handles new requests`,
-    };
-  }
   const top = scored[0];
   if (!top || top.s < 2) {
     const project = space.projects.find((p) => words.some((w) => p.id.includes(w))) || null;
@@ -1174,7 +1164,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, output: out };
   }
   if (method === 'POST' && path === '/api/agents') {
-    const { spaceId, projectId = null, name, role = 'agent', prompt } = body || {};
+    const { spaceId, projectId = null, name, prompt } = body || {};
     const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
     const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
@@ -1185,7 +1175,6 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
     }
     if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
-    if (kind === 'codex' && role === 'orchestrator') throw new FixtureHttpError(400, { error: 'bad_role', message: 'Orchestrators run on Claude Code' });
     requireSignedIn(spaceId, kind);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
@@ -1195,7 +1184,7 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     const id = uuid();
     const a = {
-      id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, role, parent: null,
+      id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
       status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: accountOfSpace(spaceId, kind).id, agentKind: kind,
       lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
@@ -1218,7 +1207,7 @@ export async function fixtureRequest(method, rawPath, body) {
         a.attachable = false;
         a.pid = null;
       }
-      for (const k of ['pinned', 'archived', 'role']) if (body && k in body) a[k] = body[k];
+      for (const k of ['pinned', 'archived']) if (body && k in body) a[k] = body[k];
       if (body && 'spaceId' in body) {
         // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
         a.home ||= { spaceId: a.spaceId, projectId: a.projectId, projectSource: a.projectSource, runsIn: a.runsIn };

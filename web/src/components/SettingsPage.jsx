@@ -359,7 +359,7 @@ function useRows() {
         section: 'chats',
         id: 'showAll',
         label: 'Show older dormant chats',
-        desc: 'By default only recently active, pinned and orchestrator chats are listed.',
+        desc: 'By default only recently active and pinned chats are listed.',
         keywords: 'history archive old',
         control: <Toggle label="Show older dormant chats" checked={s.showAll} onChange={(v) => updateSettings({ showAll: v })} />,
       }),

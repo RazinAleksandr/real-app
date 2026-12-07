@@ -99,7 +99,7 @@ const P = {
       <path d="M5.5 2.5v3h5v-3M5 13.5V9.5h6v4" />
     </>
   ),
-  orchestrator: (
+  subagent: (
     <>
       <circle cx="8" cy="8" r="2" />
       <circle cx="8" cy="8" r="5.5" strokeDasharray="2 2" />

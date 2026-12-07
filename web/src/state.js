@@ -185,10 +185,6 @@ export function visibleSpaces(s = state) {
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || null;
 }
-export function orchestratorFor(spaceId, s = state) {
-  const list = s.agents.filter((a) => a.spaceId === spaceId && a.role === 'orchestrator' && !a.archived);
-  return sortAgents(list)[0] || null;
-}
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
   return g ? g.active : null;
@@ -1033,7 +1029,7 @@ export function openNewForm(form) {
   const spaceId = form.spaceId || state.selectedSpaceId;
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
   wls.set('sidebarVisible', true);
-  setState({ newForm: { role: 'agent', projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
+  setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
   if (form.projectId) toggleCollapsed(`p:${spaceId}/${form.projectId}`, false);
 }
 export function closeNewForm() {
@@ -1122,7 +1118,7 @@ export function defaultRunIn(spaceId, s = state) {
   let root = 0;
   let project = 0;
   for (const a of s.agents) {
-    if (a.spaceId !== spaceId || a.role === 'orchestrator') continue;
+    if (a.spaceId !== spaceId) continue;
     if (runsInOf(a) === 'root') root++;
     else project++;
   }
@@ -1144,10 +1140,10 @@ export function rememberAgentKind(spaceId, kind) {
 export function newAgentHere() {
   if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
   const a = activeAgent();
-  if (a && a.role !== 'orchestrator') return openNewForm({ spaceId: a.spaceId, projectId: a.projectId, role: 'agent' });
+  if (a) return openNewForm({ spaceId: a.spaceId, projectId: a.projectId });
   const lp = state.lastProject;
-  if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp, role: 'agent' });
-  return openNewForm({ spaceId: state.selectedSpaceId, projectId: null, role: 'agent' });
+  if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp });
+  return openNewForm({ spaceId: state.selectedSpaceId, projectId: null });
 }
 
 // ------------------------------------------------------------------ agent actions
@@ -1208,8 +1204,8 @@ export function resolveDialog(value) {
   else setState({ dialog: null });
 }
 
-export async function createAgent({ spaceId, projectId = null, name, role = 'agent', prompt, runIn, agentKind = 'claude' }) {
-  const body = { spaceId, projectId, name, role, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude' }) {
+  const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
   if (agentKind !== 'claude') body.agentKind = agentKind;
   const agent = await withTrust(() => api.createAgent(body), spaceId);

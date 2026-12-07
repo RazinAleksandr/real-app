@@ -157,10 +157,9 @@ async function main() {
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
   const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
-  const orch = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-orch', role: 'orchestrator', prompt: 'x', agentKind: 'codex' });
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: no prompt 400, orchestrator 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && orch.status === 400 && badKind.status === 400,
-    `${noPrompt.status} ${noPrompt.data.error} / ${orch.status} / ${badKind.status}`);
+  check('Codex create errors: no prompt 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && badKind.status === 400,
+    `${noPrompt.status} ${noPrompt.data.error} / ${badKind.status}`);
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });

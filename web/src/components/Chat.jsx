@@ -176,7 +176,7 @@ const TOOL_ICON = [
   [/^(bash|shell|exec|bashoutput|killshell)$/i, 'terminal'],
   [/^(grep|glob|search|ls|find)$/i, 'search'],
   [/^web/i, 'globe'],
-  [/^(task|agent)$/i, 'orchestrator'],
+  [/^(task|agent)$/i, 'subagent'],
   [/^todo/i, 'menu'],
 ];
 const toolIcon = (name) => TOOL_ICON.find(([re]) => re.test(name || ''))?.[1] || 'tool';

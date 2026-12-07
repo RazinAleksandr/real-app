@@ -138,7 +138,6 @@ export class Registry extends EventEmitter {
         runsIn,
         projectSource,
         cwd: cwd || null,
-        role: f.role === 'orchestrator' ? 'orchestrator' : 'agent',
         parent: f.parent || null,
         status,
         attachable,
@@ -240,7 +239,7 @@ export class Registry extends EventEmitter {
   }
 
   isListed(a, now = Date.now()) {
-    if (a.attachable || a.status === 'live_elsewhere' || a.pinned || a.role === 'orchestrator') return true;
+    if (a.attachable || a.status === 'live_elsewhere' || a.pinned) return true;
     return a.lastActive >= now - (this.config.activeDays || 21) * DAY;
   }
 
@@ -316,7 +315,6 @@ export class Registry extends EventEmitter {
     if (a) {
       a.pinned = !!cur.pinned;
       a.archived = !!cur.archived;
-      a.role = cur.role === 'orchestrator' ? 'orchestrator' : 'agent';
       a.parent = cur.parent || null;
       const list = this.list();
       this.snapshot = JSON.stringify(list);

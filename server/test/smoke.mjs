@@ -142,7 +142,7 @@ async function main() {
   const def2 = await api('GET', '/api/agents');
   check('GET /api/agents fast after first scan', def2.ms < 300, `${def.data.length} listed (${all.data.length} with all=1), ${def2.ms} ms`);
   const sample = def.data.find((a) => a.spaceId !== 'other');
-  check('Agent shape', sample && ['id', 'short', 'name', 'spaceId', 'projectId', 'cwd', 'role', 'parent', 'status', 'attachable', 'pid', 'lastActive', 'lastPrompt', 'lastReply', 'userCount', 'runsIn', 'projectSource', 'pinned', 'archived'].every((k) => k in sample),
+  check('Agent shape', sample && ['id', 'short', 'name', 'spaceId', 'projectId', 'cwd', 'parent', 'status', 'attachable', 'pid', 'lastActive', 'lastPrompt', 'lastReply', 'userCount', 'runsIn', 'projectSource', 'pinned', 'archived'].every((k) => k in sample) && !('role' in sample),
     sample ? `${sample.short} ${sample.name} ${sample.spaceId}/${sample.projectId} ${sample.status}` : 'none');
   const graph = await api('GET', `/api/graph?space=${encodeURIComponent(sample?.spaceId || 'demo')}`);
   check('GET /api/graph', graph.data.nodes?.length > 0, `${graph.data.nodes.length} nodes, ${graph.data.edges.length} edges`);
@@ -254,22 +254,18 @@ async function main() {
     check('POST /api/trust on a trusted folder', tr2.data.ok, JSON.stringify(tr2.data).slice(0, 160));
   }
 
-  // ---- create (orchestrator, then a worker with --parent through the CLI) ----
-  const orchName = `smoke-orch-${stamp}`;
-  const orch = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: orchName, role: 'orchestrator' });
-  if (orch.data.id) created.add(orch.data.id);
-  check('POST /api/agents orchestrator (Space level, rendered prompt)', orch.status === 200 && orch.data.role === 'orchestrator' && orch.data.projectId === null && orch.data.attachable,
-    `${orch.status} ${orch.data.short} ${orch.data.status} attachable=${orch.data.attachable}`);
-  const rendered = path.join(HOME_DIR, 'prompts', 'demo.md');
-  const renderedText = fs.existsSync(rendered) ? fs.readFileSync(rendered, 'utf8') : '';
-  check('Orchestrator prompt rendered', renderedText.includes('Demo (sandbox)') && renderedText.includes(orchName) && !/\{\{[A-Z_]+\}\}/.test(renderedText),
-    `${rendered} (${renderedText.length} bytes)`);
+  // ---- create (a General chat, then a worker it starts with --parent through the CLI) ----
+  const leadName = `smoke-lead-${stamp}`;
+  const lead = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: leadName });
+  if (lead.data.id) created.add(lead.data.id);
+  check('POST /api/agents General chat (Space level; no orchestrator role)', lead.status === 200 && lead.data.projectId === null && lead.data.attachable && !('role' in lead.data),
+    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role}`);
 
   const workerName = `smoke-${stamp}`;
-  const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', orchName, '--json');
+  const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', leadName, '--json');
   const worker = JSON.parse(out);
   created.add(worker.id);
-  check('orbit new --parent <name> (CLI)', worker.parent === orch.data.id && worker.projectId === 'alpha' && worker.attachable, `${worker.short} parent=${worker.parent?.slice(0, 8)} status=${worker.status}`);
+  check('orbit new --parent <name> (CLI)', worker.parent === lead.data.id && worker.projectId === 'alpha' && worker.attachable, `${worker.short} parent=${worker.parent?.slice(0, 8)} status=${worker.status}`);
   const dup = await api('POST', '/api/agents', { spaceId: 'demo', projectId: 'alpha', name: workerName });
   check('Duplicate name → 409', dup.status === 409, `${dup.status} ${dup.data.error}`);
   check('Folder chat: runsIn project, projectSource folder', worker.runsIn === 'project' && worker.projectSource === 'folder', `${worker.runsIn}/${worker.projectSource}`);
@@ -303,12 +299,12 @@ async function main() {
     `${toOther.status} ${toNowhere.status} ${backHome.data.spaceId}/${backHome.data.spaceSource}`);
 
   const g2 = await api('GET', '/api/graph?space=demo');
-  check('Graph has delegates edge', g2.data.edges.some((e) => e.type === 'delegates' && e.source === orch.data.id && e.target === worker.id), `${g2.data.nodes.length} nodes`);
+  check('Graph has delegates edge', g2.data.edges.some((e) => e.type === 'delegates' && e.source === lead.data.id && e.target === worker.id), `${g2.data.nodes.length} nodes`);
   const evtSaw = await waitFor(() => events.messages.some((m) => { const o = JSON.parse(m); return o.type === 'agents' && o.agents.some((a) => a.id === worker.id); }), 8000);
   check('/ws/events pushed the new agent', evtSaw, `${events.messages.length} event frames`);
 
   const agentsCli = cli('agents', '--space', 'demo');
-  check('orbit agents --space demo', agentsCli.includes(workerName) && agentsCli.includes(orchName), agentsCli.trim().split('\n').join(' / '));
+  check('orbit agents --space demo', agentsCli.includes(workerName) && agentsCli.includes(leadName), agentsCli.trim().split('\n').join(' / '));
   const spacesCli = cli('spaces');
   check('orbit spaces', spacesCli.includes('demo') && spacesCli.includes('alpha'), spacesCli.split('\n').length + ' lines');
 
@@ -332,10 +328,8 @@ async function main() {
   check('orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
   // ---- route ----
-  const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo', mode: 'auto' });
+  const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });
   check('POST /api/route (haiku)', r1.status === 200 && r1.data.target, `${r1.ms} ms → ${JSON.stringify(r1.data.target)} conf=${r1.data.confidence} alts=${r1.data.alternatives?.length} "${r1.data.reason}"`);
-  const r2 = await api('POST', '/api/route', { text: 'what is going on?', spaceId: 'demo', mode: 'orchestrator' });
-  check('POST /api/route mode=orchestrator (no model call)', r2.data.target?.kind === 'agent' && r2.data.target.id === orch.data.id && r2.ms < 500, `${r2.ms} ms → ${JSON.stringify(r2.data.target)}`);
   const fb = await api('POST', '/api/route/feedback', { text: 'say PONG again', chosenId: worker.id });
   check('POST /api/route/feedback', fb.data.ok, JSON.stringify(fb.data));
 

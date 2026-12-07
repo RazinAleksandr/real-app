@@ -12,10 +12,10 @@ const MAX_EXAMPLES = 20;
 const SCHEMA = {
   type: 'object',
   properties: {
-    kind: { type: 'string', enum: ['agent', 'new', 'orchestrator'] },
+    kind: { type: 'string', enum: ['agent', 'new'] },
     agent: { type: 'string', description: 'id8 of the chosen agent when kind is "agent"' },
     alternatives: { type: 'array', items: { type: 'string' }, description: 'up to 3 other plausible agent id8s, best first' },
-    spaceId: { type: 'string', description: 'Space of the new agent (kind "new") or of the orchestrator' },
+    spaceId: { type: 'string', description: 'Space of the new agent (kind "new")' },
     projectId: { type: ['string', 'null'], description: 'project id for a new agent, null for a Space-level agent' },
     name: { type: 'string', description: 'short kebab-case name for a new agent' },
     confidence: { type: 'number', minimum: 0, maximum: 1 },
@@ -45,28 +45,10 @@ export class Router {
       .slice(0, MAX_CARDS);
   }
 
-  orchestratorOf(spaceId) {
-    return this.registry.list({ space: spaceId, all: true }).find((a) => a.role === 'orchestrator' && !a.archived) || null;
-  }
-
-  async route({ text, spaceId, agentId, mode = 'auto' }) {
+  async route({ text, spaceId, agentId }) {
     text = String(text || '').trim();
     if (!text) throw new HttpError(400, { error: 'bad_text', message: 'text is required' });
     const space = spaceId ? getSpace(spaceId) : null;
-
-    if (mode === 'orchestrator') {
-      if (!space) throw new HttpError(400, { error: 'bad_space', message: 'orchestrator mode needs spaceId' });
-      const orchs = this.registry.list({ space: space.id, all: true }).filter((a) => a.role === 'orchestrator' && !a.archived);
-      if (orchs.length) {
-        return { target: { kind: 'agent', id: orchs[0].id }, alternatives: orchs.slice(1, 4).map((a) => a.id), confidence: 1, reason: 'Space orchestrator' };
-      }
-      return {
-        target: { kind: 'new', spaceId: space.id, projectId: null, name: 'orchestrator', role: 'orchestrator' },
-        alternatives: [],
-        confidence: 1,
-        reason: 'This Space has no orchestrator yet',
-      };
-    }
 
     const cards = this.candidates();
     const byShort = new Map(cards.map((a) => [a.short, a]));
@@ -94,14 +76,7 @@ export class Router {
       const id = map(out.agent).id;
       return { target: { kind: 'agent', id }, alternatives: alternatives.filter((x) => x !== id).slice(0, 3), confidence, reason };
     }
-    if (out.kind === 'orchestrator') {
-      const sp = getSpace(out.spaceId) || space;
-      if (sp) {
-        const orch = this.orchestratorOf(sp.id);
-        return { target: { kind: 'orchestrator', spaceId: sp.id, id: orch ? orch.id : null }, alternatives: alternatives.slice(0, 3), confidence, reason };
-      }
-    }
-    if (out.kind === 'new' || out.kind === 'orchestrator' || out.kind === 'agent') {
+    if (out.kind === 'new' || out.kind === 'agent') {
       const sp = getSpace(out.spaceId) || space || loadSpaces()[0];
       if (sp) {
         const proj = out.projectId && discoverProjects(sp).find((p) => p.id === out.projectId) ? out.projectId : null;
@@ -127,7 +102,7 @@ export class Router {
   buildPrompt(text, cards, space, current) {
     const now = Date.now();
     const lines = cards.map((a) =>
-      [a.short, a.name, `${a.spaceId}/${a.projectId || '-'}`, a.role === 'orchestrator' ? `${a.status},orchestrator` : a.status, relTime(a.lastActive, now), clip(a.lastPrompt, 140)].join(' | '),
+      [a.short, a.name, `${a.spaceId}/${a.projectId || '-'}`, a.status, relTime(a.lastActive, now), clip(a.lastPrompt, 140)].join(' | '),
     );
     const spaces = loadSpaces().map((s) => `- ${s.id} (${s.title}): projects ${discoverProjects(s).map((p) => p.id).join(', ') || '(none)'}`);
     const known = new Map(cards.map((a) => [a.id, a]));
@@ -136,12 +111,12 @@ export class Router {
       .slice(-MAX_EXAMPLES)
       .map((e) => `- "${clip(e.text, 160)}" → ${known.get(e.chosenId).short} (${known.get(e.chosenId).name})`);
     return [
-      'You are the router of Orbit, a workspace of long-lived Claude Code agents organised as Space → Project → Agent.',
+      'You are the router of Real, a workspace of long-lived Claude Code agents organised as Space → Project → Agent.',
       'Pick the single agent that should receive the user message below. An agent is a conversation that already holds context;',
       'prefer the one whose recent topic (name, last prompt) matches, in the matching project, recently active.',
       space ? `The user is currently in Space "${space.id}" (${space.title}): prefer agents of that Space unless the message clearly belongs elsewhere.` : '',
       current ? `The user is currently looking at agent ${current.short} (${current.name}); choose it if the message continues that thread.` : '',
-      'If the message asks about the whole Space (overview, status of everything, what is blocked), answer kind "orchestrator" with that spaceId.',
+      'If the message asks about the whole Space (overview, status of everything, what is blocked), prefer its most recent Space-level agent (project "-").',
       'If no agent fits, answer kind "new" with spaceId, projectId (from the list, or null for Space-level) and a short kebab-case name.',
       'Give up to 3 alternatives (id8s), best first, and a confidence between 0 and 1.',
       '',
