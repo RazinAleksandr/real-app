@@ -50,9 +50,12 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
 - **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
   remembered per Space.
+- **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
+  the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
+  or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
-  and Close All, as in an IDE; ⌥⌘W closes all tabs in both groups.
+  and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 - **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the
   right chat (`orbit send`) or creates one (`orbit new`).
 
