@@ -668,6 +668,7 @@ export function journalOf(at, { notes, spaces, agents, theme }) {
     return {
       at, title: a.name, sub: [sp?.title, a.projectId && sp ? projectTitle(sp, a.projectId) : null].filter(Boolean).join(' › '),
       accent: sp ? spaceAccent(spaces, sp.id, theme) : null, notes: list, place: { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id },
+      parent: sp ? { kind: 'space', id: sp.id } : null,
     };
   }
   if (at?.kind === 'space') {
@@ -679,6 +680,7 @@ export function journalOf(at, { notes, spaces, agents, theme }) {
       at, title: sp.title, sub: at.project === undefined ? null : at.project ? projectTitle(sp, at.project) : 'General', space: sp,
       accent: spaceAccent(spaces, sp.id, theme), notes: list, all: mine,
       place: at.project === undefined ? { within: sp.id } : { spaceId: sp.id, projectId: at.project, agentId: null },
+      parent: at.project === undefined ? null : { kind: 'space', id: sp.id },
     };
   }
   if (at?.kind === 'unsorted') return { at, title: 'Unsorted', sub: null, accent: null, notes: notes.filter((n) => !n.spaceId && !n.placing), place: 'auto' };
@@ -1063,30 +1065,25 @@ function Places({ notes, spaces, accentOf, onOpen }) {
   );
 }
 
-function Row({ icon, label, sub, count, onClick, testid }) {
+function Row({ icon, label, count, onClick, testid }) {
   return (
     <button type="button" className="jn-row" onClick={onClick} data-journal={testid}>
       <span className="jn-row-icon">{icon}</span>
-      <span className="jn-row-label">
-        {label}
-        {sub && <small>{sub}</small>}
-      </span>
+      <span className="jn-row-label">{label}</span>
       <span className="jn-row-count">{count}</span>
       <Icon name="chevronRight" size={14} className="jn-row-chev" />
     </button>
   );
 }
 
-// The home: Insights, Places, the journals.
+// The home: Insights, Places, the journals (All Entries, each Space, Unsorted). A project or a chat is a part of its
+// Space's journal (its ⋯), so the list keeps the Space → project → chat order.
 export function JournalHome({ onOpen, onBack = null, onClose = null }) {
   const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
   const theme = useApp((s) => s.resolvedTheme);
-  const chat = useApp((s) => (s.isMobile ? (s.mobile.journalFrom === 'agent' ? agentById(s.mobile.agentId, s) : null) : activeAgent(s)));
-  const agents = useApp((s) => s.agents);
   const list = visibleSpaces({ spaces, settings: { showOther } }).filter((x) => x.id !== 'other');
-  const chatJournal = chat ? journalOf({ kind: 'chat', id: chat.id }, { notes, spaces, agents, theme }) : null;
   const unsorted = notes.filter((n) => !n.spaceId && !n.placing).length;
   return (
     <div className="jn-screen jn-home">
@@ -1117,16 +1114,6 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
         <div className="jn-list-head">Journals</div>
         <div className="jn-list">
           <Row testid="all" icon={<Icon name="grid" size={20} />} label="All Entries" count={notes.length} onClick={() => onOpen({ kind: 'all' })} />
-          {chatJournal && (
-            <Row
-              testid="chat"
-              icon={<span className="jn-chat-glyph" style={{ '--space': chatJournal.accent }}><Icon name="chat" size={17} /></span>}
-              label={chat.name}
-              sub="This chat, its project and Space"
-              count={chatJournal.notes.length}
-              onClick={() => onOpen({ kind: 'chat', id: chat.id })}
-            />
-          )}
           {list.map((sp) => (
             <Row
               key={sp.id}
@@ -1147,36 +1134,42 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
   );
 }
 
-// One journal: its entries by month, search, ⋯ (a Space: its projects; a chat: add them all), + for a new entry.
+// One journal: its entries by month, search, ⋯ (a Space: one of its projects or the chat you are in; a chat: add them
+// all), + for a new entry. Back: from a project or a chat to its Space, from a Space to the home.
 export function JournalView({ at, onBack }) {
   const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
   const agents = useApp((s) => s.agents);
   const theme = useApp((s) => s.resolvedTheme);
   const chatName = useApp((s) => (s.isMobile ? null : activeAgent(s)?.name || null));
+  const chat = useApp((s) => (s.isMobile ? (s.mobile.journalFrom === 'agent' ? agentById(s.mobile.agentId, s) : null) : activeAgent(s)));
   const [searching, setSearching] = useState(!!at.search);
   const [query, setQuery] = useState('');
   const [openImage, viewer] = useImageViewer();
   const j = journalOf(at, { notes, spaces, agents, theme });
   if (!j) return <JournalHome onOpen={setJournalAt} onBack={onBack} />;
+  const back = j.parent ? () => setJournalAt(j.parent) : onBack;
   const q = query.trim();
   const list = q ? j.notes.filter((n) => matchesNote(n, q)) : j.notes;
   const projectsMenu = () => {
     const sp = j.space;
-    const ids = [...new Set(j.all.map((n) => n.projectId || null))];
+    const mine = chat && chat.spaceId === sp.id ? chat : null;
+    const ids = [...new Set([...j.all.map((n) => n.projectId || null), ...(mine?.projectId ? [mine.projectId] : [])])];
     return [
       { label: `All of ${sp.title}`, run: () => setJournalAt({ kind: 'space', id: sp.id }), disabled: at.project === undefined },
       { separator: true },
       ...ids
         .sort((x, y) => (x === null ? -1 : y === null ? 1 : projectTitle(sp, x).localeCompare(projectTitle(sp, y))))
         .map((pid) => ({ label: pid ? projectTitle(sp, pid) : 'General', run: () => setJournalAt({ kind: 'space', id: sp.id, project: pid }), disabled: at.project === pid })),
-    ];
+      mine && { separator: true },
+      mine && { label: `${mine.name} · this chat`, run: () => setJournalAt({ kind: 'chat', id: mine.id }) },
+    ].filter(Boolean);
   };
   const moreItems = j.space ? projectsMenu() : at.kind === 'chat' && list.length ? [{ label: `Add All to ${j.title}`, run: () => addNotesToChat(list, at.id) }] : null;
   return (
     <div className="jn-screen jn-view" style={j.accent ? { '--tint': j.accent } : undefined}>
       <header className="jn-bar">
-        <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
+        <button type="button" className="jn-circle" aria-label="Back" onClick={back}>
           <Icon name="back" size={18} />
         </button>
         <div className="jn-bar-title">
@@ -1266,7 +1259,8 @@ export function JournalPanel() {
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || getState().noteSheet || e.defaultPrevented) return;
         e.preventDefault();
-        if (at) setJournalAt(null);
+        const st = getState();
+        if (at) setJournalAt(journalOf(at, { notes: st.notes, spaces: st.spaces, agents: st.agents, theme: st.resolvedTheme })?.parent || null);
         else toggleJournal(false);
       }}
     >

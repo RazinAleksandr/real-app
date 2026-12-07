@@ -143,10 +143,9 @@ Short notes with pictures and voice, each in a Space, a project or a chat. ⌘J 
 the panel on the right, laid out like Apple's Journal.
 
 - The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
-  large as its share of notes; click one to open it) and **Journals**: All Entries, the chat you are in (its notes,
-  its project's and its Space's), each Space, and Unsorted.
-- A journal: its entries by month, tinted in its Space's colour; search and ⋯ (in a Space: one project at a time) in
-  the top right. Pictures and voice notes sit on top of an entry as a mosaic; the first short line is its title, and
+  large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted.
+- A journal: its entries by month, tinted in its Space's colour; search and ⋯ in the top right. In a Space, ⋯ narrows
+  it to one project or to the chat you are in (its notes, its project's and its Space's); back returns to the Space. Pictures and voice notes sit on top of an entry as a mosaic; the first short line is its title, and
   lines starting with `-` or `1.` show as lists. Click an entry to edit it; ⋯ moves, re-files, copies or deletes it.
 - **+** writes a new entry; ⌘↵ or Done saves it. On the home it is on **Auto**: Real reads the note (Claude haiku on
   your default account, like ⌥Space) and files it in the right Space, project or chat; until then it says
