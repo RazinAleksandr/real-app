@@ -83,8 +83,10 @@ function setup() {
 
 async function startServer(ctxFile) {
   const log = fs.openSync(path.join(SANDBOX, 'smoke-server.log'), 'w');
+  // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
+  const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
+    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
       CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts') },
     stdio: ['ignore', log, log],
   });
@@ -138,6 +140,17 @@ async function main() {
     sample ? `${sample.short} ${sample.name} ${sample.spaceId}/${sample.projectId} ${sample.status}` : 'none');
   const graph = await api('GET', `/api/graph?space=${encodeURIComponent(sample?.spaceId || 'demo')}`);
   check('GET /api/graph', graph.data.nodes?.length > 0, `${graph.data.nodes.length} nodes, ${graph.data.edges.length} edges`);
+
+  // A pasted image (or a file dropped in a browser): saved under ORBIT_HOME/uploads, its path back.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  const up = await fetch(`${BASE}/api/uploads?name=${encodeURIComponent('../My shot.png')}`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: png });
+  const upData = await up.json().catch(() => ({}));
+  check('POST /api/uploads saves the file under uploads, by its own name',
+    up.status === 200 && upData.path?.startsWith(path.join(HOME_DIR, 'uploads') + path.sep) && path.basename(upData.path) === 'My shot.png'
+      && fs.existsSync(upData.path) && fs.readFileSync(upData.path).equals(png), `${up.status} ${JSON.stringify(upData).replace(HOME_DIR, '<home>')}`);
+  const empty = await fetch(`${BASE}/api/uploads?name=x.png`, { method: 'POST', body: '' });
+  const big = await fetch(`${BASE}/api/uploads`, { method: 'POST', body: Buffer.alloc(31 * 1024 * 1024) }).catch((e) => ({ status: e.message }));
+  check('POST /api/uploads refuses an empty or a too large file', empty.status === 400 && (big.status === 413 || /reset|socket|other side/i.test(String(big.status))), `${empty.status} ${big.status}`);
   const badHost = await new Promise((resolve) => {
     // fetch() cannot override Host; use http.request.
     http.get({ host: '127.0.0.1', port: PORT, path: '/api/agents', headers: { host: 'evil.example:47801' } }, (res) => { res.resume(); resolve(res.statusCode); })

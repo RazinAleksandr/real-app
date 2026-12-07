@@ -1,8 +1,9 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  openSpaceBeside, spacesSideBySide, openContextMenu,
 } from '../state.js';
-import { initials, cx, MOD } from '../lib.js';
+import { initials, cx, MOD, spaceAccent } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -15,10 +16,24 @@ export default function ActivityBar() {
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
+  const groups = useApp((s) => s.groups);
+  const screens = useApp((s) => s.screens);
+  const theme = useApp((s) => s.resolvedTheme);
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const inboxCount = inboxItems({ agents, done }).length;
-  const clickSpace = (id) => selectSpace(id, { toggle: true });
+  const clickSpace = (e, id) => (e.altKey ? openSpaceBeside(id) : selectSpace(id, { toggle: true }));
+  const beside = spacesSideBySide({ groups }) || [];
+  const spaceMenu = (e, sp) => {
+    e.preventDefault();
+    const shown = beside.includes(sp.id) || (!beside.length && sp.id === selected);
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Open', run: () => selectSpace(sp.id) },
+      beside.includes(sp.id)
+        ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
+        : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+    ]);
+  };
 
   return (
     <nav className="activity-bar" aria-label="Activity bar">
@@ -28,16 +43,22 @@ export default function ActivityBar() {
           const working = agents.some((a) => a.spaceId === sp.id && a.status === 'working' && !a.archived);
           const mine = selected === sp.id;
           const active = mine && visible && view === 'space';
+          const tabs = screenTabs(sp.id, { selectedSpaceId: selected, groups, screens }).length;
+          const notes = [needs && `${needs} need input`, tabs && `${tabs} tab${tabs === 1 ? '' : 's'} open on its screen`].filter(Boolean);
+          const paired = beside.includes(sp.id) && !mine;
           return (
             <button
               key={sp.id}
               type="button"
               data-space={sp.id}
-              className={cx('ab-item ab-space', active && 'active', mine && 'selected')}
-              title={`${sp.title}${needs ? ` — ${needs} need input` : ''}`}
-              onClick={() => clickSpace(sp.id)}
+              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired')}
+              style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
+              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}`}
+              onClick={(e) => clickSpace(e, sp.id)}
+              onContextMenu={(e) => spaceMenu(e, sp)}
             >
               <span className="ab-initials">{initials(sp.title)}</span>
+              {tabs > 0 && <span className="ab-screen" />}
               {needs > 0 && <span className="ab-badge warn">{needs}</span>}
               {!needs && working && <span className="ab-working" />}
             </button>

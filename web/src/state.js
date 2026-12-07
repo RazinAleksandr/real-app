@@ -24,9 +24,10 @@ const saveSelected = (id) => {
 
 // The Map replaced both the Welcome and the Graph tabs: old saved layouts are migrated.
 const OLD_TABS = { welcome: 'map', graph: 'map' };
-function loadGroups() {
-  const g = wls.get('groups', null);
-  if (Array.isArray(g) && g.length >= 1 && g.length <= 2 && g.every((x) => Array.isArray(x.tabs))) {
+const emptyGroups = () => [{ tabs: [], active: null }];
+// A saved tab layout made safe to use: one or two groups of unique tab keys, each active tab one of its tabs.
+function cleanGroups(g) {
+  if (Array.isArray(g) && g.length >= 1 && g.length <= 2 && g.every((x) => Array.isArray(x?.tabs))) {
     const seen = new Set();
     const groups = g
       .map((x) => {
@@ -41,14 +42,47 @@ function loadGroups() {
     return groups;
   }
   // Nothing saved (first launch) or every tab closed: the main screen, with the guide open.
-  return [{ tabs: [], active: null }];
+  return emptyGroups();
 }
 
-// The whole layout survives a restart (the app's WebKit storage persists): tabs and split (groups), which side has
-// the focus, the sidebar's view, width and visibility, folded rows. setState saves the two kept in state alone.
+// Each Space has its own screen: its tabs and split. The selected Space's screen is state.groups + activeGroup; the
+// others wait in state.screens (spaceId -> { groups, activeGroup }), and all of them are saved as "screens". The one
+// layout saved before screens becomes the selected Space's screen; its chats of other Spaces then go to their own
+// screens as soon as the agents are known (chatsToTheirScreens).
+function cleanScreen(sc) {
+  const groups = cleanGroups(sc?.groups);
+  return { groups, activeGroup: Math.max(0, Math.min(Number(sc?.activeGroup) || 0, groups.length - 1)) };
+}
+const savedScreens = (() => {
+  const v = wls.get('screens', null);
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+})();
+// Two Spaces side by side: each side of the split is one Space's whole screen, as one group whose .space says which.
+// Its screens keep one group each (a Space's own split is folded in when it goes beside another).
+const isPair = (s) => s.groups.length === 2 && !!s.groups[0].space;
+function mergedScreen(sc) {
+  const c = cleanScreen(sc);
+  const tabs = c.groups.flatMap((g) => g.tabs);
+  return { tabs, active: c.groups[c.activeGroup].active || tabs[0] || null };
+}
+let savedSpace = ls.get('selectedSpace', null);
+const savedPair = (() => {
+  const v = wls.get('pair', null);
+  return savedScreens && Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'string') && v[0] !== v[1] ? v : null;
+})();
+let firstScreen;
+if (savedPair) {
+  const side = Math.max(0, savedPair.indexOf(savedSpace));
+  savedSpace = savedPair[side];
+  firstScreen = { groups: savedPair.map((id) => ({ ...mergedScreen(savedScreens[id]), space: id })), activeGroup: side };
+} else {
+  firstScreen = cleanScreen(savedScreens ? savedScreens[savedSpace] : { groups: wls.get('groups', null), activeGroup: wls.get('activeGroup', 0) });
+}
+
+// The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
+// side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'activeGroup'];
-const savedGroups = loadGroups();
+const PERSISTED = ['sidebarView'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -60,14 +94,15 @@ let state = {
   events: 'connecting',
   spaces: [],
   agents: [],
-  selectedSpaceId: ls.get('selectedSpace', null),
+  selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
   sidebarWidth: wls.get('sidebarWidth', 290),
   splitRatio: wls.get('splitRatio', 0.5),
   collapsed: ls.get('collapsed', {}),
-  groups: savedGroups,
-  activeGroup: Math.max(0, Math.min(Number(wls.get('activeGroup', 0)) || 0, savedGroups.length - 1)),
+  groups: firstScreen.groups,
+  activeGroup: firstScreen.activeGroup,
+  screens: savedScreens || {}, // the other Spaces' screens (see cleanScreen)
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
@@ -98,8 +133,16 @@ export const getState = () => state;
 export function setState(patch) {
   const next = typeof patch === 'function' ? patch(state) : patch;
   for (const k of PERSISTED) if (k in next && next[k] !== state[k]) wls.set(k, next[k]);
+  const prev = state;
   state = { ...state, ...next };
+  // Side by side, the selected Space (the sidebar's) is the focused side's.
+  if (isPair(state) && state.groups[state.activeGroup]?.space !== state.selectedSpaceId) {
+    state.selectedSpaceId = state.groups[state.activeGroup].space;
+    if (!state.paletteMode) saveSelected(state.selectedSpaceId);
+  }
+  if (state.groups !== prev.groups || state.activeGroup !== prev.activeGroup || state.selectedSpaceId !== prev.selectedSpaceId) saveScreens();
   subs.forEach((fn) => fn());
+  if (state.agents !== prev.agents) chatsToTheirScreens();
 }
 function subscribe(fn) {
   subs.add(fn);
@@ -264,8 +307,21 @@ export async function refresh() {
   const vis = spaces.filter((sp) => sp.id !== 'other' || state.settings.showOther);
   if (!vis.some((sp) => sp.id === selected)) selected = vis[0]?.id || null;
   allSnapshot = state.settings.showAll ? agents : null;
-  setState({ spaces, agents, selectedSpaceId: selected });
-  saveSelected(selected);
+  // A Space that is gone (or hidden) hands its screen to the one shown instead, unless that one has a screen of its own.
+  // Side by side, the other side stays.
+  const shown = (id) => vis.some((sp) => sp.id === id);
+  let patch;
+  if (isPair(state)) {
+    const keep = state.groups.findIndex((g) => shown(g.space));
+    if (state.groups.every((g) => shown(g.space))) patch = {};
+    else if (keep >= 0) patch = soloPatch(keep);
+    else patch = { ...soloPatch(0), ...screenPatch(selected, { ...state, ...soloPatch(0) }) };
+  } else {
+    const gone = !shown(state.selectedSpaceId);
+    patch = gone && !state.screens[selected] ? { selectedSpaceId: selected } : screenPatch(selected);
+  }
+  setState({ spaces, agents, ...patch });
+  saveSelected(state.selectedSpaceId);
   if (!state.paletteMode) loadAccounts();
 }
 
@@ -345,14 +401,13 @@ function onNotify(msg) {
 
 // ------------------------------------------------------------------ layout / tabs
 
-function saveGroups(groups) {
-  wls.set('groups', groups);
-}
-function setGroups(groups, activeGroup = state.activeGroup) {
-  // drop empty second group
+// Drops an empty group of a split (two Spaces side by side keep both sides, empty or not).
+function normalizeGroups(groups, activeGroup) {
   let g = groups;
   let ag = activeGroup;
-  if (g.length === 2 && g[1].tabs.length === 0) {
+  if (isPair({ groups: g })) {
+    // keep both
+  } else if (g.length === 2 && g[1].tabs.length === 0) {
     g = [g[0]];
     ag = 0;
   } else if (g.length === 2 && g[0].tabs.length === 0) {
@@ -360,8 +415,121 @@ function setGroups(groups, activeGroup = state.activeGroup) {
     ag = 0;
   }
   if (ag >= g.length) ag = g.length - 1;
-  saveGroups(g);
-  setState({ groups: g, activeGroup: ag });
+  return { groups: g, activeGroup: ag };
+}
+function setGroups(groups, activeGroup = state.activeGroup) {
+  setState(normalizeGroups(groups, activeGroup));
+}
+
+// Every screen with the ones on view written in.
+function withVisible(s = state) {
+  const screens = { ...s.screens };
+  if (isPair(s)) for (const g of s.groups) screens[g.space] = { groups: [{ tabs: g.tabs, active: g.active }], activeGroup: 0 };
+  else if (s.selectedSpaceId) screens[s.selectedSpaceId] = { groups: s.groups, activeGroup: s.activeGroup };
+  return screens;
+}
+
+// Every screen is saved by setState; the palette panel (another page on the same storage) never writes them.
+function saveScreens() {
+  if (state.paletteMode || !state.selectedSpaceId) return;
+  wls.set('screens', withVisible(state));
+  wls.set('pair', isPair(state) ? state.groups.map((g) => g.space) : null);
+}
+
+// The state patch that shows Space id's screen and keeps the current one. Coming from no Space (the first load) the
+// current layout becomes that Space's screen. Side by side: a Space on view gets the focus; another one takes the
+// focused side's place.
+function screenPatch(id, s = state) {
+  if (isPair(s)) {
+    const gi = s.groups.findIndex((g) => g.space === id);
+    if (gi >= 0) return gi === s.activeGroup ? {} : { selectedSpaceId: id, activeGroup: gi };
+    const screens = withVisible(s);
+    const groups = s.groups.map((g, i) => (i === s.activeGroup ? { ...mergedScreen(screens[id]), space: id } : g));
+    return { selectedSpaceId: id, screens, groups };
+  }
+  if (id === s.selectedSpaceId) return {};
+  if (s.selectedSpaceId == null) return { selectedSpaceId: id };
+  const screens = withVisible(s);
+  const to = cleanScreen(screens[id]);
+  return { selectedSpaceId: id, screens, groups: to.groups, activeGroup: to.activeGroup };
+}
+
+// Back to one Space: the side gi's Space, with its whole screen.
+function soloPatch(gi, s = state) {
+  const id = s.groups[gi].space;
+  const screens = withVisible(s);
+  const to = cleanScreen(screens[id]);
+  return { selectedSpaceId: id, screens, groups: to.groups, activeGroup: to.activeGroup };
+}
+
+export const spacesSideBySide = (s = state) => (isPair(s) ? s.groups.map((g) => g.space) : null);
+
+// ⌥-click on a Space: show it beside the current one, each with its whole screen. Beside it already: back to one.
+export function openSpaceBeside(id) {
+  if (state.isMobile) return selectSpace(id);
+  const gi = isPair(state) ? state.groups.findIndex((g) => g.space === id) : -1;
+  if (gi >= 0) return closeSpaceSide(gi);
+  if (!isPair(state) && id === state.selectedSpaceId) {
+    toast({ title: 'This Space is already on screen', body: '⌥-click another Space to show it beside this one.' });
+    return;
+  }
+  const screens = withVisible(state);
+  const left = isPair(state) ? state.groups[0] : { ...mergedScreen(screens[state.selectedSpaceId]), space: state.selectedSpaceId };
+  setState({ screens, groups: [left, { ...mergedScreen(screens[id]), space: id }], activeGroup: 1, selectedSpaceId: id });
+  saveSelected(id);
+  wls.set('sidebarVisible', true);
+  setState({ sidebarView: 'space', sidebarVisible: true });
+}
+
+// Close one side of two Spaces: its tabs stay on its screen; the other Space fills the window.
+export function closeSpaceSide(gi) {
+  if (!isPair(state)) return;
+  setState(soloPatch(1 - gi));
+}
+
+// The tabs open on a Space's screen (the selected Space's are state.groups).
+export function screenTabs(spaceId, s = state) {
+  if (isPair(s)) {
+    const side = s.groups.find((g) => g.space === spaceId);
+    if (side) return side.tabs;
+    return (s.screens[spaceId]?.groups || []).flatMap((g) => g.tabs || []);
+  }
+  const groups = spaceId === s.selectedSpaceId ? s.groups : s.screens[spaceId]?.groups || [];
+  return groups.flatMap((g) => g.tabs || []);
+}
+
+// A chat's tab lives on its Space's screen. Chats of other Spaces on the current screen (a layout saved before
+// screens, or a chat whose Space changed) move to their screens, in the same group and keeping their sessions.
+function chatsToTheirScreens() {
+  if (!state.selectedSpaceId || state.paletteMode) return;
+  const pair = isPair(state);
+  let screens = null;
+  let moved = false;
+  const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
+  groups.forEach((g, gi) => {
+    const here = pair ? g.space : state.selectedSpaceId;
+    for (const key of [...g.tabs]) {
+      const sp = key.startsWith('agent:') ? agentById(key.slice(6))?.spaceId : null;
+      if (!sp || sp === here) continue;
+      const beside = pair ? groups.find((x) => x.space === sp) : null;
+      let to;
+      if (beside) to = beside;
+      else {
+        screens = screens || { ...state.screens };
+        const sc = cleanScreen(screens[sp]);
+        if (!pair && gi >= sc.groups.length) sc.groups.push({ tabs: [], active: null });
+        to = sc.groups[Math.min(pair ? 0 : gi, sc.groups.length - 1)];
+        screens[sp] = sc;
+      }
+      if (!to.tabs.includes(key)) to.tabs.push(key);
+      if (g.active === key || !to.active) to.active = key;
+      moved = true;
+      const i = g.tabs.indexOf(key);
+      g.tabs.splice(i, 1);
+      if (g.active === key) g.active = g.tabs[Math.min(i, g.tabs.length - 1)] || null;
+    }
+  });
+  if (moved) setState({ ...(screens ? { screens } : {}), ...normalizeGroups(groups, state.activeGroup) });
 }
 
 export function findTab(key, s = state) {
@@ -407,8 +575,9 @@ export function openMapAt(spaceId = null, projectId = null) {
 
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
-  if (a && a.spaceId !== state.selectedSpaceId && !opts.keepSpace) {
-    setState({ selectedSpaceId: a.spaceId });
+  // A chat opens on its Space's screen: a chat of another Space switches to that Space first.
+  if (a && a.spaceId !== state.selectedSpaceId) {
+    setState(screenPatch(a.spaceId));
     saveSelected(a.spaceId);
   }
   if (state.isMobile) {
@@ -421,7 +590,8 @@ export function openAgent(id, opts = {}) {
     return;
   }
   let group = opts.group;
-  if (opts.side) group = state.groups.length === 2 ? 1 - state.activeGroup : 1;
+  if (isPair(state)) group = state.activeGroup; // its Space's side (focused by the switch above)
+  else if (opts.side) group = state.groups.length === 2 ? 1 - state.activeGroup : 1;
   openTab(`agent:${id}`, { group });
 }
 
@@ -467,8 +637,8 @@ export function closeTabsToRight(gi, key) {
 export function closeAllTabs(gi) {
   const closing = gi == null ? state.groups.flatMap((g) => g.tabs) : [...(state.groups[gi]?.tabs || [])];
   if (!closing.length) return;
-  const groups = gi == null ? [{ tabs: [], active: null }] : state.groups.map((g, i) => (i === gi ? { tabs: [], active: null } : g));
-  setGroups(groups, 0);
+  const groups = state.groups.map((g, i) => (gi == null || i === gi ? { ...g, tabs: [], active: null } : g));
+  setGroups(groups, isPair(state) ? state.activeGroup : 0);
   closing.forEach((k) => findTab(k) < 0 && onTabClosed(k));
 }
 
@@ -477,7 +647,11 @@ export function closeActiveTab() {
   if (g && g.active) closeTab(state.activeGroup, g.active);
 }
 
+const stayOnItsSpace = () =>
+  toast({ title: 'A chat stays on its Space’s side', body: 'Two Spaces side by side keep their own tabs. Drag within a side to reorder.' });
+
 export function moveTab(fromGi, key, toGi, index) {
+  if (isPair(state) && fromGi !== toGi) return stayOnItsSpace();
   const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
   if (toGi >= groups.length) {
     if (groups.length === 2) toGi = 1;
@@ -499,6 +673,7 @@ export function moveTab(fromGi, key, toGi, index) {
 }
 
 export function moveTabToOtherGroup(gi, key) {
+  if (isPair(state)) return stayOnItsSpace();
   const k = key || state.groups[gi]?.active;
   if (!k) return;
   if (state.groups.length === 1) {
@@ -565,7 +740,7 @@ export function selectSpace(id, { toggle = false } = {}) {
   }
   saveSelected(id);
   wls.set('sidebarVisible', true);
-  setState({ selectedSpaceId: id, sidebarView: 'space', sidebarVisible: true });
+  setState({ ...screenPatch(id), sidebarView: 'space', sidebarVisible: true });
 }
 
 export function toggleCollapsed(key, value) {

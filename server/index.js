@@ -22,6 +22,7 @@ import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { cleanUploads, saveUpload } from './lib/uploads.js';
 
 const config = loadConfig();
 const state = loadState();
@@ -31,6 +32,8 @@ const router = new Router({ registry, config, state });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
+cleanUploads();
+setInterval(cleanUploads, 6 * 3600 * 1000).unref();
 registry.start(2000);
 
 // ---- auth -----------------------------------------------------------------------------------
@@ -243,6 +246,8 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
   await ready;
 
+  // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
+  if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);

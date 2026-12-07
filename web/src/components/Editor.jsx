@@ -6,9 +6,10 @@ import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+  selectSpace, visibleSpaces, closeSpaceSide,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -16,17 +17,47 @@ const MapView = lazy(() => import('./MapView.jsx'));
 
 const DND = 'application/x-orbit-tab';
 
+// The selected Space's screen: its tabs and split, framed in the Space's colour. Switching Spaces slides the new
+// screen in from the side the Space sits on in the activity bar, like moving between desktops. Two Spaces side by
+// side (⌥-click a Space): each half is one Space's whole screen, framed in its own colour.
 export default function Editor() {
   const groups = useApp((s) => s.groups);
   const activeGroup = useApp((s) => s.activeGroup);
   const ratio = useApp((s) => s.splitRatio);
+  const spaceId = useApp((s) => s.selectedSpaceId);
+  const spaces = useApp((s) => s.spaces);
+  const theme = useApp((s) => s.resolvedTheme);
+  const order = useApp((s) => visibleSpaces(s).map((sp) => sp.id).join('\n'));
   const ref = useRef(null);
+  const pair = groups.length === 2 && !!groups[0].space;
+  const view = pair ? `pair:${groups[0].space}|${groups[1].space}` : spaceId || '';
+  const shown = useRef({ view, slide: null });
+  if (shown.current.view !== view) {
+    const ids = order.split('\n');
+    const from = ids.indexOf(shown.current.view);
+    const to = ids.indexOf(view);
+    const slide = !shown.current.view ? null : from < 0 || to < 0 ? 'fade' : to > from ? 'next' : 'prev';
+    shown.current = { view, slide };
+  }
   return (
-    <div className="editor" ref={ref}>
+    <div
+      key={view}
+      className={cx('editor', pair && 'pair', shown.current.slide && `slide-${shown.current.slide}`)}
+      style={{ '--space': spaceAccent(spaces, pair ? groups[0].space : spaceId, theme) }}
+      ref={ref}
+    >
       {groups.map((g, gi) => (
         <Fragment key={gi}>
           {gi === 1 && <SplitSash containerRef={ref} />}
-          <EditorGroup gi={gi} group={g} active={gi === activeGroup} count={groups.length} flex={groups.length === 2 ? (gi === 0 ? ratio : 1 - ratio) : 1} />
+          <EditorGroup
+            gi={gi}
+            group={g}
+            active={gi === activeGroup}
+            count={groups.length}
+            pair={pair}
+            accent={pair ? spaceAccent(spaces, g.space, theme) : null}
+            flex={groups.length === 2 ? (gi === 0 ? ratio : 1 - ratio) : 1}
+          />
         </Fragment>
       ))}
     </div>
@@ -60,7 +91,7 @@ function readDrag(e) {
   }
 }
 
-function EditorGroup({ gi, group, active, count, flex }) {
+function EditorGroup({ gi, group, active, count, pair, accent, flex }) {
   const [zone, setZone] = useState(null); // 'center' | 'right'
   const hasMap = group.tabs.includes('map');
 
@@ -84,8 +115,12 @@ function EditorGroup({ gi, group, active, count, flex }) {
   };
 
   return (
-    <section className={cx('group', active && 'active', count === 2 && 'split')} style={{ flex }} onMouseDownCapture={() => focusGroup(gi)}>
-      <TabStrip gi={gi} group={group} count={count} />
+    <section
+      className={cx('group', active && 'active', count === 2 && 'split')}
+      style={accent ? { flex, '--space': accent } : { flex }}
+      onMouseDownCapture={() => focusGroup(gi)}
+    >
+      <TabStrip gi={gi} group={group} count={count} pair={pair} />
       <div
         className="group-body"
         onDragOver={onDragOver}
@@ -129,7 +164,32 @@ function tabInfo(key, agents) {
   };
 }
 
-function TabStrip({ gi, group, count }) {
+// The screen's name at the start of the tab strip: which Space these tabs belong to. Side by side, each half has its
+// own, with a × that leaves the other Space alone on screen.
+function SpaceChip({ spaceId, gi, pair }) {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === (spaceId || s.selectedSpaceId)));
+  if (!space) return null;
+  return (
+    <div className={cx('space-chip', pair && 'paired')}>
+      <button
+        type="button"
+        className="space-chip-main"
+        title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.${pair ? '' : ' ⌥-click another Space in the left bar to show it beside this one.'}`}
+        onClick={() => selectSpace(space.id)}
+      >
+        <span className="space-chip-mark" />
+        <span className="space-chip-name">{space.title}</span>
+      </button>
+      {pair && (
+        <button type="button" className="space-chip-close" title={`Close ${space.title}'s side (its tabs stay on its screen)`} aria-label={`Close ${space.title}'s side`} onClick={() => closeSpaceSide(gi)}>
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TabStrip({ gi, group, count, pair }) {
   const agents = useApp((s) => s.agents);
   const stripRef = useRef(null);
   useEffect(() => {
@@ -144,9 +204,9 @@ function TabStrip({ gi, group, count }) {
       { label: 'Close Others', run: () => closeOtherTabs(gi, key), disabled: !key || group.tabs.length < 2 },
       { label: 'Close to the Right', run: () => closeTabsToRight(gi, key), disabled: !key || i === group.tabs.length - 1 },
       count === 2
-        ? { label: 'Close All in This Group', run: () => closeAllTabs(gi) }
+        ? { label: pair ? 'Close All in This Space' : 'Close All in This Group', run: () => closeAllTabs(gi) }
         : { label: 'Close All', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
-      count === 2 && { label: 'Close All (Both Groups)', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
+      count === 2 && { label: pair ? 'Close All (Both Spaces)' : 'Close All (Both Groups)', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     ].filter(Boolean);
   };
 
@@ -155,9 +215,9 @@ function TabStrip({ gi, group, count }) {
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
       ...closeItems(key),
-      { separator: true },
-      { label: 'Move to Other Group', kbd: `${MOD}\\`, run: () => moveTabToOtherGroup(gi, key) },
-    ];
+      !pair && { separator: true },
+      !pair && { label: 'Move to Other Group', kbd: `${MOD}\\`, run: () => moveTabToOtherGroup(gi, key) },
+    ].filter(Boolean);
     if (info.agent) {
       items.push({ separator: true });
       items.push(...agentMenuItems(info.agent).filter((i) => !['Open', 'Open to the Side'].includes(i.label)));
@@ -167,6 +227,7 @@ function TabStrip({ gi, group, count }) {
 
   return (
     <div className="tabs" role="tablist" ref={stripRef}>
+      {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
           const info = tabInfo(key, agents);

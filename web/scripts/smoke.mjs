@@ -1266,7 +1266,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -1595,6 +1595,180 @@ try {
       await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.welcome');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('a screen per Space: own tabs, a chat of another Space switches screens, kept on restart, old layout split', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const tabs = () => p.evaluate(() => [...document.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(','));
+    const onScreen = async (id, title, want) => {
+      await p.waitForSelector(`.ab-space.selected[data-space="${id}"]`);
+      await p.waitForSelector(`.space-chip:has-text("${title}")`);
+      await p.waitForFunction((w) => [...document.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',') === w, want, { timeout: 5000 })
+        .catch(async () => expect(false, `${title} screen: "${await tabs()}", want "${want}"`));
+    };
+    const space = (id) => p.click(`.ab-space[data-space="${id}"]`);
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await onScreen('northwind', 'Northwind', '');
+      await open('atlas-main');
+      await space('research');
+      await onScreen('research', 'Research', ''); // a new screen: the main page, not Northwind's tabs
+      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.ab-space[data-space="northwind"] .ab-screen'); // Northwind has tabs on its screen
+      await open('voice-wakeword');
+      await space('northwind');
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+      const accent = await p.evaluate(() => getComputedStyle(document.querySelector('.editor')).getPropertyValue('--space').trim());
+      expect(!!accent, 'the screen has no Space colour');
+
+      // A chat of another Space (here from the Inbox) opens on its Space's screen.
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")');
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+
+      await p.reload();
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+      await space('northwind');
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+
+      // A layout saved before screens (one tab list for every Space) is split: each chat goes to its Space.
+      await p.evaluate(() => {
+        const screens = JSON.parse(localStorage.getItem('orbit.screens@home'));
+        const mixed = [...screens.northwind.groups[0].tabs, ...screens.research.groups[0].tabs];
+        localStorage.removeItem('orbit.screens@home');
+        localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: mixed, active: mixed[0] }]));
+        localStorage.setItem('orbit.selectedSpace', JSON.stringify('northwind'));
+      });
+      await p.reload();
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+      await space('research');
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('two Spaces side by side: ⌥-click, chats open on their side, ⌘\\ keeps them, a third replaces, restart, close', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await open('atlas-main');
+      await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
+      await want('Northwind:atlas-main | Research:', 'after ⌥-click on Research');
+      await p.waitForSelector('.editor.pair');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]'); // the new side has the focus and the sidebar
+      await p.waitForSelector('.ab-space.paired[data-space="northwind"]');
+      await open('voice-wakeword');
+      await want('Northwind:atlas-main | Research:voice-wakeword', 'a Research chat from the sidebar');
+      await p.click('.tab:has-text("atlas-main")');
+      await p.waitForSelector('.ab-space.selected[data-space="northwind"]'); // the sidebar follows the focused side
+
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")'); // a chat of the other side's Space opens on that side
+      await want('Northwind:atlas-main | Research:voice-wakeword,voice-latency', 'a Research chat from the Inbox');
+      await p.keyboard.press('Meta+Backslash'); // no moving a chat to the other Space's side
+      await p.waitForTimeout(150);
+      await want('Northwind:atlas-main | Research:voice-wakeword,voice-latency', 'after ⌘\\');
+
+      await p.click('.ab-space[data-space="personal"]'); // a third Space takes the focused (Research) side
+      await want('Northwind:atlas-main | Personal:', 'after clicking Personal');
+      await p.reload();
+      await want('Northwind:atlas-main | Personal:', 'after a restart');
+
+      await p.click('.group:has(.space-chip-name:has-text("Personal")) .space-chip-close');
+      await p.waitForSelector('.editor:not(.pair)');
+      await want('Northwind:atlas-main', 'after closing Personal\'s side');
+      await p.click('.ab-space[data-space="research"]');
+      await want('Research:voice-wakeword,voice-latency', 'Research kept its tabs');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const pastes = () => p.evaluate(() => (globalThis.__orbitFakePastes || []).map((x) => x.text));
+    const waitPastes = (n, what) => p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).length >= n, n, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: pastes ${JSON.stringify(await pastes())}`));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+      const UP = '/Users/dev/.config/orbit/uploads/2026-12-07-fixture/';
+
+      // ⌘V with only an image on the clipboard (a screenshot): saved on the Mac, its path pasted.
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }));
+        document.querySelector('.term-host .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(1, '⌘V of an image');
+      const [shot] = await pastes();
+      expect(shot.startsWith(UP + 'pasted-') && shot.endsWith('.png'), `pasted image → ${shot}`);
+      const ups = await p.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c === 'POST /api/uploads').length);
+      expect(ups === 1, `uploads: ${ups}`);
+
+      // ⌘V of text stays xterm's ordinary paste.
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', 'just text');
+        document.querySelector('.term-host .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(2, '⌘V of text');
+      expect((await pastes())[1] === 'just text', `text paste → ${(await pastes())[1]}`);
+
+      // Two files dropped on the terminal in a browser: one paste each, names kept (quoted when they need it).
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([1])], 'My shot.png', { type: 'image/png' }));
+        dt.items.add(new File([new Uint8Array([2])], 'notes.txt', { type: 'text/plain' }));
+        const host = document.querySelector('.term-host');
+        host.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(4, 'a drop in the page');
+      const dropped = (await pastes()).slice(2);
+      expect(dropped[0] === `'${UP}My shot.png'` && dropped[1] === `${UP}notes.txt`, `dropped → ${JSON.stringify(dropped)}`);
+
+      // Real.app: Finder files by their own paths, to the chat under the drop point.
+      const box = await p.locator('.term-host').boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/Desktop/a.png', "/Users/dev/Desktop/it's here.png"], { x, y }),
+        { x: box.x + 60, y: box.y + 60 });
+      await waitPastes(6, 'Finder files from Real.app');
+      const finder = (await pastes()).slice(4);
+      expect(finder[0] === '/Users/dev/Desktop/a.png' && finder[1] === "'/Users/dev/Desktop/it'\\''s here.png'", `finder → ${JSON.stringify(finder)}`);
+      // Dropped beside the terminal (the tab strip): still the focused chat.
+      const tabs = await p.locator('.tabs').first().boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/b.png'], { x, y }), { x: tabs.x + tabs.width - 120, y: tabs.y + 10 });
+      await waitPastes(7, 'a drop beside the terminal');
+      expect((await pastes())[6] === '/Users/dev/b.png', `beside → ${(await pastes())[6]}`);
     } finally {
       await ctx.close();
     }

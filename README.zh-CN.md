@@ -35,7 +35,7 @@
 - **真实的会话，而不是聊天外壳。** 每个对话都是一个 Claude Code 后台会话。关掉窗口它仍在工作；随时可以在终端或 VS Code 中打开同一个会话。
 - **一眼看出谁在等你。** 蓝色表示正在工作，黄色表示等待回复，绿色表示已打开。地图和收件箱会为每个 Space 中的每个对话显示状态。
 - **你的话直达有上下文的地方。** 在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd> 输入任务，Real 会推荐已经了解这段代码的对话，并原样发送你的文字，不经任何转述。
-- **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 和 Codex 账号，以及带浏览器标签页和编辑器的 macOS 桌面。
+- **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 和 Codex 账号、Real 中自己的已打开聊天屏幕，以及带浏览器标签页和编辑器的 macOS 桌面。
 - **装进口袋。** 用 6 位配对码连接手机。点一下就能回复等待中的智能体，也可以打开真实的终端。
 
 ## 40 秒看懂 Real
@@ -64,7 +64,7 @@ Real 按你工作本来的组织方式整理对话：按文件夹。
   <img src="site/static/readme/model-en.webp" width="100%" alt="三列：Space（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）">
 </p>
 
-- **Space**：工作的一部分，拥有自己的根文件夹、账号（Claude Code 一个，Codex 一个）和 macOS 桌面。
+- **Space**：工作的一部分，拥有自己的根文件夹、账号（Claude Code 一个，Codex 一个）、Real 中已打开聊天的屏幕和 macOS 桌面。
 - **Project（项目）**：Space 内的每个文件夹。对话会归入它运行所在的项目。
 - **Chat（对话）**：一个真实的编程智能体会话，状态为工作中、等你回复，或休眠直到你发消息。
 

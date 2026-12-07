@@ -198,6 +198,7 @@ body.resizing-col * {
   flex: 1;
   display: flex;
   min-height: 0;
+  overflow: hidden; /* a screen sliding in stays out of the sidebar */
 }
 .splash {
   height: 100vh;
@@ -340,6 +341,26 @@ body.resizing-col * {
 }
 .ab-space:hover .ab-initials {
   color: var(--fg-strong);
+}
+.ab-space.selected .ab-initials,
+.ab-space.paired .ab-initials {
+  border-color: var(--space, var(--fg-faint));
+}
+/* On screen beside the selected Space. */
+.ab-space.paired .ab-initials {
+  color: var(--fg-strong);
+  border-style: dashed;
+}
+/* The Space has tabs open on its screen (like a running app's dot in the Dock). */
+.ab-screen {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 14px;
+  height: 2px;
+  margin-left: -7px;
+  border-radius: 1px;
+  background: var(--space, var(--fg-faint));
 }
 .ab-badge {
   position: absolute;
@@ -1073,10 +1094,142 @@ kbd {
 /* ---------------------------------------------------------------- editor */
 
 .editor {
+  position: relative;
   flex: 1;
   display: flex;
   min-width: 0;
   background: var(--bg-editor);
+}
+
+/* One screen per Space: a line in the Space's colour along the top, the Space's name at the start of the tabs, and
+   the screen slides in from the side its Space sits on in the activity bar. */
+.editor::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--space, var(--tab-top));
+  z-index: 4;
+  pointer-events: none;
+}
+.space-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 190px;
+  height: 35px;
+  margin-bottom: -1px;
+  border-right: 1px solid var(--tab-border);
+  background: var(--bg-tabs);
+}
+.space-chip-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px 0 11px;
+  border: 0;
+  background: none;
+  color: var(--space, var(--fg-muted));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.space-chip.paired .space-chip-main {
+  padding-right: 4px;
+}
+.space-chip-main:hover,
+.space-chip-close:hover {
+  background: var(--bg-hover);
+}
+.space-chip-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.space-chip-close:hover {
+  color: var(--fg-strong);
+}
+/* Two Spaces side by side: each half is framed in its own Space's colour; the unfocused half's name dims. */
+.editor.pair::before {
+  display: none;
+}
+.editor.pair .group {
+  position: relative;
+}
+.editor.pair .group::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--space);
+  z-index: 4;
+  pointer-events: none;
+}
+.editor.pair .group:not(.active) .space-chip-main {
+  opacity: 0.6;
+}
+.space-chip-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--space, var(--fg-muted));
+}
+.space-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes screen-in-next {
+  from {
+    opacity: 0.25;
+    transform: translateX(36px);
+  }
+}
+@keyframes screen-in-fade {
+  from {
+    opacity: 0.25;
+  }
+}
+@keyframes screen-in-prev {
+  from {
+    opacity: 0.25;
+    transform: translateX(-36px);
+  }
+}
+.editor.slide-next {
+  animation: screen-in-next 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.editor.slide-prev {
+  animation: screen-in-prev 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.editor.slide-fade {
+  animation: screen-in-fade 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .editor.slide-next,
+  .editor.slide-prev,
+  .editor.slide-fade {
+    animation: none;
+  }
 }
 .group {
   display: flex;
@@ -1450,6 +1603,11 @@ body.mod-held .tab-index {
 .term-host {
   width: 100%;
   height: 100%;
+}
+/* A file dragged over a chat's terminal (in a browser; Real.app takes Finder drops natively). */
+.term-host.file-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -6px;
 }
 .term-host .xterm {
   height: 100%;

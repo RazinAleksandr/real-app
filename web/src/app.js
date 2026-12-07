@@ -6,7 +6,7 @@ import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   refresh, refreshSpaces, agentById, windowAction, openSettings,
 } from './state.js';
-import { jumpToAgent } from './terminals.js';
+import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen } from './lib.js';
 
 const handler = () => window.webkit?.messageHandlers?.orbit || null;
@@ -228,6 +228,10 @@ export function initBridge({ page = 'main' } = {}) {
     },
     spaceEvent(ev) {
       spaceEvent(ev);
+    },
+    // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
+    dropFiles(paths, at) {
+      whenBooted(() => dropPaths(paths, at));
     },
   };
   whenBooted(() => {

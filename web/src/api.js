@@ -91,6 +91,24 @@ export async function request(method, path, body) {
   return data;
 }
 
+// A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
+// browser): the server saves it on the Mac → { path, name, size }.
+export async function uploadFile(blob, name) {
+  const path = `/api/uploads?name=${encodeURIComponent(name || '')}`;
+  if (fixtures) return request('POST', path, { size: blob.size });
+  const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = await fetch(path, { method: 'POST', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
 export const api = {
   health: () => request('GET', '/api/health'),
   spaces: () => request('GET', '/api/spaces'),
