@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
     private let zoom = InterfaceZoom()
+    private let updater = Updater()
     private let mainWindow: MainWindowController
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
@@ -69,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
-            settings: #selector(openSettings(_:)), reload: #selector(reloadPage),
+            settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
             zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:))))
         wire()
         statusMenu = makeStatusMenu()
@@ -86,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showMainWindow()
         }
         Task { await startServer() }
-        if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) }
+        if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) } else { updater.start() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -130,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
         spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+
+        updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
         notifications.shouldPresentWhileActive = { [weak self] in
@@ -262,10 +265,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             palette.hide(restoreFocus: true)
         case .zoom(let action):
             zoom.apply(action)
+        case .update(let action):
+            update(action)
+        case .pickFolder(let requestId, let start):
+            // only the main window has the New Space dialog; the palette panel gets no picker
+            guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
+            mainWindow.pickFolder(start: start) { [weak self] url in
+                self?.mainWindow.bridge.call(.folderPicked(requestId: requestId, path: url?.path))
+            }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
-            if page == .main { mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false)) }
+            if page == .main {
+                mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false))
+                updateChanged(updater.phase, announce: false) // a reloaded page learns where the update is
+            }
         }
+    }
+
+    // MARK: Updates
+
+    private func update(_ action: UpdateAction) {
+        switch action {
+        case .check: Task { await updater.check(announce: true) }
+        case .download: Task { await updater.download() }
+        case .install: updater.installAndRelaunch()
+        case .notes:
+            NSWorkspace.shared.open(updater.phase.release?.pageURL ?? URL(string: "https://github.com/RazinAleksandr/real-app/releases")!)
+        }
+    }
+
+    private func updateChanged(_ phase: Updater.Phase, announce: Bool) {
+        mainWindow.bridge.call(.updateState(UpdateState(phase, current: updater.currentVersion, canInstall: updater.canInstall,
+                                                        announce: announce)))
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        showMainWindow()
+        Task { await updater.check(announce: true) }
     }
 
     private func enterSpace(_ id: String) {
@@ -374,6 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 enum MainMenu {
     struct Actions {
         let settings: Selector
+        let checkForUpdates: Selector
         let reload: Selector
         let zoomIn: Selector
         let zoomOut: Selector
@@ -400,6 +437,7 @@ enum MainMenu {
 
         _ = submenu("Real", [
             item("About Real", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Check for Updates…", actions.checkForUpdates),
             .separator(),
             item("Settings…", actions.settings, ","),
             .separator(),

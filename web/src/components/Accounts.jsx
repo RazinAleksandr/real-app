@@ -67,23 +67,26 @@ function OneChip({ kind, acc, space }) {
 }
 
 // A small mark that tells the agents apart: a person for Claude (as before), ">_" for Codex.
-export function AgentMark({ kind, size = 12 }) {
+// The coding agent's micro mark: Claude Code's ✻ (its own TUI mark), Codex's >_ prompt. Grey: color is for status.
+export function AgentMark({ kind, size = 12, className }) {
   if (kind === 'codex') {
     return (
-      <span className="agent-mark codex" style={{ fontSize: size - 2 }} aria-hidden="true">
+      <span className={cx('agent-mark codex', className)} style={{ fontSize: size - 2 }} aria-hidden="true">
         {'>_'}
       </span>
     );
   }
-  return <Icon name="user" size={size} />;
+  // the ✻ is drawn by CSS (::before), so it stays out of the text of chips, tabs and lists
+  return <span className={cx('agent-mark claude', className)} style={{ fontSize: size + 1 }} aria-hidden="true" />;
 }
 
-// Marks a Codex chat in lists (Claude Code chats carry no mark: most chats are theirs).
-export function CodexBadge({ agent }) {
-  if (agent?.agentKind !== 'codex') return null;
+// Which agent runs a chat, in the chat list and Inbox: every chat carries its mark, in one column before the time.
+// Tabs leave it out (status and name only); their tooltip names the agent.
+export function ChatAgentMark({ agent }) {
+  const kind = agent?.agentKind === 'codex' ? 'codex' : 'claude';
   return (
-    <span className="codex-badge" title="Codex chat">
-      {'>_'}
+    <span className={cx('chat-agent', kind)} title={AGENT_NAMES[kind]}>
+      <AgentMark kind={kind} size={11} />
     </span>
   );
 }

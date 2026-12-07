@@ -8,9 +8,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import pty from 'node-pty';
 import { readMessages } from '../lib/chat.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -117,8 +118,10 @@ async function main() {
   fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, codexArgs: ['--dangerously-bypass-approvals-and-sandbox'], remote: { enabled: false } }));
   fs.chmodSync(FAKE, 0o755);
   const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+  // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
+  const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
+    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
       ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500' },
     stdio: ['ignore', log, log],
   });
@@ -154,10 +157,9 @@ async function main() {
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
   const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
-  const orch = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-orch', role: 'orchestrator', prompt: 'x', agentKind: 'codex' });
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: no prompt 400, orchestrator 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && orch.status === 400 && badKind.status === 400,
-    `${noPrompt.status} ${noPrompt.data.error} / ${orch.status} / ${badKind.status}`);
+  check('Codex create errors: no prompt 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && badKind.status === 400,
+    `${noPrompt.status} ${noPrompt.data.error} / ${badKind.status}`);
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
@@ -211,6 +213,35 @@ async function main() {
   await term3.opened;
   check('the terminal shows the resumed session', await waitFor(() => /resumed/.test(strip(term3.text)), 5000), strip(term3.text).replace(/\s+/g, ' ').slice(0, 120));
   term3.close();
+
+  // The same chat open in another terminal (a Codex of its own): Real does not start it twice; Move here ends it there
+  // (and puts that terminal's modes back), then runs it in Real.
+  await api('POST', `/api/agents/${a.id}/stop`);
+  // Like a real terminal: a shell runs Codex and stays when it ends, so the terminal is still there to reset.
+  const other = pty.spawn('/bin/sh', ['-c', `"${FAKE}" resume ${a.id}; echo shell-back; sleep 30`], { cwd: WORK, cols: 100, rows: 30, env: { ...process.env, CODEX_HOME: home } });
+  let otherOut = '';
+  other.onData((d) => { otherOut += d; });
+  await waitFor(() => /resumed/.test(strip(otherOut)), 5000);
+  // Another program reading the same file (an editor, tail -f) is never the one ended.
+  const reader = spawn('tail', ['-f', path.join(home, 'sessions', String(rollouts[0]))], { stdio: 'ignore' });
+  await sleep(300);
+  const twice = await api('POST', `/api/agents/${a.id}/resume`);
+  const parentOf = (pid) => { try { return Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)]).toString().trim()); } catch { return null; } };
+  check('resume while a Codex in another terminal has it open → 409 live_elsewhere with its pid', twice.status === 409 && twice.data.error === 'live_elsewhere' && parentOf(twice.data.pid) === other.pid,
+    `${twice.status} ${twice.data.error} pid=${twice.data.pid} (shell ${other.pid})`);
+  const moved = await api('POST', `/api/agents/${a.id}/take-over`);
+  const ended = await waitFor(() => /shell-back/.test(otherOut), 4000);
+  await sleep(300);
+  check('Move here (take-over) → the other terminal\'s Codex ends, the chat runs in Real', moved.status === 200 && moved.data.attachable === true && !!ended,
+    `${moved.status} attachable=${moved.data.attachable} ended=${!!ended} ${moved.data.message || ''}`);
+  check('… and that terminal gets its modes back (keyboard protocol, focus events, cursor)', otherOut.includes('\x1b[<10u\x1b[?1004l'), JSON.stringify(otherOut.slice(-60)));
+  check('… a tail -f on the same file is left alone', reader.exitCode === null && reader.signalCode === null, `${reader.exitCode} ${reader.signalCode}`);
+  reader.kill();
+  other.kill();
+  const t5 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
+  await t5.opened;
+  check('… the terminal in Real shows it resumed', await waitFor(() => /resumed/.test(strip(t5.text)), 5000), strip(t5.text).replace(/\s+/g, ' ').slice(0, 120));
+  t5.close();
 
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);

@@ -151,6 +151,50 @@ export function shortPath(p) {
   return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
 }
 
+// New Space suggestions: folders where chats in no Space ran (the Other Space). A chat in ~/work/acme/api suggests
+// ~/work/acme (its projects are the folders next to api); a chat right under the home folder suggests its own folder.
+// Never the home folder, / or temporary folders; never a folder that is a Space already.
+// → [{ path, title, chats, projects }], most chats first.
+export function suggestSpaceFolders(agents, spaces, limit = 4) {
+  const isHome = (p) => p === '/' || /^\/(Users|home)(\/[^/]+)?$/.test(p) || /^\/Users\/Shared$/.test(p);
+  const temp = (p) => /^\/(tmp|private|var|Volumes|System|Library|opt)(\/|$)/.test(p) || /\/(node_modules|\.git|\.claude|\.codex|\.config)(\/|$)/.test(p);
+  const roots = new Set(spaces.filter((sp) => sp.root).map((sp) => sp.root.replace(/\/+$/, '')));
+  const found = new Map();
+  for (const a of agents) {
+    if (a.spaceId !== 'other' || !a.cwd || a.archived) continue;
+    const cwd = a.cwd.replace(/\/+$/, '');
+    if (isHome(cwd) || temp(cwd)) continue;
+    const up = cwd.slice(0, cwd.lastIndexOf('/')) || '/';
+    const root = isHome(up) ? cwd : up;
+    if (roots.has(root)) continue;
+    const f = found.get(root) || { path: root, title: folderTitle(root), chats: 0, projects: new Set() };
+    f.chats++;
+    if (root !== cwd) f.projects.add(cwd.slice(root.length + 1).split('/')[0]);
+    found.set(root, f);
+  }
+  // A folder inside another suggestion with as many chats goes into it (~/work/acme/api into ~/work/acme), deepest first.
+  const list = [...found.values()].sort((x, y) => y.path.length - x.path.length);
+  for (const f of list) {
+    const parent = list.find((g) => g !== f && !g.merged && f.path.startsWith(`${g.path}/`) && g.chats >= f.chats);
+    if (!parent) continue;
+    f.merged = true;
+    parent.chats += f.chats;
+    parent.projects.add(f.path.slice(parent.path.length + 1).split('/')[0]);
+  }
+  return list
+    .filter((f) => !f.merged)
+    .sort((x, y) => y.chats - x.chats || x.path.localeCompare(y.path))
+    .slice(0, limit)
+    .map(({ path, title, chats, projects }) => ({ path, title, chats, projects: projects.size }));
+}
+
+// "acme" → "Acme", "side-project" → "Side project": a Space name from its folder.
+export function folderTitle(p) {
+  const base = String(p || '').replace(/\/+$/, '').split('/').pop() || '';
+  const words = base.replace(/[-_.]+/g, ' ').trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : '';
+}
+
 export function debounce(fn, ms) {
   let t;
   const d = (...args) => {
@@ -198,6 +242,7 @@ export function projectFolderLabel(space, project) {
 }
 // Where a chat runs, in the short form above.
 export function runsInLabel(a, space) {
+  if (a.spaceSource === 'manual') return a.cwd ? `${shortPath(a.cwd)}/` : 'its own folder'; // moved here from another folder
   if (runsInOf(a) === 'project' && a.projectId) return projectFolderLabel(space, a.projectId);
   if (a.cwd && space?.root && a.cwd !== space.root && a.cwd.startsWith(space.root + '/')) {
     return `${rootLabel(space)}${a.cwd.slice(space.root.length + 1)}/`;
@@ -311,3 +356,4 @@ export function agentOtherAccount(a, space) {
 
 // Drag data type of a Space dragged from the activity bar onto a half of the window (Editor.jsx).
 export const SPACE_DND = 'application/x-orbit-space';
+export const AGENT_DND = 'application/x-orbit-agent'; // a chat dragged onto a Space in the left bar: Move to Space

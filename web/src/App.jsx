@@ -1,27 +1,31 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal,
 } from './state.js';
 import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
+import { JournalPanel } from './components/Journal.jsx';
 import Palette from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
+import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
+import { RelayInstall, RelayPair, RelayWait, RelayBanner } from './components/RelayScreens.jsx';
+import { RELAY_MODE } from './api.js';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.isMobile || st.dialog || st.accountDialog || st.signIn) return;
+  if (st.isMobile || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -42,6 +46,7 @@ function onGlobalKey(e) {
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
   else if (c === 'Backslash') toggleSplit();
   else if (c === 'KeyB' && !e.shiftKey) toggleSidebar();
+  else if (c === 'KeyJ' && !e.shiftKey && isMac) toggleJournal(); // ⌘J (Ctrl+J is a newline in the chats elsewhere)
   else if (c === 'Comma' && !e.shiftKey) {
     closePalette();
     openSettings();
@@ -59,6 +64,7 @@ export default function App() {
   const boot = useApp((s) => s.boot);
   const isMobile = useApp((s) => s.isMobile);
   const sidebarVisible = useApp((s) => s.sidebarVisible);
+  const journalOpen = useApp((s) => s.journalOpen);
   useEffect(() => {
     // Show tab numbers while the modifier is held (hint for Cmd+1..9).
     const modKey = isMac ? 'Meta' : 'Control';
@@ -82,6 +88,9 @@ export default function App() {
   }, []);
 
   if (boot === 'pair') return <PairScreen />;
+  if (boot === 'relay-install') return <RelayInstall />;
+  if (boot === 'relay-pair') return <RelayPair />;
+  if (boot === 'relay-wait') return <RelayWait />;
   if (boot !== 'ready') {
     return (
       <div className="splash">
@@ -101,16 +110,19 @@ export default function App() {
             <ActivityBar />
             {sidebarVisible && <Sidebar />}
             <Editor />
+            {journalOpen && <JournalPanel />}
           </div>
           <StatusBar />
           <Palette />
         </>
       )}
+      {RELAY_MODE && <RelayBanner />}
       <ContextMenu />
       <QuickPick />
       <Toasts />
       <Dialog />
       <AccountDialog />
+      <SpaceDialog />
       <SignInDialog />
       <HelpLayer />
       <ZoomHud />

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { isApp, zoomApp } from '../app.js';
+import { isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { cx } from '../lib.js';
@@ -359,7 +359,7 @@ function useRows() {
         section: 'chats',
         id: 'showAll',
         label: 'Show older dormant chats',
-        desc: 'By default only recently active, pinned and orchestrator chats are listed.',
+        desc: 'By default only recently active and pinned chats are listed.',
         keywords: 'history archive old',
         control: <Toggle label="Show older dormant chats" checked={s.showAll} onChange={(v) => updateSettings({ showAll: v })} />,
       }),
@@ -401,7 +401,7 @@ function useRows() {
         id: 'about',
         label: 'Real',
         wide: true,
-        keywords: 'version server token star github',
+        keywords: 'version server token star github update upgrade',
         control: (
           <div className="sp-about">
             <div className="kv">
@@ -411,6 +411,14 @@ function useRows() {
               <span>{fixtures ? `Fixtures (${reason})` : 'Live'} · events {events}</span>
               <span>Token</span>
               <span>{localStorage.getItem('orbit.token') ? 'stored' : 'none (loopback)'}</span>
+              {app && (
+                <>
+                  <span>Updates</span>
+                  <span className="sp-update">
+                    <UpdateRow />
+                  </span>
+                </>
+              )}
             </div>
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
@@ -424,6 +432,37 @@ function useRows() {
       },
     ];
   }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
+}
+
+// Real.app's own update (Updater.swift): where it is, and the one button that moves it on.
+const UPDATE_TEXT = {
+  checking: () => 'Checking…',
+  upToDate: (u) => `Up to date (${u.current})`,
+  available: (u) => `Real ${u.version} is available`,
+  downloading: (u) => `Downloading ${u.version}…`,
+  ready: (u) => `Real ${u.version} is ready`,
+  failed: (u) => u.message || 'The last check failed',
+};
+function UpdateRow() {
+  const u = useApp((st) => st.appUpdate);
+  const phase = u?.phase || 'idle';
+  const text = UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
+  const button =
+    phase === 'available' && u.canInstall ? ['Update', 'download']
+      : phase === 'available' ? ['Release page', 'notes']
+      : phase === 'ready' ? ['Restart to update', 'install']
+      : phase === 'checking' || phase === 'downloading' ? null
+      : ['Check now', 'check'];
+  return (
+    <>
+      <span className="sp-update-text">{text}</span>
+      {button && (
+        <button type="button" className="btn small" onClick={() => updateApp(button[1])}>
+          {button[0]}
+        </button>
+      )}
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- page

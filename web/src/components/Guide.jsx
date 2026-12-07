@@ -16,7 +16,7 @@ const TEXT = {
     steps: [
       ['graph', 'Map', 'Spaces → projects → chats. See who is working and who needs you.'],
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
-      ['search', '⌥Space anywhere', 'Type a task. Real opens the right chat with your text typed.'],
+      ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
       ['user', 'Account per Space', 'Each Space signs in to its own agent account.'],
     ],
@@ -33,7 +33,7 @@ const TEXT = {
     steps: [
       ['graph', 'Карта', 'Пространства → проекты → чаты. Видно, кто работает, а кто ждёт тебя.'],
       ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
-      ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом.'],
+      ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом. Или спроси «кому я нужен?»'],
       ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
       ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт агента.'],
     ],

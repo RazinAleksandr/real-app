@@ -14,8 +14,10 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
+import { claudeProcess, endProcess } from '../lib/takeover.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const REPO = path.dirname(SERVER_DIR);
 const SANDBOX = path.join(REPO, '.sandbox');
 const DEMO = path.join(SANDBOX, 'demo');
@@ -140,10 +142,45 @@ async function main() {
   const def2 = await api('GET', '/api/agents');
   check('GET /api/agents fast after first scan', def2.ms < 300, `${def.data.length} listed (${all.data.length} with all=1), ${def2.ms} ms`);
   const sample = def.data.find((a) => a.spaceId !== 'other');
-  check('Agent shape', sample && ['id', 'short', 'name', 'spaceId', 'projectId', 'cwd', 'role', 'parent', 'status', 'attachable', 'pid', 'lastActive', 'lastPrompt', 'lastReply', 'userCount', 'runsIn', 'projectSource', 'pinned', 'archived'].every((k) => k in sample),
+  check('Agent shape', sample && ['id', 'short', 'name', 'spaceId', 'projectId', 'cwd', 'parent', 'status', 'attachable', 'pid', 'lastActive', 'lastPrompt', 'lastReply', 'userCount', 'runsIn', 'projectSource', 'pinned', 'archived'].every((k) => k in sample) && !('role' in sample),
     sample ? `${sample.short} ${sample.name} ${sample.spaceId}/${sample.projectId} ${sample.status}` : 'none');
   const graph = await api('GET', `/api/graph?space=${encodeURIComponent(sample?.spaceId || 'demo')}`);
   check('GET /api/graph', graph.data.nodes?.length > 0, `${graph.data.nodes.length} nodes, ${graph.data.edges.length} edges`);
+
+  // New Space / New Project / Remove Space: a folder in the scratch contexts.json (the real one is never written).
+  const FRESH = path.join(SANDBOX, 'fresh');
+  fs.rmSync(FRESH, { recursive: true, force: true });
+  const ctxPath = path.join(HOME_DIR, 'contexts.json');
+  const newSpace = await api('POST', '/api/spaces', { title: 'Fresh (sandbox)', root: FRESH });
+  const entry = JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'];
+  const listed = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
+  check('POST /api/spaces: a new Space is its folder (created), written to contexts.json, listed',
+    newSpace.status === 200 && newSpace.data.space?.id === 'fresh-sandbox' && newSpace.data.created === true && fs.statSync(FRESH).isDirectory()
+      && entry?.title === 'Fresh (sandbox)' && entry.folders?.length === 1 && path.resolve(entry.folders[0].replace(/^~/, os.homedir())) === FRESH
+      && listed?.root === FRESH && listed.projects.length === 0, `${newSpace.status} ${JSON.stringify(entry || newSpace.data).replaceAll(SANDBOX, '<sandbox>')}`);
+  const refusals = await Promise.all([
+    api('POST', '/api/spaces', { title: 'Again', root: FRESH }),
+    api('POST', '/api/spaces', { title: 'Home', root: '~' }),
+    api('POST', '/api/spaces', { title: 'Disk', root: '/' }),
+    api('POST', '/api/spaces', { title: 'Relative', root: 'work/x' }),
+    api('POST', '/api/spaces', { title: '  ', root: path.join(SANDBOX, 'nameless') }),
+  ]);
+  check('POST /api/spaces refuses: a folder that is a Space already, the home folder, /, a relative path, no name',
+    refusals.map((r) => `${r.status}:${r.data.error}`).join(' ') === '409:exists 400:too_broad 400:too_broad 400:bad_root 400:title_required'
+      && !fs.existsSync(path.join(SANDBOX, 'nameless')), refusals.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const newProject = await api('POST', '/api/spaces/fresh-sandbox/projects', { name: 'api' });
+  const withProject = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
+  const badProjects = await Promise.all(['api', '../escape', '.hidden', ''].map((name) => api('POST', '/api/spaces/fresh-sandbox/projects', { name })));
+  check('POST /api/spaces/:id/projects: a project is a new folder in the root; taken, ../, hidden and empty names refused',
+    newProject.status === 200 && newProject.data.project?.path === path.join(FRESH, 'api') && fs.statSync(path.join(FRESH, 'api')).isDirectory()
+      && withProject.projects.some((x) => x.id === 'api') && badProjects.map((r) => r.status).join(',') === '409,400,400,400' && !fs.existsSync(path.join(SANDBOX, 'escape')),
+    `${newProject.status} ${withProject.projects.map((x) => x.id)} ${badProjects.map((r) => `${r.status}:${r.data.error}`).join(' ')}`);
+  const removed = await api('DELETE', '/api/spaces/fresh-sandbox');
+  const removedAgain = await api('DELETE', '/api/spaces/fresh-sandbox');
+  check('DELETE /api/spaces/:id: gone from contexts.json and the list, its folder stays',
+    removed.status === 200 && removedAgain.status === 404 && !JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox']
+      && !(await api('GET', '/api/spaces')).data.some((x) => x.id === 'fresh-sandbox') && fs.existsSync(path.join(FRESH, 'api')), `${removed.status} ${removedAgain.status}`);
+  fs.rmSync(FRESH, { recursive: true, force: true });
 
   // A pasted image (or a file dropped in a browser): saved under ORBIT_HOME/uploads, its path back.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
@@ -174,6 +211,28 @@ async function main() {
   const badOrigin = await api('POST', '/api/route/feedback', { text: 'x', chosenId: 'y' }, { headers: { origin: 'https://evil.example' } });
   check('Cross-site Origin → 403', badOrigin.status === 403, badOrigin.status);
 
+  // "Move here" for Claude: its process is the one its session file names (a bg session never is), and it ends on
+  // SIGHUP. A stand-in process and a scratch config dir; never a real session.
+  const takeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-take-'));
+  fs.mkdirSync(path.join(takeDir, 'sessions'));
+  const standIn = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const bgStandIn = spawn('sleep', ['30'], { stdio: 'ignore' });
+  const started = (pid) => execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)]).toString().trim();
+  const session = (pid, o) => fs.writeFileSync(path.join(takeDir, 'sessions', `${pid}.json`), JSON.stringify({ pid, ...o }));
+  session(standIn.pid, { sessionId: 'take-1', kind: 'interactive', procStart: started(standIn.pid) });
+  session(bgStandIn.pid, { sessionId: 'take-2', kind: 'bg', procStart: started(bgStandIn.pid) });
+  session(process.pid, { sessionId: 'take-3', kind: 'interactive', procStart: 'Thu Jan  1 00:00:00 2026' }); // a reused pid
+  const found = await claudeProcess('take-1', [takeDir]);
+  const notBg = await claudeProcess('take-2', [takeDir]);
+  const reused = await claudeProcess('take-3', [takeDir]);
+  const standInExit = new Promise((r) => standIn.on('exit', (code, sig) => r(sig)));
+  const endedIt = await endProcess(found, 2000);
+  check('Move here (Claude): the session file\'s process is found (not a bg one, not a reused pid) and ends on SIGHUP',
+    found === standIn.pid && notBg === null && reused === null && endedIt.ok && await standInExit === 'SIGHUP',
+    `${found}/${standIn.pid} bg=${notBg} reused=${reused} ${JSON.stringify(endedIt)}`);
+  bgStandIn.kill();
+  fs.rmSync(takeDir, { recursive: true, force: true });
+
   // ---- events socket ----
   const events = openWs('/ws/events');
   await events.opened;
@@ -195,22 +254,18 @@ async function main() {
     check('POST /api/trust on a trusted folder', tr2.data.ok, JSON.stringify(tr2.data).slice(0, 160));
   }
 
-  // ---- create (orchestrator, then a worker with --parent through the CLI) ----
-  const orchName = `smoke-orch-${stamp}`;
-  const orch = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: orchName, role: 'orchestrator' });
-  if (orch.data.id) created.add(orch.data.id);
-  check('POST /api/agents orchestrator (Space level, rendered prompt)', orch.status === 200 && orch.data.role === 'orchestrator' && orch.data.projectId === null && orch.data.attachable,
-    `${orch.status} ${orch.data.short} ${orch.data.status} attachable=${orch.data.attachable}`);
-  const rendered = path.join(HOME_DIR, 'prompts', 'demo.md');
-  const renderedText = fs.existsSync(rendered) ? fs.readFileSync(rendered, 'utf8') : '';
-  check('Orchestrator prompt rendered', renderedText.includes('Demo (sandbox)') && renderedText.includes(orchName) && !/\{\{[A-Z_]+\}\}/.test(renderedText),
-    `${rendered} (${renderedText.length} bytes)`);
+  // ---- create (a General chat, then a worker it starts with --parent through the CLI) ----
+  const leadName = `smoke-lead-${stamp}`;
+  const lead = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: leadName });
+  if (lead.data.id) created.add(lead.data.id);
+  check('POST /api/agents General chat (Space level; no orchestrator role)', lead.status === 200 && lead.data.projectId === null && lead.data.attachable && !('role' in lead.data),
+    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role}`);
 
   const workerName = `smoke-${stamp}`;
-  const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', orchName, '--json');
+  const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', leadName, '--json');
   const worker = JSON.parse(out);
   created.add(worker.id);
-  check('orbit new --parent <name> (CLI)', worker.parent === orch.data.id && worker.projectId === 'alpha' && worker.attachable, `${worker.short} parent=${worker.parent?.slice(0, 8)} status=${worker.status}`);
+  check('orbit new --parent <name> (CLI)', worker.parent === lead.data.id && worker.projectId === 'alpha' && worker.attachable, `${worker.short} parent=${worker.parent?.slice(0, 8)} status=${worker.status}`);
   const dup = await api('POST', '/api/agents', { spaceId: 'demo', projectId: 'alpha', name: workerName });
   check('Duplicate name → 409', dup.status === 409, `${dup.status} ${dup.data.error}`);
   check('Folder chat: runsIn project, projectSource folder', worker.runsIn === 'project' && worker.projectSource === 'folder', `${worker.runsIn}/${worker.projectSource}`);
@@ -229,14 +284,27 @@ async function main() {
   check('PATCH projectId auto → inference (no refs yet → General)', toAuto.data.projectId === null && toAuto.data.projectSource === null, `${toAuto.data.projectId}/${toAuto.data.projectSource}`);
   const badProj = await api('PATCH', `/api/agents/${rootChat.data.id}`, { projectId: 'nope' });
   check('PATCH unknown project → 400', badProj.status === 400, `${badProj.status} ${badProj.data.error}`);
+  // Move to Space: the chat shows in another Space (it keeps its folder), then goes back to its folder's Space.
+  const toDemo2 = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'demo2' });
+  const inDemo2 = (await api('GET', '/api/agents?space=demo2')).data.some((x) => x.id === rootChat.data.id);
+  check('PATCH spaceId → another Space (manual; same folder; its project starts over)',
+    toDemo2.data.spaceId === 'demo2' && toDemo2.data.spaceSource === 'manual' && toDemo2.data.folderSpaceId === 'demo' && toDemo2.data.cwd === DEMO
+      && toDemo2.data.projectId === null && inDemo2,
+    `${toDemo2.status} ${toDemo2.data.spaceId}/${toDemo2.data.spaceSource}/${toDemo2.data.folderSpaceId} project=${toDemo2.data.projectId} listed=${inDemo2}`);
+  const toOther = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'other' });
+  const toNowhere = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'no-such-space' });
+  const backHome = await api('PATCH', `/api/agents/${rootChat.data.id}`, { spaceId: 'auto' });
+  check('PATCH spaceId other/unknown → 400; auto → back to the folder\'s Space',
+    toOther.status === 400 && toNowhere.status === 400 && backHome.data.spaceId === 'demo' && backHome.data.spaceSource === 'folder',
+    `${toOther.status} ${toNowhere.status} ${backHome.data.spaceId}/${backHome.data.spaceSource}`);
 
   const g2 = await api('GET', '/api/graph?space=demo');
-  check('Graph has delegates edge', g2.data.edges.some((e) => e.type === 'delegates' && e.source === orch.data.id && e.target === worker.id), `${g2.data.nodes.length} nodes`);
+  check('Graph has delegates edge', g2.data.edges.some((e) => e.type === 'delegates' && e.source === lead.data.id && e.target === worker.id), `${g2.data.nodes.length} nodes`);
   const evtSaw = await waitFor(() => events.messages.some((m) => { const o = JSON.parse(m); return o.type === 'agents' && o.agents.some((a) => a.id === worker.id); }), 8000);
   check('/ws/events pushed the new agent', evtSaw, `${events.messages.length} event frames`);
 
   const agentsCli = cli('agents', '--space', 'demo');
-  check('orbit agents --space demo', agentsCli.includes(workerName) && agentsCli.includes(orchName), agentsCli.trim().split('\n').join(' / '));
+  check('orbit agents --space demo', agentsCli.includes(workerName) && agentsCli.includes(leadName), agentsCli.trim().split('\n').join(' / '));
   const spacesCli = cli('spaces');
   check('orbit spaces', spacesCli.includes('demo') && spacesCli.includes('alpha'), spacesCli.split('\n').length + ' lines');
 
@@ -260,10 +328,8 @@ async function main() {
   check('orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
   // ---- route ----
-  const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo', mode: 'auto' });
+  const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });
   check('POST /api/route (haiku)', r1.status === 200 && r1.data.target, `${r1.ms} ms → ${JSON.stringify(r1.data.target)} conf=${r1.data.confidence} alts=${r1.data.alternatives?.length} "${r1.data.reason}"`);
-  const r2 = await api('POST', '/api/route', { text: 'what is going on?', spaceId: 'demo', mode: 'orchestrator' });
-  check('POST /api/route mode=orchestrator (no model call)', r2.data.target?.kind === 'agent' && r2.data.target.id === orch.data.id && r2.ms < 500, `${r2.ms} ms → ${JSON.stringify(r2.data.target)}`);
   const fb = await api('POST', '/api/route/feedback', { text: 'say PONG again', chosenId: worker.id });
   check('POST /api/route/feedback', fb.data.ok, JSON.stringify(fb.data));
 
@@ -275,6 +341,15 @@ async function main() {
   check('POST stop', stop.data.ok && afterStop, `${JSON.stringify(stop.data)} → status=${afterStop?.status}`);
   const res = await api('POST', `/api/agents/${worker.id}/resume`);
   check('POST resume (claude --resume --bg)', res.status === 200 && res.data.attachable, `${res.status} status=${res.data.status} pid=${res.data.pid}`);
+  // Archive stops it; unarchive leaves it stopped (opening it wakes it); resume brings it back for the checks below.
+  const arch = await api('PATCH', `/api/agents/${worker.id}`, { archived: true });
+  const archPid = res.data.pid;
+  check('PATCH archived stops a running chat', arch.status === 200 && arch.data.archived && !arch.data.attachable && !(archPid && pidAlive(archPid)),
+    `${arch.status} archived=${arch.data.archived} attachable=${arch.data.attachable} status=${arch.data.status} pid ${archPid} alive=${archPid && pidAlive(archPid)}`);
+  const unarch = await api('PATCH', `/api/agents/${worker.id}`, { archived: false });
+  check('PATCH unarchive starts nothing', unarch.status === 200 && !unarch.data.archived && !unarch.data.attachable, `archived=${unarch.data.archived} attachable=${unarch.data.attachable}`);
+  const res2 = await api('POST', `/api/agents/${worker.id}/resume`);
+  check('resume after unarchive', res2.status === 200 && res2.data.attachable, `${res2.status} status=${res2.data.status}`);
 
   // ---- send to a stopped agent: the attach PTY wakes it; a draft (no submit) shows in a second attach ----
   await api('POST', `/api/agents/${worker.id}/stop`);
@@ -319,7 +394,7 @@ async function main() {
   const nologin = await api('GET', '/api/logins/nope');
   check('account API errors: unknown account 400, unknown Space 404, unknown sign-in 404', reuse.status === 400 && bad.status === 404 && nologin.status === 404, `${reuse.status} ${bad.status} ${nologin.status}`);
   const real = readRealContexts();
-  check('the real contexts.json was not touched', !real.contexts.demo2 && !Object.values(real.contexts).some((c) => String(c.claude_config_dir || '').includes(HOME_DIR)), Object.keys(real.contexts).join(','));
+  check('the real contexts.json was not touched', !real.contexts.demo2 && !real.contexts['fresh-sandbox'] && !Object.values(real.contexts).some((c) => String(c.claude_config_dir || '').includes(HOME_DIR)), Object.keys(real.contexts).join(','));
 
   // ---- remote ----
   const ip = lanIp();

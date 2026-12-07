@@ -7,7 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast, errorToast, activeAgent } from './state.js';
+import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 
@@ -91,6 +91,13 @@ export function dropPaths(paths, at) {
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
   if (!list.length) return;
   const el = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementFromPoint(at.x, at.y) : null;
+  // Over AJournal: the files go to the entry under the pointer, else to the note being written, else a new note.
+  const journal = el?.closest?.('[data-path-drop]');
+  if (journal) {
+    const into = journal.matches('.journal-panel') ? journal.querySelector('.jn-sheet [data-path-drop]') : journal;
+    (into || journal).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
+    return;
+  }
   let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
   if (!target) {
     const a = activeAgent();
@@ -141,7 +148,7 @@ export function queueInput(agentId, text) {
 
 // Palette "jump" (also Orbit.app's openAgent with a draft): open the agent's tab and type `text` once the
 // terminal is quiet, without Enter. A dormant agent is resumed first; one that runs in another terminal
-// cannot take input, so it only opens. An agent the store does not know yet (just created elsewhere) opens
+// cannot take input, so it only opens (its tab offers Move here). An agent the store does not know yet (just created elsewhere) opens
 // directly: attaching resumes it on the server.
 export async function jumpToAgent(id, text = '') {
   let a = agentById(id);
@@ -151,8 +158,9 @@ export async function jumpToAgent(id, text = '') {
       toast({
         kind: 'warn',
         title: `${a.name} runs in another terminal`,
-        body: 'Type /bg in that terminal to make it attachable. Your text was not sent.',
-        timeout: 8000,
+        body: 'Your text was not sent. Move it here to type in Real.',
+        actions: [{ label: 'Move here', run: () => takeOverAgent(a.id) }],
+        timeout: 10000,
       });
     }
     return;

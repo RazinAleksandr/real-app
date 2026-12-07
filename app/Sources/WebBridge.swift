@@ -4,6 +4,11 @@
 // - native → web: calls into `window.orbitApp`, queued until the page posts {type:'ready'}.
 import WebKit
 
+/// What the page may ask of the updater.
+enum UpdateAction: String, Sendable {
+    case check, download, install, notes
+}
+
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
     case enterSpace(spaceId: String)
@@ -12,6 +17,10 @@ enum BridgeMessage: Equatable, Sendable {
     case closePalette
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
+    /// Updates (Updater.swift): check, download, install (restart) or open the release notes.
+    case update(UpdateAction)
+    /// New Space → Choose…: the folder picker; the answer goes back as folderPicked(requestId, path).
+    case pickFolder(requestId: String, start: String?)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -37,6 +46,12 @@ enum BridgeMessage: Equatable, Sendable {
         case "zoom":
             guard let action = text("action").flatMap(ZoomAction.init(rawValue:)) else { return nil }
             self = .zoom(action)
+        case "update":
+            guard let action = text("action").flatMap(UpdateAction.init(rawValue:)) else { return nil }
+            self = .update(action)
+        case "pickFolder":
+            guard let id = text("requestId") else { return nil }
+            self = .pickFolder(requestId: id, start: text("start"))
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -93,6 +108,26 @@ struct BridgeCall: Equatable, Sendable {
     static func dropFiles(_ paths: [String], at point: CGPoint) -> BridgeCall {
         struct At: Encodable { let x: Double; let y: Double }
         return BridgeCall("dropFiles", [json(paths), json(At(x: Double(point.x), y: Double(point.y)))])
+    }
+
+    /// The folder the user picked for pickFolder (nil: cancelled).
+    static func folderPicked(requestId: String, path: String?) -> BridgeCall {
+        struct Result: Encodable {
+            let requestId: String
+            let path: String?
+            func encode(to encoder: Encoder) throws { // path: null when cancelled, not left out
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(requestId, forKey: .requestId)
+                try c.encode(path, forKey: .path)
+            }
+            enum CodingKeys: String, CodingKey { case requestId, path }
+        }
+        return BridgeCall("folderPicked", [json(Result(requestId: requestId, path: path))])
+    }
+
+    /// The update state (Updater.swift) for Settings → About and the update toasts.
+    static func updateState(_ state: UpdateState) -> BridgeCall {
+        BridgeCall("updateState", [json(state)])
     }
 
     static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {

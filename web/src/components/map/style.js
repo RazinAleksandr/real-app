@@ -187,7 +187,6 @@ export function buildStyle(theme) {
       },
     },
     { selector: 'node.cdot', style: { events: 'no' } },
-    { selector: 'node.sdot[?orch]', style: { shape: 'diamond' } },
     {
       selector: 'node.sdot[state = "open"], node.sdot[state = "elsewhere"]',
       style: { 'underlay-color': c.open, 'underlay-opacity': dark ? 0.24 : 0.2, 'underlay-padding': 'data(halo)', 'underlay-shape': 'ellipse' },

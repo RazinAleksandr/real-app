@@ -36,7 +36,8 @@
 - **一眼看出谁在等你。** 蓝色表示正在工作，黄色表示等待回复，绿色表示已打开。地图和收件箱会为每个 Space 中的每个对话显示状态。
 - **你的话直达有上下文的地方。** 在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd> 输入任务，Real 会推荐已经了解这段代码的对话，并原样发送你的文字，不经任何转述。
 - **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 和 Codex 账号、Real 中自己的已打开聊天屏幕，以及带浏览器标签页和编辑器的 macOS 桌面。
-- **装进口袋。** 用 6 位配对码连接手机。点一下就能回复等待中的智能体，也可以打开真实的终端。
+- **聊天能读到的日志。** 在 Mac 和手机上写带图片和语音的笔记。位置留在 Auto，Real 会把每条笔记放进对应的 Space、项目或对话；点一下就能放进对话的输入框。
+- **装进口袋。** 扫一次二维码，手机就能在任何网络下连到 Mac，端到端加密。点一下就能回复等待中的智能体，也可以打开真实的终端。
 
 ## 40 秒看懂 Real
 
@@ -48,6 +49,7 @@
 
 1. 下载 **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**，打开后把 Real 拖到“应用程序”文件夹。
 2. 打开 Real。它会自行启动本地服务器；Node 运行时等所有组件都已内置在应用中。
+3. 创建第一个 Space：点击左侧栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`。Real 会推荐你以前的聊天运行过的文件夹。其中的子文件夹会成为项目，这些聊天也会出现在其中。
 
 需要搭载 Apple 芯片、macOS 13.3 或更高版本的 Mac，并已安装且登录 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。
 
@@ -96,7 +98,7 @@ Real 按你工作本来的组织方式整理对话：按文件夹。
 
 ### 用手机回复
 
-打开 Remote，扫描二维码或在手机上输入 6 位配对码。智能体等你时会收到推送。在对话中点一下即可回复，或切换到带 Esc、方向键和 Tab 按键行的终端标签页。在家用 Wi-Fi，在外用 Tailscale。
+在 Remote 面板中打开 **Use from anywhere**，用手机相机扫描二维码即可：任何网络都能用，无需 Tailscale、端口转发或账号。智能体等你时会收到推送。在对话中点一下即可回复，或切换到带 Esc、方向键和 Tab 按键行的终端标签页。在家也可以通过 Wi-Fi 用 6 位配对码连接。
 
 <p align="center">
   <img src="site/static/media/phone-chat.webp" width="250" alt="手机：dark-mode 对话询问深色模式是否跟随系统设置">
@@ -128,7 +130,7 @@ flowchart LR
     server --> s3["claude --bg"]
     term["终端或 VS Code"] -.->|"claude attach"| s1
   end
-  phone["手机<br/>Real 网页应用"] -.->|"Wi-Fi 或 Tailscale<br/>令牌 + 6 位配对码"| server
+  phone["手机<br/>Real 网页应用"] -.->|"任何网络：中继，端到端加密<br/>或 Wi-Fi / Tailscale"| server
 ```
 
 - **应用**：基于 Swift 的原生窗口，包裹网页界面，提供菜单栏图标、<kbd>⌥</kbd> <kbd>Space</kbd> 面板和每个 Space 的桌面。
@@ -137,9 +139,11 @@ flowchart LR
 
 ## 隐私与网络
 
-- Real 没有云端、没有账号、没有统计分析。你的会话与 Anthropic 的通信方式和 Claude Code 本身完全一致。
+- Real 没有账号、没有统计分析。你的会话与 Anthropic 的通信方式和 Claude Code 本身完全一致。
+- **Use from anywhere**（默认关闭）经由 Real 中继，一个小型 Cloudflare Worker。手机与 Mac 使用二维码中的密钥进行端到端加密（Noise NK），中继只能看到密文。你也可以自己部署：[relay/README.md](relay/README.md)。
 - 服务器只监听 `127.0.0.1`。打开 Remote 后它也会监听本地网络，每台设备都需要配对时获得的令牌。Remote 默认关闭。
 - 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。
+- AJournal 笔记保存在 `~/.config/orbit/journal`。位置为 Auto 的笔记会由你默认账号上的 Claude haiku 读取一次来决定位置；在 `~/.config/orbit/config.json` 中设置 `"classifyNotes": false` 即可关闭。
 
 ## 限制
 
@@ -147,7 +151,7 @@ flowchart LR
 - 仅支持 Apple 芯片和 macOS 13.3 或更高版本。应用尚未公证（见“安装”）。
 - 在其他终端中以交互方式启动的会话在 Real 中为只读。在那里输入 `/bg` 即可交给 Real。
 - 空闲的后台会话在约一小时无客户端连接后会停止。它们显示为休眠，打开或发消息时会恢复。
-- 手机需要处于同一 Wi-Fi 或 Tailscale 网络。推送通知需要 Tailscale 的 https 地址；在 iPhone 上还需把 Real 添加到主屏幕。
+- 在 iPhone 上，推送通知需要把 Real 添加到主屏幕（扫码后会提示）。不开启 Use from anywhere 时，手机需要处于同一 Wi-Fi 或 Tailscale 网络。
 
 ## 常见问题
 

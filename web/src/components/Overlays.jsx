@@ -171,7 +171,7 @@ function StarAsk({ ui }) {
   );
 }
 
-// Modal dialog for 409 {error:"untrusted"}: trust the folder, then the caller retries.
+// Modal dialog: 409 {error:"untrusted"} (trust the folder, then the caller retries) or a yes/no question.
 export function Dialog() {
   const dialog = useApp((s) => s.dialog);
   const [busy, setBusy] = useState(false);
@@ -188,6 +188,26 @@ export function Dialog() {
       resolveDialog(false);
     }
   };
+  if (dialog.kind === 'confirm') {
+    return (
+      <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
+        <div className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
+          <h3 id="dlg-title">{dialog.title}</h3>
+          <p id="dlg-body" className="muted">
+            {dialog.body}
+          </p>
+          <div className="btn-row right">
+            <button type="button" className="btn" onClick={() => resolveDialog(false)}>
+              Cancel
+            </button>
+            <button type="button" ref={okRef} className="btn primary" onClick={() => resolveDialog(true)}>
+              {dialog.ok || 'OK'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
       <div className="modal" role="alertdialog" aria-labelledby="dlg-title">
@@ -247,7 +267,7 @@ function QuickPickInner({ qp }) {
   }, [q]);
   const pick = (it) => {
     if (!it) return;
-    closeQuickPick();
+    closeQuickPick(true);
     qp.onPick(it);
   };
   const onKey = (e) => {

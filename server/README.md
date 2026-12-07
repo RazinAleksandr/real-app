@@ -19,10 +19,12 @@ CLI (linked as `~/.local/bin/orbit`):
 
 ```sh
 orbit agents [--space S] [--all] [--json]
-orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator]
+orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID]
 orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
+orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
+orbit note "text" [--space S] [--project P] [--chat NAME|ID]                                    # a new note (Auto)
 ```
 
 Inside a Claude session `orbit send`/`orbit new` pass `CLAUDE_CODE_SESSION_ID` as the sender, so the graph shows who
@@ -35,8 +37,7 @@ delegated to whom. Names resolve as: exact name, then id/id8 prefix, then case-i
 |---|---|
 | `~/.config/contexts/contexts.json` | Spaces (shared with `ctx`). Read only. |
 | `~/.config/orbit/config.json` | `{port, claudeArgs, activeDays, remote:{enabled, token}}`, all optional |
-| `~/.config/orbit/state.json` | per-agent flags (`pinned`, `archived`, `role`, `parent`), router examples |
-| `~/.config/orbit/prompts/<space>.md` | rendered orchestrator prompt (`server/orchestrator-prompt.md` with `{{KEY}}` placeholders) |
+| `~/.config/orbit/state.json` | per-agent flags (`pinned`, `archived`, `parent`), router examples |
 | `~/.config/orbit/cache/transcripts.json` | transcript scan cache (path + mtime + size) |
 | `~/.config/orbit/router/` | cwd of the router's `claude -p` calls |
 
@@ -67,13 +68,13 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]`, most recent first; archived ones included with `archived:true` |
 | GET | `/api/agents/:id` | | `Agent` (id = sessionId or unique prefix) |
 | GET | `/api/graph` | `?space=` | `{nodes, edges}`; Space `other` only with `?space=other` |
-| POST | `/api/agents` | `{spaceId, projectId\|null, runIn?: "root"\|"project", name, role?, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
+| POST | `/api/agents` | `{spaceId, projectId\|null, runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
 | POST | `/api/agents/:id/resume` | | `Agent` |
 | POST | `/api/agents/:id/stop` | | `{ok, output}` |
 | POST | `/api/agents/:id/send` | `{text, submit, from?}` | `{ok}`; `from` (sender sessionId) adds a `delegates` edge |
 | POST | `/api/agents/:id/vscode` | | `{ok, output}`: shows the agent in a terminal of its Space's VS Code window (`ctx attach`) |
-| PATCH | `/api/agents/:id` | `{pinned?, archived?, role?, parent?, projectId?}` | `Agent`; `projectId`: id, `null` (General) or `"auto"` |
-| POST | `/api/route` | `{text, spaceId?, agentId?, mode:"auto"\|"orchestrator"}` | `{target, alternatives, confidence, reason}` |
+| PATCH | `/api/agents/:id` | `{pinned?, archived?, parent?, projectId?}` | `Agent`; `projectId`: id, `null` (General) or `"auto"` |
+| POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target, alternatives, confidence, reason}` |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}` |
 | POST | `/api/spaces/:id/windows/:action` | `open`/`close`/`save` | `{ok, output}` (runs `ctx <action> <id>`) |
 | GET/POST | `/api/remote` | `{enabled}` | `{enabled, urls, token, qrSvg}` |
@@ -87,8 +88,7 @@ Errors are `{error, message, ...}` with a 4xx/5xx status. Notable ones:
 - `409 {error:"name_taken"}` when a non-archived agent with that name already exists in the Space.
 - `409 {error:"live_elsewhere"}` for stop/resume/send/attach on an interactive session running in a terminal.
 
-Route targets: `{kind:"agent", id}`, `{kind:"new", spaceId, projectId, name[, role:"orchestrator"]}`,
-`{kind:"orchestrator", spaceId, id|null}` (id = the Space's orchestrator, if any). On a router timeout (25 s) or
+Route targets: `{kind:"agent", id}`, `{kind:"new", spaceId, projectId, name}`. On a router timeout (25 s) or
 failure the answer falls back to the current/most recent agent with `confidence: 0`.
 
 ### WebSockets
@@ -111,14 +111,14 @@ failure the answer falls back to the current/most recent agent with `confidence:
 | interactive, process alive | live_elsewhere | false |
 | transcript only | dormant | false |
 
-Listed by default: running, pinned, orchestrators, and anything active within `activeDays`. Transcripts with
+Listed by default: running, pinned, and anything active within `activeDays`. Transcripts with
 fewer than 2 user messages (non-meta `user` lines: prompts and tool results, counted in the head and tail of the
 file, or typed prompts in `~/.claude/history.jsonl`) and sessions under `~/.config/orbit` are skipped. Names: last
 `custom-title`/`agent-name`, else the live session name, else Claude's `ai-title`, else `<dir>-<id8>`.
 
 Resume: a session the background supervisor still knows (listed by `claude agents --all`, e.g. stopped) is resumed
 with plain `claude --resume <id> --bg`, because it keeps its saved options and extra flags would start a copy under a
-new id. Plain transcripts get `-n <name>`, `config.claudeArgs` and, for orchestrators, the rendered prompt file. If
+new id. Plain transcripts get `-n <name>` and `config.claudeArgs`. If
 Claude still starts a copy (right after a stop), the copy is stopped and removed and the resume is retried.
 
 ## Test

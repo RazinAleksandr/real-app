@@ -57,6 +57,8 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
+| `{type:'pickFolder', requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
+| `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
@@ -70,6 +72,8 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
+| `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
+| `updateState({phase, current, version, notesUrl, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
@@ -132,6 +136,25 @@ The menu-bar item lists:
 The data comes from `/api/spaces`, polled every 10 s, and `/ws/events`.
 
 Closing the main window keeps the app running in the menu bar, with no Dock icon while no window is shown.
+
+## Updates (`Updater.swift`)
+
+Real updates itself from its GitHub releases, the same `Real.dmg` the website links to.
+
+- **Check**: `api.github.com/repos/RazinAleksandr/real-app/releases/latest`, 30 s after launch and every 6 hours, only
+  for a copy in `/Applications` or `~/Applications` that the user can write to; also Real → Check for Updates… and
+  Settings → About. A newer, final release with an https `Real.dmg` is `available`: the page shows a toast.
+- **Download** only on the user's Update: the image goes to `~/Library/Caches/local.orbit.app/Update`, is mounted
+  read-only, its `Real.app` is copied out and the image detached. The copy must have the same bundle identifier, the
+  release's version and a valid signature (strict, nested code, every architecture) that satisfies the running app's
+  designated requirement: releases and local builds are signed with the same "Orbit Local Signing" certificate. A
+  Developer ID signature with the same identifier is accepted too, for the move to a notarized build. An ad-hoc
+  signed copy is never replaced.
+- **Install**: Restart to update quits Real (the server stops as usual); a `/bin/sh` script waits for the process to
+  end, moves the old bundle aside, copies the new one in place (the old one comes back if that fails) and opens it.
+
+The self-test checks the version order, the release parsing, a check against a feed file, a copy of the app (accepted)
+and the same copy with one changed file (refused), an image with an unsigned app (refused) and the install script.
 
 ## Signing
 

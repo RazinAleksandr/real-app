@@ -1,6 +1,11 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
 import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { relayFetch, relayClient } from './relay.js';
+
+// The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
+// WebSocket goes through the encrypted relay session (relay.js) instead of straight to a server on this origin.
+export const RELAY_MODE = import.meta.env.MODE === 'relay';
 
 const TOKEN_KEY = 'orbit.token';
 let token = null;
@@ -74,7 +79,9 @@ export async function request(method, path, body) {
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    res = RELAY_MODE
+      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
+      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -100,6 +107,25 @@ export async function uploadFile(blob, name) {
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
+    res = RELAY_MODE
+      ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'POST', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// A note's attachment (Journal): the body is the file → the note with it.
+export async function uploadNoteFile(noteId, blob, name) {
+  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
+  if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
+  const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
     res = await fetch(path, { method: 'POST', headers, body: blob });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
@@ -109,15 +135,39 @@ export async function uploadFile(blob, name) {
   return data;
 }
 
+// The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
+export function noteFileUrl(note, att) {
+  if (att.url) return att.url; // fixtures: an object URL
+  const u = `/api/notes/${encodeURIComponent(note.id)}/files/${encodeURIComponent(att.name)}`;
+  return token ? `${u}?token=${encodeURIComponent(token)}` : u;
+}
+
 export const api = {
   health: () => request('GET', '/api/health'),
+  // Journal: notes in Space → project → chat (server lib/journal.js)
+  notes: (params = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+    return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
+  },
+  createNote: (body) => request('POST', '/api/notes', body),
+  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
+  placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
+  importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
+  deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
+  // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
+  createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
+  createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
   resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
+  takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),
   send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
   // the chat as normalized messages (phone chat view): { limit } | { after: cursor } | { before: messageId, limit }
   messages: (id, params = {}) => {
@@ -132,6 +182,11 @@ export const api = {
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
   pair: (code) => request('POST', '/api/pair', { code }),
+  // Reach Real from anywhere through the relay (status, the pairing QR on the Mac, paired phones)
+  relay: () => request('GET', '/api/relay'),
+  setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
+  relayNewCode: () => request('POST', '/api/relay/pair'),
+  relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)
   push: () => request('GET', '/api/push'),
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
@@ -139,6 +194,8 @@ export const api = {
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
   trust: (path) => request('POST', '/api/trust', { path }),
   starStatus: () => request('GET', '/api/star'),
+  // Limits (5 hours, week) and usage per account; refresh asks the agents again now
+  usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),
   star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
@@ -174,12 +231,19 @@ export function wsUrl(path, params = {}) {
   return `${proto}//${location.host}${path}${s ? '?' + s : ''}`;
 }
 
+function relaySocket(path, params = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+  const s = qs.toString();
+  return relayClient().socket(path + (s ? '?' + s : ''));
+}
+
 export function openTermSocket(agentId, cols, rows) {
   if (fixtures) {
     const a = fixtureAgent(agentId);
     return new FakeTermSocket(a || { id: agentId, name: agentId, cwd: '~', status: 'idle', lastPrompt: null }, cols, rows);
   }
-  const ws = new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
+  const ws = RELAY_MODE ? relaySocket('/ws/term', { agent: agentId, cols, rows }) : new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
   ws.binaryType = 'arraybuffer';
   return ws;
 }
@@ -197,7 +261,7 @@ export function connectEvents({ onMessage, onState }) {
   const open = () => {
     if (stopped) return;
     onState && onState(attempt ? 'reconnecting' : 'connecting');
-    ws = new WebSocket(wsUrl('/ws/events'));
+    ws = RELAY_MODE ? relaySocket('/ws/events') : new WebSocket(wsUrl('/ws/events'));
     ws.onopen = () => {
       const wasRetry = attempt > 0;
       attempt = 0;

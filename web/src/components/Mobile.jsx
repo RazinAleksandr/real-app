@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
+  setJournalAt,
 } from '../state.js';
 import { api } from '../api.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
@@ -11,6 +12,7 @@ import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
+import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
@@ -18,11 +20,47 @@ const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
 
 export default function Mobile() {
+  return (
+    <>
+      <MobileScreen />
+      <NoteSheet />
+    </>
+  );
+}
+
+function MobileScreen() {
   const m = useApp((s) => s.mobile);
   if (m.screen === 'agent' && m.agentId) return <MobileAgent key={m.agentId} id={m.agentId} />;
   if (m.screen === 'map') return <MobileMap />;
+  if (m.screen === 'journal') return <MobileJournal />;
   if (m.screen === 'space' && m.spaceId) return <MobileSpace id={m.spaceId} />;
   return <MobileHome />;
+}
+
+// AJournal from the home screen or a Space: always its home (Insights, Places, the journals). Back goes from a project
+// to its Space, from a Space to the AJournal home, and from there to where it was opened.
+const openJournal = () => {
+  setJournalAt(null);
+  go({ screen: 'journal', journalFrom: getState().mobile.screen });
+};
+function JournalButton() {
+  return (
+    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={openJournal}>
+      <Icon name="journal" size={20} />
+    </button>
+  );
+}
+
+function MobileJournal() {
+  const m = useApp((s) => s.mobile);
+  const at = useApp((s) => s.journalAt);
+  const from = m.journalFrom && m.journalFrom !== 'journal' ? m.journalFrom : 'home';
+  const exit = () => go({ screen: from === 'space' && !m.spaceId ? 'home' : from });
+  return (
+    <div className="m-screen m-journal">
+      {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onBack={exit} />}
+    </div>
+  );
 }
 
 function TopBar({ title, sub, onBack, right }) {
@@ -93,9 +131,12 @@ function MobileHome() {
         title="Real"
         sub={`${c.working} working · ${c.needs_input} need input${fixtures ? ' · fixtures' : ''}`}
         right={
-          <button type="button" className="m-mode" onClick={() => go({ screen: 'map' })}>
-            Map
-          </button>
+          <>
+            <JournalButton />
+            <button type="button" className="m-mode" onClick={() => go({ screen: 'map' })}>
+              Map
+            </button>
+          </>
         }
       />
       <div className="m-scroll">
@@ -230,11 +271,10 @@ function MobileSpace({ id }) {
   if (!space) return <MobileHome />;
   const mine = agents.filter((a) => a.spaceId === id && !a.archived);
   const pinned = mine.filter((a) => a.pinned).sort(byRecent);
-  const orch = mine.filter((a) => a.role === 'orchestrator').sort(byRecent);
-  const general = mine.filter((a) => a.role !== 'orchestrator' && !a.projectId).sort(byRecent);
+  const general = mine.filter((a) => !a.projectId).sort(byRecent);
   const projectIds = [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])];
   const byProject = projectIds
-    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.role !== 'orchestrator' && a.projectId === pid).sort(byRecent) }))
+    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.projectId === pid).sort(byRecent) }))
     .filter((x) => x.list.length)
     .sort((x, y) => x.title.localeCompare(y.title));
   return (
@@ -244,9 +284,12 @@ function MobileSpace({ id }) {
         sub={shortPath(space.root)}
         onBack={() => go({ screen: 'home' })}
         right={
-          <button type="button" className="m-mode" onClick={() => setState({ mobile: { ...getState().mobile, screen: 'map' }, mapFocus: { spaceId: id, projectId: null, nonce: Date.now() } })}>
-            Map
-          </button>
+          <>
+            <JournalButton />
+            <button type="button" className="m-mode" onClick={() => setState({ mobile: { ...getState().mobile, screen: 'map' }, mapFocus: { spaceId: id, projectId: null, nonce: Date.now() } })}>
+              Map
+            </button>
+          </>
         }
       />
       <div className="m-scroll">
@@ -266,10 +309,6 @@ function MobileSpace({ id }) {
         ))}
         {general.length > 0 && <div className="m-section">General</div>}
         {general.map((a) => (
-          <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-        ))}
-        {orch.length > 0 && <div className="m-section">Orchestrators</div>}
-        {orch.map((a) => (
           <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
         ))}
         {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}

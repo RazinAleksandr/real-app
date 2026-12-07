@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+// The journal (lib/journal.js), without a model call: a stand-in `claude` answers the placing call from words in the
+// note ("beta" → the beta project, a chat's name → its project, "FAIL" → an error, so the local guess takes over).
+// First the Journal class with a stand-in registry, then a server of its own on SMOKE_JOURNAL_PORT (API, events,
+// attachments with byte ranges, the orbit CLI). Everything lives in .sandbox/journal; the user's notes, sessions and
+// accounts are never touched.
+//
+//   node test/journal.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const REPO = path.dirname(SERVER_DIR);
+const SANDBOX = path.join(REPO, '.sandbox', 'journal');
+const WORK = path.join(SANDBOX, 'work');
+const UNIT_HOME = path.join(SANDBOX, 'unit-home');
+const SERVER_HOME = path.join(SANDBOX, 'server-home');
+const CTX_FILE = path.join(SANDBOX, 'contexts.json');
+const FAKE = path.join(SANDBOX, 'fake-claude.mjs');
+const PROMPTS = path.join(SANDBOX, 'prompts.log');
+const PORT = Number(process.env.SMOKE_JOURNAL_PORT || 47806);
+const BASE = `http://127.0.0.1:${PORT}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+function check(name, ok, evidence = '') {
+  results.push(!!ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${String(evidence).replace(/\s+/g, ' ').slice(0, 220)}` : ''}`);
+}
+async function waitFor(fn, ms, step = 100) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(step);
+  }
+  return null;
+}
+
+// ---- sandbox ------------------------------------------------------------------------------------------------------
+
+fs.rmSync(SANDBOX, { recursive: true, force: true });
+for (const d of ['alpha', 'beta']) fs.mkdirSync(path.join(WORK, d), { recursive: true });
+fs.mkdirSync(UNIT_HOME, { recursive: true });
+fs.mkdirSync(SERVER_HOME, { recursive: true });
+fs.writeFileSync(CTX_FILE, JSON.stringify({ contexts: { jdemo: { title: 'Journal demo (sandbox)', folders: [WORK] } } }, null, 2));
+fs.writeFileSync(FAKE, `#!/usr/bin/env node
+// A stand-in claude: only the journal's placing call (-p) answers; everything else fails like /usr/bin/false.
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (!args.includes('-p')) process.exit(1);
+let prompt = '';
+process.stdin.on('data', (d) => (prompt += d));
+process.stdin.on('end', () => {
+  fs.appendFileSync(${JSON.stringify(PROMPTS)}, prompt + '\\n=====\\n');
+  const note = prompt.slice(prompt.lastIndexOf('\\nNote'));
+  if (/FAIL/.test(note)) process.exit(2);
+  let out = { spaceId: 'jdemo', projectId: null, confidence: 0.6, reason: 'Belongs to the demo Space' };
+  if (/beta/i.test(note)) out = { spaceId: 'jdemo', projectId: 'beta', confidence: 0.9, reason: 'About the beta project' };
+  if (/alpha-fix/.test(note)) out = { spaceId: 'jdemo', projectId: 'alpha', confidence: 0.95, reason: 'Continues alpha-fix' };
+  if (/nowhere/.test(note)) out = { spaceId: null, projectId: null, confidence: 0.1, reason: 'Fits no Space' };
+  process.stdout.write(JSON.stringify({ type: 'result', structured_output: out }));
+});
+`);
+fs.chmodSync(FAKE, 0o755);
+
+// ---- the Journal class --------------------------------------------------------------------------------------------
+
+async function unitChecks() {
+  process.env.ORBIT_HOME = UNIT_HOME;
+  process.env.ORBIT_CONTEXTS_FILE = CTX_FILE;
+  process.env.ORBIT_CLAUDE_BIN = FAKE;
+  const { Journal, JOURNAL_DIR } = await import('../lib/journal.js');
+  const chat = { id: 'abcd1234-0000-4000-8000-000000000001', short: 'abcd1234', name: 'alpha-fix', spaceId: 'jdemo', projectId: 'alpha', status: 'idle', lastActive: Date.now(), lastPrompt: 'fix the alpha crash', archived: false };
+  const registry = {
+    list: () => [chat],
+    get: (id) => (id === chat.id || id === chat.short ? chat : null),
+  };
+  const j = new Journal({ registry, config: {} }).load();
+  const settled = (id) => waitFor(() => !j.notes.get(id)?.placing && j.notes.get(id), 5000);
+
+  const a = j.create({ text: 'Remember the alpha rollout window', spaceId: 'jdemo', projectId: 'alpha' });
+  const md = fs.readFileSync(a.mdPath, 'utf8');
+  check('a note with a place: saved as meta.json and note.md, placed by the user', a.placedBy === 'user' && !a.placing && fs.existsSync(path.join(JOURNAL_DIR, a.id, 'meta.json')) && md.includes('Remember the alpha rollout window') && md.includes('Place: Journal demo (sandbox) › alpha'), md.split('\n')[2]);
+
+  const b = j.create({ text: 'The beta build needs a changelog' });
+  const b2 = await settled(b.id);
+  check('no place: placing, then haiku puts it in a project', b.placing === true && b2.spaceId === 'jdemo' && b2.projectId === 'beta' && b2.placedBy === 'auto' && b2.reason === 'About the beta project', JSON.stringify({ p: b.placing, s: b2.spaceId, pr: b2.projectId, by: b2.placedBy }));
+
+  const c = await settled(j.create({ text: 'alpha-fix: try the slower retry', context: { spaceId: 'jdemo' } }).id);
+  check('about a chat\'s work → that chat\'s project, never the chat itself', c.spaceId === 'jdemo' && c.projectId === 'alpha' && !('agentId' in c) && !('agentName' in c), JSON.stringify(c).slice(0, 160));
+  const prompt = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();
+  check('the placing prompt: Spaces, projects, recent chats as hints of a project\'s work, where the user was; no chat to pick', prompt.includes('- jdemo (Journal demo (sandbox)): alpha, beta') && prompt.includes('jdemo/alpha | alpha-fix |') && prompt.includes('while in Space "jdemo"') && !prompt.includes('id8') && prompt.includes('organised as Space → project.'), prompt.slice(0, 120));
+  const viaChat = j.create({ text: 'from the CLI', agentId: chat.short });
+  check('a chat given as the place (orbit note --chat) → its project, no chat kept', viaChat.spaceId === 'jdemo' && viaChat.projectId === 'alpha' && viaChat.placedBy === 'user' && !('agentId' in viaChat), JSON.stringify(viaChat).slice(0, 160));
+  const guessed = await settled(j.create({ text: 'FAIL: alpha-fix needs a look' }).id);
+  check('the local guess: a chat\'s name → its project', guessed.spaceId === 'jdemo' && guessed.projectId === 'alpha' && !('agentId' in guessed), `${guessed.projectId} ${guessed.reason}`);
+
+  const d = await settled(j.create({ text: 'FAIL: the beta flag again' }).id);
+  check('haiku fails → the local guess: a project the note names', d.spaceId === 'jdemo' && d.projectId === 'beta' && d.placedBy === 'auto' && d.confidence === 0.4, `${d.spaceId} ${d.projectId} ${d.reason}`);
+  const e = await settled(j.create({ text: 'FAIL: buy milk', context: { spaceId: 'jdemo' } }).id);
+  check('…else the Space the user was in (General)', e.spaceId === 'jdemo' && e.projectId === null && e.reason === 'Where you were when you wrote it', `${e.spaceId} ${e.reason}`);
+  const f = await settled(j.create({ text: 'FAIL: buy milk' }).id);
+  check('…else Unsorted', f.spaceId === null && f.placedBy === null && !f.placing, `${f.spaceId} ${f.placedBy}`);
+  const g = await settled(j.create({ text: 'Somewhere nowhere' }).id);
+  check('haiku says it fits no Space → Unsorted', g.spaceId === null && g.placedBy === null, g.reason);
+  const h = j.create({ text: '', context: { spaceId: 'jdemo' } });
+  check('no text (attachments to come): where the user was, no model call', h.spaceId === 'jdemo' && !h.placing && h.placedBy === 'auto', `${h.spaceId} ${h.placing}`);
+
+  const moved = j.update(f.id, { spaceId: 'jdemo', projectId: 'alpha' });
+  const examples = JSON.parse(fs.readFileSync(path.join(JOURNAL_DIR, 'examples.json'), 'utf8'));
+  check('moved by hand: placed by the user, kept as an example', moved.placedBy === 'user' && moved.projectId === 'alpha' && examples.at(-1)?.text === 'FAIL: buy milk' && examples.at(-1)?.projectId === 'alpha', JSON.stringify(examples.at(-1)));
+  await settled(j.create({ text: 'one more about beta' }).id);
+  const p2 = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();
+  check('the next placing prompt carries the example', p2.includes('Notes the user placed by hand') && p2.includes('"FAIL: buy milk" → jdemo / alpha'), '');
+  j.update(a.id, { spaceId: 'jdemo', projectId: 'beta' });
+  check('moving a note the user placed adds no example', JSON.parse(fs.readFileSync(path.join(JOURNAL_DIR, 'examples.json'), 'utf8')).length === examples.length, '');
+  let bad = null;
+  try { j.update(a.id, { spaceId: 'nope' }); } catch (err) { bad = err; }
+  check('an unknown Space is refused (400 bad_place)', bad?.status === 400 && bad.body?.error === 'bad_place', bad?.message);
+
+  // attachments
+  const body = (buf) => Object.assign(Readable.from([buf]), { headers: { 'content-length': String(buf.length) } });
+  await j.addFile(a.id, body(Buffer.from('png-bytes')), 'shot.png');
+  const twice = await j.addFile(a.id, body(Buffer.from('png-bytes-2')), 'shot.png');
+  const src = path.join(SANDBOX, 'memo.m4a');
+  fs.writeFileSync(src, 'audio-bytes');
+  const withAudio = j.importFile(a.id, src);
+  const names = withAudio.attachments.map((x) => `${x.name}:${x.kind}`).join(',');
+  check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(`${a.id}/shot-2.png`), names);
+  const md2 = fs.readFileSync(withAudio.mdPath, 'utf8');
+  check('note.md lists the attachments by path', md2.includes(`- image: ${path.join(JOURNAL_DIR, a.id, 'shot.png')}`) && md2.includes(`- audio: ${path.join(JOURNAL_DIR, a.id, 'memo.m4a')}`), '');
+  const without = j.removeFile(a.id, 'shot-2.png');
+  check('an attachment removed', without.attachments.length === 2 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'shot-2.png')), without.attachments.length);
+  let empty = null;
+  try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
+  check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
+
+  // lists
+  const ids = (o) => o.notes.map((n) => n.id);
+  const all = j.list();
+  check('list: newest first', all.notes[0].createdAt >= all.notes.at(-1).createdAt && all.total === j.notes.size, all.total);
+  check('list by project, by chat (its project\'s notes), General, Unsorted', ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).includes(f.id) && ids(j.list({ agentId: chat.short })).join() === ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).join() && ids(j.list({ agentId: chat.short })).includes(c.id) &&
+    ids(j.list({ spaceId: 'jdemo', projectId: 'general' })).includes(e.id) && ids(j.list({ spaceId: 'unsorted' })).includes(g.id), '');
+  check('list by folder (cwd of a project) and by text', ids(j.list({ cwd: path.join(WORK, 'beta') })).includes(b.id) && !ids(j.list({ cwd: path.join(WORK, 'beta') })).includes(f.id) &&
+    ids(j.list({ q: 'CHANGELOG' })).join() === b.id, '');
+
+  j.remove(g.id);
+  check('a note removed with its folder', !j.notes.has(g.id) && !fs.existsSync(path.join(JOURNAL_DIR, g.id)), '');
+  const meta = path.join(JOURNAL_DIR, h.id, 'meta.json');
+  fs.writeFileSync(meta, JSON.stringify({ ...JSON.parse(fs.readFileSync(meta, 'utf8')), placing: true }));
+  const oldMeta = path.join(JOURNAL_DIR, c.id, 'meta.json');
+  fs.writeFileSync(oldMeta, JSON.stringify({ ...JSON.parse(fs.readFileSync(oldMeta, 'utf8')), agentId: chat.id, agentName: 'alpha-fix' }));
+  const again = new Journal({ registry, config: {} }).load();
+  const old = again.view(again.notes.get(c.id));
+  check('loaded again from disk: every note, a cut-short placing no longer pending', again.notes.size === j.notes.size && again.notes.get(h.id).placing === false && again.examples.length === examples.length, again.notes.size);
+  check('a note kept in a chat before: in that chat\'s project now, the chat dropped', old.projectId === 'alpha' && !('agentId' in old) && !('agentName' in old), JSON.stringify(old).slice(0, 160));
+  // Written in a Space's journal: in that Space at once, then its project; never another Space.
+  const w1 = j.create({ text: 'The beta deploy needs a rollback plan', within: 'jdemo' });
+  const w2 = await settled(w1.id);
+  const wp = fs.readFileSync(PROMPTS, 'utf8').split('\n=====\n').filter(Boolean).pop();
+  check('within a Space: in it while placing, then its project', w1.placing === true && w1.spaceId === 'jdemo' && w2.projectId === 'beta' && w2.placedBy === 'auto' && wp.includes('journal of Space "jdemo"'), JSON.stringify({ p: w1.placing, s: w1.spaceId, pr: w2.projectId }));
+  const w3 = await settled(j.create({ text: 'nowhere to be found', within: 'jdemo' }).id);
+  check('within a Space: haiku finds no place → that Space\'s General, not Unsorted', w3.spaceId === 'jdemo' && w3.projectId === null && w3.placedBy === 'auto', `${w3.spaceId} ${w3.reason}`);
+  const w4 = await settled(j.create({ text: 'FAIL nowhere', within: 'jdemo' }).id);
+  check('within a Space, haiku fails → its General', w4.spaceId === 'jdemo' && w4.projectId === null, `${w4.spaceId} ${w4.reason}`);
+  let wbad = null;
+  try { j.create({ text: 'x', within: 'no-such-space' }); } catch (e) { wbad = e; }
+  check('within an unknown Space → 400 bad_place', wbad?.status === 400 && wbad.body?.error === 'bad_place', wbad?.message);
+  // A title: kept, changed, in note.md and the search; a note with only a title is placed by it.
+  const t1 = await settled(j.create({ title: '  Beta launch  ', text: '' }).id);
+  const tmd = fs.readFileSync(j.view(t1).mdPath, 'utf8');
+  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.includes('## Beta launch') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
+  const t2 = j.update(t1.id, { title: 'Beta launch notes' });
+  check('a title changed; found by a search for it', t2.title === 'Beta launch notes' && ids(j.list({ q: 'launch notes' })).includes(t1.id) && j.view(a).title === '', t2.title);
+  let tbad = null;
+  try { j.create({ title: 'x'.repeat(501) }); } catch (e) { tbad = e; }
+  check('a title over 500 characters → 413', tbad?.status === 413, tbad?.message);
+  const off = new Journal({ registry, config: { classifyNotes: false } }).load();
+  const quiet = off.create({ text: 'beta beta' });
+  check('classifyNotes: false → nothing placed automatically', quiet.placing === false && quiet.spaceId === null, '');
+}
+
+// ---- the server ---------------------------------------------------------------------------------------------------
+
+let server;
+async function api(method, p, body, headers = {}) {
+  const res = await fetch(BASE + p, { method, headers: body && !(body instanceof Buffer) ? { 'content-type': 'application/json', ...headers } : headers, body: body instanceof Buffer ? body : body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+
+async function serverChecks() {
+  fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false } }));
+  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+  const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
+  server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
+    env: { ...env, ORBIT_HOME: SERVER_HOME, ORBIT_CONTEXTS_FILE: CTX_FILE, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: '/usr/bin/false' },
+    stdio: ['ignore', log, log],
+  });
+  if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000, 200))) throw new Error('server did not start');
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
+  const frames = [];
+  ws.on('message', (d) => { try { frames.push(JSON.parse(d.toString())); } catch {} });
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+
+  const made = await api('POST', '/api/notes', { text: 'Fix the beta build script', context: { spaceId: 'jdemo' } });
+  check('POST /api/notes → the note, placing', made.status === 200 && made.data.placing === true && /^[a-z0-9]{8,24}$/.test(made.data.id), JSON.stringify(made.data).slice(0, 160));
+  const id = made.data.id;
+  const placed = await waitFor(() => frames.find((f) => f.type === 'note' && f.note?.id === id && !f.note.placing), 5000);
+  check('an event brings the placed note to every page', placed?.note.projectId === 'beta' && placed.note.placedBy === 'auto', JSON.stringify(placed?.note || frames.at(-1)).slice(0, 160));
+
+  const audio = Buffer.from('0123456789');
+  const up = await api('POST', `/api/notes/${id}/files?name=${encodeURIComponent('voice note.m4a')}`, audio, { 'content-type': 'audio/mp4' });
+  check('POST …/files?name= → an attachment', up.status === 200 && up.data.attachments?.[0]?.name === 'voice note.m4a' && up.data.attachments[0].kind === 'audio', JSON.stringify(up.data).slice(0, 160));
+  const part = await fetch(`${BASE}/api/notes/${id}/files/${encodeURIComponent('voice note.m4a')}`, { headers: { range: 'bytes=2-5' } });
+  check('GET …/files/<name> answers a byte range (audio in WebKit)', part.status === 206 && part.headers.get('content-type') === 'audio/mp4' && (await part.text()) === '2345' && part.headers.get('content-range') === 'bytes 2-5/10', part.status);
+  const whole = await fetch(`${BASE}/api/notes/${id}/files/${encodeURIComponent('voice note.m4a')}`);
+  check('…and the whole file', whole.status === 200 && (await whole.text()) === '0123456789', whole.status);
+  const missing = await api('GET', `/api/notes/${id}/files/nope.png`);
+  check('an unknown attachment → 404', missing.status === 404, missing.status);
+  const src = path.join(SANDBOX, 'photo.jpg');
+  fs.writeFileSync(src, 'jpeg');
+  const imp = await api('POST', `/api/notes/${id}/files/import`, { path: src });
+  check('POST …/files/import copies a file by path (from this Mac)', imp.status === 200 && imp.data.attachments.length === 2 && fs.existsSync(path.join(SERVER_HOME, 'journal', id, 'photo.jpg')), imp.status);
+
+  const mv = await api('PATCH', `/api/notes/${id}`, { text: 'Fix the beta build script (and the docs)', spaceId: 'jdemo', projectId: null });
+  check('PATCH text and place → placed by the user', mv.status === 200 && mv.data.projectId === null && mv.data.placedBy === 'user' && mv.data.text.endsWith('(and the docs)'), JSON.stringify(mv.data).slice(0, 120));
+  const listed = await api('GET', '/api/notes?space=jdemo&project=');
+  check('GET /api/notes?space=&project= (General)', listed.status === 200 && listed.data.notes.some((n) => n.id === id), listed.data.total);
+  const bad = await api('POST', '/api/notes', { text: 'x', spaceId: 'nope' });
+  check('POST with an unknown Space → 400 bad_place', bad.status === 400 && bad.data.error === 'bad_place', bad.status);
+
+  // the CLI, as an agent would run it in a project folder
+  const cli = (args, cwd = WORK) => execFileSync('node', [path.join(SERVER_DIR, 'bin', 'orbit.js'), ...args], { cwd, env: { ...process.env, ORBIT_URL: BASE }, encoding: 'utf8' });
+  const added = cli(['note', 'Ask about the alpha deadline', '--space', 'jdemo', '--project', 'alpha']);
+  check('orbit note "…" --space --project', /^noted \([a-z0-9]+\) in jdemo\/alpha/.test(added), added.trim());
+  const here = cli(['notes'], path.join(WORK, 'alpha'));
+  check('orbit notes in a project folder → that project\'s notes, attachments by path', here.includes('Ask about the alpha deadline') && !here.includes('beta build'), here.split('\n')[0]);
+  const every = cli(['notes', '--all']);
+  check('orbit notes --all', every.includes('Fix the beta build script (and the docs)') && every.includes(`image: ${path.join(SERVER_HOME, 'journal', id, 'photo.jpg')}`), '');
+
+  const del = await api('DELETE', `/api/notes/${id}`);
+  const gone = await waitFor(() => frames.find((f) => f.type === 'note' && f.id === id && f.deleted), 3000);
+  check('DELETE → removed, an event tells the pages', del.status === 200 && gone && !fs.existsSync(path.join(SERVER_HOME, 'journal', id)), del.status);
+  ws.close();
+}
+
+try {
+  await unitChecks();
+  await serverChecks();
+} catch (e) {
+  check('journal test run completed', false, e.stack || e.message);
+} finally {
+  if (server) {
+    server.kill('SIGTERM');
+    await sleep(400);
+  }
+  fs.rmSync(SANDBOX, { recursive: true, force: true });
+}
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

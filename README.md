@@ -42,8 +42,10 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **A Space for every part of your work.** A company, a client, research, your own projects: each Space has its own
   folder, Claude and Codex accounts, its own screen of open chats in Real, and a macOS desktop with its browser tabs
   and editor.
-- **In your pocket.** Pair your phone with a 6-digit code. Answer a waiting agent with a tap, or open the real
-  terminal.
+- **AJournal: a journal your chats can read.** Notes with pictures and voice, on the Mac and the phone. Leave the place on Auto
+  and Real files each note in the right Space, project or chat; one click puts it into a chat's input.
+- **In your pocket.** Scan one QR code and your phone reaches the Mac from any network, end-to-end encrypted.
+  Answer a waiting agent with a tap, or open the real terminal.
 
 ## See it in 40 seconds
 
@@ -56,6 +58,9 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 1. Download **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**, open it
    and drag Real to Applications.
 2. Open Real. It starts its own local server; the Node runtime and everything else are inside the app.
+3. Make your first Space: **+** in the left bar, then pick a folder you work in, such as `~/work/acme`. Real
+   suggests the folders your earlier chats ran in. The folders inside it become its projects, and those chats show
+   up in it.
 
 You need a Mac with Apple silicon, macOS 13.3 or later, and [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 installed and signed in.
@@ -112,9 +117,10 @@ Space's own Claude and Codex accounts. Close the Space and everything is saved f
 
 ### Answer from your phone
 
-Turn on Remote, scan the QR code or type the 6-digit code on your phone. A push arrives when an agent waits for you.
-Answer with a tap in the chat, or switch to the terminal tab with a row of keys for Esc, arrows and Tab. At home over
-Wi-Fi, from anywhere over Tailscale.
+In the Remote panel turn on **Use from anywhere** and scan the QR code with the phone's camera. That is all: it works
+on any network, with no Tailscale, port forwarding or account. A push arrives when an agent waits for you. Answer with
+a tap in the chat, or switch to the terminal tab with a row of keys for Esc, arrows and Tab. At home you can also pair
+over Wi-Fi with a 6-digit code.
 
 <p align="center">
   <img src="site/static/media/phone-chat.webp" width="250" alt="Phone: the dark-mode chat asks whether dark mode should follow the system setting">
@@ -147,7 +153,7 @@ flowchart LR
     server --> s3["claude --bg"]
     term["Terminal or VS Code"] -.->|"claude attach"| s1
   end
-  phone["Phone<br/>Real web app"] -.->|"Wi-Fi or Tailscale<br/>token + 6-digit pairing"| server
+  phone["Phone<br/>Real web app"] -.->|"any network: relay, end-to-end encrypted<br/>or Wi-Fi / Tailscale"| server
 ```
 
 - **App**: a native Swift window around the web UI, with the menu bar item, the <kbd>⌥</kbd> <kbd>Space</kbd> palette
@@ -159,11 +165,15 @@ flowchart LR
 
 ## Privacy and network
 
-- Real has no cloud, no account and no analytics. Your sessions talk to Anthropic exactly as Claude Code does on its
-  own.
+- Real has no account and no analytics. Your sessions talk to Anthropic exactly as Claude Code does on its own.
+- **Use from anywhere** (off by default) goes through the Real relay, a small Cloudflare Worker. The phone and the
+  Mac encrypt end to end with keys from the QR code (Noise NK), so the relay sees only ciphertext. You can host your
+  own: [relay/README.md](relay/README.md).
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - Push notifications go through your phone's browser push service, only after you turn them on.
+- AJournal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
+  account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.
 
 ## Limits
 
@@ -173,8 +183,8 @@ flowchart LR
 - Sessions started interactively in another terminal are read-only in Real. Type `/bg` there to hand one over.
 - Idle background sessions stop after about an hour without a client. They show as asleep and resume when you open
   or message them.
-- The phone needs the same Wi-Fi or Tailscale. Push notifications need Tailscale's https address and, on iPhone, Real
-  added to the Home Screen.
+- On iPhone, push notifications need Real added to the Home Screen (the QR flow asks for it). Without Use from
+  anywhere, the phone needs the same Wi-Fi or Tailscale.
 
 ## FAQ
 

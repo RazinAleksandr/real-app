@@ -46,10 +46,15 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
 - **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
-  General (not about one project), Orchestrators (only when the Space has one; "…" → New Orchestrator).
+  General (not about one project, or about the whole Space).
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
-- **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
-  remembered per Space.
+- **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
+  the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
+  shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
+  its folder.
+- **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
+  where it runs: the Space root or the project folder. The choice is remembered per Space. With no Space yet, ⌘N
+  opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -69,8 +74,6 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
-- **Orchestrator**: ⌘K offers *Send to orchestrator* when the Space has one; it hands the task verbatim to the
-  right chat (`orbit send`) or creates one (`orbit new`).
 
 ## ⌘K: send a request to the right chat
 
@@ -79,11 +82,28 @@ Type a request. The router suggests the chat that already has the context.
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
+It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+
+- *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
+- *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
+- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
+  messages mention it; Enter opens the first.
+
 The same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
+
+- **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
+  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+  folders your chats ran in, and a name. The folder is created if it does not exist; the home folder itself is
+  refused. Its folders become projects, and the chats that ran in it leave Other for it. Real writes the Space to
+  `~/.config/contexts/contexts.json`, the file ctx reads too.
+- **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
+  creates that folder in the Space root and shows the project open, with *New chat* in it.
+- **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
+  its files and its chats stay (the chats go back to Other).
 
 - **Enter** brings back the Space's windows exactly as saved: the Chrome profile with its tabs and window bounds,
   the VS Code window at its saved frame and its terminals.
@@ -115,6 +135,40 @@ Space header → account chip, or "…" → *Claude account…*.
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
 can keep working the old way. The Contexts extension (0.1.4+) remembers it across Close/Open.
 
+## AJournal
+
+Short notes with pictures and voice, each in a Space and one of its projects (or its General). A note belongs to the
+project, not to one chat: every chat of the project can use it. ⌘J or the book icon above the Map opens the panel on
+the right, laid out like Apple's Journal.
+
+- The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
+  large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal
+  always opens on its home.
+- A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
+  entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
+  as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
+  moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
+- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. At the bottom of the page
+  are its **Images** (**+** adds, or ⌘V, or a drop) and its **Audio** (**Record**; while recording, **Discard** throws
+  the take away and **Save** keeps it; macOS asks for the microphone once), and **Files** when there are any.
+- Under it all, one button says where the note goes, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto
+  (Real picks the Space and project) and the Spaces; a Space opens its projects, with Auto (Real picks one of its
+  projects), General first and *‹ Spaces* to go back. A pick, a click outside or Esc closes it; ↑↓ move, → opens a
+  Space, ← goes back. In a Space's journal the menu is only its projects; in a project's the place is settled. On the
+  home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
+  side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
+  *Placing…*. Your choices teach Auto.
+- Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
+- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
+  input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
+  themselves: `orbit notes`.
+- On the phone: the book icon (on the home screen or in a Space) opens the AJournal home; **+** to write, a tap to
+  open an entry. In a chat, the book button next to the input lists the notes of its project and of its Space's
+  General; a tap puts one into your message.
+  Recording needs https (Tailscale); keyboard dictation works anywhere.
+- Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
+  `"classifyNotes": false` in `~/.config/orbit/config.json`.
+
 ## Phone (Remote)
 
 - The Remote panel turns on LAN access with a token and shows a QR code and a 6-digit pairing code. Type the code in
@@ -134,6 +188,7 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 | ⌘N | new chat |
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
+| ⌘J | AJournal |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
@@ -142,14 +197,37 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 ## CLI
 
-`orbit agents|new|send|tail|spaces` (the CLI keeps the app's former name), see [server/README.md](../server/README.md).
-Orchestrators use the same commands.
+`orbit agents|new|send|tail|spaces|notes|note` (the CLI keeps the app's former name), see
+[server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
+about the folder it runs in.
+
+## Usage: limits and cost per account
+
+The gauge in the left bar (or *Open Usage* in ⌘K) shows every account: its 5-hour window and its week, how much of
+each is used and when it resets, and what the chats used today and in the last 7 days.
+
+- Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
+  the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
+- Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
+- One card per account: two Spaces with their own login to the same account (same email and organisation) share one
+  card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
+  folder's part.
+- A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
+  open; Refresh asks the agents again now.
+
+## Updates
+
+Real checks for a new release every few hours. When there is one, a toast offers **Update**: Real downloads it, checks
+that it is signed like the copy you run, and then offers **Restart to update**. Real → Check for Updates… and
+Settings → About check now. Real only updates a copy in an Applications folder.
 
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
 - Interactive sessions in other terminals show as "runs elsewhere": Real can read them but not type into them.
-  Use `/bg` there to hand one over.
+  **Move here** (in its tab or the chat menu) closes it in that terminal and continues it in Real with the same
+  history; anything typed there and not sent is lost. For Claude, `/bg` in that terminal hands it over without closing
+  it.
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
   open or send.
 - Remote access over the internet needs Tailscale or similar. Real only listens on the LAN when Remote is on.

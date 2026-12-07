@@ -81,19 +81,35 @@ export class Registry extends EventEmitter {
     const flags = this.state.agents;
     const agents = new Map();
     const meta = new Map();
-    // A session known to two accounts' services (moved between accounts) counts where it runs.
-    const byLife = (x) => (x.pid && pidAlive(x.pid) ? 1 : 0); // later entries win: live ones last
-    const sessByld = new Map([...sessions].sort((x, y) => byLife(x) - byLife(y)).map((s) => [s.sessionId, s]));
-    live = [...live].sort((x, y) => byLife(x) - byLife(y));
+    // A session known to two accounts' services counts where it runs: moved between accounts, the live one; resumed in
+    // a second account while the first still runs it, the one at work (busy, then waiting for input), then the newest.
+    // Later entries win, so the best goes last.
+    const aliveCache = new Map();
+    const isAlive = (pid) => {
+      if (!pid) return false;
+      if (!aliveCache.has(pid)) aliveCache.set(pid, pidAlive(pid));
+      return aliveCache.get(pid);
+    };
+    const rank = (x) => [isAlive(x.pid) ? 1 : 0, x.status === 'busy' ? 2 : x.status === 'waiting' ? 1 : 0, x.startedAt || 0];
+    const byRank = (x, y) => {
+      const a = rank(x);
+      const b = rank(y);
+      return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    };
+    const sessByld = new Map([...sessions].sort(byRank).map((s) => [s.sessionId, s]));
+    live = [...live].sort(byRank);
     const excluded = (cwd) => cwd && (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME));
 
-    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, t: tx }) => {
+    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, t: tx }) => {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
       const s = sessByld.get(id);
       const f = flags[id] || {};
-      const loc = locate(cwd);
+      // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
+      const folderLoc = locate(cwd);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
@@ -116,14 +132,18 @@ export class Registry extends EventEmitter {
         short,
         name: displayName,
         spaceId: loc.spaceId,
+        spaceSource: moved ? 'manual' : 'folder',
+        folderSpaceId: folderLoc.spaceId,
         projectId,
         runsIn,
         projectSource,
         cwd: cwd || null,
-        role: f.role === 'orchestrator' ? 'orchestrator' : 'agent',
         parent: f.parent || null,
         status,
         attachable,
+        // The id `claude attach` and `claude stop` take: the job's, which stays when the session id changes (/clear,
+        // compaction); null for a plain transcript.
+        job: attachable && !isCodex ? job || short : null,
         pid: pid || null,
         lastActive: Math.max(t?.lastActive || 0, startedAt || 0, (pid && s?.statusUpdatedAt) || 0),
         lastPrompt: t?.lastPrompt || null,
@@ -146,13 +166,13 @@ export class Registry extends EventEmitter {
         add(e.sessionId, { ...e, status: 'live_elsewhere', attachable: false, kind: 'interactive', inAgentList: true });
       } else {
         const status = alive ? bgStatus(e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
-        add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true });
+        add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
       }
     }
     for (const s of sessions) {
       if (agents.has(s.sessionId) || !pidAlive(s.pid)) continue;
       if (s.kind === 'bg') {
-        add(s.sessionId, { ...s, status: bgStatus(s.status, null), attachable: true, kind: 'background' });
+        add(s.sessionId, { ...s, status: bgStatus(s.status, null), attachable: true, kind: 'background', job: s.jobId });
       } else {
         add(s.sessionId, { ...s, status: 'live_elsewhere', attachable: false, kind: 'interactive' });
       }
@@ -219,7 +239,7 @@ export class Registry extends EventEmitter {
   }
 
   isListed(a, now = Date.now()) {
-    if (a.attachable || a.status === 'live_elsewhere' || a.pinned || a.role === 'orchestrator') return true;
+    if (a.attachable || a.status === 'live_elsewhere' || a.pinned) return true;
     return a.lastActive >= now - (this.config.activeDays || 21) * DAY;
   }
 
@@ -295,7 +315,6 @@ export class Registry extends EventEmitter {
     if (a) {
       a.pinned = !!cur.pinned;
       a.archived = !!cur.archived;
-      a.role = cur.role === 'orchestrator' ? 'orchestrator' : 'agent';
       a.parent = cur.parent || null;
       const list = this.list();
       this.snapshot = JSON.stringify(list);

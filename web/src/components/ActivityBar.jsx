@@ -1,9 +1,11 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, removeSpace, toggleJournal,
 } from '../state.js';
-import { initials, cx, MOD, spaceAccent, SPACE_DND } from '../lib.js';
+import { useChatNoteCount } from './Journal.jsx';
+import { useState } from 'react';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -16,11 +18,16 @@ export default function ActivityBar() {
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
+  const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
   const screens = useApp((s) => s.screens);
   const theme = useApp((s) => s.resolvedTheme);
+  const journalOpen = useApp((s) => s.journalOpen);
+  const chatNotes = useChatNoteCount();
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
+  const [dropOn, setDropOn] = useState(null); // the Space a chat is being dragged over (Move to Space)
+  const chatDrag = (e) => e.dataTransfer.types.includes(AGENT_DND);
   const inboxCount = inboxItems({ agents, done }).length;
   const clickSpace = (e, id) => (e.altKey ? openSpaceBeside(id) : selectSpace(id, { toggle: true }));
   const beside = spacesSideBySide({ groups }) || [];
@@ -32,6 +39,9 @@ export default function ActivityBar() {
       beside.includes(sp.id)
         ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
         : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+      { separator: true },
+      { label: 'New Space…', run: () => openNewSpace() },
+      !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
     ]);
   };
 
@@ -51,7 +61,7 @@ export default function ActivityBar() {
               key={sp.id}
               type="button"
               data-space={sp.id}
-              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired')}
+              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
               title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
@@ -61,6 +71,20 @@ export default function ActivityBar() {
                 setSpaceDrag(sp.id);
               }}
               onDragEnd={() => setSpaceDrag(null)}
+              onDragOver={(e) => {
+                if (!chatDrag(e) || sp.virtual) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dropOn !== sp.id) setDropOn(sp.id);
+              }}
+              onDragLeave={() => dropOn === sp.id && setDropOn(null)}
+              onDrop={(e) => {
+                setDropOn(null);
+                const id = chatDrag(e) && e.dataTransfer.getData(AGENT_DND);
+                if (!id || sp.virtual) return;
+                e.preventDefault();
+                assignSpace(id, sp.id);
+              }}
               onClick={(e) => clickSpace(e, sp.id)}
               onContextMenu={(e) => spaceMenu(e, sp)}
             >
@@ -71,7 +95,22 @@ export default function ActivityBar() {
             </button>
           );
         })}
+        <button type="button" className="ab-item ab-add" title="New Space: a folder you work in; its folders are its projects" onClick={() => openNewSpace()}>
+          <span className="ab-add-box">
+            <Icon name="plus" size={16} strokeWidth={1.4} />
+          </span>
+        </button>
         <div className="ab-sep" />
+        <button
+          type="button"
+          className={cx('ab-item ab-journal', journalOpen && 'active-tab')}
+          title={`AJournal${isMac ? ` (${MOD}J)` : ''}${chatNotes ? `: ${chatNotes} note${chatNotes === 1 ? '' : 's'} about this chat` : ''}`}
+          aria-pressed={journalOpen}
+          onClick={() => toggleJournal()}
+        >
+          <Icon name="journal" size={22} strokeWidth={1.1} />
+          {chatNotes > 0 && !journalOpen && <span className="ab-note-dot" />}
+        </button>
         <button type="button" className={cx('ab-item ab-map', mapActive && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />
         </button>
@@ -94,6 +133,9 @@ export default function ActivityBar() {
         >
           <Icon name="remote" size={22} strokeWidth={1.1} />
           {remoteOn && <span className="ab-on" />}
+        </button>
+        <button type="button" className={cx('ab-item ab-usage', usageActive && 'active-tab')} title="Usage: limits and cost per account" onClick={openUsage}>
+          <Icon name="gauge" size={22} strokeWidth={1.1} />
         </button>
         <button type="button" className={cx('ab-item ab-settings', settingsActive && 'active-tab')} title={`Settings (${MOD},)`} onClick={openSettings}>
           <Icon name="settings" size={22} strokeWidth={1.1} />

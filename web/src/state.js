@@ -1,9 +1,11 @@
 // App state: a tiny external store (useSyncExternalStore) plus actions.
 
 import { useSyncExternalStore } from 'react';
-import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile, RELAY_MODE } from './api.js';
+import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
+import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT } from './lib.js';
+import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -83,11 +85,11 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
-  boot: 'loading', // loading · pair (this device needs the pairing code) · ready
+  boot: 'loading', // loading · pair (this device needs the pairing code) · ready; relay web app: relay-install · relay-pair · relay-wait
   pairError: null, // the error code that brought up the pairing screen (remote_disabled)
   fixtures: false,
   fixturesReason: '',
@@ -109,10 +111,20 @@ let state = {
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
+  notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
+  notesLoaded: false,
+  journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
+  // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
+  // the journal on screen: null = the list of journals; { kind: 'all' | 'chat' | 'space' | 'unsorted', id }
+  journalAt: null,
+  noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
+  spaceDialog: null, // New Space: { root, title, nonce }
+  projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
-  dialog: null, // { kind: 'trust', path, message, resolve }
+  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, message, canInstall } (app.js)
+  dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
@@ -120,6 +132,7 @@ let state = {
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
+  relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
@@ -174,10 +187,6 @@ export function visibleSpaces(s = state) {
 }
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || null;
-}
-export function orchestratorFor(spaceId, s = state) {
-  const list = s.agents.filter((a) => a.spaceId === spaceId && a.role === 'orchestrator' && !a.archived);
-  return sortAgents(list)[0] || null;
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -262,6 +271,7 @@ let stopEvents = null;
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
 export async function boot({ palette = false } = {}) {
+  if (RELAY_MODE && !palette) return bootRelay();
   initToken();
   if (palette) setState({ paletteMode: true, isMobile: false });
   applyTheme();
@@ -285,6 +295,90 @@ export async function boot({ palette = false } = {}) {
   await loadAll(palette);
 }
 
+// ------------------------------------------------------------------ the relay web app (phone, any network)
+
+const RELAY_ERRORS_FORGET = new Set(['unknown_device']);
+let relayLoaded = false;
+
+// inBrowser: on iPhone, pair this Safari tab itself instead of asking to add Real to the Home Screen first.
+export async function bootRelay({ inBrowser = false } = {}) {
+  applyTheme();
+  darkMq.addEventListener?.('change', applyTheme);
+  mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  setFixtures(false);
+  const offer = readOffer();
+  const saved = loadPairing();
+  const fresh = offer && !(saved && saved.hostId === offer.hostId);
+  if (fresh && isIOSSafari() && !inBrowser) {
+    // The Home Screen app has its own storage: let it pair itself from the address it is added from.
+    moveOfferToQuery(offerText(offer));
+    setState({ boot: 'relay-install', relay: { state: 'idle', error: null, mac: null } });
+    return;
+  }
+  if (!fresh && !saved) {
+    setState({ boot: 'relay-pair', relay: { state: 'idle', error: null, mac: null } });
+    return;
+  }
+  const target = fresh ? offer : saved;
+  const auth = fresh ? { pair: offer.secret, label: deviceLabel() } : { token: saved.token };
+  relayLoaded = false;
+  setState({ boot: 'relay-wait', relay: { state: 'connecting', error: null, mac: saved?.mac || null } });
+  const client = startRelayClient({
+    hostId: target.hostId,
+    key: target.key,
+    auth,
+    onPaired: ({ token, device, mac }) => savePairing({ hostId: target.hostId, key: target.key, token, device, mac }),
+    onState: (st, error) => onRelayState(st, error),
+  });
+  return client;
+}
+
+function onRelayState(st, error) {
+  const c = relayClient();
+  setState({ relay: { state: st, error: error || null, mac: c?.mac || state.relay?.mac || null } });
+  if (st === 'ready') {
+    const saved = loadPairing();
+    if (saved && c?.mac && saved.mac !== c.mac) savePairing({ ...saved, mac: c.mac });
+    if (!navigator.standalone) clearOfferFromAddress();
+    if (!relayLoaded) {
+      relayLoaded = true;
+      api.health().then((h) => setState({ version: h?.version || '' }), () => {});
+      loadAll(false);
+    }
+  } else if (st === 'failed') {
+    if (RELAY_ERRORS_FORGET.has(error) || !loadPairing()) forgetPairing();
+    clearOfferFromAddress();
+    stopEvents?.();
+    stopEvents = null;
+    setState({ boot: 'relay-pair' });
+  }
+}
+
+// "Pair again" on the phone: forget this Mac and show the scan screen.
+export function forgetRelayMac() {
+  relayClient()?.stop();
+  forgetPairing();
+  stopEvents?.();
+  stopEvents = null;
+  setState({ boot: 'relay-pair', relay: { state: 'idle', error: null, mac: null } });
+}
+
+// The Mac's Remote panel: GET /api/relay (refreshed on the events stream's {type:'relay'}).
+export async function loadRelay() {
+  try {
+    setState({ relay: await api.relay() });
+  } catch {
+    setState({ relay: null });
+  }
+}
+export async function setRelayOn(enabled) {
+  try {
+    setState({ relay: await api.setRelay(enabled) });
+  } catch (e) {
+    errorToast(e, 'Could not change the relay');
+  }
+}
+
 // An unpaired device (no or stale token) gets the pairing screen instead of an empty app.
 const needsPairing = (e) => e instanceof ApiError && ((e.status === 401 && e.code === 'token_required') || e.code === 'remote_disabled');
 
@@ -301,6 +395,7 @@ async function loadAll(palette) {
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
   loadRemote();
+  if (!RELAY_MODE) loadRelay();
   startEvents();
 }
 
@@ -334,7 +429,10 @@ export async function refresh() {
   }
   setState({ spaces, agents, ...patch });
   saveSelected(state.selectedSpaceId);
-  if (!state.paletteMode) loadAccounts();
+  if (!state.paletteMode) {
+    loadAccounts();
+    loadNotes();
+  }
 }
 
 export async function refreshSpaces() {
@@ -376,6 +474,11 @@ function startEvents() {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
+      } else if (msg.type === 'note') {
+        if (msg.deleted) dropNote(msg.id);
+        else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'relay' && !RELAY_MODE) {
+        loadRelay(); // the relay's status or the paired phones changed
       }
     },
   });
@@ -412,6 +515,150 @@ function onNotify(msg) {
       /* ignore */
     }
   }
+}
+
+// ------------------------------------------------------------------ journal
+
+// Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
+// them in step across the Mac and the phone.
+export async function loadNotes() {
+  try {
+    const r = await api.notes({ limit: 5000 });
+    setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+  } catch {
+    setState({ notesLoaded: true }); // an older server without the journal
+  }
+}
+const byNewest = (x, y) => y.createdAt - x.createdAt;
+function upsertNote(note) {
+  setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
+}
+function dropNote(id) {
+  if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
+}
+
+// AJournal always opens on its home.
+export function toggleJournal(open = !state.journalOpen) {
+  setState({ journalOpen: open, journalAt: null, ...(open ? {} : { noteSheet: null }) });
+}
+export function setJournalAt(at) {
+  setState({ journalAt: at || null });
+}
+// A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
+// that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
+// from Finder to attach (Real.app).
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+export function closeNoteSheet() {
+  if (state.noteSheet) setState({ noteSheet: null });
+}
+
+// Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
+export function noteContext(s = state) {
+  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: s.mobile.screen === 'agent' ? s.mobile.agentId : null };
+  return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
+}
+
+// The notes about where the user is: the chat's project's (notes belong to a project, never to one chat), then its
+// Space's General, then Unsorted.
+export function notesHere(s = state, ctx = noteContext(s)) {
+  const a = ctx.agentId ? agentById(ctx.agentId, s) : null;
+  const spaceId = a?.spaceId || ctx.spaceId;
+  const projectId = a ? a.projectId || null : null;
+  const project = projectId ? s.notes.filter((n) => n.spaceId === spaceId && n.projectId === projectId) : [];
+  const space = spaceId ? s.notes.filter((n) => n.spaceId === spaceId && !n.projectId) : [];
+  const unsorted = s.notes.filter((n) => !n.spaceId && !n.placing);
+  return { agent: a, spaceId, projectId, project, space, unsorted };
+}
+
+// Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
+// that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
+// drop); removed: names of attachments to drop. → the note.
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
+  let note;
+  try {
+    if (!id) {
+      const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
+      note = await api.createNote({ title, text, ...at, context: noteContext() });
+    } else {
+      const patch = { title, text };
+      const within = place?.within || null;
+      if (within) Object.assign(patch, { spaceId: within, projectId: null });
+      else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
+      note = await api.updateNote(id, patch);
+      if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
+      for (const name of removed) note = await api.deleteNoteFile(id, name);
+    }
+    upsertNote(note);
+    for (const f of files) {
+      note = await uploadNoteFile(note.id, f, f.name);
+      upsertNote(note);
+    }
+    for (const p of paths) {
+      note = await api.importNoteFile(note.id, p);
+      upsertNote(note);
+    }
+    return note;
+  } catch (e) {
+    errorToast(e, 'Could not save the note');
+    if (note) upsertNote(note);
+    return null;
+  }
+}
+
+export async function moveNote(id, place) {
+  try {
+    const note = place === 'auto' ? await api.placeNote(id, noteContext()) : await api.updateNote(id, { spaceId: place.spaceId || null, projectId: place.projectId || null });
+    upsertNote(note);
+    return note;
+  } catch (e) {
+    errorToast(e, 'Could not move the note');
+    return null;
+  }
+}
+
+export async function deleteNote(id) {
+  const n = state.notes.find((x) => x.id === id);
+  if (!n) return false;
+  const files = n.attachments.length ? ` and its ${n.attachments.length === 1 ? 'attachment' : `${n.attachments.length} attachments`}` : '';
+  if (!(await confirmDialog({ title: 'Delete this note?', body: `The note${files} will be gone from every device.`, ok: 'Delete' }))) return false;
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+    return true;
+  } catch (e) {
+    errorToast(e, 'Could not delete the note');
+    return false;
+  }
+}
+
+// Where a new note goes when the journal does not say: the one Space on screen (its General, or the project of the chat
+// in focus there), else Auto. On the phone: the Space or the chat AJournal was opened from.
+export function defaultNotePlace(s = state) {
+  const space = (id) => (id && id !== 'other' && s.spaces.some((x) => x.id === id) ? id : null);
+  let spaceId = null;
+  let a = null;
+  if (s.isMobile) {
+    const m = s.mobile;
+    a = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    spaceId = space(a ? a.spaceId : m.journalFrom === 'space' ? m.spaceId : null);
+  } else {
+    const shown = spacesSideBySide(s) || [s.selectedSpaceId];
+    spaceId = shown.length === 1 ? space(shown[0]) : null;
+    a = activeAgent(s);
+  }
+  if (!spaceId) return 'auto';
+  return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
+}
+
+// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
+export function noteForChat(n, { withImages = false, s = state } = {}) {
+  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
+  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
+  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
+  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -831,6 +1078,12 @@ export function openSettings() {
   openTab('settings');
 }
 
+/** The Usage tab: plan limits and what the chats used, per account. */
+export function openUsage() {
+  if (state.isMobile) return;
+  openTab('usage');
+}
+
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
@@ -842,8 +1095,12 @@ export function closePalette() {
 export function openQuickPick(qp) {
   setState({ quickPick: { ...qp, nonce: Date.now() }, contextMenu: null, palette: null });
 }
-export function closeQuickPick() {
-  if (state.quickPick) setState({ quickPick: null });
+// picked: closed by a choice; otherwise (Esc, a click outside) the list's onClose runs.
+export function closeQuickPick(picked = false) {
+  const qp = state.quickPick;
+  if (!qp) return;
+  setState({ quickPick: null });
+  if (!picked) qp.onClose?.();
 }
 export function openContextMenu(x, y, items) {
   setState({ contextMenu: { x, y, items } });
@@ -857,11 +1114,85 @@ export function openNewForm(form) {
   const spaceId = form.spaceId || state.selectedSpaceId;
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
   wls.set('sidebarVisible', true);
-  setState({ newForm: { role: 'agent', projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
+  setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
   if (form.projectId) toggleCollapsed(`p:${spaceId}/${form.projectId}`, false);
 }
 export function closeNewForm() {
   setState({ newForm: null });
+}
+
+// ------------------------------------------------------------------ Spaces and projects
+
+// Real Spaces (not the Other list of chats in no Space).
+export const realSpaces = (s = state) => s.spaces.filter((sp) => !sp.virtual && sp.id !== 'other');
+
+// The New Space dialog, optionally with a folder (a suggestion) or a name filled in.
+export function openNewSpace(prefill = {}) {
+  if (state.isMobile) return;
+  setState({ spaceDialog: { root: '', title: '', ...prefill, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeNewSpace() {
+  if (state.spaceDialog) setState({ spaceDialog: null });
+}
+
+// A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
+// The chats that ran in it leave Other for it. Errors are thrown to the dialog.
+export async function createSpace({ title, root }) {
+  const { space } = await api.createSpace(title, root);
+  setState({ spaceDialog: null });
+  await refresh();
+  selectSpace(space.id);
+  const chats = state.agents.filter((a) => a.spaceId === space.id && !a.archived).length;
+  toast({
+    title: `Space ${space.title} is ready`,
+    body: chats
+      ? `${chats} chat${chats === 1 ? '' : 's'} from ${shortPath(space.root)} ${chats === 1 ? 'is' : 'are'} in it now.`
+      : `Projects are the folders in ${shortPath(space.root)}: add one with + next to Projects.`,
+    timeout: 7000,
+  });
+  return space;
+}
+
+// Remove Space: Real and ctx forget it; its folder, files and chats stay (the chats show in Other again).
+export async function removeSpace(id) {
+  const sp = state.spaces.find((x) => x.id === id);
+  if (!sp || sp.virtual) return false;
+  const ok = await confirmDialog({
+    title: `Remove the Space ${sp.title}?`,
+    body: `Real and ctx forget it. The folder ${shortPath(sp.root)}, its files and its chats stay: the chats go back to Other (Settings → Chats shows it), and New Space brings them back.`,
+    ok: 'Remove Space',
+  });
+  if (!ok) return false;
+  try {
+    await api.removeSpace(id);
+    await refresh();
+    toast({ title: `${sp.title} removed`, body: `${shortPath(sp.root)} is untouched.` });
+    return true;
+  } catch (e) {
+    errorToast(e, 'Could not remove the Space');
+    return false;
+  }
+}
+
+// New Project: a name field at the top of the Space's Projects; the project is a new folder in the Space root.
+export function openNewProject(spaceId = state.selectedSpaceId) {
+  const sp = state.spaces.find((x) => x.id === spaceId);
+  if (state.isMobile || !sp || sp.virtual || !sp.root) return;
+  if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
+  wls.set('sidebarVisible', true);
+  toggleCollapsed(`sec:${spaceId}:projects`, false);
+  setState({ projectForm: { spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true, contextMenu: null, palette: null });
+}
+export function closeNewProject() {
+  if (state.projectForm) setState({ projectForm: null });
+}
+// → the project; it is shown open, so its "New chat" row is right there. Errors are thrown to the field.
+export async function createProject(spaceId, name) {
+  const { project } = await api.createProject(spaceId, name);
+  await refreshSpaces();
+  toggleCollapsed(`p:${spaceId}/${project.id}`, false);
+  setState({ projectForm: null, lastProject: { spaceId, projectId: project.id } });
+  return project;
 }
 
 // "Run in" default for a new chat in a Space: what the user picked last time there, else where most of
@@ -872,7 +1203,7 @@ export function defaultRunIn(spaceId, s = state) {
   let root = 0;
   let project = 0;
   for (const a of s.agents) {
-    if (a.spaceId !== spaceId || a.role === 'orchestrator') continue;
+    if (a.spaceId !== spaceId) continue;
     if (runsInOf(a) === 'root') root++;
     else project++;
   }
@@ -892,11 +1223,12 @@ export function rememberAgentKind(spaceId, kind) {
 
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
+  if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
   const a = activeAgent();
-  if (a && a.role !== 'orchestrator') return openNewForm({ spaceId: a.spaceId, projectId: a.projectId, role: 'agent' });
+  if (a) return openNewForm({ spaceId: a.spaceId, projectId: a.projectId });
   const lp = state.lastProject;
-  if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp, role: 'agent' });
-  return openNewForm({ spaceId: state.selectedSpaceId, projectId: null, role: 'agent' });
+  if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp });
+  return openNewForm({ spaceId: state.selectedSpaceId, projectId: null });
 }
 
 // ------------------------------------------------------------------ agent actions
@@ -944,14 +1276,21 @@ async function withTrust(fn, spaceId) {
   }
 }
 
+// A yes/no question in the modal. → true when the user confirms.
+export async function confirmDialog({ title, body, ok }) {
+  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, resolve }, contextMenu: null, quickPick: null }));
+  setState({ dialog: null });
+  return yes;
+}
+
 export function resolveDialog(value) {
   const d = state.dialog;
   if (d && d.resolve) d.resolve(value);
   else setState({ dialog: null });
 }
 
-export async function createAgent({ spaceId, projectId = null, name, role = 'agent', prompt, runIn, agentKind = 'claude' }) {
-  const body = { spaceId, projectId, name, role, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude' }) {
+  const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
   if (agentKind !== 'claude') body.agentKind = agentKind;
   const agent = await withTrust(() => api.createAgent(body), spaceId);
@@ -965,7 +1304,39 @@ export async function resumeAgent(id) {
     upsertAgent(agent);
     return agent;
   } catch (e) {
-    errorToast(e, 'Resume failed');
+    if (e instanceof ApiError && e.code === 'live_elsewhere') {
+      const name = agentById(id)?.name || id.slice(0, 8);
+      toast({
+        kind: 'warn',
+        title: `${name} runs in another terminal`,
+        body: 'Move it here to continue in Real: it closes there.',
+        actions: [{ label: 'Move here', run: () => takeOverAgent(id) }],
+        timeout: 10000,
+      });
+    } else errorToast(e, 'Resume failed');
+    return null;
+  }
+}
+
+// "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
+// not sent is lost) and continues it under the same session id, then opens its tab.
+export async function takeOverAgent(id) {
+  const a = agentById(id);
+  const name = a?.name || id.slice(0, 8);
+  const yes = await confirmDialog({
+    title: `Move ${name} here?`,
+    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
+    ok: 'Move here',
+  });
+  if (!yes) return null;
+  try {
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    upsertAgent(agent);
+    openAgent(agent.id);
+    toast({ kind: 'info', title: `${name} moved here`, timeout: 3000 });
+    return agent;
+  } catch (e) {
+    errorToast(e, 'Move here failed');
     return null;
   }
 }
@@ -993,6 +1364,21 @@ export async function stopAgent(id) {
   }
 }
 
+// Archive stops a running chat (the server does it). A chat at work asks first, so a task isn't cut off by accident.
+export async function archiveAgent(id) {
+  const a = agentById(id);
+  if (!a) return;
+  if (a.attachable && (a.status === 'working' || a.status === 'needs_input')) {
+    const yes = await confirmDialog({
+      title: `Archive ${a.name}?`,
+      body: `${a.status === 'working' ? 'It is working right now.' : 'It is waiting for your answer.'} Archiving stops it; open it later to wake it.`,
+      ok: 'Stop and Archive',
+    });
+    if (!yes) return;
+  }
+  await patchAgent(id, { archived: true });
+}
+
 export async function patchAgent(id, patch) {
   const before = agentById(id);
   if (before) upsertAgent({ ...before, ...patch }); // optimistic
@@ -1002,6 +1388,32 @@ export async function patchAgent(id, patch) {
   } catch (e) {
     if (before) upsertAgent(before);
     errorToast(e, 'Update failed');
+  }
+}
+
+// Move to Space: a chat from any folder into a Space, or 'auto' (back to the Space of its folder). Optimistic; the
+// server then sets its project in the new Space (inferred from the files it touched).
+export async function assignSpace(id, spaceId) {
+  const before = agentById(id);
+  if (!before) return;
+  const target = spaceId === 'auto' ? before.folderSpaceId || before.spaceId : spaceId;
+  if (target === before.spaceId) return;
+  const manual = spaceId !== 'auto' && target !== before.folderSpaceId;
+  upsertAgent({ ...before, spaceId: target, spaceSource: manual ? 'manual' : 'folder', projectId: null, projectSource: null });
+  try {
+    const agent = await api.patch(id, { spaceId });
+    if (agent && agent.id) {
+      upsertAgent(agent);
+      if (agent.spaceId !== target) {
+        toast({ kind: 'warn', title: 'The server kept the old Space', body: 'This Real server does not support moving chats between Spaces yet.' });
+        return;
+      }
+    }
+    const title = state.spaces.find((s) => s.id === target)?.title || target;
+    toast({ kind: 'info', title: `${before.name} → ${title}`, body: manual ? `It still runs in ${shortPath(before.cwd)}` : '', timeout: 3000 });
+  } catch (e) {
+    upsertAgent(before);
+    errorToast(e, 'Move failed');
   }
 }
 

@@ -1,30 +1,17 @@
-// Write-path actions on agents: create, resume, stop, send, patch, orchestrator prompts, trust.
+// Write-path actions on agents: create, resume, stop, send, patch, trust.
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
-import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
-import { requireSignedIn } from './accounts.js';
+import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
+import { accountDirs, requireSignedIn } from './accounts.js';
+import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
-import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, ORBIT_HOME, SERVER_DIR, claudeEnv, isUnder, readJson, relTime, run, sleep, stripAnsi } from './util.js';
-
-const TEMPLATE = path.join(SERVER_DIR, 'orchestrator-prompt.md');
-const PLACEHOLDER_TEMPLATE = `# Orchestrator of {{SPACE_TITLE}}
-
-Space id: {{SPACE_ID}} · root: {{ROOT}} · your name: {{SELF_NAME}}
-
-## Projects
-{{PROJECTS}}
-
-## Agents
-{{AGENTS}}
-
-Use \`orbit agents\`, \`orbit send\`, \`orbit tail\`, \`orbit new\` and \`orbit spaces\` to coordinate agents.
-`;
+import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
 // (`projects` is shared by every account).
@@ -46,30 +33,7 @@ export class Agents {
     return a;
   }
 
-  // Render server/orchestrator-prompt.md for a Space into ORBIT_HOME/prompts/<spaceId>.md.
-  renderOrchestratorPrompt(space, selfName) {
-    if (!fs.existsSync(TEMPLATE)) fs.writeFileSync(TEMPLATE, PLACEHOLDER_TEMPLATE);
-    const tpl = fs.readFileSync(TEMPLATE, 'utf8');
-    const projects = discoverProjects(space);
-    const agents = this.registry.list({ space: space.id }).filter((a) => !a.archived).slice(0, 40);
-    const vars = {
-      SPACE_TITLE: space.title,
-      SPACE_ID: space.id,
-      ROOT: space.root || '',
-      SELF_NAME: selfName,
-      PROJECTS: projects.length ? projects.map((p) => `- \`${p.id}\` ${p.title}: ${p.path}`).join('\n') : '- (no projects yet)',
-      AGENTS: agents.length
-        ? agents.map((a) => `- \`${a.name}\` (${a.projectId || 'space-level'}, ${a.status}, last active ${relTime(a.lastActive)})`).join('\n')
-        : '- (no agents yet)',
-    };
-    const out = tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
-    const file = path.join(ORBIT_HOME, 'prompts', `${space.id}.md`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, out);
-    return file;
-  }
-
-  async create({ spaceId, projectId = null, name, role, prompt, parent, from, runIn, agentKind = 'claude' }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude' }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -97,9 +61,7 @@ export class Agents {
       if (!r.agent) throw new HttpError(400, { error: 'bad_parent', message: `parent ${parent} ${r.matches.length ? 'is ambiguous' : 'not found'}` });
       parentId = r.agent.id;
     }
-    const isOrch = role === 'orchestrator';
     if (agentKind === 'codex') {
-      if (isOrch) throw new HttpError(400, { error: 'bad_role', message: 'Orchestrators run on Claude Code' });
       if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
       await requireSignedIn(space.codexHome, 'codex');
       const r = await codexRuntime.create({ cwd, home: space.codexHome, args: this.config.codexArgs, prompt: String(prompt) });
@@ -111,13 +73,11 @@ export class Agents {
       await this.registry.refresh(true);
       return this.require(r.id);
     }
-    const promptFile = isOrch ? this.renderOrchestratorPrompt(space, name) : undefined;
     // New chats run on the Space's Claude account.
     await requireSignedIn(space.claudeConfigDir);
-    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, promptFile, prompt: prompt || undefined,
+    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined,
       configDir: space.claudeConfigDir });
     this.registry.setFlags(entry.sessionId, {
-      role: isOrch ? 'orchestrator' : undefined,
       parent: parentId || undefined,
       projectSet: project && runIn === 'root' ? project.id : undefined,
     });
@@ -137,16 +97,11 @@ export class Agents {
     const job = (async () => {
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       const known = this.registry.meta.get(a.id)?.kind === 'background';
-      let promptFile;
-      if (a.role === 'orchestrator' && !known) {
-        const space = getSpace(a.spaceId);
-        if (space) promptFile = this.renderOrchestratorPrompt(space, a.name);
-      }
       // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
-      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, promptFile, known, configDir });
+      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -155,10 +110,15 @@ export class Agents {
   }
 
   // `codex resume` in a PTY of Real's, under the account whose sessions folder has the rollout. A prompt is sent as
-  // Codex starts.
+  // Codex starts. A Codex that still has it open in another terminal (even idle) is not started twice: 409, and the UI
+  // offers Move here.
   resumeCodex(a, prompt) {
     if (this.resuming.has(a.id)) return this.resuming.get(a.id);
     const job = (async () => {
+      const elsewhere = await this.externalProcess(a);
+      if (elsewhere) {
+        throw new HttpError(409, { error: 'live_elsewhere', pid: elsewhere, message: `${a.name} is open in another terminal (pid ${elsewhere})` });
+      }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
       await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: this.config.codexArgs, prompt });
@@ -167,6 +127,35 @@ export class Agents {
     })().finally(() => this.resuming.delete(a.id));
     this.resuming.set(a.id, job);
     return job;
+  }
+
+  // The process that runs this chat in another terminal, or null. Claude: its interactive session file; Codex: whoever
+  // holds its rollout file open, unless Real runs it itself.
+  async externalProcess(a) {
+    if (a.agentKind === 'codex') {
+      if (codexRuntime.get(a.id)?.alive) return null;
+      return codexHolder(this.registry.meta.get(a.id)?.transcript);
+    }
+    return claudeProcess(a.id, accountDirs());
+  }
+
+  // Move here: end the chat in the terminal it runs in, then continue it in Real (same session id). The user confirmed
+  // in the UI that anything typed there and not sent is lost.
+  async takeOver(id) {
+    const a = this.require(id);
+    if (a.attachable) return a; // already Real's
+    const pid = await this.externalProcess(a);
+    if (!pid && a.status === 'live_elsewhere' && a.agentKind !== 'codex') {
+      throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });
+    }
+    if (pid) {
+      const r = await endProcess(pid);
+      if (!r.ok) throw new HttpError(409, { error: 'still_running', pid, message: `${a.name} did not stop in its terminal (pid ${pid}). Close it there, then open it here.` });
+    }
+    await this.registry.refresh(true);
+    const now = this.require(a.id);
+    // Codex counts an unfinished turn as "open elsewhere" for a few minutes after its file changed; nobody holds it now.
+    return now.agentKind === 'codex' ? this.resumeCodex(now) : this.resume(now.id);
   }
 
   // Make the agent attachable. Stopped background sessions are woken by `claude attach` itself;
@@ -206,7 +195,7 @@ export class Agents {
       return r;
     }
     closeSenderFor(a.id);
-    const r = await stopSession(a.short, a.pid, a.configDir);
+    const r = await stopSession(a.job || a.short, a.pid, a.configDir);
     await this.registry.refresh(true);
     return { ok: r.ok, output: r.output };
   }
@@ -275,9 +264,15 @@ export class Agents {
     const patch = {};
     if ('pinned' in body) patch.pinned = !!body.pinned;
     if ('archived' in body) patch.archived = !!body.archived;
-    if ('role' in body) {
-      if (body.role !== 'orchestrator' && body.role !== 'agent') throw new HttpError(400, { error: 'bad_role' });
-      patch.role = body.role === 'orchestrator' ? 'orchestrator' : null;
+    if ('spaceId' in body) {
+      // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
+      // Its project was the old Space's, so it starts over in the new one (inferred from the files it touched).
+      const to = body.spaceId === 'auto' || !body.spaceId ? null : getSpace(body.spaceId);
+      if (body.spaceId && body.spaceId !== 'auto' && (!to || to.id === OTHER_SPACE)) {
+        throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${body.spaceId}` });
+      }
+      patch.spaceSet = to && to.id !== locate(a.cwd).spaceId ? to.id : null;
+      if (to?.id !== a.spaceId) patch.projectSet = null;
     }
     if ('projectId' in body) {
       // A project id or null ("General") is the user's choice; "auto" goes back to folder / inference.
@@ -298,9 +293,15 @@ export class Agents {
         patch.parent = r.agent.id;
       }
     }
+    // Archive stops a chat Real runs (a background session, or a Codex chat it started), so nothing keeps working out of
+    // sight. If it can't be stopped, it isn't archived. Unarchive starts nothing: opening the chat wakes it.
+    if (patch.archived && !a.archived && a.attachable) {
+      const r = await this.stop(a.id);
+      if (!r.ok) throw new HttpError(502, { error: 'stop_failed', message: r.output || `Could not stop ${a.name}` });
+    }
     const out = this.registry.setFlags(a.id, patch);
-    if (!('projectSet' in patch)) return out;
-    await this.registry.refresh(true); // projectId is derived in build()
+    if (!('projectSet' in patch) && !('spaceSet' in patch)) return out;
+    await this.registry.refresh(true); // spaceId and projectId are derived in build()
     return this.require(a.id);
   }
 }

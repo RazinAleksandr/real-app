@@ -156,6 +156,8 @@ write_info_plist() {
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>Real saves and restores your Spaces' Chrome tabs and VS Code windows by asking those apps over AppleScript.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Real records voice notes for your Journal when you tap the microphone.</string>
 </dict></plist>
 PLIST
   plutil -lint -s "$STAGE/Contents/Info.plist"

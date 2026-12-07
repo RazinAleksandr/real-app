@@ -4,9 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import MarkdownIt from 'markdown-it';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { deliverText } from '../state.js';
+import { deliverText, noteForChat } from '../state.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
 const POLL_MS = 1500;
 const POLL_ERROR_MS = 5000;
@@ -175,7 +176,7 @@ const TOOL_ICON = [
   [/^(bash|shell|exec|bashoutput|killshell)$/i, 'terminal'],
   [/^(grep|glob|search|ls|find)$/i, 'search'],
   [/^web/i, 'globe'],
-  [/^(task|agent)$/i, 'orchestrator'],
+  [/^(task|agent)$/i, 'subagent'],
   [/^todo/i, 'menu'],
 ];
 const toolIcon = (name) => TOOL_ICON.find(([re]) => re.test(name || ''))?.[1] || 'tool';
@@ -283,6 +284,15 @@ export function ChatView({ agent, chat }) {
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesFor = useNotesFor(agent);
+  // Notes into the message, after what is typed (the text and the paths of its files, which the agent can open).
+  const addNotes = (list) => {
+    setNotesOpen(false);
+    const block = list.map((n) => noteForChat(n, { withImages: true })).join('\n\n');
+    setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${block}` : block));
+    setTimeout(() => input.current?.focus(), 50);
+  };
 
   const working = agent.status === 'working';
   const needsInput = agent.status === 'needs_input';
@@ -521,6 +531,18 @@ export function ChatView({ agent, chat }) {
           >
             <Icon name="keyboard" size={20} />
           </button>
+          <button
+            type="button"
+            className={cx('c-notes', notesFor > 0 && 'has')}
+            aria-label={`Notes${notesFor ? ` (${notesFor})` : ''}`}
+            title="Add notes from your Journal to the message"
+            disabled={readOnly}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setNotesOpen(true)}
+          >
+            <Icon name="journal" size={19} />
+            {notesFor > 0 && <span className="c-notes-count">{notesFor}</span>}
+          </button>
           <textarea
             ref={input}
             className="c-text"
@@ -553,6 +575,7 @@ export function ChatView({ agent, chat }) {
           </div>
         )}
       </form>
+      {notesOpen && <ChatNotesSheet agent={agent} onPick={addNotes} onClose={() => setNotesOpen(false)} />}
     </div>
   );
 }

@@ -2,14 +2,15 @@ import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } fro
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import SettingsPage from './SettingsPage.jsx';
+import UsagePage from './UsagePage.jsx';
 import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
-  openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn, realSpaces, openNewSpace,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -205,6 +206,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
+            {group.active === 'usage' && <UsagePage />}
             {group.active === 'home' && <EmptyEditor />}
           </div>
         )}
@@ -218,6 +220,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
 function tabInfo(key, agents) {
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
+  if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
   const a = agents.find((x) => x.id === id);
@@ -225,7 +228,8 @@ function tabInfo(key, agents) {
     label: a ? a.name : id.slice(0, 8),
     agent: a,
     icon: <StatusDot agent={a} />,
-    title: a ? `${a.name} — ${STATUS_LABEL[a.status]}\n${shortPath(a.cwd)}` : id,
+    // a tab is status and name; which agent runs the chat is in the tooltip (the chat list shows its mark)
+    title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[a.agentKind === 'codex' ? 'codex' : 'claude']}\n${shortPath(a.cwd)}` : id,
   };
 }
 
@@ -436,6 +440,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
 // The main screen: an empty group shows it, and so does the Home tab (the Real mark in the title bar opens it).
 function EmptyEditor() {
   const showGuide = useApp((s) => s.settings.showGuide !== false);
+  const noSpaces = useApp((s) => !realSpaces(s).length);
   return (
     <div className="watermark">
       <div className="welcome">
@@ -447,13 +452,13 @@ function EmptyEditor() {
           <div className="watermark-keys">
             {[
               [['Mod', 'K'], 'Command palette', () => openPalette()],
-              [['Mod', 'N'], 'New chat', () => newAgentHere()],
+              noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
               [['Mod', 'G'], 'Map', () => openMapAt()],
               [['Mod', 'I'], 'Inbox', () => showSidebarView('inbox', { toggle: false })],
             ].map(([k, label, run]) => (
-              <button type="button" key={label} className="watermark-row" onClick={run}>
+              <button type="button" key={label} className={cx('watermark-row', !k && 'primary')} onClick={run}>
                 <span>{label}</span>
-                <Kbd>{k}</Kbd>
+                {k && <Kbd>{k}</Kbd>}
               </button>
             ))}
           </div>
@@ -520,6 +525,13 @@ function AgentFacts({ agent }) {
 }
 
 function LiveElsewherePanel({ agent }) {
+  const [busy, setBusy] = useState(false);
+  const codex = agent.agentKind === 'codex';
+  const move = async () => {
+    setBusy(true);
+    await takeOverAgent(agent.id);
+    setBusy(false);
+  };
   return (
     <div className="agent-panel">
       <h2>
@@ -529,13 +541,25 @@ function LiveElsewherePanel({ agent }) {
         It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
       </p>
       <p>
-        To make it attachable, type <code>/bg</code> in that terminal. The session moves to the background under the same id, and
-        this tab connects as soon as Real sees it.
+        <b>Move here</b> closes it in that terminal and continues it in Real with the same history. Anything typed there and not
+        sent is lost.
+        {codex ? null : (
+          <>
+            {' '}
+            To keep it open there as well, type <code>/bg</code> in that terminal instead: the session moves to the background under
+            the same id, and this tab connects as soon as Real sees it.
+          </>
+        )}
       </p>
       <div className="btn-row">
-        <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
-          Copy /bg
+        <button type="button" className="btn primary" onClick={move} disabled={busy}>
+          {busy ? <Spinner size={10} /> : null} Move here
         </button>
+        {codex ? null : (
+          <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
+            Copy /bg
+          </button>
+        )}
       </div>
       <AgentFacts agent={agent} />
     </div>

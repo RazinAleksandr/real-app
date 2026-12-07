@@ -26,6 +26,27 @@ export function post(type, payload = {}) {
   }
 }
 
+// Real.app's folder picker (NSOpenPanel, APP.md): → the chosen folder's path, or null when cancelled.
+// In a browser there is no picker: null at once (the folder is typed instead).
+let pickSeq = 0;
+const picks = new Map(); // requestId → resolve
+export function pickFolder(start = '') {
+  const requestId = `folder-${++pickSeq}`;
+  return new Promise((resolve) => {
+    picks.set(requestId, resolve);
+    if (!post('pickFolder', { requestId, start })) {
+      picks.delete(requestId);
+      resolve(null);
+    }
+  });
+}
+function folderPicked({ requestId, path } = {}) {
+  const resolve = picks.get(requestId);
+  if (!resolve) return;
+  picks.delete(requestId);
+  resolve(typeof path === 'string' && path ? path : null);
+}
+
 // Run fn once the first data load is done (native calls may arrive before that).
 function whenBooted(fn) {
   if (getState().boot === 'ready') {
@@ -189,6 +210,51 @@ function zoomChanged(level, opts = {}) {
   setState({ zoom, zoomHud: opts.announce ? { level: zoom, at: Date.now() } : getState().zoomHud });
 }
 
+// ------------------------------------------------------------------ updates (Real.app, Updater.swift)
+
+// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page).
+export const updateApp = (action) => post('update', { action });
+
+// orbitApp.updateState: where Real's own update is. A new version gets a toast once per version (and again when the
+// user asked); a downloaded one waits with "Restart to update"; a check the user asked for also says "up to date" or why
+// not. The state also feeds Settings → About.
+let toastedVersion = null;
+function updateState(st) {
+  if (!st || typeof st.phase !== 'string') return;
+  setState({ appUpdate: st });
+  const key = 'app-update';
+  if (st.phase === 'available' && (st.announce || toastedVersion !== st.version)) {
+    toastedVersion = st.version;
+    toast({
+      key,
+      kind: 'info',
+      title: `Real ${st.version} is available`,
+      body: st.canInstall ? 'Real downloads it, checks its signature, then asks to restart.' : 'Download it from the release page.',
+      actions: st.canInstall
+        ? [{ label: 'Update', run: () => updateApp('download') }, { label: 'Release notes', run: () => updateApp('notes') }]
+        : [{ label: 'Release page', run: () => updateApp('notes') }],
+      timeout: 0,
+    });
+  } else if (st.phase === 'downloading') {
+    toast({ key, kind: 'info', spinner: true, title: `Downloading Real ${st.version}…`, body: 'Then its signature is checked.', timeout: 0 });
+  } else if (st.phase === 'ready') {
+    toast({
+      key,
+      kind: 'success',
+      title: `Real ${st.version} is ready`,
+      body: 'Restart Real to finish the update.',
+      actions: [{ label: 'Restart to update', run: () => updateApp('install') }],
+      timeout: 0,
+    });
+  } else if (st.phase === 'checking' && st.announce) {
+    toast({ key, kind: 'info', spinner: true, title: 'Checking for updates…', timeout: 0 });
+  } else if (st.phase === 'upToDate' && st.announce) {
+    toast({ key, kind: 'success', title: `Real ${st.current} is up to date`, timeout: 4000 });
+  } else if (st.phase === 'failed' && st.announce) {
+    toast({ key, kind: 'error', title: 'Update', body: st.message || 'Failed.', timeout: 10000 });
+  }
+}
+
 // Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
 // evaluateJavaScript never has to serialise a value.
 export function initBridge({ page = 'main' } = {}) {
@@ -232,6 +298,13 @@ export function initBridge({ page = 'main' } = {}) {
     // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
     dropFiles(paths, at) {
       whenBooted(() => dropPaths(paths, at));
+    },
+    updateState(st) {
+      whenBooted(() => updateState(st));
+    },
+    // The answer to pickFolder: { requestId, path } (path null when cancelled).
+    folderPicked(result) {
+      folderPicked(result);
     },
   };
   whenBooted(() => {

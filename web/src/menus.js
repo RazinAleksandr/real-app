@@ -1,8 +1,8 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
 import {
-  openAgent, patchAgent, stopAgent, resumeAgent, openInVscode, openNewForm, toast, toggleCollapsed, getState, openQuickPick,
-  assignProject, openMapAt,
+  openAgent, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt,
 } from './state.js';
 import { runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
@@ -70,6 +70,23 @@ export function pickProject(a) {
   });
 }
 
+// Quick pick: every Space but the chat's own; a chat moved by hand can also go back to the Space of its folder.
+// Any chat can move, whatever folder it runs in: it keeps running there, on the account it has.
+export function pickSpace(a) {
+  const st = getState();
+  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId);
+  const home = a.spaceSource === 'manual' ? st.spaces.find((s) => s.id === (a.folderSpaceId || 'other')) : null;
+  const items = spaces.map((s) => ({ id: s.id, label: s.title, detail: s.root ? shortPath(s.root) : '', icon: 'folder' }));
+  if (home) items.push({ id: 'auto', label: `Back to ${home.title}`, detail: `the Space of its folder, ${shortPath(a.cwd)}`, icon: 'refresh' });
+  if (!items.length) return toast({ kind: 'info', title: 'No other Space to move to' });
+  openQuickPick({
+    title: `Move ${a.name} to a Space`,
+    placeholder: 'Space',
+    items,
+    onPick: (item) => assignSpace(a.id, item.id),
+  });
+}
+
 export function agentMenuItems(a, extra = []) {
   const running = a.attachable && a.status !== 'dormant';
   const canResume = a.status === 'dormant' || a.status === 'failed';
@@ -91,16 +108,12 @@ export function agentMenuItems(a, extra = []) {
       run: () => pickProject(a),
       disabled: !movable,
       hint: !movable && a.projectId ? `Runs inside ${shortPath(a.cwd)}: its folder decides the project` : undefined,
-      hidden: a.role === 'orchestrator',
     },
+    { label: 'Move to Space…', run: () => pickSpace(a) },
     { label: a.pinned ? 'Unpin' : 'Pin', run: () => patchAgent(a.id, { pinned: !a.pinned }) },
-    { label: a.archived ? 'Unarchive' : 'Archive', run: () => patchAgent(a.id, { archived: !a.archived }) },
-    {
-      label: a.role === 'orchestrator' ? 'Make Regular Chat' : 'Make Orchestrator',
-      run: () => patchAgent(a.id, { role: a.role === 'orchestrator' ? 'agent' : 'orchestrator' }),
-      hidden: codex && a.role !== 'orchestrator',
-    },
+    { label: a.archived ? 'Unarchive' : 'Archive', run: () => (a.archived ? patchAgent(a.id, { archived: false }) : archiveAgent(a.id)) },
     { separator: true },
+    { label: 'Move Here (close it there)…', run: () => takeOverAgent(a.id), hidden: a.status !== 'live_elsewhere' || a.attachable },
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
@@ -111,7 +124,7 @@ export function agentMenuItems(a, extra = []) {
         codex
           ? copy(`codex resume ${a.id}`, 'Resume command copied')
           : running
-            ? copy(`claude attach ${a.short}`, 'Attach command copied')
+            ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
             : copy(`claude --resume ${a.id}`, 'Resume command copied'),
       disabled: a.status === 'live_elsewhere',
     },
@@ -120,7 +133,7 @@ export function agentMenuItems(a, extra = []) {
 
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
-    { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id, role: 'agent' }) },
+    { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id }) },
     { label: isCollapsed ? 'Expand' : 'Collapse', run: () => toggleCollapsed(collapsedKey) },
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },

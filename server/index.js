@@ -6,12 +6,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  HttpError, VERSION, WEB_DIST, isUnder, loadConfig, loadState, newToken, run, saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
+  saveRemoteConfig,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
-import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, startAutosave } from './lib/spaces.js';
+import {
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, startAutosave,
+} from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
@@ -22,14 +25,35 @@ import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { Journal } from './lib/journal.js';
 import { starRepo, starStatus } from './lib/star.js';
+import { Usage } from './lib/usage.js';
 
 const config = loadConfig();
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+const journal = new Journal({ registry, config }).load();
+// Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
+const usage = new Usage({
+  claudeAccounts: () => listAccounts('claude'),
+  codexAccounts: () => listAccounts('codex'),
+  claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
+  claudePricesFile: (dir) => (dir ? path.join(dir, '.claude.json') : path.join(HOME, '.claude.json')),
+  codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
+  claudeEnv: (dir) => claudeEnv(dir),
+  claudeBin: CLAUDE_BIN,
+  probeDir: path.join(ORBIT_HOME, 'usage-probe'),
+  cacheFile: path.join(ORBIT_HOME, 'usage-cache.json'),
+  accountOfClaudeFile: ({ sessionId, cwd }) => {
+    const a = registry.agents.get(sessionId);
+    if (a?.account && a.agentKind !== 'codex') return a.account;
+    return accountForSpace(a?.spaceId || (cwd ? locate(cwd).spaceId : null), 'claude').id;
+  },
+});
 codexRuntime.onExpired = (home) => markCodexExpired(home);
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
@@ -58,9 +82,12 @@ function tokenOk(tok) {
 // Every other request needs the token (header, ?token= or cookie) and remote must be enabled.
 function authorize(req, url) {
   const addr = req.socket.remoteAddress;
+  // A phone through the relay (lib/relay.js replays its requests here with a secret only this process knows):
+  // authenticated by its device token inside the encrypted session, independent of LAN remote access.
+  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
-  if (isLoopback(addr) && local) return { ok: true };
+  if (isLoopback(addr) && local) return { ok: true, local: true };
   // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
   // both are treated as remote clients.
   if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
@@ -150,7 +177,7 @@ function graphPayload(spaceFilter) {
   const ids = new Set(list.map((a) => a.id));
   for (const s of spaces) {
     const sid = `space:${s.id}`;
-    nodes.push({ id: sid, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null, role: null });
+    nodes.push({ id: sid, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     const titles = new Map((s.root ? discoverProjects(s) : []).map((p) => [p.id, p.title]));
     const seen = new Set();
     for (const a of list.filter((x) => x.spaceId === s.id)) {
@@ -159,12 +186,12 @@ function graphPayload(spaceFilter) {
         const pid = `project:${s.id}/${a.projectId}`;
         if (!seen.has(pid)) {
           seen.add(pid);
-          nodes.push({ id: pid, type: 'project', label: titles.get(a.projectId) || a.projectId, spaceId: s.id, projectId: a.projectId, status: null, role: null });
+          nodes.push({ id: pid, type: 'project', label: titles.get(a.projectId) || a.projectId, spaceId: s.id, projectId: a.projectId, status: null });
           edges.push({ source: sid, target: pid, type: 'contains' });
         }
         parentNode = pid;
       }
-      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: a.spaceId, projectId: a.projectId, runsIn: a.runsIn, projectSource: a.projectSource, status: a.status, role: a.role });
+      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: a.spaceId, projectId: a.projectId, runsIn: a.runsIn, projectSource: a.projectSource, status: a.status });
       edges.push({ source: parentNode, target: a.id, type: 'contains' });
     }
   }
@@ -212,13 +239,17 @@ function serveStatic(req, res, url) {
   }
   const ext = path.extname(file).toLowerCase();
   const immutable = /[/\\]assets[/\\]/.test(file) && ext !== '.html';
-  const headers = {
+  sendFile(req, res, file, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'accept-ranges': 'bytes',
-  };
-  // Byte ranges: WebKit plays <video> only from servers that answer Range requests.
-  const size = (st && file !== index) ? st.size : fs.statSync(file).size;
+  });
+}
+
+// A file with the given headers, whole or a byte range: WebKit plays <video> and <audio> only from servers that
+// answer Range requests.
+function sendFile(req, res, file, extra) {
+  const headers = { ...extra, 'accept-ranges': 'bytes' };
+  const size = fs.statSync(file).size;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m && (m[1] || m[2])) {
     let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
@@ -238,7 +269,7 @@ function serveStatic(req, res, url) {
 
 // ---- API ------------------------------------------------------------------------------------
 
-async function api(req, res, url) {
+async function api(req, res, url, auth = {}) {
   const m = req.method;
   const p = url.pathname.replace(/\/+$/, '');
   const q = url.searchParams;
@@ -252,13 +283,36 @@ async function api(req, res, url) {
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();
+  // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
+  if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
+  if (m === 'POST' && p === '/api/spaces') {
+    const b = await readBody(req);
+    const { id, created } = createSpace({ title: b.title, root: b.root });
+    await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
+    broadcast({ type: 'spaces' });
+    return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
+    const out = removeSpace(decodeURIComponent(mm[1]));
+    await registry.refresh(true).catch(() => {});
+    broadcast({ type: 'spaces' });
+    return out;
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/projects$/))) {
+    const space = loadSpaces().find((s) => s.id === decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    const project = createProject(space, (await readBody(req)).name);
+    broadcast({ type: 'spaces' });
+    return { project };
+  }
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
       agentKind: b.agentKind || 'claude',
     });
   }
@@ -271,14 +325,40 @@ async function api(req, res, url) {
     const q = url.searchParams;
     return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
+    if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
     if (mm[2] === 'resume') return agents.resume(id);
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
   }
+  // Journal (lib/journal.js): notes with attachments, placed in Space → project
+  if (p === '/api/notes') {
+    if (m === 'GET') {
+      return journal.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, agentId: q.get('chat') || undefined,
+        cwd: q.get('cwd') || undefined, q: q.get('q') || undefined, limit: q.get('limit') || undefined });
+    }
+    if (m === 'POST') {
+      const b = await readBody(req);
+      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context });
+    }
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return journal.view(journal.require(id));
+    if (m === 'PATCH') return journal.update(id, await readBody(req));
+    if (m === 'DELETE') return journal.remove(id);
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
+  // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
+    if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this Mac can attach files by path.' });
+    return journal.importFile(decodeURIComponent(mm[1]), (await readBody(req)).path);
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
@@ -312,6 +392,17 @@ async function api(req, res, url) {
       return setRemote(!!b.enabled, res);
     }
   }
+  // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
+  if (p === '/api/relay') {
+    if (m === 'GET') return relayInfo({ local: !!auth.local });
+    if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
+  }
+  if (m === 'POST' && p === '/api/relay/pair') {
+    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
+    newOffer();
+    return relayInfo({ local: true });
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/relay\/devices\/([^/]+)$/))) return revokeDevice(decodeURIComponent(mm[1]));
   if (p === '/api/push' && m === 'GET') return pushInfo();
   if (m === 'POST' && p === '/api/push/subscribe') {
     const b = await readBody(req);
@@ -351,8 +442,18 @@ async function handle(req, res) {
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
   if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
+  // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
+  const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
+  if (fm) {
+    try {
+      const { file, mime } = journal.filePath(decodeURIComponent(fm[1]), decodeURIComponent(fm[2]));
+      return sendFile(req, res, file, { ...headers, 'content-type': mime, 'cache-control': 'private, max-age=3600' });
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
   try {
-    const out = await api(req, res, url);
+    const out = await api(req, res, url, auth);
     if (url.pathname === '/api/health') out.authed = auth.ok;
     sendJson(res, 200, out, headers);
   } catch (e) {
@@ -393,7 +494,7 @@ function onUpgrade(req, socket, head) {
   if (!auth.ok) return deny(auth.status, auth.status === 401 ? 'Unauthorized' : 'Forbidden');
   if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
   wss.handleUpgrade(req, socket, head, (ws) => {
-    ws.isExternal = !isLoopback(req.socket.remoteAddress);
+    ws.isExternal = !isLoopback(req.socket.remoteAddress) || !!auth.relay;
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);
     else termSocket(ws, url);
@@ -413,6 +514,14 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+journal.on('note', (note) => broadcast({ type: 'note', note }));
+journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
+// The relay's status and paired phones changed: Settings reloads GET /api/relay.
+let relayTick = null;
+onRelayChange(() => {
+  clearTimeout(relayTick);
+  relayTick = setTimeout(() => broadcast({ type: 'relay' }), 150);
+});
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
@@ -427,7 +536,7 @@ registry.on('notify', (ev) => {
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
 async function phoneNotify(ev) {
-  if (!config.remote.enabled || !hasSubscriptions()) return;
+  if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
   await sendPush(notifyPayload(ev));
 }
@@ -549,6 +658,7 @@ local.on('error', (e) => {
 });
 local.listen(config.port, '127.0.0.1', () => {
   console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+  startRelay(config.port);
 });
 
 let external = null;
@@ -606,6 +716,7 @@ function shutdown() {
   codexRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
+  stopRelay();
   local.close();
   setTimeout(() => process.exit(0), 200).unref();
 }
