@@ -143,10 +143,10 @@ the panel on the right, laid out like Apple's Journal.
 - The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
   large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal
   always opens on its home.
-- A Space lists All Entries, General and its projects with their counts; a project shows its entries by month, tinted
-  in the Space's colour. Pictures and voice notes sit on top of an entry as a mosaic; the first short line is its title,
-  and lines starting with `-` or `1.` show as lists. Click an entry to edit it; ⋯ moves, re-files, copies or deletes
-  it. Back goes from a project to its Space, from a Space to the home.
+- A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
+  entries by month, tinted in the Space's colour. Pictures and voice notes sit on top of an entry as a mosaic; the
+  first short line is its title, and lines starting with `-` or `1.` show as lists. Click an entry to edit it; ⋯
+  moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
 - **+** writes a new entry; ⌘↵ or Done saves it. Under the note, *Goes to* shows where it goes, with a row for each
   step: the Space (or **Auto**), its project (Auto, General or one), a chat of it (optional). It starts where you are:
   in a project, that project; in a Space, that Space with its project on Auto; elsewhere the one Space on screen (and

@@ -2306,11 +2306,12 @@ try {
       await p.click('.jn-sheet .jn-sheet-btn:text-is("Cancel")');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
 
-      // A Space: All Entries, General and its projects; a project: its notes by month (this month has no heading).
+      // A Space: All Entries, General and the projects with entries (not the empty ones); a project: its notes by month
+      // (this month has no heading).
       await p.click('[data-journal="space:northwind"]');
       await p.waitForSelector('.journal-panel .jn-view[style*="--tint"] [data-journal="project:atlas"]');
       const parts = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
-      expect(parts.slice(0, 3).join('|') === 'space-all|project:general|project:atlas' && parts.includes('project:ledger'), `Northwind: ${parts}`);
+      expect(parts.join('|') === 'space-all|project:general|project:atlas', `Northwind: ${parts}`);
       expect((await p.locator('[data-journal="project:atlas"] .jn-row-count').textContent()) === '3', 'Atlas: 3 notes');
       await p.click('[data-journal="project:atlas"]');
       await p.waitForSelector(entry('Rerun the evals'));
