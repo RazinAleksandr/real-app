@@ -6,8 +6,8 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { openTermSocket } from './api.js';
-import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast } from './state.js';
+import { openTermSocket, uploadFile } from './api.js';
+import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 
@@ -71,6 +71,38 @@ function termOptions() {
 }
 
 const sessions = new Map();
+
+// Images and files into a chat, the way a terminal app takes them: the agent gets each file's path as a paste.
+// Claude Code and Codex turn a pasted image path into an attachment ([Image #1]); Codex takes one path per paste.
+// Real.app hands over files dragged in from Finder by their own paths (dropPaths); an image pasted with ⌘V, or a
+// file dropped in a browser, is saved on the Mac first (POST /api/uploads).
+const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+function uploadName(file) {
+  if (file.name && file.name !== 'image.png') return file.name; // WebKit names every clipboard image image.png
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+  return `pasted-${stamp}.${IMAGE_EXT[file.type] || 'png'}`;
+}
+
+// Real.app: files dragged in from Finder or another app (orbitApp.dropFiles), with the point in page pixels. They go
+// to the chat under the pointer, else to the focused chat.
+export function dropPaths(paths, at) {
+  const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
+  if (!list.length) return;
+  const el = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementFromPoint(at.x, at.y) : null;
+  let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
+  if (!target) {
+    const a = activeAgent();
+    const s = a && sessions.get(a.id);
+    if (s?.container) target = s;
+  }
+  if (!target) {
+    toast({ kind: 'warn', title: 'Drop files on a chat', body: 'Open a chat and drop them on its terminal: each goes in as its path, an image as an attachment.' });
+    return;
+  }
+  target.pastePaths(list);
+}
 
 // Back from the background (phone app switch, minimized window): visible terminals take their size back.
 document.addEventListener('visibilitychange', () => {
@@ -193,6 +225,57 @@ class TermSession {
       if (e.metaKey && !['c', 'v', 'a', 'x'].includes(String(e.key).toLowerCase())) return false;
       return true;
     });
+
+    // Capture phase: ahead of xterm's own paste and drop handling on its textarea.
+    this.host.addEventListener('paste', (e) => this.onPaste(e), true);
+    this.host.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      this.host.classList.add('file-over');
+    });
+    this.host.addEventListener('dragleave', (e) => {
+      if (!this.host.contains(e.relatedTarget)) this.host.classList.remove('file-over');
+    });
+    this.host.addEventListener('drop', (e) => {
+      this.host.classList.remove('file-over');
+      if (!hasFiles(e) || !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.attachFiles([...e.dataTransfer.files]);
+    });
+  }
+
+  // Each path as its own bracketed paste, a moment apart (see quotePath and the note above dropPaths).
+  async pastePaths(paths) {
+    for (const [i, p] of paths.entries()) {
+      if (i) await new Promise((r) => setTimeout(r, 250));
+      this.term.paste(quotePath(p));
+    }
+    this.term.focus();
+  }
+
+  // ⌘V with an image and no text on the clipboard (a screenshot, "Copy Image"): xterm alone would paste nothing.
+  onPaste(e) {
+    const cd = e.clipboardData;
+    if (!cd || cd.getData('text/plain')) return;
+    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    if (!files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.attachFiles(files);
+  }
+
+  // Files the page holds (a pasted image, a drop in a browser): saved on the Mac, then pasted by path.
+  async attachFiles(files) {
+    try {
+      const paths = [];
+      for (const f of files) paths.push((await uploadFile(f, uploadName(f))).path);
+      await this.pastePaths(paths);
+    } catch (e) {
+      errorToast(e, files.length > 1 ? 'Could not attach the files' : 'Could not attach the file');
+    }
   }
 
   on(fn) {

@@ -1266,7 +1266,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -1595,6 +1595,73 @@ try {
       await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.welcome');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const pastes = () => p.evaluate(() => (globalThis.__orbitFakePastes || []).map((x) => x.text));
+    const waitPastes = (n, what) => p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).length >= n, n, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: pastes ${JSON.stringify(await pastes())}`));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+      const UP = '/Users/dev/.config/orbit/uploads/2026-12-07-fixture/';
+
+      // ⌘V with only an image on the clipboard (a screenshot): saved on the Mac, its path pasted.
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }));
+        document.querySelector('.term-host .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(1, '⌘V of an image');
+      const [shot] = await pastes();
+      expect(shot.startsWith(UP + 'pasted-') && shot.endsWith('.png'), `pasted image → ${shot}`);
+      const ups = await p.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c === 'POST /api/uploads').length);
+      expect(ups === 1, `uploads: ${ups}`);
+
+      // ⌘V of text stays xterm's ordinary paste.
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', 'just text');
+        document.querySelector('.term-host .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(2, '⌘V of text');
+      expect((await pastes())[1] === 'just text', `text paste → ${(await pastes())[1]}`);
+
+      // Two files dropped on the terminal in a browser: one paste each, names kept (quoted when they need it).
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([1])], 'My shot.png', { type: 'image/png' }));
+        dt.items.add(new File([new Uint8Array([2])], 'notes.txt', { type: 'text/plain' }));
+        const host = document.querySelector('.term-host');
+        host.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(4, 'a drop in the page');
+      const dropped = (await pastes()).slice(2);
+      expect(dropped[0] === `'${UP}My shot.png'` && dropped[1] === `${UP}notes.txt`, `dropped → ${JSON.stringify(dropped)}`);
+
+      // Real.app: Finder files by their own paths, to the chat under the drop point.
+      const box = await p.locator('.term-host').boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/Desktop/a.png', "/Users/dev/Desktop/it's here.png"], { x, y }),
+        { x: box.x + 60, y: box.y + 60 });
+      await waitPastes(6, 'Finder files from Real.app');
+      const finder = (await pastes()).slice(4);
+      expect(finder[0] === '/Users/dev/Desktop/a.png' && finder[1] === "'/Users/dev/Desktop/it'\\''s here.png'", `finder → ${JSON.stringify(finder)}`);
+      // Dropped beside the terminal (the tab strip): still the focused chat.
+      const tabs = await p.locator('.tabs').first().boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/b.png'], { x, y }), { x: tabs.x + tabs.width - 120, y: tabs.y + 10 });
+      await waitPastes(7, 'a drop beside the terminal');
+      expect((await pastes())[6] === '/Users/dev/b.png', `beside → ${(await pastes())[6]}`);
     } finally {
       await ctx.close();
     }

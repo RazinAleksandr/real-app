@@ -715,6 +715,11 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   await delay(method === 'GET' ? 40 : 160);
 
+  if (method === 'POST' && path === '/api/uploads') {
+    const name = q.get('name') || 'pasted-image.png';
+    return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
+  }
+
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
   if (method === 'GET' && path === '/api/spaces') return spacesView();
   if (method === 'GET' && path === '/api/agents') {
@@ -1165,7 +1170,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      `${ESC}H${ESC}2J${ESC}3J` +
+      `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
         this.history.map((t) => exchange(t, c, codex)).join('') +
@@ -1189,6 +1194,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
+    // test hook: lets scripts/smoke.mjs check what was pasted (bracketed, as the real TUIs ask for)
+    for (const m of s.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)) (globalThis.__orbitFakePastes ||= []).push({ agent: this.agent.name, text: m[1] });
     // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
     s = s.replace(/\x1b\[[0-9;?]*[A-Za-z~]/g, '').replace(/\x1b\r/g, '\n').replace(/\x1b./g, '').replace(/\x1b/g, '');
     for (const ch of s) {
