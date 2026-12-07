@@ -17,6 +17,7 @@ import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 import { claudeProcess, endProcess } from '../lib/takeover.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const REPO = path.dirname(SERVER_DIR);
 const SANDBOX = path.join(REPO, '.sandbox');
 const DEMO = path.join(SANDBOX, 'demo');
@@ -346,6 +347,15 @@ async function main() {
   check('POST stop', stop.data.ok && afterStop, `${JSON.stringify(stop.data)} → status=${afterStop?.status}`);
   const res = await api('POST', `/api/agents/${worker.id}/resume`);
   check('POST resume (claude --resume --bg)', res.status === 200 && res.data.attachable, `${res.status} status=${res.data.status} pid=${res.data.pid}`);
+  // Archive stops it; unarchive leaves it stopped (opening it wakes it); resume brings it back for the checks below.
+  const arch = await api('PATCH', `/api/agents/${worker.id}`, { archived: true });
+  const archPid = res.data.pid;
+  check('PATCH archived stops a running chat', arch.status === 200 && arch.data.archived && !arch.data.attachable && !(archPid && pidAlive(archPid)),
+    `${arch.status} archived=${arch.data.archived} attachable=${arch.data.attachable} status=${arch.data.status} pid ${archPid} alive=${archPid && pidAlive(archPid)}`);
+  const unarch = await api('PATCH', `/api/agents/${worker.id}`, { archived: false });
+  check('PATCH unarchive starts nothing', unarch.status === 200 && !unarch.data.archived && !unarch.data.attachable, `archived=${unarch.data.archived} attachable=${unarch.data.attachable}`);
+  const res2 = await api('POST', `/api/agents/${worker.id}/resume`);
+  check('resume after unarchive', res2.status === 200 && res2.data.attachable, `${res2.status} status=${res2.data.status}`);
 
   // ---- send to a stopped agent: the attach PTY wakes it; a draft (no submit) shows in a second attach ----
   await api('POST', `/api/agents/${worker.id}/stop`);

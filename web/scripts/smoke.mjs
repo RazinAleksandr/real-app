@@ -550,6 +550,29 @@ try {
     await page.waitForSelector('.row-agent:has-text("atlas-evals") .pin', { state: 'detached' });
   });
 
+  await check('Archive stops the chat; a working one asks first (Cancel keeps it, Stop and Archive archives it)', async () => {
+    const calls = () => page.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.body && 'archived' in r.body).length);
+    const before = await calls();
+    await page.click('.row-agent:has-text("evals-swebench")', { button: 'right' });
+    await page.click('.cm-item:has-text("Archive")');
+    await page.waitForSelector('.modal:has-text("It is working right now")');
+    await page.click('.modal .btn:has-text("Cancel")');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    expect((await calls()) === before, 'Cancel still archived the chat');
+    await page.click('.row-agent:has-text("evals-swebench")', { button: 'right' });
+    await page.click('.cm-item:has-text("Archive")');
+    await page.click('.modal .btn.primary:has-text("Stop and Archive")');
+    await page.waitForSelector('.row-agent:has-text("evals-swebench")', { state: 'detached' }); // into the folded Archived
+    const sent = await page.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.body?.archived).map((r) => r.path));
+    expect(sent.some((x) => x.startsWith('/api/agents/')), `no PATCH archived: ${sent}`);
+    // an idle chat archives without a question
+    await page.click('.row-agent:has-text("aiops-docs")', { button: 'right' });
+    await page.click('.cm-item:has-text("Archive")');
+    await wait(300);
+    expect((await page.locator('.modal').count()) === 0, 'an idle chat asked before archiving');
+    expect((await calls()) === before + 2, `PATCH archived calls: ${(await calls()) - before}, want 2`);
+  });
+
   await check('dormant agent: Resume then attach', async () => {
     await page.click('.row-agent:has-text("evals-report")');
     await page.waitForSelector('.agent-panel:has-text("is not running")');

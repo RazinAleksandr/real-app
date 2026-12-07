@@ -1280,6 +1280,21 @@ export async function stopAgent(id) {
   }
 }
 
+// Archive stops a running chat (the server does it). A chat at work asks first, so a task isn't cut off by accident.
+export async function archiveAgent(id) {
+  const a = agentById(id);
+  if (!a) return;
+  if (a.attachable && (a.status === 'working' || a.status === 'needs_input')) {
+    const yes = await confirmDialog({
+      title: `Archive ${a.name}?`,
+      body: `${a.status === 'working' ? 'It is working right now.' : 'It is waiting for your answer.'} Archiving stops it; open it later to wake it.`,
+      ok: 'Stop and Archive',
+    });
+    if (!yes) return;
+  }
+  await patchAgent(id, { archived: true });
+}
+
 export async function patchAgent(id, patch) {
   const before = agentById(id);
   if (before) upsertAgent({ ...before, ...patch }); // optimistic

@@ -1190,6 +1190,12 @@ export async function fixtureRequest(method, rawPath, body) {
     const action = m[2];
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'PATCH' && !action) {
+      if (body?.archived && !a.archived && a.attachable) {
+        // like the server: Archive stops a running chat
+        a.status = 'dormant';
+        a.attachable = false;
+        a.pid = null;
+      }
       for (const k of ['pinned', 'archived', 'role']) if (body && k in body) a[k] = body[k];
       if (body && 'spaceId' in body) {
         // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
