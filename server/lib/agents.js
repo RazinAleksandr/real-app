@@ -333,6 +333,12 @@ export class Agents {
         patch.parent = r.agent.id;
       }
     }
+    // Archive stops a chat Real runs (a background session, or a Codex chat it started), so nothing keeps working out of
+    // sight. If it can't be stopped, it isn't archived. Unarchive starts nothing: opening the chat wakes it.
+    if (patch.archived && !a.archived && a.attachable) {
+      const r = await this.stop(a.id);
+      if (!r.ok) throw new HttpError(502, { error: 'stop_failed', message: r.output || `Could not stop ${a.name}` });
+    }
     const out = this.registry.setFlags(a.id, patch);
     if (!('projectSet' in patch)) return out;
     await this.registry.refresh(true); // projectId is derived in build()

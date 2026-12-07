@@ -1,7 +1,8 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
 import {
-  openAgent, patchAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed, getState, openQuickPick,
+  openAgent, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
+  getState, openQuickPick,
   assignProject, openMapAt,
 } from './state.js';
 import { runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
@@ -94,7 +95,7 @@ export function agentMenuItems(a, extra = []) {
       hidden: a.role === 'orchestrator',
     },
     { label: a.pinned ? 'Unpin' : 'Pin', run: () => patchAgent(a.id, { pinned: !a.pinned }) },
-    { label: a.archived ? 'Unarchive' : 'Archive', run: () => patchAgent(a.id, { archived: !a.archived }) },
+    { label: a.archived ? 'Unarchive' : 'Archive', run: () => (a.archived ? patchAgent(a.id, { archived: false }) : archiveAgent(a.id)) },
     {
       label: a.role === 'orchestrator' ? 'Make Regular Chat' : 'Make Orchestrator',
       run: () => patchAgent(a.id, { role: a.role === 'orchestrator' ? 'agent' : 'orchestrator' }),
