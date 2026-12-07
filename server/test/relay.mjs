@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Reach Real through the relay, end to end and offline: a local stand-in relay (test/dev-relay.mjs), a Real server
+// with a scratch ORBIT_HOME, and a "phone" running the web app's own client (web/src/relay.js) in Node.
+// No Claude sessions are started; nothing touches the user's own server. Run: node test/relay.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { startDevRelay } from './dev-relay.mjs';
+import { decodeOffer } from '../lib/relay-wire.js';
+
+const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PORT = Number(process.env.RELAY_TEST_PORT || 47806);
+const BASE = `http://127.0.0.1:${PORT}`;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-test-'));
+const HOME_DIR = path.join(TMP, 'orbit');
+const results = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const td = new TextDecoder();
+
+function check(name, ok, evidence = '') {
+  results.push(!!ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${evidence}` : ''}`);
+}
+
+async function api(method, p, body) {
+  const res = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  return { status: res.status, data };
+}
+
+async function until(fn, ms = 8000, step = 50) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v) return v;
+    await sleep(step);
+  }
+  return null;
+}
+
+const { RelayClient } = await import('../../web/src/relay.js');
+
+function phone(relay, offer, auth) {
+  const states = [];
+  let paired = null;
+  const c = new RelayClient({
+    base: relay.url,
+    hostId: offer.hostId,
+    key: offer.key,
+    auth,
+    onState: (s, e) => states.push(e ? `${s}:${e}` : s),
+    onPaired: (p) => (paired = p),
+  });
+  c.start();
+  return { c, states, paired: () => paired };
+}
+const json = (r) => JSON.parse(td.decode(r.body));
+
+let server;
+let relay;
+let serverLog = '';
+async function startServer() {
+  server = spawn(process.execPath, ['index.js'], {
+    cwd: SERVER_DIR,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      ORBIT_HOME: HOME_DIR,
+      ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
+      ORBIT_PORT: String(PORT),
+      ORBIT_NO_OSNOTIFY: '1',
+      ORBIT_NO_AUTOSAVE: '1',
+      ORBIT_RELAY_URL: relay.url,
+    },
+  });
+  server.stdout.on('data', (d) => (serverLog += d));
+  server.stderr.on('data', (d) => (serverLog += d));
+  await until(async () => {
+    try {
+      return (await api('GET', '/api/health')).status === 200;
+    } catch {
+      return false;
+    }
+  }, 15000, 250);
+}
+
+try {
+  fs.mkdirSync(HOME_DIR, { recursive: true });
+  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
+  fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
+  // RELAY_TEST_URL: run against a real relay (wrangler dev, or the deployed one) instead of the local stand-in;
+  // the checks that need to look inside the relay are skipped then.
+  relay = process.env.RELAY_TEST_URL
+    ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), stats: null, rooms: null, kickHost: null, close: async () => {} }
+    : await startDevRelay();
+  await startServer();
+
+  const off = await api('GET', '/api/relay');
+  check('relay is off by default; no pairing link', off.status === 200 && off.data.enabled === false && off.data.status === 'off' && off.data.pair === null, JSON.stringify(off.data).slice(0, 120));
+
+  const on = await api('POST', '/api/relay', { enabled: true });
+  const online = await until(async () => (await api('GET', '/api/relay')).data.status === 'online');
+  const info = (await api('GET', '/api/relay')).data;
+  const link = info.pair?.link || '';
+  const offer = decodeOffer(new URL(link).hash.replace(/^#pair=/, ''));
+  check('turned on: the Mac connects out to the relay', on.status === 200 && !!online, info.status);
+  check('pairing link = relay origin + #pair=<Mac id, key, one-time secret>; QR svg; 10 min', link.startsWith(`${relay.url}/#pair=v1.`) && !!offer && info.pair.qrSvg.startsWith('<svg') && Math.abs(info.pair.expiresAt - Date.now() - 600000) < 5000, link.replace(/\.[^.]+$/, '.…'));
+  const mode = (fs.statSync(path.join(HOME_DIR, 'relay.json')).mode & 0o777).toString(8);
+  check('keys and devices live in relay.json, mode 600', mode === '600', mode);
+
+  // ---- a phone pairs with the QR secret ----
+  const p1 = phone(relay, offer, { pair: offer.secret, label: 'iPhone' });
+  await p1.c.whenSettled(8000);
+  const paired = p1.paired();
+  check('the phone pairs: handshake, one-time secret → its own device token', p1.c.state === 'ready' && paired?.token?.length === 43 && paired.device?.label === 'iPhone', `${p1.states.join(' → ')}`);
+  const health = await p1.c.request('GET', '/api/health');
+  const agents = await p1.c.request('GET', '/api/agents');
+  check('HTTP through the tunnel: /api/health and /api/agents answer as on the Mac', health.status === 200 && json(health).ok === true && agents.status === 200 && Array.isArray(json(agents)), `${health.status} ${agents.status}`);
+  const relayView = json(await p1.c.request('GET', '/api/relay'));
+  check('a phone sees the devices but never the pairing link', relayView.pair === null && relayView.devices.length === 1 && relayView.devices[0].online === true);
+  const newCode = await p1.c.request('POST', '/api/relay/pair');
+  check('a phone cannot mint a pairing code (Mac only)', newCode.status === 403, newCode.status);
+  const big = await p1.c.request('POST', '/api/uploads?name=big.bin', { ct: 'application/octet-stream', body: new Uint8Array(300 * 1024).fill(7) });
+  const up = json(big);
+  check('a 300 KB upload goes through in chunks and lands on the Mac', big.status === 200 && up.size === 300 * 1024 && fs.existsSync(up.path), `${big.status} ${up.size}`);
+  const notFound = await p1.c.request('GET', '/api/agents/nope/messages');
+  check('errors come back as they are (404)', notFound.status === 404, notFound.status);
+  const badPath = await p1.c.request('GET', '/index.html');
+  check('only /api/ paths are forwarded', badPath.status === 400, badPath.status);
+
+  // WebSocket through the tunnel: the events stream sends the agent list first.
+  const ev = p1.c.socket('/ws/events');
+  const evFrames = [];
+  ev.onmessage = (e) => evFrames.push(e.data);
+  const evOpen = await until(() => ev.readyState === 1 && evFrames.length > 0, 6000);
+  const first = evOpen ? JSON.parse(evFrames[0]) : null;
+  check('WebSocket through the tunnel: /ws/events opens and streams', first?.type === 'agents', first?.type);
+  const vs = p1.c.socket('/ws/events?client=vscode');
+  const vsFrames = [];
+  vs.onmessage = (e) => vsFrames.push(e.data);
+  await until(() => vsFrames.length > 0, 4000);
+  check('?client=vscode is dropped: a phone never becomes a VS Code delivery channel', vsFrames.length > 0 && JSON.parse(vsFrames[0]).type === 'agents');
+  vs.close();
+
+  // What did the relay see? Only ciphertext: no JSON, no token, no path.
+  if (relay.stats) {
+    const seen = Buffer.concat(relay.stats.seen);
+    const leaks = ['/api/', 'agents', paired.token, '"t":', 'health'].filter((s) => seen.includes(Buffer.from(s)));
+    check('the relay saw only ciphertext (no paths, tokens or JSON)', relay.stats.seen.length > 5 && leaks.length === 0, `${relay.stats.seen.length} frames, leaks: ${leaks.join(',') || 'none'}`);
+  }
+
+  // ---- the same secret twice, a wrong key, a stolen offer ----
+  const again = phone(relay, offer, { pair: offer.secret, label: 'Thief' });
+  await again.c.whenSettled(6000);
+  check('the QR secret works once', again.c.state === 'failed' && /offer_expired|bad_secret/.test(again.c.error), `${again.c.state} ${again.c.error}`);
+  again.c.stop();
+  const fake = phone(relay, { ...offer, key: offer.key.replace(/^./, (ch) => (ch === 'A' ? 'B' : 'A')) }, { token: paired.token });
+  await sleep(1500);
+  check('a phone with the wrong Mac key never gets a session', fake.c.state !== 'ready', fake.states.join(' → '));
+  fake.c.stop();
+  const badTok = phone(relay, offer, { token: 'x'.repeat(43) });
+  await badTok.c.whenSettled(6000);
+  check('an unknown device token is refused', badTok.c.state === 'failed' && badTok.c.error === 'unknown_device', `${badTok.c.state} ${badTok.c.error}`);
+  badTok.c.stop();
+
+  // ---- the token works again later; the Mac restarts; the relay drops ----
+  p1.c.stop();
+  const p2 = phone(relay, offer, { token: paired.token });
+  await p2.c.whenSettled(6000);
+  check('the paired phone comes back with its token', p2.c.state === 'ready' && p2.c.mac, `${p2.c.state} mac=${!!p2.c.mac}`);
+  if (relay.kickHost) {
+    relay.kickHost(offer.hostId);
+    const back = await until(async () => p2.c.state === 'ready' && (await p2.c.request('GET', '/api/health').then((r) => r.status === 200, () => false)), 15000, 200);
+    check('the Mac’s link drops: it reconnects, the phone gets a new session by itself', !!back, p2.states.slice(-4).join(' → '));
+  }
+  server.kill('SIGTERM');
+  await until(() => server.exitCode !== null, 5000);
+  await until(() => p2.c.state === 'waiting' || p2.c.state === 'connecting', 5000);
+  const whileOff = p2.c.state;
+  await startServer();
+  const afterRestart = await until(async () => p2.c.state === 'ready' && (await p2.c.request('GET', '/api/health').then((r) => r.status === 200, () => false)), 20000, 250);
+  check('Mac restarted: the phone waits ("Mac offline") and resumes with the same token', !!afterRestart && /waiting|connecting/.test(whileOff), `${whileOff} → ${p2.c.state}`);
+
+  // ---- revoke ----
+  const devs = (await api('GET', '/api/relay')).data.devices;
+  const rv = await api('DELETE', `/api/relay/devices/${devs[0].id}`);
+  await until(() => p2.c.state === 'failed', 8000);
+  check('Remove on the Mac cuts the phone off for good', rv.status === 200 && p2.c.state === 'failed' && p2.c.error === 'unknown_device', `${p2.c.state} ${p2.c.error}`);
+  p2.c.stop();
+
+  // ---- off ----
+  const offAgain = await api('POST', '/api/relay', { enabled: false });
+  check('turned off: no link to the relay', offAgain.data.status === 'off' && (!relay.rooms || !relay.rooms.get(offer.hostId)?.host), offAgain.data.status);
+  const forged = await Promise.all([{ host: 'relay.real' }, { host: 'relay.real', 'x-real-relay': 'A'.repeat(43) }].map((headers) =>
+    new Promise((resolve) => http.get({ host: '127.0.0.1', port: PORT, path: '/api/agents', headers }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', () => resolve(0)))));
+  check('a local process faking a relay request (no or wrong secret) is refused', forged.every((st) => st === 403), forged.join(','));
+} catch (e) {
+  check(`no exception (${e.message})`, false, e.stack?.split('\n')[1]);
+} finally {
+  server?.kill('SIGTERM');
+  await relay?.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+}
+
+const failed = results.filter((r) => !r).length;
+if (failed && process.env.RELAY_TEST_LOG) console.log(serverLog);
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

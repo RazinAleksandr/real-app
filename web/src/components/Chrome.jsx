@@ -31,6 +31,7 @@ export function StatusBar() {
   const done = useApp((s) => s.done);
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const remote = useApp((s) => s.remote);
+  const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
   const fixtures = useApp((s) => s.fixtures);
   const events = useApp((s) => s.events);
   const agent = useApp(activeAgent);
@@ -40,9 +41,9 @@ export function StatusBar() {
   return (
     <footer className={cx('statusbar', fixtures && 'fixtures')}>
       <div className="sb-left">
-        <button type="button" className={cx('sb-item', remote?.enabled && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
+        <button type="button" className={cx('sb-item', (remote?.enabled || relayOn) && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
           <Icon name="remote" size={13} />
-          {remote ? (remote.enabled ? 'Remote on' : 'Remote off') : 'Remote ?'}
+          {remote || relayOn ? (remote?.enabled || relayOn ? 'Remote on' : 'Remote off') : 'Remote ?'}
         </button>
         {space && (
           <button type="button" className="sb-item" onClick={() => showSidebarView('space', { toggle: false })} title="Current Space">

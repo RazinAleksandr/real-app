@@ -1,7 +1,9 @@
 // App state: a tiny external store (useSyncExternalStore) plus actions.
 
 import { useSyncExternalStore } from 'react';
-import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, RELAY_MODE } from './api.js';
+import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
+import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
@@ -87,7 +89,7 @@ const PERSISTED = ['sidebarView', 'folded'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
-  boot: 'loading', // loading · pair (this device needs the pairing code) · ready
+  boot: 'loading', // loading · pair (this device needs the pairing code) · ready; relay web app: relay-install · relay-pair · relay-wait
   pairError: null, // the error code that brought up the pairing screen (remote_disabled)
   fixtures: false,
   fixturesReason: '',
@@ -120,6 +122,7 @@ let state = {
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
+  relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
@@ -262,6 +265,7 @@ let stopEvents = null;
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
 export async function boot({ palette = false } = {}) {
+  if (RELAY_MODE && !palette) return bootRelay();
   initToken();
   if (palette) setState({ paletteMode: true, isMobile: false });
   applyTheme();
@@ -285,6 +289,90 @@ export async function boot({ palette = false } = {}) {
   await loadAll(palette);
 }
 
+// ------------------------------------------------------------------ the relay web app (phone, any network)
+
+const RELAY_ERRORS_FORGET = new Set(['unknown_device']);
+let relayLoaded = false;
+
+// inBrowser: on iPhone, pair this Safari tab itself instead of asking to add Real to the Home Screen first.
+export async function bootRelay({ inBrowser = false } = {}) {
+  applyTheme();
+  darkMq.addEventListener?.('change', applyTheme);
+  mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  setFixtures(false);
+  const offer = readOffer();
+  const saved = loadPairing();
+  const fresh = offer && !(saved && saved.hostId === offer.hostId);
+  if (fresh && isIOSSafari() && !inBrowser) {
+    // The Home Screen app has its own storage: let it pair itself from the address it is added from.
+    moveOfferToQuery(offerText(offer));
+    setState({ boot: 'relay-install', relay: { state: 'idle', error: null, mac: null } });
+    return;
+  }
+  if (!fresh && !saved) {
+    setState({ boot: 'relay-pair', relay: { state: 'idle', error: null, mac: null } });
+    return;
+  }
+  const target = fresh ? offer : saved;
+  const auth = fresh ? { pair: offer.secret, label: deviceLabel() } : { token: saved.token };
+  relayLoaded = false;
+  setState({ boot: 'relay-wait', relay: { state: 'connecting', error: null, mac: saved?.mac || null } });
+  const client = startRelayClient({
+    hostId: target.hostId,
+    key: target.key,
+    auth,
+    onPaired: ({ token, device, mac }) => savePairing({ hostId: target.hostId, key: target.key, token, device, mac }),
+    onState: (st, error) => onRelayState(st, error),
+  });
+  return client;
+}
+
+function onRelayState(st, error) {
+  const c = relayClient();
+  setState({ relay: { state: st, error: error || null, mac: c?.mac || state.relay?.mac || null } });
+  if (st === 'ready') {
+    const saved = loadPairing();
+    if (saved && c?.mac && saved.mac !== c.mac) savePairing({ ...saved, mac: c.mac });
+    if (!navigator.standalone) clearOfferFromAddress();
+    if (!relayLoaded) {
+      relayLoaded = true;
+      api.health().then((h) => setState({ version: h?.version || '' }), () => {});
+      loadAll(false);
+    }
+  } else if (st === 'failed') {
+    if (RELAY_ERRORS_FORGET.has(error) || !loadPairing()) forgetPairing();
+    clearOfferFromAddress();
+    stopEvents?.();
+    stopEvents = null;
+    setState({ boot: 'relay-pair' });
+  }
+}
+
+// "Pair again" on the phone: forget this Mac and show the scan screen.
+export function forgetRelayMac() {
+  relayClient()?.stop();
+  forgetPairing();
+  stopEvents?.();
+  stopEvents = null;
+  setState({ boot: 'relay-pair', relay: { state: 'idle', error: null, mac: null } });
+}
+
+// The Mac's Remote panel: GET /api/relay (refreshed on the events stream's {type:'relay'}).
+export async function loadRelay() {
+  try {
+    setState({ relay: await api.relay() });
+  } catch {
+    setState({ relay: null });
+  }
+}
+export async function setRelayOn(enabled) {
+  try {
+    setState({ relay: await api.setRelay(enabled) });
+  } catch (e) {
+    errorToast(e, 'Could not change the relay');
+  }
+}
+
 // An unpaired device (no or stale token) gets the pairing screen instead of an empty app.
 const needsPairing = (e) => e instanceof ApiError && ((e.status === 401 && e.code === 'token_required') || e.code === 'remote_disabled');
 
@@ -301,6 +389,7 @@ async function loadAll(palette) {
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
   loadRemote();
+  if (!RELAY_MODE) loadRelay();
   startEvents();
 }
 
@@ -376,6 +465,8 @@ function startEvents() {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
+      } else if (msg.type === 'relay' && !RELAY_MODE) {
+        loadRelay(); // the relay's status or the paired phones changed
       }
     },
   });

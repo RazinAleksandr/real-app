@@ -22,6 +22,7 @@ import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { starRepo, starStatus } from './lib/star.js';
 
@@ -58,9 +59,12 @@ function tokenOk(tok) {
 // Every other request needs the token (header, ?token= or cookie) and remote must be enabled.
 function authorize(req, url) {
   const addr = req.socket.remoteAddress;
+  // A phone through the relay (lib/relay.js replays its requests here with a secret only this process knows):
+  // authenticated by its device token inside the encrypted session, independent of LAN remote access.
+  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
-  if (isLoopback(addr) && local) return { ok: true };
+  if (isLoopback(addr) && local) return { ok: true, local: true };
   // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
   // both are treated as remote clients.
   if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
@@ -238,7 +242,7 @@ function serveStatic(req, res, url) {
 
 // ---- API ------------------------------------------------------------------------------------
 
-async function api(req, res, url) {
+async function api(req, res, url, auth = {}) {
   const m = req.method;
   const p = url.pathname.replace(/\/+$/, '');
   const q = url.searchParams;
@@ -312,6 +316,17 @@ async function api(req, res, url) {
       return setRemote(!!b.enabled, res);
     }
   }
+  // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
+  if (p === '/api/relay') {
+    if (m === 'GET') return relayInfo({ local: !!auth.local });
+    if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
+  }
+  if (m === 'POST' && p === '/api/relay/pair') {
+    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
+    newOffer();
+    return relayInfo({ local: true });
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/relay\/devices\/([^/]+)$/))) return revokeDevice(decodeURIComponent(mm[1]));
   if (p === '/api/push' && m === 'GET') return pushInfo();
   if (m === 'POST' && p === '/api/push/subscribe') {
     const b = await readBody(req);
@@ -352,7 +367,7 @@ async function handle(req, res) {
   const headers = { ...cors };
   if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
   try {
-    const out = await api(req, res, url);
+    const out = await api(req, res, url, auth);
     if (url.pathname === '/api/health') out.authed = auth.ok;
     sendJson(res, 200, out, headers);
   } catch (e) {
@@ -393,7 +408,7 @@ function onUpgrade(req, socket, head) {
   if (!auth.ok) return deny(auth.status, auth.status === 401 ? 'Unauthorized' : 'Forbidden');
   if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
   wss.handleUpgrade(req, socket, head, (ws) => {
-    ws.isExternal = !isLoopback(req.socket.remoteAddress);
+    ws.isExternal = !isLoopback(req.socket.remoteAddress) || !!auth.relay;
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);
     else termSocket(ws, url);
@@ -413,6 +428,12 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+// The relay's status and paired phones changed: Settings reloads GET /api/relay.
+let relayTick = null;
+onRelayChange(() => {
+  clearTimeout(relayTick);
+  relayTick = setTimeout(() => broadcast({ type: 'relay' }), 150);
+});
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
@@ -427,7 +448,7 @@ registry.on('notify', (ev) => {
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
 async function phoneNotify(ev) {
-  if (!config.remote.enabled || !hasSubscriptions()) return;
+  if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
   await sendPush(notifyPayload(ev));
 }
@@ -549,6 +570,7 @@ local.on('error', (e) => {
 });
 local.listen(config.port, '127.0.0.1', () => {
   console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+  startRelay(config.port);
 });
 
 let external = null;
@@ -606,6 +628,7 @@ function shutdown() {
   codexRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
+  stopRelay();
   local.close();
   setTimeout(() => process.exit(0), 200).unref();
 }

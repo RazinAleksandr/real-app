@@ -52,6 +52,9 @@ which the existing `ctx` tool already handles.
   `{ agents: { [sessionId]: { pinned?, archived?, role?: "orchestrator"|"agent", parent?: sessionId } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
+- `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
+  SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
+  token), created, lastSeen}`.
 - Orchestrator prompt template: `server/orchestrator-prompt.md`, rendered per Space to `~/.config/orbit/prompts/<spaceId>.md`.
 
 ## Data model (JSON over the API)
@@ -98,8 +101,14 @@ open (loopback only; it gets no agent frames). A send to a `live_elsewhere` chat
 session (or whose shell pid is in the chain) calls `terminal.sendText` and answers `{type:'deliver-ack', reqId, ok}`
 within 2.5 s.
 
+Through the relay (Use from anywhere, `server/lib/relay.js`, `relay/README.md`): Real keeps an outbound WebSocket to
+the relay; a phone's Noise NK session is authenticated by its device token, then its HTTP requests (`/api/...` only)
+and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are replayed against 127.0.0.1 with the
+header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
+work whether or not LAN remote is on.
+
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
-every subscription while remote is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
+every subscription while remote or the relay is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
 `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
@@ -119,6 +128,10 @@ every subscription while remote is on, if nobody has touched the Mac for 2 minut
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
+| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
+| POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
+| POST | `/api/relay/pair` | | a new pairing code (this Mac only, else 403 `local_only`) |
+| DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |

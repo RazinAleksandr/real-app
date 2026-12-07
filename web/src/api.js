@@ -1,6 +1,11 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
 import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { relayFetch, relayClient } from './relay.js';
+
+// The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
+// WebSocket goes through the encrypted relay session (relay.js) instead of straight to a server on this origin.
+export const RELAY_MODE = import.meta.env.MODE === 'relay';
 
 const TOKEN_KEY = 'orbit.token';
 let token = null;
@@ -74,7 +79,9 @@ export async function request(method, path, body) {
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    res = RELAY_MODE
+      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
+      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -100,7 +107,9 @@ export async function uploadFile(blob, name) {
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method: 'POST', headers, body: blob });
+    res = RELAY_MODE
+      ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'POST', headers, body: blob });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -132,6 +141,11 @@ export const api = {
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
   pair: (code) => request('POST', '/api/pair', { code }),
+  // Reach Real from anywhere through the relay (status, the pairing QR on the Mac, paired phones)
+  relay: () => request('GET', '/api/relay'),
+  setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
+  relayNewCode: () => request('POST', '/api/relay/pair'),
+  relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)
   push: () => request('GET', '/api/push'),
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
@@ -174,12 +188,19 @@ export function wsUrl(path, params = {}) {
   return `${proto}//${location.host}${path}${s ? '?' + s : ''}`;
 }
 
+function relaySocket(path, params = {}) {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
+  const s = qs.toString();
+  return relayClient().socket(path + (s ? '?' + s : ''));
+}
+
 export function openTermSocket(agentId, cols, rows) {
   if (fixtures) {
     const a = fixtureAgent(agentId);
     return new FakeTermSocket(a || { id: agentId, name: agentId, cwd: '~', status: 'idle', lastPrompt: null }, cols, rows);
   }
-  const ws = new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
+  const ws = RELAY_MODE ? relaySocket('/ws/term', { agent: agentId, cols, rows }) : new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
   ws.binaryType = 'arraybuffer';
   return ws;
 }
@@ -197,7 +218,7 @@ export function connectEvents({ onMessage, onState }) {
   const open = () => {
     if (stopped) return;
     onState && onState(attempt ? 'reconnecting' : 'connecting');
-    ws = new WebSocket(wsUrl('/ws/events'));
+    ws = RELAY_MODE ? relaySocket('/ws/events') : new WebSocket(wsUrl('/ws/events'));
     ws.onopen = () => {
       const wasRetry = attempt > 0;
       attempt = 0;

@@ -240,6 +240,8 @@ function buildState() {
       token: 'f3c9a1d27b6e4c0d9a8b51e2',
       urls: [],
     },
+    // Reach Real from anywhere (relay): off until turned on; one phone paired earlier
+    relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
     trusted: new Set(),
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
@@ -560,6 +562,23 @@ function remoteView() {
   return { enabled: r.enabled, token: r.token, urls, qrSvg: r.enabled ? fakeQr(urls[0]) : '', pair: r.enabled ? r.pair : null, tailscale: TAILSCALE };
 }
 
+// GET /api/relay: like the server's lib/relay.js (status, the one-time pairing link with its QR, paired phones).
+function relayView() {
+  const r = getDb().relay;
+  if (r.enabled && (!r.offer || r.offer.expiresAt <= Date.now())) {
+    r.offer = { secret: Math.random().toString(36).slice(2, 14).padEnd(22, 'x'), expiresAt: Date.now() + 10 * 60000 };
+  }
+  const link = r.enabled ? `https://real-relay.example/#pair=v1.F1xtur3sH0st1d00000000.${'K'.repeat(43)}.${r.offer.secret}` : null;
+  return {
+    enabled: r.enabled,
+    url: 'https://real-relay.example',
+    status: r.enabled ? 'online' : 'off',
+    error: null,
+    devices: r.devices.map((dv) => ({ ...dv, online: r.enabled && dv.id === 'dev1' })),
+    pair: r.enabled ? { link, qrSvg: fakeQr(link), expiresAt: r.offer.expiresAt } : null,
+  };
+}
+
 // ---------------------------------------------------------------- chat messages (the phone chat view)
 // GET /api/agents/:id/messages: a made-up transcript per chat, normalized like the server's. Every added or changed
 // message gets the next sequence number; the cursor is the last one, so `after=<cursor>` returns what changed since.
@@ -737,6 +756,23 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'POST' && path === '/api/remote') {
     d.remote.enabled = !!body?.enabled;
     return remoteView();
+  }
+  if (method === 'GET' && path === '/api/relay') return relayView();
+  if (method === 'POST' && path === '/api/relay') {
+    d.relay.enabled = !!body?.enabled;
+    d.relay.offer = null;
+    return relayView();
+  }
+  if (method === 'POST' && path === '/api/relay/pair') {
+    d.relay.offer = null;
+    return relayView();
+  }
+  const rm = path.match(/^\/api\/relay\/devices\/([^/]+)$/);
+  if (method === 'DELETE' && rm) {
+    const id = decodeURIComponent(rm[1]);
+    if (!d.relay.devices.some((dv) => dv.id === id)) throw new FixtureHttpError(404, { error: 'unknown_device' });
+    d.relay.devices = d.relay.devices.filter((dv) => dv.id !== id);
+    return { ok: true };
   }
   if (method === 'GET' && path === '/api/push') return { publicKey: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', subscriptions: d.pushSubs.size };
   if (method === 'POST' && path === '/api/push/subscribe') {
