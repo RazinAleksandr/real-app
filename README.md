@@ -40,7 +40,8 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **Your words go where the context is.** Press <kbd>⌥</kbd> <kbd>Space</kbd> over any app and type. Real suggests
   the chat that already knows the code and sends your text as typed. Nobody retells it.
 - **A Space for every part of your work.** A company, a client, research, your own projects: each Space has its own
-  folder, Claude and Codex accounts and macOS desktop with its browser tabs and editor.
+  folder, Claude and Codex accounts, its own screen of open chats in Real, and a macOS desktop with its browser tabs
+  and editor.
 - **In your pocket.** Pair your phone with a 6-digit code. Answer a waiting agent with a tap, or open the real
   terminal.
 
@@ -74,8 +75,8 @@ Real sorts your chats the way your work is already sorted: by folder.
   <img src="site/static/readme/model-en.webp" width="100%" alt="Three columns: Spaces (Acme, Side project, Personal), the projects of Acme (website, api), and the chats of website (dark-mode needs you, fix-login-bug is open)">
 </p>
 
-- **Space**: a part of your work with its own root folder, accounts (one for Claude Code, one for Codex) and macOS
-  desktop.
+- **Space**: a part of your work with its own root folder, accounts (one for Claude Code, one for Codex), screen of
+  open chats in Real, and macOS desktop.
 - **Project**: every folder inside the Space. A chat lands in the project it runs in.
 - **Chat**: a real coding-agent session. It is working, waiting for you, or asleep until you write.
 

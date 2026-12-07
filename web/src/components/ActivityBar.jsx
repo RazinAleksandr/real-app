@@ -1,8 +1,8 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, visibleSpaces, inboxItems, activeTabKey, screenTabs,
 } from '../state.js';
-import { initials, cx, MOD } from '../lib.js';
+import { initials, cx, MOD, spaceAccent } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -15,6 +15,9 @@ export default function ActivityBar() {
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
+  const groups = useApp((s) => s.groups);
+  const screens = useApp((s) => s.screens);
+  const theme = useApp((s) => s.resolvedTheme);
 
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const inboxCount = inboxItems({ agents, done }).length;
@@ -28,16 +31,20 @@ export default function ActivityBar() {
           const working = agents.some((a) => a.spaceId === sp.id && a.status === 'working' && !a.archived);
           const mine = selected === sp.id;
           const active = mine && visible && view === 'space';
+          const tabs = screenTabs(sp.id, { selectedSpaceId: selected, groups, screens }).length;
+          const notes = [needs && `${needs} need input`, tabs && `${tabs} tab${tabs === 1 ? '' : 's'} open on its screen`].filter(Boolean);
           return (
             <button
               key={sp.id}
               type="button"
               data-space={sp.id}
               className={cx('ab-item ab-space', active && 'active', mine && 'selected')}
-              title={`${sp.title}${needs ? ` — ${needs} need input` : ''}`}
+              style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
+              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}`}
               onClick={() => clickSpace(sp.id)}
             >
               <span className="ab-initials">{initials(sp.title)}</span>
+              {tabs > 0 && <span className="ab-screen" />}
               {needs > 0 && <span className="ab-badge warn">{needs}</span>}
               {!needs && working && <span className="ab-working" />}
             </button>

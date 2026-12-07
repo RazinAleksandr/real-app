@@ -6,9 +6,10 @@ import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+  selectSpace, visibleSpaces,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
 
@@ -16,13 +17,25 @@ const MapView = lazy(() => import('./MapView.jsx'));
 
 const DND = 'application/x-orbit-tab';
 
+// The selected Space's screen: its tabs and split, framed in the Space's colour. Switching Spaces slides the new
+// screen in from the side the Space sits on in the activity bar, like moving between desktops.
 export default function Editor() {
   const groups = useApp((s) => s.groups);
   const activeGroup = useApp((s) => s.activeGroup);
   const ratio = useApp((s) => s.splitRatio);
+  const spaceId = useApp((s) => s.selectedSpaceId);
+  const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
+  const order = useApp((s) => visibleSpaces(s).map((sp) => sp.id).join('\n'));
   const ref = useRef(null);
+  const shown = useRef({ id: spaceId, slide: null });
+  if (shown.current.id !== spaceId) {
+    const ids = order.split('\n');
+    const from = ids.indexOf(shown.current.id);
+    const to = ids.indexOf(spaceId);
+    shown.current = { id: spaceId, slide: shown.current.id == null || from < 0 || to < 0 ? null : to > from ? 'next' : 'prev' };
+  }
   return (
-    <div className="editor" ref={ref}>
+    <div key={spaceId || ''} className={cx('editor', shown.current.slide && `slide-${shown.current.slide}`)} style={{ '--space': accent }} ref={ref}>
       {groups.map((g, gi) => (
         <Fragment key={gi}>
           {gi === 1 && <SplitSash containerRef={ref} />}
@@ -129,6 +142,18 @@ function tabInfo(key, agents) {
   };
 }
 
+// The screen's name at the start of the tab strip: which Space these tabs belong to.
+function SpaceChip() {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId));
+  if (!space) return null;
+  return (
+    <button type="button" className="space-chip" title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.`} onClick={() => selectSpace(space.id)}>
+      <span className="space-chip-mark" />
+      <span className="space-chip-name">{space.title}</span>
+    </button>
+  );
+}
+
 function TabStrip({ gi, group, count }) {
   const agents = useApp((s) => s.agents);
   const stripRef = useRef(null);
@@ -167,6 +192,7 @@ function TabStrip({ gi, group, count }) {
 
   return (
     <div className="tabs" role="tablist" ref={stripRef}>
+      {gi === 0 && <SpaceChip />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
           const info = tabInfo(key, agents);

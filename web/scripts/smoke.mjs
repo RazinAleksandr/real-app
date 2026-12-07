@@ -1600,6 +1600,64 @@ try {
     }
   });
 
+  await check('a screen per Space: own tabs, a chat of another Space switches screens, kept on restart, old layout split', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const tabs = () => p.evaluate(() => [...document.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(','));
+    const onScreen = async (id, title, want) => {
+      await p.waitForSelector(`.ab-space.selected[data-space="${id}"]`);
+      await p.waitForSelector(`.space-chip:has-text("${title}")`);
+      await p.waitForFunction((w) => [...document.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',') === w, want, { timeout: 5000 })
+        .catch(async () => expect(false, `${title} screen: "${await tabs()}", want "${want}"`));
+    };
+    const space = (id) => p.click(`.ab-space[data-space="${id}"]`);
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await onScreen('northwind', 'Northwind', '');
+      await open('atlas-main');
+      await space('research');
+      await onScreen('research', 'Research', ''); // a new screen: the main page, not Northwind's tabs
+      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.ab-space[data-space="northwind"] .ab-screen'); // Northwind has tabs on its screen
+      await open('voice-wakeword');
+      await space('northwind');
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+      const accent = await p.evaluate(() => getComputedStyle(document.querySelector('.editor')).getPropertyValue('--space').trim());
+      expect(!!accent, 'the screen has no Space colour');
+
+      // A chat of another Space (here from the Inbox) opens on its Space's screen.
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")');
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+
+      await p.reload();
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+      await space('northwind');
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+
+      // A layout saved before screens (one tab list for every Space) is split: each chat goes to its Space.
+      await p.evaluate(() => {
+        const screens = JSON.parse(localStorage.getItem('orbit.screens@home'));
+        const mixed = [...screens.northwind.groups[0].tabs, ...screens.research.groups[0].tabs];
+        localStorage.removeItem('orbit.screens@home');
+        localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: mixed, active: mixed[0] }]));
+        localStorage.setItem('orbit.selectedSpace', JSON.stringify('northwind'));
+      });
+      await p.reload();
+      await onScreen('northwind', 'Northwind', 'atlas-main');
+      await space('research');
+      await onScreen('research', 'Research', 'voice-wakeword,voice-latency');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
