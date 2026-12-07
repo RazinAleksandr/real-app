@@ -1,0 +1,3 @@
+# The owner approves every change to main (GitHub ruleset "main: owner approval": a pull request with a code
+# owner's review). Release tags v* are the owner's too (ruleset "release tags: owner only").
+* @RazinAleksandr
