@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
+  setJournalAt,
 } from '../state.js';
 import { api } from '../api.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
@@ -11,7 +12,7 @@ import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
-import { MobileJournalBody, NoteSheet } from './Journal.jsx';
+import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
@@ -36,11 +37,15 @@ function MobileScreen() {
   return <MobileHome />;
 }
 
-// The Journal from the home screen (all notes) or a Space (its notes first); back returns there.
-const openJournal = (filter = 'all') => go({ screen: 'journal', journalFrom: getState().mobile.screen, journalFilter: filter });
-function JournalButton({ filter }) {
+// AJournal from the home screen (its home: Insights, Places, the journals) or a Space (that Space's journal). Back
+// goes from a journal to the AJournal home, and from there to where it was opened.
+const openJournal = (spaceId = null) => {
+  setJournalAt(spaceId ? { kind: 'space', id: spaceId } : null);
+  go({ screen: 'journal', journalFrom: getState().mobile.screen });
+};
+function JournalButton({ space = null }) {
   return (
-    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={() => openJournal(filter)}>
+    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={() => openJournal(space)}>
       <Icon name="journal" size={20} />
     </button>
   );
@@ -48,20 +53,12 @@ function JournalButton({ filter }) {
 
 function MobileJournal() {
   const m = useApp((s) => s.mobile);
-  const [searching, setSearching] = useState(false);
+  const at = useApp((s) => s.journalAt);
   const from = m.journalFrom && m.journalFrom !== 'journal' ? m.journalFrom : 'home';
+  const exit = () => go({ screen: from === 'space' && !m.spaceId ? 'home' : from });
   return (
     <div className="m-screen m-journal">
-      <TopBar
-        title="AJournal"
-        onBack={() => go({ screen: from === 'space' && !m.spaceId ? 'home' : from })}
-        right={
-          <button type="button" className={cx('m-back', searching && 'on')} aria-label="Search notes" onClick={() => setSearching((x) => !x)}>
-            <Icon name="search" size={19} />
-          </button>
-        }
-      />
-      <MobileJournalBody filter={m.journalFilter || 'all'} onFilter={(f) => go({ journalFilter: f })} searching={searching} />
+      {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onBack={exit} />}
     </div>
   );
 }
@@ -289,7 +286,7 @@ function MobileSpace({ id }) {
         onBack={() => go({ screen: 'home' })}
         right={
           <>
-            <JournalButton filter={id} />
+            <JournalButton space={id} />
             <button type="button" className="m-mode" onClick={() => setState({ mobile: { ...getState().mobile, screen: 'map' }, mapFocus: { spaceId: id, projectId: null, nonce: Date.now() } })}>
               Map
             </button>

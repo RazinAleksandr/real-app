@@ -140,19 +140,26 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 ## AJournal
 
 Short notes with pictures and voice, each in a Space, a project or a chat. ⌘J or the book icon above the Map opens
-the panel on the right, with all your notes by day.
+the panel on the right, laid out like Apple's Journal.
 
-- Write and press ⌘↵. Leave the place on **Auto**: Real reads the note (Claude haiku on your default account, like
-  ⌥Space) and files it in the right Space, project or chat; until then the card says *Placing…*. Click the place chip
-  to choose yourself, or a card's place to move it later. Your moves teach Auto.
-- Pictures: the photo button, ⌘V, or a drop (from Finder too). Voice: the microphone; macOS asks once.
-- **All notes** shows every note by day. The tab beside it carries the name of the chat you are in (or its Space) and
-  shows only the notes about it: the chat's own, its project's and its Space's.
-- **Add to chat** (on a card, or *Add all*) types the note into the chat's input with its date and place; pictures go
-  in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes themselves: `orbit notes`.
-- On the phone: the book icon on the home screen or in a Space, a big **+** to write, a tap to open a note. In a chat,
-  the book button next to the input puts a note into your message. Recording needs https (Tailscale); keyboard
-  dictation works anywhere.
+- The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
+  large as its share of notes; click one to open it) and **Journals**: All Entries, the chat you are in (its notes,
+  its project's and its Space's), each Space, and Unsorted.
+- A journal: its entries by month, tinted in its Space's colour; search and ⋯ (in a Space: one project at a time) in
+  the top right. Pictures and voice notes sit on top of an entry as a mosaic; the first short line is its title, and
+  lines starting with `-` or `1.` show as lists. Click an entry to edit it; ⋯ moves, re-files, copies or deletes it.
+- **+** writes a new entry; ⌘↵ or Done saves it. On the home it is on **Auto**: Real reads the note (Claude haiku on
+  your default account, like ⌥Space) and files it in the right Space, project or chat; until then it says
+  *Placing…*. In a Space's journal Auto stays inside that Space (its project, its chat or its General). Click the place
+  chip to choose yourself, or an entry's place to move it later. Your moves teach Auto.
+- Pictures: the photo button, ⌘V, or a drop. Files from Finder dropped on the panel start a new entry with them, or go
+  into the entry under the pointer. Voice: the microphone; macOS asks once.
+- **Add to chat** (the arrow on an entry, or *Add All* in a chat's ⋯) types the note into the chat's input with its
+  date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
+  themselves: `orbit notes`.
+- On the phone: the book icon on the home screen opens the AJournal home, in a Space that Space's journal; **+** to
+  write, a tap to open an entry. In a chat, the book button next to the input puts a note into your message.
+  Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 

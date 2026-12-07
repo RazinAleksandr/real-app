@@ -83,7 +83,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'journalView'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -113,9 +113,9 @@ let state = {
   notesLoaded: false,
   journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
   // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
-  journalView: wls.get('journalView', 'all') === 'here' ? 'here' : 'all',
-  noteSheet: null, // phone: the note being written or read { id | null, place, nonce }
-  journalFocus: 0, // set when the Journal opens on purpose: its composer takes the focus
+  // the journal on screen: null = the list of journals; { kind: 'all' | 'chat' | 'space' | 'unsorted', id }
+  journalAt: null,
+  noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, nonce }
@@ -450,19 +450,19 @@ function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
-// focus: put the cursor in the composer (⌘J, the activity bar); not when the panel comes back open after a reload.
-export function toggleJournal(open = !state.journalOpen, { focus = true } = {}) {
-  setState({ journalOpen: open, journalFocus: open && focus ? Date.now() : 0 });
+export function toggleJournal(open = !state.journalOpen) {
+  setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
 }
-// Phone: the full-screen note: an existing one ({ id }) or a new one, Auto or in a given place.
-export function openNoteSheet({ id = null, place = null } = {}) {
-  setState({ noteSheet: { id, place, nonce: Date.now() }, contextMenu: null, quickPick: null });
+export function setJournalAt(at) {
+  setState({ journalAt: at || null });
+}
+// A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
+// that Space) or a place; paths: files from Finder to attach (Real.app).
+export function openNoteSheet({ id = null, place = null, paths = [] } = {}) {
+  setState({ noteSheet: { id, place, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
-}
-export function setJournalScope(scope) {
-  setState({ journalView: scope === 'here' ? 'here' : 'all' });
 }
 
 // Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
@@ -541,9 +541,11 @@ export async function deleteNote(id) {
   }
 }
 
-// The places a note can go, for the picker: Auto, each Space's General, its projects and its chats.
-export function placeItems({ auto = true, s = state } = {}) {
+// The places a note can go, for the picker: Auto (inside a Space too), each Space's General, its projects and its chats.
+export function placeItems({ auto = true, within = null, s = state } = {}) {
   const items = auto ? [{ id: 'auto', label: 'Auto', detail: 'Real picks the Space, project and chat', place: 'auto' }] : [];
+  const inside = within && s.spaces.find((x) => x.id === within);
+  if (auto && inside) items.unshift({ id: 'within', label: `Auto in ${inside.title}`, detail: 'Real picks the project or chat in it', place: { within: inside.id } });
   for (const sp of visibleSpaces(s).filter((x) => x.id !== 'other')) {
     items.push({ id: `s:${sp.id}`, label: `${sp.title} · General`, detail: 'the Space, no project', place: { spaceId: sp.id, projectId: null, agentId: null } });
     for (const p of sp.projects) items.push({ id: `p:${sp.id}/${p.id}`, label: `${sp.title} › ${p.title}`, detail: 'project', place: { spaceId: sp.id, projectId: p.id, agentId: null } });
@@ -561,9 +563,10 @@ export function placeItems({ auto = true, s = state } = {}) {
 }
 
 // Ask where a note goes. → 'auto', a place, or null (Esc).
-export function pickNotePlace({ title = 'Put the note in…', auto = true, current = null } = {}) {
+export function pickNotePlace({ title = 'Put the note in…', auto = true, within = null, current = null } = {}) {
   return new Promise((resolve) => {
-    const items = placeItems({ auto }).map((it) => ({ ...it, current: current && it.place !== 'auto' && it.place.spaceId === current.spaceId && (it.place.projectId || null) === (current.projectId || null) && (it.place.agentId || null) === (current.agentId || null) }));
+    const same = (p) => !!current && p !== 'auto' && !p.within && p.spaceId === current.spaceId && (p.projectId || null) === (current.projectId || null) && (p.agentId || null) === (current.agentId || null);
+    const items = placeItems({ auto, within }).map((it) => ({ ...it, current: same(it.place) }));
     openQuickPick({ title, placeholder: 'Space, project or chat', items, onPick: (it) => resolve(it.place), onClose: () => resolve(null) });
   });
 }
