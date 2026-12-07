@@ -454,9 +454,10 @@ export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }
 // A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
-// that Space) or a place; paths: files from Finder to attach (Real.app).
-export function openNoteSheet({ id = null, place = null, paths = [] } = {}) {
-  setState({ noteSheet: { id, place, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+// that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
+// from Finder to attach (Real.app).
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
@@ -483,18 +484,18 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId, agentId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, text = '', place, files = [], paths = [], removed = [] }) {
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
   let note;
   try {
     if (!id) {
-      note = await api.createNote({ text, ...(place && place !== 'auto' ? place : {}), context: noteContext() });
+      note = await api.createNote({ title, text, ...(place && place !== 'auto' ? place : {}), context: noteContext() });
     } else {
-      const patch = { text };
+      const patch = { title, text };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null, agentId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null, agentId: place.agentId || null });
       note = await api.updateNote(id, patch);
-      if ((place === 'auto' || within) && text.trim()) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
+      if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
     upsertNote(note);
@@ -540,8 +541,8 @@ export async function deleteNote(id) {
   }
 }
 
-// Where a new note goes when the journal does not say: the one Space on screen (with the project of the chat in focus
-// there), else Auto. On the phone: the Space or the chat AJournal was opened from.
+// Where a new note goes when the journal does not say: the one Space on screen (its General, or the project of the chat
+// in focus there), else Auto. On the phone: the Space or the chat AJournal was opened from.
 export function defaultNotePlace(s = state) {
   const space = (id) => (id && id !== 'other' && s.spaces.some((x) => x.id === id) ? id : null);
   let spaceId = null;
@@ -556,7 +557,7 @@ export function defaultNotePlace(s = state) {
     a = activeAgent(s);
   }
   if (!spaceId) return 'auto';
-  return a && a.spaceId === spaceId && a.projectId ? { spaceId, projectId: a.projectId, agentId: null } : { within: spaceId };
+  return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null, agentId: null };
 }
 
 // A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
@@ -565,7 +566,7 @@ export function noteForChat(n, { withImages = false, s = state } = {}) {
   const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null, n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : null;
   const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
-  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
+  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 
 // ------------------------------------------------------------------ layout / tabs

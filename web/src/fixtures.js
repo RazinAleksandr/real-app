@@ -799,9 +799,11 @@ function buildNotes(d) {
   const chat = (name) => d.agents.find((a) => a.name === name);
   const evals = chat('atlas-evals');
   const latency = chat('voice-latency');
+  // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
-    text,
+    title: text.includes('\n') ? text.slice(0, text.indexOf('\n')) : '',
+    text: text.includes('\n') ? text.slice(text.indexOf('\n') + 1) : text,
     createdAt: now - age,
     updatedAt: now - age,
     spaceId: place[0] || null,
@@ -814,9 +816,9 @@ function buildNotes(d) {
     attachments: extra.files || [],
   });
   return [
-    mk(9 * MIN, 'Rerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas', evals], { reason: 'About the eval drop atlas-evals is looking at' }),
-    mk(2 * HOUR + 14 * MIN, 'Sketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab: they want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents', latency], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas', evals], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
+    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents', latency], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
@@ -827,9 +829,9 @@ function buildNotes(d) {
       ],
     }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
-    mk(DAY + 6 * HOUR, 'Desk setup that finally works: laptop on the stand, notes on the left. Try the same in the office.', ['personal'], { by: 'user', files: [attachment('desk.svg', { url: DESK, size: 30544 })] }),
+    mk(DAY + 6 * HOUR, 'Desk setup\nDesk setup that finally works: laptop on the stand, notes on the left. Try the same in the office.', ['personal'], { by: 'user', files: [attachment('desk.svg', { url: DESK, size: 30544 })] }),
     mk(3 * DAY + 2 * HOUR, 'Book idea: what changes when the IDE remembers what you were thinking, not only what you typed?', [], { by: null }),
-    mk(9 * DAY, 'Quarterly planning: ask for two more eval engineers and a shared GPU budget.', ['northwind'], { reason: 'Team planning for Northwind' }),
+    mk(9 * DAY, 'Quarterly planning\nQuarterly planning: ask for two more eval engineers and a shared GPU budget.', ['northwind'], { reason: 'Team planning for Northwind' }),
     mk(16 * DAY, 'Reading group picks\n1. Speculative decoding survey\n2. The long-context eval paper\n3. Something on on-device ASR', ['research'], { by: 'user' }),
     mk(40 * DAY, 'Atlas launch retro\nWhat went well: the staged rollout, the dashboards.\n- Eval set was stale by launch week\n- Too many flags left on after GA', ['northwind', 'atlas'], { reason: 'A retro of the atlas launch' }),
   ];
@@ -890,7 +892,7 @@ function placeLater(d, n, context) {
   n.placing = true;
   setTimeout(() => {
     if (!d.notes.includes(n) || !n.placing) return;
-    Object.assign(n, classifyNote(d, n.text, context), { placing: false, placedBy: 'auto', confidence: 0.7, updatedAt: Date.now() });
+    Object.assign(n, classifyNote(d, `${n.title || ''}\n${n.text}`, context), { placing: false, placedBy: 'auto', confidence: 0.7, updatedAt: Date.now() });
     emitNote(d, n);
   }, DEMO ? 300 : 1100);
 }
@@ -907,10 +909,11 @@ function notesRoute(d, method, path, q, body) {
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
-    if (within) Object.assign(n, { spaceId: within.id, placedBy: n.text.trim() ? null : 'user' });
+    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const words = !!(n.title || n.text.trim());
+    if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && n.text.trim()) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
@@ -927,6 +930,7 @@ function notesRoute(d, method, path, q, body) {
     if (method === 'PATCH') {
       const b = body || {};
       if (typeof b.text === 'string') n.text = b.text;
+      if (typeof b.title === 'string') n.title = b.title.trim();
       if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
       n.updatedAt = Date.now();
       emitNote(d, n);
