@@ -480,6 +480,44 @@ try {
     await page.waitForSelector(`.tab.active:has-text("${altName}")`);
   });
 
+  await check('palette questions (EN/RU): who needs me, what was done today, the last chat about X; never routed', async () => {
+    const ask = async (text) => {
+      await page.keyboard.press('Meta+k');
+      await page.keyboard.type(text);
+      await page.waitForSelector('.pal-answer');
+      await page.waitForTimeout(500); // past the routing debounce: nothing may start routing
+      expect((await page.locator('.pal-item.route, .pal-section-title:has-text("Send to")').count()) === 0, `"${text}" was routed`);
+      const title = (await page.locator('.pal-answer .pal-section-title').innerText()).replace(/\s+/g, ' ').trim();
+      const names = await page.locator('.pal-answer .pal-label').allTextContents();
+      return { title, names };
+    };
+    const needs = await ask('who needs me?');
+    expect(/^Needs you · \d+ chats? · \d+ failed$/.test(needs.title), `needs title: ${needs.title}`);
+    expect(needs.names.includes('atlas-evals') && needs.names.includes('ledger-flaky-tests'), `needs: ${needs.names}`);
+    expect(await page.locator('.pal-answer .pal-item').first().locator('.dot-needs_input').count(), 'a failed chat came before a waiting one');
+    await page.keyboard.press('Escape');
+    const ru = await ask('Кому я нужен');
+    expect(ru.names.join() === needs.names.join(), `RU: ${ru.names} vs ${needs.names}`);
+    await page.keyboard.press('Escape');
+    const today = await ask('what was done today?');
+    const since = new Date().setHours(0, 0, 0, 0);
+    expect(/^Today · \d+ chats?/.test(today.title), `today title: ${today.title}`);
+    expect(today.names.length >= 1 && (await page.locator('.pal-answer .pal-reason').count()) >= 1, `today: ${today.names.length} chats ${since}`);
+    await page.keyboard.press('Escape');
+    const about = await ask('open the last chat about first-token latency');
+    expect(about.names[0] === 'atlas-latency-trace', `about: ${about.names}`);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("atlas-latency-trace")');
+    const none = await ask('последний чат про квантовую гравитацию');
+    expect(none.names.length === 0 && (await page.locator('.pal-answer .pal-empty:has-text("No chat mentions")').count()) === 1, `none: ${none.names}`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('what needs to change in the ledger api');
+    await page.waitForSelector('.pal-section-title:has-text("Send to")');
+    expect((await page.locator('.pal-answer').count()) === 0, 'a request was taken for a question');
+    await page.keyboard.press('Escape');
+  });
+
   await check('no mode switch; a Space without an orchestrator hides the section', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     expect((await page.locator('.row-section:has-text("Orchestrators")').count()) === 0, 'empty Orchestrators section shown');

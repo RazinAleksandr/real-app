@@ -11,6 +11,7 @@ import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner } from './common.jsx';
+import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
 
 export default function Palette() {
@@ -220,7 +221,9 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
-  const routeEligible = !isCommand && (words.length >= 3 || query.length >= 24);
+  // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
+  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
+  const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
 
   useEffect(() => {
@@ -261,6 +264,17 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
     const visibleIds = new Set(visibleSpaces({ spaces, settings: { showOther } }).map((s) => s.id));
     const live = agents.filter((a) => visibleIds.has(a.spaceId));
+
+    if (question) {
+      const ans = answerQuestion(question, live, { spaceTitle });
+      out.push({
+        title: ans.title,
+        empty: ans.empty,
+        answer: true,
+        items: ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+      });
+      return out;
+    }
 
     if (routeEligible) {
       const items = [];
@@ -377,7 +391,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out.push({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, spaceId, remote, panel]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
@@ -539,8 +553,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
           value={text}
           placeholder={
             panel
-              ? 'Type a request to route it to the right chat, or search chats and Spaces'
-              : 'Search chats, projects, Spaces, or type a request to route it ( > for commands)'
+              ? 'Type a request to route it, search chats, or ask “who needs me?”'
+              : 'Search, type a request to route it, or ask “who needs me?” ( > for commands)'
           }
           onChange={(e) => {
             setText(e.target.value);
@@ -559,7 +573,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       )}
       <div className="pal-list" ref={listRef}>
         {sections.map((sec) => (
-          <div key={sec.title} className="pal-section">
+          <div key={sec.title} className={cx('pal-section', sec.answer && 'pal-answer')}>
             <div className="pal-section-title">
               <span>{sec.title}</span>
               {sec.loading && <Spinner size={10} />}
@@ -579,7 +593,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
                 />
               );
             })}
-            {!sec.items.length && <div className="pal-empty muted">{sec.loading ? 'Routing…' : 'No suggestions'}</div>}
+            {!sec.items.length && <div className="pal-empty muted">{sec.loading ? 'Routing…' : sec.empty || 'No suggestions'}</div>}
           </div>
         ))}
         {!flat.length && !sections.length && <div className="pal-empty muted">No matches. Type a longer request to route it to a chat.</div>}
@@ -738,6 +752,7 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
           </span>
           <span className="pal-right muted small">{relTime(a.lastActive)}</span>
         </div>
+        {item.detail && <div className="pal-reason muted">{item.detail}</div>}
       </div>
     );
   }
