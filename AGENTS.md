@@ -23,8 +23,9 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
 
   If the change needs code that is only in `deploy` so far, branch from the branch that has it (or from `deploy`).
 - **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then the branch is
-  merged into `deploy` with a merge commit (a pull request into `deploy`, or `git merge --no-ff <branch>`), and both
-  are pushed. Never squash or rebase `deploy`, and never force-push `deploy` or `main`.
+  merged into `deploy` with a merge commit, and both are pushed: through a pull request into `deploy`, which CI must
+  pass (collaborators always go this way), or, for the owner, `git merge --no-ff <branch>`. Never squash or rebase
+  `deploy`, and never force-push `deploy` or `main`.
 - **Testing** happens in the test build from `deploy`. A problem found there is fixed on a new branch (or the same
   one) and merged into `deploy` again.
 - **To `main`**: when a batch in `deploy` is tested (usually 3–5 branches), a pull request `deploy` → `main` lists what
@@ -63,6 +64,11 @@ or `git stash pop`.
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 
+- **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
+  pull request into `deploy` or `main` and on every push to `deploy`, side by side on Linux; its last job, `checks`,
+  and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude, macOS or the
+  private `ctx`, so it runs on your Mac and its counts go in the pull request (the template asks): the server smoke
+  test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
