@@ -398,6 +398,18 @@ try {
     expect(back, 'focus did not return to the terminal');
   });
 
+  await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
+    await page.click('.term-container');
+    await page.keyboard.type('draft to delete');
+    await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('draft to delete'));
+    const tabs = await page.locator('.tab').count();
+    await page.keyboard.press('Meta+Backspace');
+    await page.waitForFunction(() => (globalThis.__orbitFakeKills || []).some((k) => k.text === 'draft to delete'), null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.querySelector('.xterm-rows').textContent.includes('draft to delete'));
+    expect((await page.locator('.tab').count()) === tabs, 'a tab closed');
+    await page.waitForSelector('.tab.active:has-text("atlas-main")');
+  });
+
   await check('layout change sends a resize frame', async () => {
     const before = await page.evaluate(() => (globalThis.__orbitFakeResizes || []).length);
     await page.keyboard.press('Meta+b'); // hide sidebar -> wider terminal
