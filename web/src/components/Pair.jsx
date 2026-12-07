@@ -9,7 +9,7 @@ import { Spinner } from './common.jsx';
 const MESSAGES = {
   bad_code: 'Wrong code. Check the Remote panel on the Mac and try again.',
   code_expired: 'This code has expired or had too many tries. Use the new code from the Remote panel on the Mac.',
-  remote_disabled: 'Remote access is off on the Mac. Turn on "Allow access from other devices" in its Remote panel.',
+  remote_disabled: 'Remote access is off on the Mac. In its Remote panel open Local network and Tailscale and turn on "Allow on this network".',
 };
 
 export default function PairScreen() {

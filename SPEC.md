@@ -237,9 +237,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
   "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
   token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).
-- Remote panel: toggle; when on, the pairing code with a countdown (re-fetched when it expires), the QR code, the URLs
-  (the https Tailscale one marked "recommended: notifications work"), a Tailscale hint when it is missing or has no
-  `tailscale serve`, the warning that LAN means plain HTTP, the token, and the subscribed phones with a test button.
+- Remote panel: on top **Use from anywhere** (the relay): a toggle, the one-time QR with its countdown, the paired
+  phones with Remove; a status line only when the relay is not reachable. Below, folded, **Local network and
+  Tailscale** (open by itself when it is on and the relay is off): a toggle; when on, the QR with the token next to the
+  6-digit code and its countdown (re-fetched when it expires), the addresses (https first, token masked, copy) and one
+  hint line (use https / run `tailscale serve` / plain HTTP is readable on the Wi‑Fi). Last, once a phone gets
+  notifications, one line with "Send a test".
 
 ## Non-goals for v1
 

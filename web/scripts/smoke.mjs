@@ -866,7 +866,7 @@ try {
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
     await ctx.close();
   });
-  await check('Remote panel: Use from anywhere (relay) shows the one-time QR, paired phones, Remove', async () => {
+  await check('Remote panel: Use from anywhere (relay) shows the one-time QR, paired phones, Remove; the local network stays folded', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
     const pg = await ctx.newPage();
     pg.on('pageerror', (e) => errors.push(e.message));
@@ -876,11 +876,14 @@ try {
       await pg.waitForSelector('.relay-section .switch-row:has-text("Use from anywhere")');
       expect(!(await pg.locator('.relay-qr').count()), 'a QR shows while the relay is off');
       await pg.waitForSelector('.relay-device:has-text("iPhone") :text("seen 3h ago")');
+      await pg.waitForSelector('.local-access:not([open]) summary:has-text("Local network and Tailscale"):has-text("Off")');
+      expect(!(await pg.locator('.local-access .switch').isVisible()), 'the local network settings show while folded');
+      await pg.waitForSelector('.remote-view .push-row:has-text("Notifications on 1 phone")');
       await pg.click('.relay-section .switch');
       await pg.waitForSelector('.relay-section .relay-qr svg');
-      await pg.waitForSelector('.relay-status:has-text("Connected to the relay")');
-      const left = await pg.locator('.relay-section .url-row .muted').innerText();
-      expect(/Works once · new code in (9|10):\d\d/.test(left), `countdown: ${left}`);
+      expect(!(await pg.locator('.relay-status').count()), 'a status line shows while the relay is online');
+      const left = await pg.locator('.relay-code-line .muted').innerText();
+      expect(/One-time code · (9|10):\d\d/.test(left), `countdown: ${left}`);
       await pg.waitForSelector('.relay-device:has-text("iPhone"):has-text("connected")');
       await pg.click('.relay-device button:has-text("Remove")');
       await pg.waitForSelector('.toast:has-text("iPhone removed")');
@@ -976,27 +979,20 @@ try {
         await pg.waitForSelector('.tab.active:has-text("paired-agent")');
       });
 
-      await check('Remote panel (mocked /api/remote): code with countdown, QR, https URL recommended, Tailscale hint, push test', async () => {
+      await check('Remote panel (mocked /api/remote, no relay): the local network section is open: QR + code with countdown, https first, one hint, push test', async () => {
         await pg.click('.ab-item[title^="Remote"]');
-        await pg.waitForSelector('.remote-view .pair-digits');
-        const code = (await pg.locator('.pair-digits').innerText()).replace(/\s+/g, '');
+        await pg.waitForSelector('.local-access[open] summary:has-text("On")');
+        await pg.waitForSelector('.local-pair .local-qr svg');
+        const code = (await pg.locator('.local-pair .pair-digits').innerText()).replace(/\s+/g, '');
         expect(code === '246810', `code: ${code}`);
-        const left = await pg.locator('.pair-code + .muted').innerText();
-        expect(/changes in [89]:\d\d/.test(left), `countdown: ${left}`);
-        const order = await pg.evaluate(() =>
-          [...document.querySelectorAll('.remote-view .pane-body > *')]
-            .map((el) => (el.matches('.pair-code') ? 'code' : el.matches('.qr') ? 'qr' : el.matches('.url-item') ? 'url' : el.matches('.note-box') ? 'hint' : el.matches('.warning') ? 'warning' : ''))
-            .filter(Boolean)
-            .filter((x, i, a) => x !== a[i - 1])
-            .join(','),
-        );
-        expect(order === 'code,qr,url,hint,warning', `order: ${order}`);
-        const first = await pg.locator('.url-item').first().innerText();
-        expect(/^https[\s\S]*https:\/\/mac\.tail0\.ts\.net[\s\S]*Recommended: notifications work/.test(first), `first URL: ${first}`);
-        expect((await pg.locator('.url-note').count()) === 1, 'more than one URL marked recommended');
-        await pg.waitForSelector('.note-box:has-text("install Tailscale") code:has-text("tailscale serve --bg 47800")');
-        await pg.waitForSelector('.push-row:has-text("2 devices subscribed")');
-        await pg.click('.push-row button:has-text("Send test notification")');
+        const left = await pg.locator('.pair-code .muted').last().innerText();
+        expect(/Changes in [89]:\d\d/.test(left), `countdown: ${left}`);
+        const urls = await pg.locator('.local-access .url-row .url').allInnerTexts();
+        expect(urls.length === 3 && urls[0].startsWith('https://mac.tail0.ts.net') && urls.every((u) => !u.includes(TOKEN)), `addresses: ${urls.join(' | ')}`);
+        await pg.waitForSelector('.local-hint:has-text("Use the https address")');
+        expect(!(await pg.locator('.remote-view').innerText()).includes(TOKEN), 'the token is shown');
+        await pg.waitForSelector('.push-row:has-text("Notifications on 2 phones")');
+        await pg.click('.push-row button:has-text("Send a test")');
         await pg.waitForSelector('.toast:has-text("Test notification: 2 sent")');
       });
     } finally {
