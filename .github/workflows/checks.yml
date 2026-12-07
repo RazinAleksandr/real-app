@@ -1,6 +1,7 @@
-# Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude,
-# macOS or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Jobs run side by side;
-# "checks" at the end is the one required status, so the list of jobs can change without touching the rulesets.
+# Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude
+# or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Real is a Mac app, so they run on
+# macOS runners, side by side; "checks" at the end is the one required status, so the jobs can change without
+# touching the rulesets.
 name: checks
 on:
   pull_request:
@@ -16,31 +17,41 @@ concurrency:
 
 jobs:
   server:
-    name: server (${{ matrix.test }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # Stand-in claude and codex, scratch homes: no account, no model call. smoke.mjs and deliver.mjs start real
-        # Claude sessions and stay local.
-        test: [chat, registry, topics, usage, codex, journal, term-size, noise, relay, remote]
+    name: server (units)
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: server
-      - run: node test/${{ matrix.test }}.mjs
+      - run: npm ci --no-audit --no-fund # relay.mjs loads the page's Noise code from web/src
+        working-directory: web
+      # Stand-in claude and codex, scratch homes: no account, no model call. smoke.mjs and deliver.mjs start real
+      # Claude sessions and stay local. Every test runs; the job fails if any did.
+      - name: node test/<name>.mjs
         working-directory: server
+        run: |
+          failed=""
+          for t in chat registry topics usage codex journal term-size noise relay remote; do
+            echo "::group::$t"
+            node test/$t.mjs || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
 
   web:
     name: web (build, smoke)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      SMOKE_VERBOSE: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,7 +61,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
         working-directory: web
       - run: npm run build
         working-directory: web
@@ -59,7 +70,7 @@ jobs:
 
   relay:
     name: relay (phone through the relay)
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +85,7 @@ jobs:
         working-directory: server
       - run: npm ci --no-audit --no-fund
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
         working-directory: web
       - run: npm run build
         working-directory: web
