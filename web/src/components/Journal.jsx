@@ -1142,16 +1142,18 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
   );
 }
 
-// A Space, like the home's list: All Entries, General and each project, with their counts; + files a new note
-// inside the Space.
+// A Space, like the home's list: All Entries, General and the projects that have entries, with their counts; + files a
+// new note inside the Space.
 function SpaceJournals({ space, onBack }) {
   const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
   const mine = notes.filter((n) => n.spaceId === space.id);
   const count = (pid) => mine.filter((n) => (n.projectId || null) === pid).length;
-  const ids = [...new Set([...(space.projects || []).map((p) => p.id), ...mine.map((n) => n.projectId).filter(Boolean)])];
-  const projects = ids.map((id) => ({ id, title: projectTitle(space, id), n: count(id) })).sort((x, y) => y.n - x.n || x.title.localeCompare(y.title));
+  // Only what has entries: no list of empty projects.
+  const projects = [...new Set(mine.map((n) => n.projectId).filter(Boolean))]
+    .map((id) => ({ id, title: projectTitle(space, id), n: count(id) }))
+    .sort((x, y) => y.n - x.n || x.title.localeCompare(y.title));
   const open = (project) => setJournalAt({ kind: 'space', id: space.id, project });
   return (
     <div className="jn-screen jn-view" style={{ '--tint': spaceAccent(spaces, space.id, theme) }}>
@@ -1165,13 +1167,20 @@ function SpaceJournals({ space, onBack }) {
         </div>
       </header>
       <div className="jn-scroll">
-        <div className="jn-list">
-          <Row testid="space-all" icon={<Icon name="grid" size={20} />} label="All Entries" count={mine.length} onClick={() => open('*')} />
-          <Row testid="project:general" icon={<Icon name="inbox" size={19} />} label="General" count={count(null)} onClick={() => open(null)} />
-          {projects.map((p) => (
-            <Row key={p.id} testid={`project:${p.id}`} icon={<Icon name="folder" size={18} />} label={p.title} count={p.n} onClick={() => open(p.id)} />
-          ))}
-        </div>
+        {mine.length ? (
+          <div className="jn-list">
+            <Row testid="space-all" icon={<Icon name="grid" size={20} />} label="All Entries" count={mine.length} onClick={() => open('*')} />
+            {count(null) > 0 && <Row testid="project:general" icon={<Icon name="inbox" size={19} />} label="General" count={count(null)} onClick={() => open(null)} />}
+            {projects.map((p) => (
+              <Row key={p.id} testid={`project:${p.id}`} icon={<Icon name="folder" size={18} />} label={p.title} count={p.n} onClick={() => open(p.id)} />
+            ))}
+          </div>
+        ) : (
+          <div className="jn-empty">
+            <div className="jn-empty-title">No entries yet</div>
+            <div>Tap + to write one.</div>
+          </div>
+        )}
       </div>
       <button type="button" className="jn-fab" aria-label="New entry" title={`New entry: Real files it in ${space.title}’s project`} onClick={() => openNoteSheet({ place: { within: space.id } })}>
         <Icon name="plus" size={24} strokeWidth={1.8} />
@@ -1241,7 +1250,7 @@ export function JournalView({ at, onBack }) {
         ) : (
           <div className="jn-empty">
             <div className="jn-empty-title">{q ? 'No entries match' : 'No entries yet'}</div>
-            {!q && <div>Tap + to write one{at.project === '*' ? `: Real files it in ${j.title}’s project` : at.kind === 'space' ? '' : ': Real files it where it belongs'}.</div>}
+            {!q && <div>Tap + to write one.</div>}
           </div>
         )}
       </div>
