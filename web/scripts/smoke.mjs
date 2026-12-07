@@ -2074,6 +2074,30 @@ try {
       await ctx.close();
     }
   });
+
+  // ---------------------------------------------------------------- tabs: which coding agent runs the chat
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const t = await ctx.newPage();
+    t.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await check('tabs: a micro mark says which agent runs the chat (Claude Code ✻, Codex >_), not part of the name', async () => {
+        await t.click('.row-agent:has(.row-label:text-is("atlas-main"))');
+        await t.click('.row-agent:has-text("ledger-csv-import")');
+        await t.waitForSelector('.tab:has-text("ledger-csv-import") .tab-agent.codex');
+        const claudeTab = t.locator('.tab:has-text("atlas-main")');
+        await claudeTab.locator('.tab-agent.claude').waitFor();
+        const glyph = await claudeTab.locator('.tab-agent.claude').evaluate((el) => getComputedStyle(el, '::before').content);
+        expect(glyph === '"✻"', `Claude mark: ${glyph}`);
+        expect((await claudeTab.locator('.tab-label').innerText()) === 'atlas-main', 'the mark is in the name');
+        expect(/Claude Code/.test(await claudeTab.getAttribute('title')) && /Codex/.test(await t.locator('.tab:has-text("ledger-csv-import")').getAttribute('title')),
+          'the tooltip does not name the agent');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
