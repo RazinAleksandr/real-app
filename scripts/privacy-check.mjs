@@ -10,7 +10,8 @@
 //   - real e-mail addresses (allowed: *.example, example.com/org/net, GitHub noreply, noreply@anthropic.com, and
 //     Retina image names such as icon@2x + an image extension);
 //   - home-directory paths (/Users/<name>, /home/<name>; allowed: /Users/dev and placeholders);
-//   - new images and videos outside site/static, web/public, demo/assets and app/Resources (their content is not read);
+//   - new images and videos outside site/static, web/public, demo/assets, app/Resources and the iOS app's asset catalog
+//     (ios/Real/Assets.xcassets) (their content is not read);
 //   - private patterns from ~/.config/real/private-patterns.txt (or $REAL_PRIVATE_PATTERNS): one regular expression
 //     per line, case-insensitive, # starts a comment. Put employer, client, project and internal tool names there.
 //     The file lives outside the repository and is never committed.
@@ -37,7 +38,7 @@ const OK_IDENTITY = /@users\.noreply\.github\.com$/i;
 // Images and videos are not read, so a screenshot of real data would pass: new ones are allowed only in the folders
 // that hold the demo media (made from the fixture worlds).
 const MEDIA = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp|mp4|mov|m4v|webm|mkv|avi|pdf)$/i;
-const MEDIA_DIRS = /^(site\/static|web\/public|demo\/assets|app\/Resources)\//;
+const MEDIA_DIRS = /^(site\/static|web\/public|demo\/assets|app\/Resources|ios\/Real\/Assets\.xcassets)\//;
 
 function git(args, input) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, input });

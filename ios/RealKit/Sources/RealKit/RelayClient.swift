@@ -62,6 +62,8 @@ public final class RelayClient {
   public private(set) var error: String?
   public private(set) var mac: String?
   @ObservationIgnored public var onPaired: ((Pairing) -> Void)?
+  /// Every state change (after `state` and `error` are set).
+  @ObservationIgnored public var onStateChange: ((State) -> Void)?
 
   @ObservationIgnored private let base: URL
   @ObservationIgnored private let hostId: String
@@ -189,6 +191,7 @@ public final class RelayClient {
   // MARK: connection
 
   private func setState(_ s: State, error: String? = nil, keepError: Bool = true) {
+    let changed = s != state
     state = s
     if error != nil || !keepError { self.error = error }
     if s == .ready || s == .failed || s == .stopped {
@@ -196,6 +199,7 @@ public final class RelayClient {
       waiters = [:]
       for c in ws.values { c.resume() }
     }
+    if changed { onStateChange?(s) }
   }
 
   private func connect() {

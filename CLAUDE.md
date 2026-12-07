@@ -27,6 +27,9 @@
   - relay changes (`server/lib/relay.js`, `noise.js`, `relay-wire.js`, `relay/`, `web/src/relay.js`): also
     `node test/noise.mjs`, `node test/relay.mjs` and `cd web && npm run relay-smoke`
 - web: `cd web && npm run build && npm run smoke`
+- iOS (`ios/`): `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and
+  `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build`. When the
+  relay protocol changes, run the relay checks above too.
 - app: `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test`
 
 For a bug, add a check that fails before the fix. In the web smoke test, type with `page.keyboard`, not `page.fill`,
@@ -51,4 +54,5 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
 - Commit with the GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
 - Notes about your own machine, Spaces or data go to `CLAUDE.local.md` (ignored by git), never into this file.
 - Real-data screenshots and logs stay outside the repository (a scratch folder). New images and videos are accepted only
-  in `site/static`, `web/public`, `demo/assets` and `app/Resources`, and must come from the fixture worlds.
+  in `site/static`, `web/public`, `demo/assets`, `app/Resources` and `ios/Real/Assets.xcassets`, and must come from the
+  fixture worlds.
