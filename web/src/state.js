@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT } from './lib.js';
+import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -1002,6 +1002,32 @@ export async function patchAgent(id, patch) {
   } catch (e) {
     if (before) upsertAgent(before);
     errorToast(e, 'Update failed');
+  }
+}
+
+// Move to Space: a chat from any folder into a Space, or 'auto' (back to the Space of its folder). Optimistic; the
+// server then sets its project in the new Space (inferred from the files it touched).
+export async function assignSpace(id, spaceId) {
+  const before = agentById(id);
+  if (!before) return;
+  const target = spaceId === 'auto' ? before.folderSpaceId || before.spaceId : spaceId;
+  if (target === before.spaceId) return;
+  const manual = spaceId !== 'auto' && target !== before.folderSpaceId;
+  upsertAgent({ ...before, spaceId: target, spaceSource: manual ? 'manual' : 'folder', projectId: null, projectSource: null });
+  try {
+    const agent = await api.patch(id, { spaceId });
+    if (agent && agent.id) {
+      upsertAgent(agent);
+      if (agent.spaceId !== target) {
+        toast({ kind: 'warn', title: 'The server kept the old Space', body: 'This Real server does not support moving chats between Spaces yet.' });
+        return;
+      }
+    }
+    const title = state.spaces.find((s) => s.id === target)?.title || target;
+    toast({ kind: 'info', title: `${before.name} → ${title}`, body: manual ? `It still runs in ${shortPath(before.cwd)}` : '', timeout: 3000 });
+  } catch (e) {
+    upsertAgent(before);
+    errorToast(e, 'Move failed');
   }
 }
 

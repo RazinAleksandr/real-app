@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
-import { discoverProjects, findProject, getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
+import { discoverProjects, findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { requireSignedIn } from './accounts.js';
 import { codexRuntime } from './codex.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
@@ -279,6 +279,16 @@ export class Agents {
       if (body.role !== 'orchestrator' && body.role !== 'agent') throw new HttpError(400, { error: 'bad_role' });
       patch.role = body.role === 'orchestrator' ? 'orchestrator' : null;
     }
+    if ('spaceId' in body) {
+      // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
+      // Its project was the old Space's, so it starts over in the new one (inferred from the files it touched).
+      const to = body.spaceId === 'auto' || !body.spaceId ? null : getSpace(body.spaceId);
+      if (body.spaceId && body.spaceId !== 'auto' && (!to || to.id === OTHER_SPACE)) {
+        throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${body.spaceId}` });
+      }
+      patch.spaceSet = to && to.id !== locate(a.cwd).spaceId ? to.id : null;
+      if (to?.id !== a.spaceId) patch.projectSet = null;
+    }
     if ('projectId' in body) {
       // A project id or null ("General") is the user's choice; "auto" goes back to folder / inference.
       if (body.projectId === 'auto') patch.projectSet = null;
@@ -299,8 +309,8 @@ export class Agents {
       }
     }
     const out = this.registry.setFlags(a.id, patch);
-    if (!('projectSet' in patch)) return out;
-    await this.registry.refresh(true); // projectId is derived in build()
+    if (!('projectSet' in patch) && !('spaceSet' in patch)) return out;
+    await this.registry.refresh(true); // spaceId and projectId are derived in build()
     return this.require(a.id);
   }
 }

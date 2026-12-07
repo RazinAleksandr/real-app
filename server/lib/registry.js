@@ -93,7 +93,10 @@ export class Registry extends EventEmitter {
       const isCodex = kind === 'codex';
       const s = sessByld.get(id);
       const f = flags[id] || {};
-      const loc = locate(cwd);
+      // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
+      const folderLoc = locate(cwd);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
@@ -116,6 +119,8 @@ export class Registry extends EventEmitter {
         short,
         name: displayName,
         spaceId: loc.spaceId,
+        spaceSource: moved ? 'manual' : 'folder',
+        folderSpaceId: folderLoc.spaceId,
         projectId,
         runsIn,
         projectSource,

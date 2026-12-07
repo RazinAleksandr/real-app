@@ -198,6 +198,7 @@ export function projectFolderLabel(space, project) {
 }
 // Where a chat runs, in the short form above.
 export function runsInLabel(a, space) {
+  if (a.spaceSource === 'manual') return a.cwd ? `${shortPath(a.cwd)}/` : 'its own folder'; // moved here from another folder
   if (runsInOf(a) === 'project' && a.projectId) return projectFolderLabel(space, a.projectId);
   if (a.cwd && space?.root && a.cwd !== space.root && a.cwd.startsWith(space.root + '/')) {
     return `${rootLabel(space)}${a.cwd.slice(space.root.length + 1)}/`;
@@ -311,3 +312,4 @@ export function agentOtherAccount(a, space) {
 
 // Drag data type of a Space dragged from the activity bar onto a half of the window (Editor.jsx).
 export const SPACE_DND = 'application/x-orbit-space';
+export const AGENT_DND = 'application/x-orbit-agent'; // a chat dragged onto a Space in the left bar: Move to Space

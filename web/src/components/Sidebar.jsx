@@ -9,6 +9,7 @@ import { api } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
+  AGENT_DND,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
@@ -87,6 +88,12 @@ export function RootMark({ agent, space }) {
       <Icon name="home" size={11} />
     </span>
   );
+}
+
+// A chat dragged onto a Space in the left bar moves there (Move to Space).
+function dragAgent(e, a) {
+  e.dataTransfer.setData(AGENT_DND, a.id);
+  e.dataTransfer.effectAllowed = 'move';
 }
 
 function agentTooltip(a, space) {
@@ -514,6 +521,8 @@ function SpaceView() {
                 showMenu(r, e.clientX, e.clientY);
               }}
               title={agentTooltip(a, space)}
+              draggable
+              onDragStart={(e) => dragAgent(e, a)}
             >
               <StatusDot agent={a} />
               <span className="row-label">
@@ -650,6 +659,8 @@ export function InboxList({ items, spaces, now, compact }) {
             type="button"
             key={a.id}
             className="inbox-item"
+            draggable={!compact}
+            onDragStart={(e) => dragAgent(e, a)}
             onClick={() => openAgent(a.id)}
             onContextMenu={(e) => {
               e.preventDefault();
