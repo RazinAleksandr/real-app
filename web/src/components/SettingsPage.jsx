@@ -8,6 +8,7 @@ import { isApp, zoomApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { cx } from '../lib.js';
+import { starNow, openRepo } from '../star.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -169,6 +170,18 @@ function shortcuts(app) {
     ['Send from the palette without opening the chat', ['Mod', 'Enter']],
     ['Close a dialog or the palette', ['Esc']],
   ].filter(Boolean);
+}
+
+// Star Real with the user's gh; without it, a toast whose button opens the repository (a click may open a window).
+async function starFromSettings() {
+  if (await starNow()) return toast({ kind: 'success', title: 'Real is starred on GitHub', body: 'Thank you! It helps other developers find it.' });
+  toast({
+    kind: 'info',
+    title: 'Could not star with gh',
+    body: 'The GitHub CLI is missing or signed out. Star Real on its GitHub page instead.',
+    timeout: 12000,
+    actions: [{ label: 'Open GitHub', run: openRepo }],
+  });
 }
 
 function useRows() {
@@ -388,7 +401,7 @@ function useRows() {
         id: 'about',
         label: 'Real',
         wide: true,
-        keywords: 'version server token',
+        keywords: 'version server token star github',
         control: (
           <div className="sp-about">
             <div className="kv">
@@ -402,6 +415,9 @@ function useRows() {
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
               <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              <button type="button" className="btn small sp-star" onClick={starFromSettings}>
+                <Icon name="star" size={12} /> Star on GitHub
+              </button>
             </div>
           </div>
         ),

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures } from './api.js';
+import { noteFinishedTurn } from './star.js';
 import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
@@ -373,6 +374,9 @@ function onNotify(msg) {
   const a = agentById(msg.agentId);
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
+  if (msg.kind === 'done' && !state.paletteMode) {
+    noteFinishedTurn(() => !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
+  }
   const isOpenAndVisible = activeTabKey() === `agent:${msg.agentId}` && document.visibilityState === 'visible';
   if (!isOpenAndVisible) {
     toast({

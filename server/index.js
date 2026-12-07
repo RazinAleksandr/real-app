@@ -23,6 +23,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { starRepo, starStatus } from './lib/star.js';
 
 const config = loadConfig();
 const state = loadState();
@@ -248,6 +249,9 @@ async function api(req, res, url) {
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
+  // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
+  if (m === 'GET' && p === '/api/star') return starStatus();
+  if (m === 'POST' && p === '/api/star') return starRepo();
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);

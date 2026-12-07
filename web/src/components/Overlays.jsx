@@ -3,6 +3,7 @@ import Icon from '../icons.jsx';
 import { useApp, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
   const menu = useApp((s) => s.contextMenu);
@@ -92,9 +93,11 @@ function ContextMenuInner({ menu }) {
 
 export function Toasts() {
   const toasts = useApp((s) => s.toasts);
-  if (!toasts.length) return null;
+  const star = useStarAsk();
+  if (!toasts.length && !star.open) return null;
   return (
     <div className="toasts" role="status" aria-live="polite">
+      {star.open && <StarAsk ui={star} />}
       {toasts.map((t) => (
         <div key={t.id} className={cx('toast', `toast-${t.kind}`)}>
           {t.spinner ? (
@@ -131,6 +134,40 @@ export function Toasts() {
         </div>
       ))}
     </div>
+  );
+}
+
+// "Enjoying Real?" (web/src/star.js): the GitHub star card, on top of the toasts. It never takes the focus.
+function StarAsk({ ui }) {
+  return (
+    <aside className="toast star-ask" aria-labelledby="star-ask-title">
+      <span className="star-ask-mark">
+        <Icon name="star" size={14} />
+      </span>
+      <div className="toast-body">
+        <div className="toast-title" id="star-ask-title">{ui.thanks ? 'Thank you!' : 'Enjoying Real?'}</div>
+        <div className="toast-text">
+          {ui.thanks
+            ? 'Real is starred on GitHub. It helps other developers find it.'
+            : 'Real is open source. If it helped today, a GitHub star helps other developers find it.'}
+        </div>
+        {!ui.thanks && (
+          <div className="toast-actions">
+            <button type="button" className="btn small star-ask-star" onClick={starFromCard} disabled={ui.busy}>
+              <Icon name={ui.mode === 'web' ? 'globe' : 'star'} size={12} />
+              {ui.busy ? 'Starring…' : ui.mode === 'web' ? 'Open GitHub' : 'Star on GitHub'}
+            </button>
+            <button type="button" className="btn small star-ask-later" onClick={starLater} disabled={ui.busy}>Later</button>
+            <button type="button" className="star-ask-never" onClick={starNever} disabled={ui.busy}>Don’t ask again</button>
+          </div>
+        )}
+      </div>
+      {!ui.thanks && (
+        <button type="button" className="icon-btn toast-close" aria-label="Later" title="Later" onClick={starLater} disabled={ui.busy}>
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </aside>
   );
 }
 
