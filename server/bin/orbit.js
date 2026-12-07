@@ -180,7 +180,8 @@ async function main() {
     for (const n of notes) {
       const place = n.spaceId ? [n.spaceId, n.projectId || 'General', n.agentName ? `chat ${n.agentName}` : null].filter(Boolean).join(' › ') : 'Unsorted';
       console.log(`── ${new Date(n.createdAt).toLocaleString()} · ${place} · ${n.id}`);
-      console.log(n.text.trim() || '(no text)');
+      if (n.title) console.log(n.title);
+      console.log(n.text.trim() || (n.title ? '' : '(no text)'));
       for (const f of n.attachments) console.log(`  ${f.kind}: ${f.path}`);
       console.log('');
     }

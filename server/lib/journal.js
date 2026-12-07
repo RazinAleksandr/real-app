@@ -21,6 +21,9 @@ const EXAMPLES_FILE = path.join(JOURNAL_DIR, 'examples.json');
 const CLASSIFY_DIR = path.join(JOURNAL_DIR, '.classify'); // the haiku call's cwd: no project files around it
 const TIMEOUT_MS = 25000;
 const MAX_TEXT = 100000;
+const MAX_TITLE = 500;
+// What Real reads to place a note, and what a search looks in: its title and its text.
+const noteWords = (n) => [n.title, n.text].filter((x) => x && x.trim()).join('\n');
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 
@@ -89,6 +92,7 @@ export class Journal extends EventEmitter {
     const dir = this.dir(n.id);
     return {
       ...n,
+      title: n.title || '',
       agentName: a?.name || n.agentName || null,
       mdPath: path.join(dir, 'note.md'),
       attachments: n.attachments.map((f) => ({ ...f, path: path.join(dir, f.name) })),
@@ -115,7 +119,7 @@ export class Journal extends EventEmitter {
     if (projectId === 'general' || projectId === '') out = out.filter((n) => !n.projectId);
     else if (projectId) out = out.filter((n) => n.projectId === projectId);
     if (agentId) out = out.filter((n) => n.agentId === agentId || this.registry.get(agentId)?.id === n.agentId);
-    if (needle) out = out.filter((n) => n.text.toLowerCase().includes(needle) || n.attachments.some((f) => f.name.toLowerCase().includes(needle)));
+    if (needle) out = out.filter((n) => noteWords(n).toLowerCase().includes(needle) || n.attachments.some((f) => f.name.toLowerCase().includes(needle)));
     out.sort((x, y) => y.createdAt - x.createdAt);
     const max = Math.max(1, Math.min(Number(limit) || 1000, 5000));
     return { notes: out.slice(0, max).map((n) => this.view(n)), total: out.length };
@@ -146,7 +150,7 @@ export class Journal extends EventEmitter {
   markdown(n) {
     const v = this.view(n);
     const when = new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const lines = [`# Journal note · ${when}`, '', `Place: ${this.placeLabel(v)}`, '', n.text.trim() || '(no text)'];
+    const lines = [`# Journal note · ${when}`, '', `Place: ${this.placeLabel(v)}`, '', ...(n.title ? [`## ${n.title}`, ''] : []), n.text.trim() || '(no text)'];
     if (v.attachments.length) {
       lines.push('', 'Attachments:');
       for (const f of v.attachments) lines.push(`- ${f.kind}: ${f.path}`);
@@ -161,18 +165,21 @@ export class Journal extends EventEmitter {
     return [sp?.title || v.spaceId, proj, v.agentName ? `chat ${v.agentName}` : null].filter(Boolean).join(' › ');
   }
 
-  // text, a place (or none: placed automatically when it has text), context = where the user was ({ spaceId, agentId }).
+  // title and text, a place (or none: placed automatically when it has words), context = where the user was
+  // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project or chat in it.
-  create({ text = '', spaceId, projectId, agentId, within, context } = {}) {
+  create({ title = '', text = '', spaceId, projectId, agentId, within, context } = {}) {
     text = String(text || '');
+    title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
+    if (title.length > MAX_TITLE) throw new HttpError(413, { error: 'too_large', message: 'The title is longer than 500 characters.' });
     const place = this.place({ spaceId, projectId, agentId });
     const inSpace = !place.spaceId && within ? getSpace(within) : null;
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
-    const auto = !place.spaceId && !!text.trim() && this.config.classifyNotes !== false;
+    const auto = !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
     const n = {
-      id: newId(), text, createdAt: now, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: newId(), title, text, createdAt: now, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
@@ -182,7 +189,7 @@ export class Journal extends EventEmitter {
     return this.view(n);
   }
 
-  // text and/or a place. A place set by hand is final and, for a note that was placed automatically or not at all,
+  // title, text and/or a place. A place set by hand is final and, for a note that was placed automatically or not at all,
   // an example for the next placements.
   update(id, patch = {}) {
     const n = this.require(id);
@@ -191,11 +198,15 @@ export class Journal extends EventEmitter {
       if (patch.text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
       next.text = patch.text;
     }
+    if (typeof patch.title === 'string') {
+      if (patch.title.trim().length > MAX_TITLE) throw new HttpError(413, { error: 'too_large', message: 'The title is longer than 500 characters.' });
+      next.title = patch.title.trim();
+    }
     if ('spaceId' in patch || 'agentId' in patch) {
       const place = this.place(patch);
       const moved = place.spaceId !== n.spaceId || place.projectId !== n.projectId || place.agentId !== n.agentId;
       Object.assign(next, place, { placedBy: place.spaceId ? 'user' : null, placing: false, reason: null, confidence: null });
-      if (moved && place.spaceId && n.placedBy !== 'user' && next.text.trim()) this.learn(next);
+      if (moved && place.spaceId && n.placedBy !== 'user' && noteWords(next)) this.learn(next);
     }
     next.updatedAt = Date.now();
     this.save(next);
@@ -267,7 +278,7 @@ export class Journal extends EventEmitter {
   // Places a note again (the page's "Place automatically"), or for the first time.
   async reclassify(id, context) {
     const n = this.require(id);
-    if (!n.text.trim()) throw new HttpError(400, { error: 'empty', message: 'A note without text cannot be placed automatically.' });
+    if (!noteWords(n)) throw new HttpError(400, { error: 'empty', message: 'A note without text cannot be placed automatically.' });
     this.save({ ...n, placing: true });
     await this.autoPlace(n.id, context);
     return this.view(this.require(id));
@@ -278,11 +289,11 @@ export class Journal extends EventEmitter {
     if (!n) return;
     let out = null;
     try {
-      out = await this.classify(n.text, context, n.attachments);
+      out = await this.classify(noteWords(n), context, n.attachments);
     } catch (e) {
       console.error('[orbit] journal: classify:', e.message);
     }
-    if (!out) out = this.guess(n.text, context);
+    if (!out) out = this.guess(noteWords(n), context);
     if (context.within && out.spaceId !== context.within) {
       out = { spaceId: context.within, projectId: null, agentId: null, agentName: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project or chat in it fits better' };
     }
@@ -383,7 +394,7 @@ export class Journal extends EventEmitter {
   }
 
   learn(n) {
-    this.examples.push({ text: clip(n.text, 300), spaceId: n.spaceId, projectId: n.projectId, agentName: n.agentName || null, at: Date.now() });
+    this.examples.push({ text: clip(noteWords(n), 300), spaceId: n.spaceId, projectId: n.projectId, agentName: n.agentName || null, at: Date.now() });
     if (this.examples.length > MAX_EXAMPLES) this.examples.splice(0, this.examples.length - MAX_EXAMPLES);
     try { writeJsonAtomic(EXAMPLES_FILE, this.examples); } catch (e) { console.error('[orbit] journal: examples:', e.message); }
   }

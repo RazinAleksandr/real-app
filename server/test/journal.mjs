@@ -163,6 +163,15 @@ async function unitChecks() {
   let wbad = null;
   try { j.create({ text: 'x', within: 'no-such-space' }); } catch (e) { wbad = e; }
   check('within an unknown Space → 400 bad_place', wbad?.status === 400 && wbad.body?.error === 'bad_place', wbad?.message);
+  // A title: kept, changed, in note.md and the search; a note with only a title is placed by it.
+  const t1 = await settled(j.create({ title: '  Beta launch  ', text: '' }).id);
+  const tmd = fs.readFileSync(j.view(t1).mdPath, 'utf8');
+  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.includes('## Beta launch') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
+  const t2 = j.update(t1.id, { title: 'Beta launch notes' });
+  check('a title changed; found by a search for it', t2.title === 'Beta launch notes' && ids(j.list({ q: 'launch notes' })).includes(t1.id) && j.view(a).title === '', t2.title);
+  let tbad = null;
+  try { j.create({ title: 'x'.repeat(501) }); } catch (e) { tbad = e; }
+  check('a title over 500 characters → 413', tbad?.status === 413, tbad?.message);
   const off = new Journal({ registry, config: { classifyNotes: false } }).load();
   const quiet = off.create({ text: 'beta beta' });
   check('classifyNotes: false → nothing placed automatically', quiet.placing === false && quiet.spaceId === null, '');

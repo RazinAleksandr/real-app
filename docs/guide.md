@@ -146,14 +146,16 @@ the panel on the right, laid out like Apple's Journal.
   large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal
   always opens on its home.
 - A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
-  entries by month, tinted in the Space's colour. Pictures and voice notes sit on top of an entry as a mosaic; the
-  first short line is its title, and lines starting with `-` or `1.` show as lists. Click an entry to edit it; ⋯
+  entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
+  as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
   moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
-- **+** writes a new entry; ⌘↵ or Done saves it. Under the note, *Goes to* shows where it goes, with a row for each
-  step: the Space (or **Auto**), its project (Auto, General or one), a chat of it (optional). It starts where you are:
-  in a project, that project; in a Space, that Space with its project on Auto; elsewhere the one Space on screen (and
-  the project of the chat in focus there), or Auto when two Spaces are side by side. Auto: Real reads the note (Claude
-  haiku on your default account, like ⌥Space) and files it; until then it says *Placing…*. Your choices teach Auto.
+- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. Under it, a line per step
+  says where it goes, each a plain list: in a Space only its **Project** (Auto: Real picks one of its projects, or
+  General, or one), then **Chat** (none, or one of the project's); in a project only the chat; on the home **Space**
+  first (Auto: Real picks the Space, project and chat), then project (General or one) and chat. On the home it starts
+  on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are side by side.
+  Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says *Placing…*. Your
+  choices teach Auto.
 - Pictures: the photo button, ⌘V, or a drop. Files from Finder dropped on the panel start a new entry with them, or go
   into the entry under the pointer. Voice: the microphone; macOS asks once.
 - **Add to chat** (the arrow on an entry, or *Add to …* in its ⋯) types the note into the chat's input with its

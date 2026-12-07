@@ -5071,62 +5071,6 @@ html.palette-page #root {
   font: inherit;
 }
 
-/* the editor: one quiet line until you start writing */
-.jn-editor {
-  position: relative;
-  border-radius: 12px;
-  background: var(--jn-card);
-  border: 1px solid var(--jn-line);
-  box-shadow: var(--jn-shadow);
-  transition: box-shadow 0.15s;
-}
-.jn-editor.open {
-  box-shadow: 0 0 0 1px var(--jn-accent-soft), var(--jn-shadow);
-}
-.jn-editor.over {
-  box-shadow: 0 0 0 2px var(--jn-accent);
-}
-.jn-text {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  resize: none;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--jn-text);
-  font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  padding: 9px 12px;
-  min-height: 38px;
-  max-height: 360px;
-}
-.jn-editor.open .jn-text {
-  min-height: 64px;
-}
-.jn-text::placeholder {
-  color: var(--fg-faint);
-}
-.jn-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 6px 6px 6px;
-}
-.jn-tool {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  color: var(--fg-muted);
-}
-.jn-tool:hover {
-  background: var(--jn-soft);
-  color: var(--fg-strong);
-}
-.jn-tool.off {
-  opacity: 0.45;
-}
 .jn-dot {
   flex: none;
   width: 7px;
@@ -5134,29 +5078,7 @@ html.palette-page #root {
   border-radius: 50%;
   background: var(--space, var(--fg-faint));
 }
-.jn-btn {
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 13px;
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.jn-btn.primary {
-  background: var(--jn-accent);
-  color: #fff;
-}
-.jn-btn.primary:disabled {
-  opacity: 0.35;
-}
-.jn-btn.ghost {
-  color: var(--fg-muted);
-}
-.jn-btn.ghost:hover {
-  color: var(--fg-strong);
-}
+
 .jn-rec {
   display: flex;
   align-items: center;
@@ -5203,38 +5125,7 @@ html.palette-page #root {
   font-weight: 600;
   pointer-events: none;
 }
-.jn-thumbs {
-  display: flex;
-  gap: 6px;
-  padding: 10px 10px 0;
-  overflow-x: auto;
-}
-.jn-thumb {
-  position: relative;
-  flex: none;
-  width: 64px;
-  height: 64px;
-  border-radius: 9px;
-  overflow: hidden;
-  background: var(--jn-soft);
-}
-.jn-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.jn-x {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-}
+
 .jn-files {
   display: flex;
   flex-wrap: wrap;
@@ -5267,59 +5158,6 @@ html.palette-page #root {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* a voice note */
-.jn-audio {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 1 1 220px;
-  max-width: 320px;
-  height: 36px;
-  padding: 0 10px 0 4px;
-  border-radius: 18px;
-  background: var(--jn-soft);
-}
-.jn-audio .jn-x {
-  position: static;
-  flex: none;
-}
-.jn-audio-play {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--jn-accent);
-  color: #fff;
-}
-.jn-wave {
-  flex: 1;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  cursor: pointer;
-}
-.jn-wave span {
-  flex: 1;
-  min-height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--fg-muted) 45%, transparent);
-}
-.jn-wave span.on {
-  background: var(--jn-accent);
-}
-.jn-audio-time {
-  flex: none;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-muted);
-}
-
-/* the feed */
 
 .jn-link {
   font-size: 11.5px;
@@ -5515,26 +5353,7 @@ button.jn-place:hover {
     opacity: 0;
   }
 }
-.jn-sheet-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  height: 50px;
-  padding: env(safe-area-inset-top) 6px 0;
-  box-sizing: content-box;
-}
-.jn-sheet-btn {
-  min-width: 70px;
-  height: 40px;
-  padding: 0 10px;
-  font-size: 16px;
-  color: var(--jn-accent);
-  text-align: left;
-}
-.jn-sheet-btn.done {
-  text-align: right;
-  font-weight: 600;
-}
+
 .jn-sheet-title {
   flex: 1;
   min-width: 0;
@@ -5550,102 +5369,7 @@ button.jn-place:hover {
   font-weight: 400;
   color: var(--fg-muted);
 }
-.jn-sheet-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 4px 14px calc(24px + env(safe-area-inset-bottom));
-}
-.jn-editor.sheet {
-  border-radius: 18px;
-}
-.jn-editor.sheet .jn-text {
-  font-size: 17px;
-  line-height: 1.45;
-  padding: 14px 16px;
-  min-height: 180px;
-  max-height: none;
-}
-.jn-editor.sheet .jn-tools {
-  padding: 6px 8px 8px;
-  gap: 6px;
-}
-.jn-editor.sheet .jn-tool {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--jn-soft);
-}
-.jn-editor.sheet .jn-thumbs {
-  padding: 12px 12px 0;
-}
-.jn-editor.sheet .jn-thumb {
-  width: 86px;
-  height: 86px;
-  border-radius: 12px;
-}
-.jn-editor.sheet .jn-x {
-  width: 24px;
-  height: 24px;
-}
-/* where the note goes: Space, then project, then chat, under the note */
-.jn-where {
-  margin-top: 14px;
-}
-.jn-where-head {
-  padding: 0 4px 8px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-.jn-where-head b {
-  font-weight: 600;
-  color: var(--fg-strong);
-}
-.jn-where-row {
-  display: flex;
-  gap: 6px;
-  padding: 0 2px 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-}
-.jn-where-row::-webkit-scrollbar {
-  display: none;
-}
-.jn-pick {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 15px;
-  background: var(--jn-soft-strong);
-  color: var(--fg);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.jn-pick:hover {
-  color: var(--fg-strong);
-  filter: brightness(1.1);
-}
-.jn-pick.auto {
-  color: var(--jn-accent);
-}
-.jn-pick.on {
-  background: var(--space, var(--jn-accent));
-  color: #fff;
-  font-weight: 600;
-}
-.jn-sheet-delete {
-  display: block;
-  margin: 22px auto 0;
-  padding: 10px 18px;
-  font-size: 15px;
-  color: #ff453a;
-}
+
 .jn-picker-hint {
   padding: 2px 4px 8px;
   font-size: 13px;
@@ -6004,16 +5728,7 @@ button.jn-place:hover {
 .jn-entry.placing {
   opacity: 0.8;
 }
-.jn-mosaic {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-auto-rows: 62px;
-  grid-auto-flow: dense;
-  gap: 4px;
-  margin: -4px -6px 12px;
-  border-radius: 14px;
-  overflow: hidden;
-}
+
 .jn-tile {
   position: relative;
   min-width: 0;
@@ -6038,67 +5753,7 @@ button.jn-place:hover {
   font-weight: 600;
   pointer-events: none;
 }
-.jn-voice {
-  height: 100%;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 10px 11px;
-  color: #fff;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tint, var(--jn-accent)) 78%, #fff), color-mix(in srgb, var(--tint, var(--jn-accent)) 82%, #000));
-  cursor: default;
-}
-.jn-voice-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.jn-voice-play {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.95);
-  color: color-mix(in srgb, var(--tint, var(--jn-accent)) 85%, #000);
-}
-.jn-voice-time {
-  font-size: 12.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.jn-voice-wave {
-  flex: 1;
-  max-height: 34px;
-  min-height: 12px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  cursor: pointer;
-}
-.jn-voice-wave span {
-  flex: 1;
-  min-width: 1px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.5);
-}
-.jn-voice-wave span.on {
-  background: #fff;
-}
-.jn-voice.small {
-  padding: 7px;
-  gap: 4px;
-}
-.jn-voice.small .jn-voice-play {
-  width: 22px;
-  height: 22px;
-}
-.jn-voice.small .jn-voice-time {
-  font-size: 11px;
-}
+
 .jn-entry-title {
   font-size: 16px;
   font-weight: 700;
@@ -6175,9 +5830,7 @@ button.jn-place:hover {
   background: var(--jn-soft-strong);
   color: var(--fg-strong);
 }
-.jn-entry.compact .jn-mosaic {
-  grid-auto-rows: 46px;
-}
+
 .jn-picker-head {
   display: flex;
   align-items: center;
@@ -6190,11 +5843,285 @@ button.jn-place:hover {
 .jn-empty {
   padding: 64px 24px;
 }
+
+.m-journal .jn-bar-main {
+  font-size: 19px;
+}
+
+/* a note being written: Apple's Journal page, no box; where it goes and the picture and voice buttons at the bottom */
+.jn-sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 6px;
+}
+.jn-sheet-btn.done {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--jn-accent);
+  color: #fff;
+}
+.jn-sheet-btn.done:hover {
+  filter: brightness(1.08);
+}
+.jn-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.jn-compose {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 22px 20px;
+  cursor: text;
+}
+.jn-title-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--jn-line);
+  outline: 0;
+  background: none;
+  color: var(--fg-strong);
+  font: 700 20px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+.jn-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 140px;
+  padding: 12px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: var(--jn-text);
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+.jn-title-input::placeholder,
+.jn-text::placeholder {
+  color: var(--fg-faint);
+}
+.jn-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.jn-thumb {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--jn-soft);
+}
+.jn-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.jn-x {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+.jn-voice-item {
+  position: relative;
+}
+.jn-voice-item .jn-x {
+  top: -6px;
+  right: -6px;
+}
+.jn-compose .jn-voices,
+.jn-compose .jn-files {
+  margin-top: 10px;
+}
+.jn-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px calc(24px + env(safe-area-inset-bottom));
+}
+.jn-compose-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
+}
+.jn-where {
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--jn-card);
+  box-shadow: var(--jn-shadow);
+}
+.jn-where:empty {
+  display: none;
+}
+.jn-choice {
+  position: relative;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.jn-choice + .jn-choice {
+  border-top: 1px solid var(--jn-line);
+}
+.jn-choice:hover {
+  background: var(--jn-soft);
+}
+.jn-choice-label {
+  flex: none;
+  color: var(--fg-muted);
+}
+.jn-choice-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  color: var(--fg-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-choice-value.auto {
+  color: var(--jn-accent);
+}
+.jn-choice-chev {
+  flex: none;
+  color: var(--fg-faint);
+}
+.jn-choice select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.jn-toolbar {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 26px;
+  background: var(--jn-soft-strong);
+}
+.jn-tool {
+  width: 42px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  color: var(--fg-strong);
+}
+.jn-tool:hover {
+  background: var(--jn-soft-strong);
+}
+.jn-tool.off {
+  opacity: 0.45;
+}
+.jn-toolbar .jn-rec {
+  padding: 0 4px 0 10px;
+}
+
+/* an entry's pictures (a mosaic) and voice notes (one line each, two to a row), under its text */
+.jn-mosaic {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 62px;
+  grid-auto-flow: dense;
+  gap: 4px;
+  margin: 10px -6px 0;
+  border-radius: 14px;
+  overflow: hidden;
+}
 .m-journal .jn-mosaic {
   grid-auto-rows: 74px;
 }
-.m-journal .jn-bar-main {
-  font-size: 19px;
+.jn-entry.compact .jn-mosaic {
+  grid-auto-rows: 46px;
+}
+.jn-voices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+.jn-voice {
+  height: 46px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 8px;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tint, var(--jn-accent)) 80%, #fff), color-mix(in srgb, var(--tint, var(--jn-accent)) 82%, #000));
+  cursor: default;
+}
+.jn-voice-play {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  color: color-mix(in srgb, var(--tint, var(--jn-accent)) 85%, #000);
+}
+.jn-voice-wave {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.jn-voice-wave span {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.jn-voice-wave span.on {
+  background: #fff;
+}
+.jn-voice-time {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- New Space (left bar "+", dialog, start panel) and New Project (name field in Projects) ---- */

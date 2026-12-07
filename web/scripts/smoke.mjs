@@ -2256,6 +2256,7 @@ try {
     const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
     const entry = (text) => `.journal-panel .jn-entry:has-text("${text}")`;
     const title = () => p.locator('.journal-panel .jn-bar-main').textContent();
+    const choice = (name) => p.locator(`.jn-sheet select[name="${name}"]`);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.welcome');
@@ -2273,13 +2274,15 @@ try {
       const total = Number(await p.locator('[data-journal="all"] .jn-row-count').textContent());
       expect(total >= 10, `All Entries: ${total}`);
 
-      // + on the home: one Space on screen (Northwind, atlas-evals in focus), so Northwind › Atlas, shown under the note.
+      // + on the home: one Space on screen (Northwind, atlas-evals in focus), so Northwind › Atlas, one plain list per
+      // step under the note (Space, project, chat).
       await p.click('.journal-panel .jn-fab');
-      await p.waitForSelector('.jn-sheet [data-pick="space:northwind"].on');
-      await p.waitForSelector('.jn-sheet [data-pick="project:atlas"].on');
-      await p.waitForSelector('.jn-sheet .jn-where-head:has-text("Northwind › Atlas")');
-      await p.waitForSelector('.jn-sheet [data-pick="chat:atlas-evals"]');
-      await p.click('.jn-sheet .jn-sheet-btn:text-is("Cancel")');
+      await p.waitForSelector('.jn-sheet .jn-title-input');
+      expect((await choice('space').inputValue()) === 'northwind' && (await choice('project').inputValue()) === 'atlas', 'Northwind › Atlas');
+      const projectOptions = await choice('project').locator('option').allTextContents();
+      expect(!projectOptions.some((o) => o.startsWith('Auto')) && projectOptions[0] === 'General', `projects: ${projectOptions}`);
+      expect((await choice('chat').locator('option').allTextContents()).includes('atlas-evals'), 'the chats of Atlas');
+      await p.click('.jn-sheet .jn-sheet-btn.cancel');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
 
       // A Space: All Entries, General and the projects with entries (not the empty ones); a project: its notes by month
@@ -2309,10 +2312,11 @@ try {
       await p.click('.journal-panel .jn-circle[aria-label="Back"]');
       await p.waitForSelector('.journal-panel .jn-bar-main:text-is("Northwind")');
       await p.click('.journal-panel .jn-fab');
-      await p.waitForSelector('.journal-panel .jn-sheet [data-pick="space:northwind"].on');
-      await p.waitForSelector('.jn-sheet [data-pick="project:auto"].on');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      expect((await choice('space').count()) === 0 && (await choice('project').inputValue()) === ':auto', 'in a Space: only its project, on Auto');
       await p.keyboard.type('Ask the ledger team about the reconciliation job');
+      await p.click('.jn-sheet .jn-title-input');
+      await p.keyboard.type('Reconciliation');
       await p.setInputFiles('.jn-sheet input[type=file]', { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1]) });
       await p.waitForSelector('.jn-sheet .jn-thumb img');
       const box = await p.locator('.jn-sheet-head').boundingBox();
@@ -2324,7 +2328,10 @@ try {
       await p.waitForSelector(`${entry('Ask the ledger')} .jn-place.placing`);
       await p.waitForSelector(`${entry('Ask the ledger')} .jn-place .jn-crumb:text-is("ledger")`, { timeout: 5000 });
       const [created] = await reqs('POST', '^/api/notes$');
-      expect(created && created.body.within === 'northwind' && !created.body.spaceId && !created.body.agentId, `create: ${JSON.stringify(created?.body)}`);
+      expect(created && created.body.within === 'northwind' && !created.body.spaceId && !created.body.agentId && created.body.title === 'Reconciliation', `create: ${JSON.stringify(created?.body)}`);
+      const order = await p.locator(`${entry('Ask the ledger')} > *`).evaluateAll((l) => l.map((x) => x.className.split(' ')[0]));
+      expect(order.slice(0, 3).join('|') === 'jn-entry-text|jn-mosaic|jn-entry-files', `the title and text, then the picture, then files: ${order}`);
+      expect((await p.locator(`${entry('Ask the ledger')} .jn-entry-title`).textContent()) === 'Reconciliation', 'its title');
       const files = (await reqs('POST', '^/api/notes/[^/]+/files')).map((r) => r.path.replace(/^.*\/files/, ''));
       expect(files.join(',') === ',/import', `files: ${files}`);
       expect((await reqs('POST', '/files/import$'))[0]?.body?.path === '/Users/dev/Desktop/plan.pdf', 'import by path');
@@ -2335,17 +2342,17 @@ try {
       const panel = await p.locator('.journal-panel .jn-bar').boundingBox();
       await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/Desktop/brief.pdf'], { x, y }), { x: panel.x + 120, y: panel.y + 20 });
       await p.waitForSelector('.jn-sheet .jn-file:has-text("brief.pdf")');
-      await p.click('.jn-sheet .jn-sheet-btn:text-is("Cancel")');
+      await p.click('.jn-sheet .jn-sheet-btn.cancel');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
 
       // Move: the note opens with its place under it; Space, then project; Done (it leaves Northwind's journal).
       await p.click(entry('Ask the ledger'), { button: 'right' });
       await p.click('.cm-item:has-text("Move to…")');
-      await p.waitForSelector('.jn-sheet [data-pick="project:ledger"].on');
-      await p.click('.jn-sheet [data-pick="space:research"]');
-      await p.waitForSelector('.jn-sheet [data-pick="project:general"].on');
-      await p.click('.jn-sheet [data-pick="project:proposals"]');
-      await p.waitForSelector('.jn-sheet .jn-where-head:has-text("Research › Proposals")');
+      await p.waitForFunction(() => document.querySelector('.jn-sheet select[name="project"]')?.value === 'ledger');
+      await choice('space').selectOption('research');
+      expect((await choice('project').inputValue()) === ':general', 'another Space: its General');
+      await choice('project').selectOption('proposals');
+      await p.waitForSelector('.jn-sheet .jn-choice-value:has-text("proposals")');
       await p.click('.jn-sheet .jn-sheet-btn.done');
       await p.waitForSelector(entry('Ask the ledger'), { state: 'detached' });
       const moved = (await reqs('PATCH', '^/api/notes/')).pop();
@@ -2397,8 +2404,8 @@ try {
 
       // +: a full-screen note, Auto in Research; it names another Space's project but stays in Research.
       await m.click('.m-journal .jn-fab');
-      await m.waitForSelector('.jn-sheet [data-pick="space:research"].on');
-      await m.waitForSelector('.jn-sheet [data-pick="project:auto"].on');
+      await m.waitForSelector('.jn-sheet select[name="project"]');
+      expect((await m.locator('.jn-sheet select[name="space"]').count()) === 0 && (await m.locator('.jn-sheet select[name="project"]').inputValue()) === ':auto', 'in Research: only its project, on Auto');
       await m.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       await m.keyboard.type('Calibrate the plant-monitor soil sensor');
       await m.click('.jn-sheet-btn.done');
@@ -2407,7 +2414,7 @@ try {
 
       // Tap: the note full screen; an edit is saved with Done.
       await m.click(entry('Calibrate the plant-monitor'));
-      await m.waitForSelector('.jn-sheet .jn-sheet-delete');
+      await m.waitForSelector('.jn-sheet[aria-label="Entry"]');
       await m.locator('.jn-sheet .jn-text').press('End');
       await m.keyboard.type(' today');
       await m.click('.jn-sheet-btn.done');
