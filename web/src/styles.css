@@ -1198,6 +1198,129 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A Space's chats folded into its name (click the name): a count in its colour. Side by side, the folded Space gives
+   up its half and waits as its name, tinted in its colour, at its end of the other Space's tabs. */
+.space-chip-count {
+  flex: none;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--space, var(--fg-muted)) 22%, transparent);
+  color: var(--space, var(--fg-muted));
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-align: center;
+}
+.space-chip-count.warn {
+  background: color-mix(in srgb, var(--status-needs) 28%, transparent);
+  color: var(--status-needs);
+}
+.space-chip.folded .space-chip-main {
+  background: color-mix(in srgb, var(--space, var(--fg-muted)) 10%, transparent);
+}
+.space-fold {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 190px;
+  height: 35px;
+  margin-bottom: -1px;
+  background: color-mix(in srgb, var(--space) 12%, var(--bg-tabs));
+  box-shadow: inset 0 2px 0 var(--space);
+  animation: space-fold-in 160ms ease-out;
+}
+.space-fold.start {
+  border-right: 1px solid var(--tab-border);
+}
+.space-fold.end {
+  border-left: 1px solid var(--tab-border);
+}
+.space-fold-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 11px;
+  border: 0;
+  background: none;
+  color: var(--space);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.space-fold-main:hover {
+  background: color-mix(in srgb, var(--space) 10%, transparent);
+}
+.space-fold-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes space-fold-in {
+  from {
+    opacity: 0;
+  }
+}
+/* A Space dragged from the activity bar: the two halves of the window to drop it on. */
+.space-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  background: color-mix(in srgb, var(--bg-editor) 45%, transparent);
+}
+.space-drop-half {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 6px;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  transition: background 120ms, border-color 120ms;
+}
+.space-drop-half:not(.off) {
+  border-color: color-mix(in srgb, var(--space) 35%, transparent);
+}
+.space-drop-half.over {
+  background: color-mix(in srgb, var(--space) 16%, transparent);
+  border-color: var(--space);
+}
+.space-drop-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  color: var(--fg-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+.space-drop-half.over .space-drop-label {
+  color: var(--fg-strong);
+  border-color: var(--space);
+}
+.space-drop-sub {
+  color: var(--fg-muted);
+}
+.space-drop .space-chip-mark {
+  background: var(--space);
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-fold {
+    animation: none;
+  }
+}
 @keyframes screen-in-next {
   from {
     opacity: 0.25;
@@ -1366,6 +1489,7 @@ body.mod-held .tab-index {
 
 .watermark {
   height: 100%;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1402,7 +1526,8 @@ body.mod-held .tab-index {
   align-items: center;
   gap: 24px;
 }
-@media (max-width: 1000px) {
+/* By the space it has, not the window: half of two Spaces side by side is narrow in a wide window. */
+@container (max-width: 860px) {
   .welcome { flex-direction: column; gap: 28px; }
 }
 

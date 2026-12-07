@@ -308,3 +308,6 @@ export function agentOtherAccount(a, space) {
   const cur = spaceAccount(space, agentKindOf(a))?.id;
   return a?.account && cur && a.account !== cur ? a.account : null;
 }
+
+// Drag data type of a Space dragged from the activity bar onto a half of the window (Editor.jsx).
+export const SPACE_DND = 'application/x-orbit-space';

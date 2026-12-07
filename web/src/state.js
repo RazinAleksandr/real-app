@@ -82,7 +82,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView'];
+const PERSISTED = ['sidebarView', 'folded'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -103,6 +103,11 @@ let state = {
   groups: firstScreen.groups,
   activeGroup: firstScreen.activeGroup,
   screens: savedScreens || {}, // the other Spaces' screens (see cleanScreen)
+  folded: (() => {
+    const v = wls.get('folded', {});
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
+  spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
@@ -139,6 +144,12 @@ export function setState(patch) {
   if (isPair(state) && state.groups[state.activeGroup]?.space !== state.selectedSpaceId) {
     state.selectedSpaceId = state.groups[state.activeGroup].space;
     if (!state.paletteMode) saveSelected(state.selectedSpaceId);
+  }
+  // Side by side, the focused side is never folded (so one of the two is always open): a folded Space that gets the
+  // focus (its chat opened, its Space clicked) unfolds.
+  if (isPair(state) && state.folded[state.groups[state.activeGroup].space]) {
+    state.folded = unfolded([state.groups[state.activeGroup].space], state.folded);
+    if (!state.paletteMode) wls.set('folded', state.folded);
   }
   if (state.groups !== prev.groups || state.activeGroup !== prev.activeGroup || state.selectedSpaceId !== prev.selectedSpaceId) saveScreens();
   subs.forEach((fn) => fn());
@@ -459,7 +470,15 @@ function soloPatch(gi, s = state) {
   const id = s.groups[gi].space;
   const screens = withVisible(s);
   const to = cleanScreen(screens[id]);
-  return { selectedSpaceId: id, screens, groups: to.groups, activeGroup: to.activeGroup };
+  return { selectedSpaceId: id, screens, groups: to.groups, activeGroup: to.activeGroup, folded: unfolded([id], s.folded) };
+}
+
+// The folded map without the given Spaces (the same object when none of them is folded).
+function unfolded(ids, folded = state.folded) {
+  if (!ids.some((id) => folded[id])) return folded;
+  const f = { ...folded };
+  for (const id of ids) delete f[id];
+  return f;
 }
 
 export const spacesSideBySide = (s = state) => (isPair(s) ? s.groups.map((g) => g.space) : null);
@@ -475,11 +494,52 @@ export function openSpaceBeside(id) {
   }
   const screens = withVisible(state);
   const left = isPair(state) ? state.groups[0] : { ...mergedScreen(screens[state.selectedSpaceId]), space: state.selectedSpaceId };
-  setState({ screens, groups: [left, { ...mergedScreen(screens[id]), space: id }], activeGroup: 1, selectedSpaceId: id });
+  showPair(id, { screens, groups: [left, { ...mergedScreen(screens[id]), space: id }], activeGroup: 1 });
+}
+
+// Two Spaces on screen, both open (not folded), the focus and the sidebar on Space id.
+function showPair(id, patch) {
+  setState({ ...patch, selectedSpaceId: id, folded: unfolded(patch.groups.map((g) => g.space)) });
   saveSelected(id);
   wls.set('sidebarVisible', true);
   setState({ sidebarView: 'space', sidebarVisible: true });
 }
+
+// A Space dragged from the activity bar onto one half of the window (side 0 left, 1 right) opens there, beside the
+// Space on the other half: the current one, or the other side of two. The other side's Space dropped: they swap.
+export function openSpaceAt(id, side) {
+  if (state.isMobile) return selectSpace(id);
+  const screens = withVisible(state);
+  const sideOf = (sp) => ({ ...mergedScreen(screens[sp]), space: sp });
+  let groups;
+  if (isPair(state)) {
+    const on = state.groups.map((g) => g.space);
+    if (on[side] === id) return selectSpace(id);
+    groups = on[1 - side] === id ? [state.groups[1], state.groups[0]] : state.groups.map((g, i) => (i === side ? sideOf(id) : g));
+  } else {
+    const here = state.selectedSpaceId;
+    if (!here || here === id) return selectSpace(id);
+    groups = side === 0 ? [sideOf(id), sideOf(here)] : [sideOf(here), sideOf(id)];
+  }
+  showPair(id, { screens, groups, activeGroup: side });
+}
+
+// Click on a Space's name at the start of its tabs: its chats fold into the name (a count), and back. Alone on screen
+// the chat on view stays; side by side the folded Space gives up its half, the other one fills the window and the
+// folded one waits as its name in the tabs. Only one of two folds: folding one unfolds the other.
+export function toggleSpaceFold(spaceId) {
+  const gi = isPair(state) ? state.groups.findIndex((g) => g.space === spaceId) : -1;
+  if (state.folded[spaceId]) {
+    const folded = unfolded([spaceId]);
+    setState(gi >= 0 ? { folded, activeGroup: gi } : { folded });
+  } else if (gi >= 0) {
+    setState({ folded: { ...unfolded([state.groups[1 - gi].space]), [spaceId]: true }, activeGroup: 1 - gi });
+  } else {
+    setState({ folded: { ...state.folded, [spaceId]: true } });
+  }
+}
+
+export const setSpaceDrag = (id) => state.spaceDrag !== id && setState({ spaceDrag: id });
 
 // Close one side of two Spaces: its tabs stay on its screen; the other Space fills the window.
 export function closeSpaceSide(gi) {
