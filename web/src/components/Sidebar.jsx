@@ -762,19 +762,13 @@ export function InboxList({ items, spaces, now, compact }) {
   );
 }
 
-const isTailscale = (u) => /\.ts\.net|\/\/100\.\d+\./.test(u);
+const countdown = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// The Remote tab. On top the usual way: the phone through the Real relay (one QR code, any network). Below, folded:
+// the local network / Tailscale mode (server listens on 0.0.0.0, a 6-digit code or a QR with the token).
 export function RemoteView() {
   const remote = useApp((s) => s.remote);
-  const fixtures = useApp((s) => s.fixtures);
-  const [busy, setBusy] = useState(false);
-  const [showToken, setShowToken] = useState(false);
-  const toggle = async () => {
-    setBusy(true);
-    await setRemote(!remote?.enabled);
-    setBusy(false);
-  };
-  const ts = remote?.tailscale;
+  const relayOn = useApp((s) => !!s.relay?.enabled);
   return (
     <div className="remote-view">
       <div className="pane-header">
@@ -782,88 +776,17 @@ export function RemoteView() {
       </div>
       <div className="pane-body">
         {!RELAY_MODE && <RelaySection />}
-        {!remote ? (
-          <p className="muted">Remote status unavailable.</p>
-        ) : (
-          <>
-            <label className="switch-row">
-              <span>
-                <b>Allow access from other devices</b>
-                <span className="muted small block">Listens on 0.0.0.0 with token auth. Off: loopback only.</span>
-              </span>
-              <button type="button" className={cx('switch', remote.enabled && 'on')} role="switch" aria-checked={!!remote.enabled} onClick={toggle} disabled={busy}>
-                <span />
-              </button>
-            </label>
-            {remote.enabled && remote.pair?.code && <PairCode key={remote.pair.code} pair={remote.pair} />}
-            {remote.enabled && remote.qrSvg && (
-              <>
-                <div className="field-label">Or scan from your phone</div>
-                <div className="qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />
-                {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
-              </>
-            )}
-            {remote.enabled && (
-              <>
-                <div className="field-label">URLs</div>
-                {(remote.urls || []).length === 0 && <p className="muted small">No URLs reported.</p>}
-                {(remote.urls || []).map((u) => {
-                  const https = u.startsWith('https://');
-                  return (
-                    <div key={u} className="url-item">
-                      <div className="url-row">
-                        <span className={cx('tag', isTailscale(u) ? 'tag-done' : 'tag-warn')}>
-                          {https ? 'https' : isTailscale(u) ? 'tailscale' : 'lan'}
-                        </span>
-                        <code className="url">{showToken ? u : u.replace(/token=[^&#]+/, 'token=••••••')}</code>
-                        <IconButton icon={<Icon name="copy" size={13} />} title="Copy URL" onClick={() => copy(u, 'URL copied')} />
-                      </div>
-                      {https && <div className="url-note">Recommended: notifications work</div>}
-                    </div>
-                  );
-                })}
-                {ts && !ts.installed && (
-                  <div className="note-box">
-                    Away from home Wi‑Fi: install Tailscale on the Mac and the iPhone; then <code>tailscale serve --bg 47800</code> gives
-                    an https address with notifications.
-                  </div>
-                )}
-                {ts?.installed && !ts.httpsUrl && (
-                  <div className="note-box">
-                    For notifications, run <code>tailscale serve --bg 47800</code> on the Mac: it gives an https address.
-                  </div>
-                )}
-              </>
-            )}
-            <div className="warning">
-              LAN URLs are plain HTTP: anyone on the same network can read the traffic, including the token. Prefer the
-              Tailscale URL (encrypted, reachable only from your tailnet).
-            </div>
-            {remote.enabled && remote.token && (
-              <>
-                <div className="field-label">Token</div>
-                <div className="url-row">
-                  <code className="url">{showToken ? remote.token : '•'.repeat(Math.min(24, remote.token.length))}</code>
-                  <button type="button" className="link small" onClick={() => setShowToken(!showToken)}>
-                    {showToken ? 'hide' : 'show'}
-                  </button>
-                  <IconButton icon={<Icon name="copy" size={13} />} title="Copy token" onClick={() => copy(remote.token, 'Token copied')} />
-                </div>
-              </>
-            )}
-            {remote.enabled && <PushDevices />}
-          </>
-        )}
+        {remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
+        <PushTest />
       </div>
     </div>
   );
 }
 
 const RELAY_STATUS = {
-  online: 'Connected to the relay',
   connecting: 'Connecting to the relay…',
   offline: 'Relay unreachable, retrying',
-  unconfigured: 'No relay address set',
+  unconfigured: 'No relay address set (see relay/README.md)',
 };
 
 // Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
@@ -894,76 +817,116 @@ function RelaySection() {
       <label className="switch-row">
         <span>
           <b>Use from anywhere</b>
-          <span className="muted small block">
-            The phone reaches this Mac through the Real relay on any network: no Tailscale, no same Wi‑Fi. End-to-end
-            encrypted: the relay sees only ciphertext.
-          </span>
+          <span className="muted small block">Your phone, on any network. End-to-end encrypted.</span>
         </span>
         <button type="button" className={cx('switch', relay.enabled && 'on')} role="switch" aria-checked={!!relay.enabled} aria-label="Use from anywhere" onClick={toggle} disabled={busy}>
           <span />
         </button>
       </label>
-      {relay.enabled && (
+      {relay.enabled && relay.status !== 'online' && (
         <div className="relay-status">
-          <span className={cx('relay-dot', relay.status === 'online' ? 'on' : 'warn')} />
+          <span className="relay-dot warn" />
           <span>{RELAY_STATUS[relay.status] || relay.status}</span>
           {relay.error && <span className="muted">· {relay.error}</span>}
         </div>
       )}
-      {relay.enabled && relay.status === 'unconfigured' && (
-        <div className="note-box">
-          Set the relay address: <code>ORBIT_RELAY_URL</code>, or <code>"url"</code> in <code>~/.config/orbit/relay.json</code> (see
-          relay/README.md).
-        </div>
-      )}
       {relay.enabled && relay.pair && <RelayCode key={relay.pair.link} pair={relay.pair} fixtures={fixtures} />}
       {relay.devices.length > 0 && (
-        <>
-          <div className="field-label">Paired phones</div>
+        <div className="relay-devices">
           {relay.devices.map((dv) => (
             <div key={dv.id} className="relay-device">
               <span className={cx('relay-dot', dv.online && 'on')} />
               <span className="grow">
-                {dv.label} <span className="muted small">{dv.online ? '· connected' : `· seen ${relTime(dv.lastSeen) === 'now' ? 'just now' : `${relTime(dv.lastSeen)} ago`}`}</span>
+                {dv.label}{' '}
+                <span className="muted small">{dv.online ? 'connected' : `seen ${relTime(dv.lastSeen) === 'now' ? 'just now' : `${relTime(dv.lastSeen)} ago`}`}</span>
               </span>
               <button type="button" className="link small" onClick={() => remove(dv)}>
                 Remove
               </button>
             </div>
           ))}
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-// The QR a phone scans with its camera: the relay address, this Mac's key and a one-time secret (10 min).
+// The QR a phone scans with its camera: the relay address, this Mac's key and a one-time secret (10 min). A new
+// one comes by itself when it runs out or a phone used it.
 function RelayCode({ pair, fixtures }) {
   const now = useNow(1000);
   const left = Math.max(0, Math.ceil((pair.expiresAt - now) / 1000));
   useEffect(() => {
     if (left === 0) loadRelay();
   }, [left === 0]);
-  const fresh = async () => {
-    try {
-      setState({ relay: await api.relayNewCode() });
-    } catch (e) {
-      errorToast(e, 'Could not make a new code');
-    }
-  };
   return (
-    <>
-      <div className="field-label">Scan with the phone’s camera</div>
+    <div className="relay-code">
       <div className="qr relay-qr" dangerouslySetInnerHTML={{ __html: pair.qrSvg }} />
-      {fixtures && <p className="muted small">Fixtures mode: placeholder pattern, not a real code.</p>}
-      <div className="url-row">
-        <span className="muted small">
-          Works once · {left ? `new code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'getting a new code…'}
+      <div className="relay-code-line">
+        <span className="grow">
+          Scan with the phone’s camera
+          <span className="muted small block">
+            {fixtures ? 'Fixtures: a placeholder · ' : ''}
+            {left ? `One-time code · ${countdown(left)}` : 'Getting a new code…'}
+          </span>
         </span>
-        <IconButton icon={<Icon name="refresh" size={13} />} title="New code" onClick={fresh} />
-        <IconButton icon={<Icon name="copy" size={13} />} title="Copy pairing link" onClick={() => copy(pair.link, 'Pairing link copied')} />
+        <IconButton icon={<Icon name="copy" size={13} />} title="Copy the pairing link" onClick={() => copy(pair.link, 'Pairing link copied')} />
       </div>
-    </>
+    </div>
+  );
+}
+
+// The other way in, folded: Real listens on the local network (and Tailscale) with a token. Open by itself when it
+// is the one in use (on, and the relay off).
+function LocalAccess({ remote, relayOn }) {
+  const fixtures = useApp((s) => s.fixtures);
+  const [busy, setBusy] = useState(false);
+  const [userOpen, setUserOpen] = useState(null);
+  const open = userOpen ?? (!!remote.enabled && !relayOn);
+  const toggle = async () => {
+    setBusy(true);
+    await setRemote(!remote.enabled);
+    setBusy(false);
+  };
+  const urls = remote.urls || [];
+  const ts = remote.tailscale;
+  const hint = urls.some((u) => u.startsWith('https://'))
+    ? 'Use the https address: it is encrypted, and notifications work.'
+    : ts?.installed
+      ? 'For https and notifications, run “tailscale serve --bg 47800”.'
+      : 'Plain http: anyone on this Wi‑Fi can read it. Tailscale makes it private.';
+  return (
+    <details className="local-access" open={open} onToggle={(e) => setUserOpen(e.currentTarget.open)}>
+      <summary>
+        <Icon name="chevronRight" size={12} />
+        <span className="grow">Local network and Tailscale</span>
+        <span className={cx('small', remote.enabled ? 'local-on' : 'muted')}>{remote.enabled ? 'On' : 'Off'}</span>
+      </summary>
+      <label className="switch-row">
+        <span>
+          <b>Allow on this network</b>
+          <span className="muted small block">Phones on the same Wi‑Fi or your tailnet.</span>
+        </span>
+        <button type="button" className={cx('switch', remote.enabled && 'on')} role="switch" aria-checked={!!remote.enabled} aria-label="Allow on this network" onClick={toggle} disabled={busy}>
+          <span />
+        </button>
+      </label>
+      {remote.enabled && (
+        <>
+          <div className="local-pair">
+            {remote.qrSvg && <div className="qr local-qr" dangerouslySetInnerHTML={{ __html: remote.qrSvg }} />}
+            {remote.pair?.code && <PairCode key={remote.pair.code} pair={remote.pair} />}
+          </div>
+          {urls.map((u) => (
+            <div key={u} className="url-row">
+              <code className="url">{u.replace(/token=[^&#]+/, 'token=••••••')}</code>
+              <IconButton icon={<Icon name="copy" size={13} />} title="Copy the address" onClick={() => copy(u, 'Address copied')} />
+            </div>
+          ))}
+          <p className="muted small local-hint">{fixtures ? 'Fixtures: a placeholder pattern. ' : ''}{hint}</p>
+        </>
+      )}
+    </details>
   );
 }
 
@@ -975,33 +938,27 @@ function PairCode({ pair }) {
     if (left === 0) loadRemote();
   }, [left === 0]);
   return (
-    <>
-      <div className="field-label">Pairing code</div>
-      <div className="pair-code">
-        <span className="pair-digits" aria-label={`Pairing code ${pair.code}`}>
-          {pair.code.slice(0, 3)}
-          <span className="pair-gap" />
-          {pair.code.slice(3)}
-        </span>
-        <IconButton icon={<Icon name="refresh" size={14} />} title="Refresh" onClick={() => loadRemote()} />
-      </div>
-      <div className="muted small">
-        Type it in Real on the phone · {left ? `changes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'getting a new code…'}
-      </div>
-    </>
+    <div className="pair-code">
+      <span className="pair-digits" aria-label={`Pairing code ${pair.code}`}>
+        {pair.code.slice(0, 3)}
+        <span className="pair-gap" />
+        {pair.code.slice(3)}
+      </span>
+      <span className="muted small">Scan, or type this code in Real on the phone</span>
+      <span className="muted small">{left ? `Changes in ${countdown(left)}` : 'Getting a new code…'}</span>
+    </div>
   );
 }
 
-// Phones subscribed to push (GET /api/push), and a test message to all of them.
-function PushDevices() {
-  const [push, setPush] = useState(null);
+// One line once a phone gets notifications (GET /api/push): send a test to all of them.
+function PushTest() {
+  const [n, setN] = useState(0);
   const [busy, setBusy] = useState(false);
-  const load = () => api.push().then(setPush, () => setPush(null));
+  const load = () => api.push().then((p) => setN(p?.subscriptions || 0), () => setN(0));
   useEffect(() => {
     load();
   }, []);
-  if (!push) return null;
-  const n = push.subscriptions || 0;
+  if (!n) return null;
   const test = async () => {
     setBusy(true);
     try {
@@ -1014,18 +971,13 @@ function PushDevices() {
     load();
   };
   return (
-    <>
-      <div className="field-label">Phone notifications</div>
-      <div className="push-row">
-        <span>{n ? `${n} device${n > 1 ? 's' : ''} subscribed` : 'No devices subscribed'}</span>
-        <button type="button" className="btn" disabled={!n || busy} onClick={test}>
-          Send test notification
-        </button>
-      </div>
-      <p className="muted small">
-        Turn them on in Real on the phone (Home → This device). They need the https address; on iPhone, Real added to the
-        Home Screen.
-      </p>
-    </>
+    <div className="push-row">
+      <span className="muted small">
+        Notifications on {n} phone{n > 1 ? 's' : ''}
+      </span>
+      <button type="button" className="link small" disabled={busy} onClick={test}>
+        Send a test
+      </button>
+    </div>
   );
 }
