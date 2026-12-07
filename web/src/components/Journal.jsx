@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, pickNotePlace, noteForChat,
+  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
   openContextMenu, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
 } from '../state.js';
 import { noteFileUrl } from '../api.js';
@@ -289,53 +289,80 @@ export function NotePlace({ note, onMove, className, hideSpace = false }) {
   );
 }
 
-// The place a new note will go: Auto, Auto inside a Space ({ within }), or one picked.
-function PlaceChip({ place, current, within = null, onPick }) {
-  const spaces = useApp((s) => s.spaces);
-  const theme = useApp((s) => s.resolvedTheme);
-  const p = place && place !== 'auto' && !place.within ? place : null;
-  const shown = place === null ? current : p; // editing: no change yet, so the note's own place
-  const pick = async () => {
-    const r = await pickNotePlace({ title: 'Put the note in…', within, current: p || current || null });
-    if (r) onPick(r);
-  };
-  const inside = place?.within ? spaces.find((x) => x.id === place.within) : null;
-  if (inside) {
-    return (
-      <button
-        type="button"
-        className="jn-chip auto"
-        style={{ '--space': spaceAccent(spaces, inside.id, theme) }}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={pick}
-        title={`Stays in ${inside.title}: Real picks its project or chat. Click to choose yourself.`}
-      >
-        <Icon name="sparkle" size={11} /> Auto · {inside.title}
-      </button>
-    );
-  }
-  if (!shown && place !== null) {
-    return (
-      <button type="button" className="jn-chip auto" onMouseDown={(e) => e.preventDefault()} onClick={pick} title="Real reads the note and files it in a Space, project or chat. Click to choose yourself.">
-        <Icon name="sparkle" size={11} /> Auto
-      </button>
-    );
-  }
-  const view = placeParts({ ...shown, agentName: shown?.agentId ? agentById(shown.agentId)?.name || shown.agentName : null }, spaces);
+function Pick({ id, on, auto, children, run }) {
   return (
-    <button
-      type="button"
-      className="jn-chip"
-      style={view.sp ? { '--space': spaceAccent(spaces, view.sp.id, theme) } : undefined}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={pick}
-      title="Where the note goes. Click to change."
-    >
-      <span className="jn-dot" />
-      <span className="jn-chip-text" title={view.full}>
-        {view.parts.join(' › ')}
-      </span>
+    <button type="button" data-pick={id} className={cx('jn-pick', on && 'on', auto && 'auto')} onMouseDown={(e) => e.preventDefault()} onClick={run}>
+      {auto && <Icon name="sparkle" size={11} />}
+      {children}
     </button>
+  );
+}
+
+// Where the note goes, picked in steps right under it: the Space (or Auto), then its project (Auto, General or one),
+// then one of its chats (or none). place: 'auto', { within } (Auto inside that Space), { spaceId, projectId, agentId };
+// null: an edit that keeps the note's own place.
+function PlacePicker({ place, note, onPick }) {
+  const spaces = useApp((s) => s.spaces);
+  const showOther = useApp((s) => s.settings.showOther);
+  const agents = useApp((s) => s.agents);
+  const theme = useApp((s) => s.resolvedTheme);
+  const cur = place ?? (note?.spaceId ? { spaceId: note.spaceId, projectId: note.projectId || null, agentId: note.agentId || null } : null);
+  const sp = cur && cur !== 'auto' ? spaces.find((x) => x.id === (cur.within || cur.spaceId)) || null : null;
+  const projectId = sp && !cur.within ? cur.projectId || null : undefined; // undefined: Auto
+  // The picked project and chat come first after Auto, General and No chat: in view without scrolling the row.
+  const projects = sp ? [...new Set([...(projectId ? [projectId] : []), ...(sp.projects || []).map((p) => p.id)])] : [];
+  const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
+  const chats = projectId === undefined ? [] : agents.filter((a) => a.spaceId === sp.id && !a.archived && (a.projectId || null) === projectId).sort(byRecent).slice(0, 8);
+  const chat = cur?.agentId ? agentById(cur.agentId) : null;
+  if (chat) chats.splice(0, chats.length, chat, ...chats.filter((a) => a !== chat));
+  const at = (patch) => onPick({ spaceId: sp.id, projectId: projectId ?? null, agentId: null, ...patch });
+  const summary =
+    cur === 'auto' ? 'Real picks the Space, project and chat' : !sp ? 'Unsorted' : [sp.title, projectId === undefined ? 'Real picks the project' : projectId ? projectTitle(sp, projectId) : 'General', chat?.name].filter(Boolean).join(' › ');
+  return (
+    <div className="jn-where" style={sp ? { '--space': spaceAccent(spaces, sp.id, theme) } : undefined}>
+      <div className="jn-where-head">
+        Goes to <b>{summary}</b>
+      </div>
+      <div className="jn-where-row" aria-label="Space">
+        <Pick id="space:auto" auto on={cur === 'auto'} run={() => onPick('auto')}>
+          Auto
+        </Pick>
+        {visibleSpaces({ spaces, settings: { showOther } })
+          .filter((x) => x.id !== 'other')
+          .map((x) => (
+            <Pick key={x.id} id={`space:${x.id}`} on={sp?.id === x.id} run={() => sp?.id !== x.id && onPick({ spaceId: x.id, projectId: null, agentId: null })}>
+              {x.title}
+            </Pick>
+          ))}
+      </div>
+      {sp && (
+        <div className="jn-where-row" aria-label="Project">
+          <Pick id="project:auto" auto on={projectId === undefined} run={() => onPick({ within: sp.id })}>
+            Auto
+          </Pick>
+          <Pick id="project:general" on={projectId === null} run={() => at({ projectId: null })}>
+            General
+          </Pick>
+          {projects.map((pid) => (
+            <Pick key={pid} id={`project:${pid}`} on={projectId === pid} run={() => at({ projectId: pid })}>
+              {projectTitle(sp, pid)}
+            </Pick>
+          ))}
+        </div>
+      )}
+      {chats.length > 0 && (
+        <div className="jn-where-row" aria-label="Chat">
+          <Pick id="chat:none" on={!chat} run={() => at({ agentId: null })}>
+            No chat
+          </Pick>
+          {chats.map((a) => (
+            <Pick key={a.id} id={`chat:${a.name}`} on={chat?.id === a.id} run={() => at({ agentId: a.id })}>
+              {a.name}
+            </Pick>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -477,6 +504,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   }
 
   return (
+    <>
     <div
       ref={root}
       data-path-drop=""
@@ -565,12 +593,6 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
               >
                 <Icon name="mic" size={15} />
               </button>
-              <PlaceChip
-                place={place}
-                within={initialPlace?.within || null}
-                current={note ? { spaceId: note.spaceId, projectId: note.projectId, agentId: note.agentId, agentName: note.agentName } : null}
-                onPick={setPlace}
-              />
             </>
           )}
           <span className="jn-grow" />
@@ -607,6 +629,8 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
       />
       {over && <div className="jn-drop-hint">Drop to attach</div>}
     </div>
+    <PlacePicker place={place} note={note} onPick={setPlace} />
+    </>
   );
 }
 
@@ -657,34 +681,23 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ------------------------------------------------------------------ journals
 
-// The journal on screen: its title, colour, notes, and where a new note in it goes.
-export function journalOf(at, { notes, spaces, agents, theme }) {
-  if (at?.kind === 'chat') {
-    const a = agents.find((x) => x.id === at.id);
-    if (!a) return null;
-    const h = notesHere({ notes, agents, spaces }, { spaceId: a.spaceId, agentId: a.id });
-    const list = [...h.chat, ...h.project, ...h.space].sort((x, y) => y.createdAt - x.createdAt);
-    const sp = spaces.find((x) => x.id === a.spaceId);
-    return {
-      at, title: a.name, sub: [sp?.title, a.projectId && sp ? projectTitle(sp, a.projectId) : null].filter(Boolean).join(' › '),
-      accent: sp ? spaceAccent(spaces, sp.id, theme) : null, notes: list, place: { spaceId: a.spaceId, projectId: a.projectId || null, agentId: a.id },
-      parent: sp ? { kind: 'space', id: sp.id } : null,
-    };
-  }
+// The journal on screen: its title, colour, notes, and where a new note in it goes. A Space: project '*' is all of it,
+// null its General, else one project; parent: where back goes.
+export function journalOf(at, { notes, spaces, theme }) {
   if (at?.kind === 'space') {
     const sp = spaces.find((x) => x.id === at.id);
     if (!sp) return null;
     const mine = notes.filter((n) => n.spaceId === sp.id);
-    const list = at.project === undefined ? mine : mine.filter((n) => (n.projectId || null) === at.project);
+    const whole = at.project === '*' || at.project === undefined;
     return {
-      at, title: sp.title, sub: at.project === undefined ? null : at.project ? projectTitle(sp, at.project) : 'General', space: sp,
-      accent: spaceAccent(spaces, sp.id, theme), notes: list, all: mine,
-      place: at.project === undefined ? { within: sp.id } : { spaceId: sp.id, projectId: at.project, agentId: null },
+      at, title: whole ? sp.title : at.project ? projectTitle(sp, at.project) : 'General', sub: whole ? null : sp.title, space: sp,
+      accent: spaceAccent(spaces, sp.id, theme), notes: whole ? mine : mine.filter((n) => (n.projectId || null) === at.project),
+      place: whole ? { within: sp.id } : { spaceId: sp.id, projectId: at.project, agentId: null },
       parent: at.project === undefined ? null : { kind: 'space', id: sp.id },
     };
   }
-  if (at?.kind === 'unsorted') return { at, title: 'Unsorted', sub: null, accent: null, notes: notes.filter((n) => !n.spaceId && !n.placing), place: 'auto' };
-  return { at: { kind: 'all' }, title: 'All Entries', sub: null, accent: null, notes, place: 'auto' };
+  if (at?.kind === 'unsorted') return { at, title: 'Unsorted', sub: null, accent: null, notes: notes.filter((n) => !n.spaceId && !n.placing), place: null };
+  return { at: { kind: 'all' }, title: 'All Entries', sub: null, accent: null, notes, place: null };
 }
 
 function SpaceGlyph({ space, accent, size = 28 }) {
@@ -908,17 +921,12 @@ export function noteMenuItems(note) {
     own && { label: `Add to ${own.name}`, run: () => addNotesToChat([note], own.id) },
     (a || own) && { separator: true },
     { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
-    { label: 'Move to…', run: () => moveNotePicked(note) },
+    { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
     { label: 'Copy Text', run: () => copyText(note.text), disabled: !note.text.trim() },
     { separator: true },
     { label: 'Delete…', run: () => deleteNote(note.id) },
   ].filter(Boolean);
-}
-
-export async function moveNotePicked(note) {
-  const r = await pickNotePlace({ title: 'Move the note to…', current: note });
-  if (r) moveNote(note.id, r);
 }
 
 // One entry: pictures and voice on top, the title and text, then the date, its place and ⋯ under a hairline.
@@ -967,7 +975,7 @@ export function EntryCard({ note, onOpenImage, chatName = null, hideSpace = fals
       )}
       <footer className="jn-entry-foot">
         <span className="jn-entry-date">{entryDate(note.createdAt)}</span>
-        <NotePlace note={note} hideSpace={hideSpace} onMove={onTap ? null : () => moveNotePicked(note)} className="jn-entry-place" />
+        <NotePlace note={note} hideSpace={hideSpace} onMove={onTap ? null : () => openNoteSheet({ id: note.id })} className="jn-entry-place" />
         <span className="jn-grow" />
         {!onTap && chatName && (
           <button type="button" className="jn-entry-btn" title={`Add to ${chatName}: into its input, not sent`} onClick={(e) => (e.stopPropagation(), addNotesToChat([note]))}>
@@ -1076,8 +1084,8 @@ function Row({ icon, label, count, onClick, testid }) {
   );
 }
 
-// The home: Insights, Places, the journals (All Entries, each Space, Unsorted). A project or a chat is a part of its
-// Space's journal (its ⋯), so the list keeps the Space → project → chat order.
+// The home: Insights, Places, the journals (All Entries, each Space, Unsorted). A Space opens its projects, a project
+// its notes.
 export function JournalHome({ onOpen, onBack = null, onClose = null }) {
   const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
@@ -1127,45 +1135,67 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
           {unsorted > 0 && <Row testid="unsorted" icon={<Icon name="inbox" size={19} />} label="Unsorted" count={unsorted} onClick={() => onOpen({ kind: 'unsorted' })} />}
         </div>
       </div>
-      <button type="button" className="jn-fab" aria-label="New entry" title="New entry: Real files it in the right Space, project or chat" onClick={() => openNoteSheet({ place: 'auto' })}>
+      <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: defaultNotePlace() })}>
         <Icon name="plus" size={24} strokeWidth={1.8} />
       </button>
     </div>
   );
 }
 
-// One journal: its entries by month, search, ⋯ (a Space: one of its projects or the chat you are in; a chat: add them
-// all), + for a new entry. Back: from a project or a chat to its Space, from a Space to the home.
+// A Space, like the home's list: All Entries, General and each project, with their counts; + files a new note
+// inside the Space.
+function SpaceJournals({ space, onBack }) {
+  const notes = useApp((s) => s.notes);
+  const spaces = useApp((s) => s.spaces);
+  const theme = useApp((s) => s.resolvedTheme);
+  const mine = notes.filter((n) => n.spaceId === space.id);
+  const count = (pid) => mine.filter((n) => (n.projectId || null) === pid).length;
+  const ids = [...new Set([...(space.projects || []).map((p) => p.id), ...mine.map((n) => n.projectId).filter(Boolean)])];
+  const projects = ids.map((id) => ({ id, title: projectTitle(space, id), n: count(id) })).sort((x, y) => y.n - x.n || x.title.localeCompare(y.title));
+  const open = (project) => setJournalAt({ kind: 'space', id: space.id, project });
+  return (
+    <div className="jn-screen jn-view" style={{ '--tint': spaceAccent(spaces, space.id, theme) }}>
+      <header className="jn-bar">
+        <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
+          <Icon name="back" size={18} />
+        </button>
+        <div className="jn-bar-title">
+          <div className="jn-bar-main">{space.title}</div>
+          <div className="jn-bar-sub">{plural(mine.length, 'Entry', 'Entries')}</div>
+        </div>
+      </header>
+      <div className="jn-scroll">
+        <div className="jn-list">
+          <Row testid="space-all" icon={<Icon name="grid" size={20} />} label="All Entries" count={mine.length} onClick={() => open('*')} />
+          <Row testid="project:general" icon={<Icon name="inbox" size={19} />} label="General" count={count(null)} onClick={() => open(null)} />
+          {projects.map((p) => (
+            <Row key={p.id} testid={`project:${p.id}`} icon={<Icon name="folder" size={18} />} label={p.title} count={p.n} onClick={() => open(p.id)} />
+          ))}
+        </div>
+      </div>
+      <button type="button" className="jn-fab" aria-label="New entry" title={`New entry: Real files it in ${space.title}’s project`} onClick={() => openNoteSheet({ place: { within: space.id } })}>
+        <Icon name="plus" size={24} strokeWidth={1.8} />
+      </button>
+    </div>
+  );
+}
+
+// One journal: its entries by month, search, + for a new entry. A Space without a project is its list of projects.
+// Back: from a project to its Space, from a Space to the home.
 export function JournalView({ at, onBack }) {
   const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
-  const agents = useApp((s) => s.agents);
   const theme = useApp((s) => s.resolvedTheme);
   const chatName = useApp((s) => (s.isMobile ? null : activeAgent(s)?.name || null));
-  const chat = useApp((s) => (s.isMobile ? (s.mobile.journalFrom === 'agent' ? agentById(s.mobile.agentId, s) : null) : activeAgent(s)));
   const [searching, setSearching] = useState(!!at.search);
   const [query, setQuery] = useState('');
   const [openImage, viewer] = useImageViewer();
-  const j = journalOf(at, { notes, spaces, agents, theme });
+  const j = journalOf(at, { notes, spaces, theme });
   if (!j) return <JournalHome onOpen={setJournalAt} onBack={onBack} />;
+  if (at.kind === 'space' && at.project === undefined) return <SpaceJournals space={j.space} onBack={onBack} />;
   const back = j.parent ? () => setJournalAt(j.parent) : onBack;
   const q = query.trim();
   const list = q ? j.notes.filter((n) => matchesNote(n, q)) : j.notes;
-  const projectsMenu = () => {
-    const sp = j.space;
-    const mine = chat && chat.spaceId === sp.id ? chat : null;
-    const ids = [...new Set([...j.all.map((n) => n.projectId || null), ...(mine?.projectId ? [mine.projectId] : [])])];
-    return [
-      { label: `All of ${sp.title}`, run: () => setJournalAt({ kind: 'space', id: sp.id }), disabled: at.project === undefined },
-      { separator: true },
-      ...ids
-        .sort((x, y) => (x === null ? -1 : y === null ? 1 : projectTitle(sp, x).localeCompare(projectTitle(sp, y))))
-        .map((pid) => ({ label: pid ? projectTitle(sp, pid) : 'General', run: () => setJournalAt({ kind: 'space', id: sp.id, project: pid }), disabled: at.project === pid })),
-      mine && { separator: true },
-      mine && { label: `${mine.name} · this chat`, run: () => setJournalAt({ kind: 'chat', id: mine.id }) },
-    ].filter(Boolean);
-  };
-  const moreItems = j.space ? projectsMenu() : at.kind === 'chat' && list.length ? [{ label: `Add All to ${j.title}`, run: () => addNotesToChat(list, at.id) }] : null;
   return (
     <div className="jn-screen jn-view" style={j.accent ? { '--tint': j.accent } : undefined}>
       <header className="jn-bar">
@@ -1183,18 +1213,6 @@ export function JournalView({ at, onBack }) {
           <button type="button" aria-label="Search" className={cx(searching && 'on')} onClick={() => (setSearching((x) => !x), setQuery(''))}>
             <Icon name="search" size={16} />
           </button>
-          {moreItems && (
-            <button
-              type="button"
-              aria-label="More"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                openContextMenu(r.right - 200, r.bottom + 6, moreItems);
-              }}
-            >
-              <Icon name="more" size={16} />
-            </button>
-          )}
         </div>
       </header>
       {searching && (
@@ -1223,11 +1241,11 @@ export function JournalView({ at, onBack }) {
         ) : (
           <div className="jn-empty">
             <div className="jn-empty-title">{q ? 'No entries match' : 'No entries yet'}</div>
-            {!q && <div>Tap + to write one{at.kind === 'space' ? `: Real files it in ${j.title}’s project or chat` : at.kind === 'chat' ? ' about this chat' : ': Real files it where it belongs'}.</div>}
+            {!q && <div>Tap + to write one{at.project === '*' ? `: Real files it in ${j.title}’s project` : at.kind === 'space' ? '' : ': Real files it where it belongs'}.</div>}
           </div>
         )}
       </div>
-      <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: j.place })}>
+      <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: j.place || defaultNotePlace() })}>
         <Icon name="plus" size={24} strokeWidth={1.8} />
       </button>
       {viewer}
@@ -1244,8 +1262,8 @@ export function JournalPanel() {
     const el = ref.current;
     const onPaths = (e) => {
       const st = getState();
-      const j = st.journalAt ? journalOf(st.journalAt, { notes: st.notes, spaces: st.spaces, agents: st.agents, theme: st.resolvedTheme }) : null;
-      openNoteSheet({ place: j?.place || 'auto', paths: e.detail });
+      const j = st.journalAt ? journalOf(st.journalAt, { notes: st.notes, spaces: st.spaces, theme: st.resolvedTheme }) : null;
+      openNoteSheet({ place: j?.place || defaultNotePlace(), paths: e.detail });
     };
     el.addEventListener('orbit-paths', onPaths);
     return () => el.removeEventListener('orbit-paths', onPaths);
@@ -1260,7 +1278,7 @@ export function JournalPanel() {
         if (e.key !== 'Escape' || getState().noteSheet || e.defaultPrevented) return;
         e.preventDefault();
         const st = getState();
-        if (at) setJournalAt(journalOf(at, { notes: st.notes, spaces: st.spaces, agents: st.agents, theme: st.resolvedTheme })?.parent || null);
+        if (at) setJournalAt(journalOf(at, { notes: st.notes, spaces: st.spaces, theme: st.resolvedTheme })?.parent || null);
         else toggleJournal(false);
       }}
     >

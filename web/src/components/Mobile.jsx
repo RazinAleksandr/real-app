@@ -37,15 +37,15 @@ function MobileScreen() {
   return <MobileHome />;
 }
 
-// AJournal from the home screen (its home: Insights, Places, the journals) or a Space (that Space's journal). Back
-// goes from a journal to the AJournal home, and from there to where it was opened.
-const openJournal = (spaceId = null) => {
-  setJournalAt(spaceId ? { kind: 'space', id: spaceId } : null);
+// AJournal from the home screen or a Space: always its home (Insights, Places, the journals). Back goes from a project
+// to its Space, from a Space to the AJournal home, and from there to where it was opened.
+const openJournal = () => {
+  setJournalAt(null);
   go({ screen: 'journal', journalFrom: getState().mobile.screen });
 };
-function JournalButton({ space = null }) {
+function JournalButton() {
   return (
-    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={() => openJournal(space)}>
+    <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={openJournal}>
       <Icon name="journal" size={20} />
     </button>
   );
@@ -285,7 +285,7 @@ function MobileSpace({ id }) {
         onBack={() => go({ screen: 'home' })}
         right={
           <>
-            <JournalButton space={id} />
+            <JournalButton />
             <button type="button" className="m-mode" onClick={() => setState({ mobile: { ...getState().mobile, screen: 'map' }, mapFocus: { spaceId: id, projectId: null, nonce: Date.now() } })}>
               Map
             </button>
