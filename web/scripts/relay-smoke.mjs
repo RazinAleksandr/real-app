@@ -40,10 +40,12 @@ const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
+// Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
+const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
 const server = spawn(process.execPath, ['index.js'], {
   cwd: path.join(repo, 'server'),
   stdio: 'ignore',
-  env: { ...process.env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
+  env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
 });
 for (let i = 0; i < 60; i++) {
   try {

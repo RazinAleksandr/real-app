@@ -68,12 +68,14 @@ const json = (r) => JSON.parse(td.decode(r.body));
 let server;
 let relay;
 let serverLog = '';
+// Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
+const { ORBIT_PARENT_PID: _parent, ...envWithoutParent } = process.env;
 async function startServer() {
   server = spawn(process.execPath, ['index.js'], {
     cwd: SERVER_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env,
+      ...envWithoutParent,
       ORBIT_HOME: HOME_DIR,
       ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
       ORBIT_PORT: String(PORT),
@@ -207,6 +209,7 @@ try {
   check(`no exception (${e.message})`, false, e.stack?.split('\n')[1]);
 } finally {
   server?.kill('SIGTERM');
+  await until(() => !server || server.exitCode !== null || server.signalCode !== null, 5000);
   await relay?.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 }
