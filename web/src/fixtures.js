@@ -721,6 +721,12 @@ export async function fixtureRequest(method, rawPath, body) {
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
+  if (path === '/api/star') {
+    const gh = globalThis.__orbitFixtureStar || {};
+    const url = 'https://github.com/RazinAleksandr/real-app';
+    return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
+  }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1241,6 +1247,17 @@ export class FakeTermSocket {
 export function fixtureAgent(id) {
   return getDb().agents.find((a) => a.id === id) || null;
 }
+
+// Test hook for scripts/smoke.mjs: a chat finishes now (a "done" notify, as after a reply).
+globalThis.__orbitFixtureFinish = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  if (!a) return false;
+  a.status = 'idle';
+  a.lastActive = Date.now();
+  emitAgents();
+  emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
+  return true;
+};
 
 // Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.
 if (DEMO) {

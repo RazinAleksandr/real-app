@@ -8,7 +8,7 @@ export default {
     title: 'Real — the open-source IDE for coding agents on Mac',
     description:
       'Real is a free, open-source macOS app for running many coding agents at once: Claude Code and Codex. Group them by Space and project, see who is working or needs you, and jump in with ⌥Space.',
-    ogTitle: 'Real — all your coding agents. One place.',
+    ogTitle: 'Real — stop reading code. Talk to your agents.',
     skip: 'Skip to content',
     navFeatures: 'Features',
     navPhone: 'Phone',
@@ -20,8 +20,8 @@ export default {
     download: 'Download for macOS',
     soon: 'Coming soon for macOS',
     eyebrow: '<b>Open source</b> · the IDE for coding agents',
-    h1: 'All your <span class="nw">coding agents.</span><br><span class="grad">One place.</span>',
-    tagline: 'You don’t need an IDE for code.<br><b>You need an IDE for agents.</b>',
+    h1: 'Stop <span class="nw">reading code.</span><br><span class="grad">Talk to your agents.</span>',
+    tagline: 'All your coding agents.<br><b>One place.</b>',
     lede:
       'Every agent session in one window, by Space, project and chat. See who is working and who needs you — from your Mac or your phone.',
     facts: 'Free · MIT license · macOS 13.3+ · Apple silicon · Phone over Wi‑Fi or Tailscale',
@@ -170,7 +170,7 @@ export default {
     title: 'Real — open-source IDE для coding-агентов на Mac',
     description:
       'Real — бесплатное приложение для macOS с открытым кодом, где одновременно работают много coding-агентов: Claude Code и Codex. Пространства и проекты, видно, кто работает и кто ждёт вас, переход в нужный чат по ⌥Space.',
-    ogTitle: 'Real — все coding-агенты. В одном месте.',
+    ogTitle: 'Real — хватит читать код. Говорите с агентами.',
     skip: 'К содержимому',
     navFeatures: 'Возможности',
     navPhone: 'Телефон',
@@ -182,8 +182,8 @@ export default {
     download: 'Скачать для macOS',
     soon: 'Скоро для macOS',
     eyebrow: '<b>Open source</b> · IDE для coding-агентов',
-    h1: 'Все <span class="nw">coding-агенты.</span><br><span class="grad">В одном месте.</span>',
-    tagline: 'Вам не нужен IDE для кода.<br><b>Вам нужен IDE для агентов.</b>',
+    h1: 'Хватит <span class="nw">читать код.</span><br><span class="grad">Говорите <span class="nw">с агентами.</span></span>',
+    tagline: 'Все coding-агенты.<br><b>В одном месте.</b>',
     lede:
       'Все сессии агентов в одном окне, по пространствам, проектам и чатам. Видно, кто работает и кто ждёт вас, — с Mac или с телефона.',
     facts: 'Бесплатно · лицензия MIT · macOS 13.3+ · Apple silicon · Телефон по Wi‑Fi или через Tailscale',

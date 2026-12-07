@@ -2072,6 +2072,54 @@ body.mod-held .tab-index {
   display: flex;
   gap: 6px;
 }
+.star-ask {
+  border-color: var(--warn-border);
+}
+.star-ask-mark {
+  flex: none;
+  margin-top: 1px;
+  color: var(--status-needs);
+}
+.star-ask-mark .icon path {
+  fill: var(--warn-bg);
+}
+.star-ask .toast-actions {
+  margin-top: 8px;
+  align-items: center;
+}
+.btn.star-ask-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--fg-strong);
+}
+.btn.star-ask-star:hover:not(:disabled) {
+  background: rgba(204, 167, 0, 0.2);
+}
+.btn.sp-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sp-star .icon {
+  color: var(--status-needs);
+}
+.star-ask-never {
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.star-ask-never:hover:not(:disabled) {
+  color: var(--fg-muted);
+  text-decoration: underline;
+}
 
 .modal-backdrop {
   position: fixed;
