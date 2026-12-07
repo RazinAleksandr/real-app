@@ -21,6 +21,7 @@ const SANDBOX = path.join(REPO, '.sandbox');
 const DEMO = path.join(SANDBOX, 'demo');
 const UNTRUSTED = path.join(SANDBOX, 'untrusted');
 const HOME_DIR = path.join(SANDBOX, 'home');
+const FAKE_GH = path.join(SANDBOX, 'fake-gh');
 const PORT = Number(process.env.SMOKE_PORT || 47801);
 const BASE = `http://127.0.0.1:${PORT}`;
 const CLI = path.join(SERVER_DIR, 'bin', 'orbit.js');
@@ -85,8 +86,11 @@ async function startServer(ctxFile) {
   const log = fs.openSync(path.join(SANDBOX, 'smoke-server.log'), 'w');
   // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
   const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
+  // A stand-in for the GitHub CLI: the star checks never touch the real gh account.
+  fs.writeFileSync(FAKE_GH, `#!/bin/sh\necho "$*" >> "${FAKE_GH}.log"\ncase "$*" in *"-X PUT"*) exit 0;; esac\necho "gh: Not Found (HTTP 404)" >&2\nexit 1\n`, { mode: 0o755 });
+  fs.rmSync(`${FAKE_GH}.log`, { force: true });
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
+    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_GH_BIN: FAKE_GH,
       CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts') },
     stdio: ['ignore', log, log],
   });
@@ -151,6 +155,16 @@ async function main() {
   const empty = await fetch(`${BASE}/api/uploads?name=x.png`, { method: 'POST', body: '' });
   const big = await fetch(`${BASE}/api/uploads`, { method: 'POST', body: Buffer.alloc(31 * 1024 * 1024) }).catch((e) => ({ status: e.message }));
   check('POST /api/uploads refuses an empty or a too large file', empty.status === 400 && (big.status === 413 || /reset|socket|other side/i.test(String(big.status))), `${empty.status} ${big.status}`);
+  // "Star Real on GitHub" goes through gh (here the fake one): not starred yet → star it; never from another origin.
+  const starState = await api('GET', '/api/star');
+  const starred = await api('POST', '/api/star');
+  const foreignStar = await api('POST', '/api/star', null, { headers: { origin: 'https://evil.example' } });
+  const ghCalls = fs.readFileSync(`${FAKE_GH}.log`, 'utf8').trim().split('\n');
+  check('GET/POST /api/star: gh api user/starred, then PUT; a foreign origin cannot star',
+    starState.data.starred === false && starState.data.url === 'https://github.com/RazinAleksandr/real-app' && starred.data.ok === true
+      && foreignStar.status === 403 && ghCalls.length === 2 && ghCalls[0] === 'api user/starred/RazinAleksandr/real-app --silent'
+      && ghCalls[1] === 'api -X PUT user/starred/RazinAleksandr/real-app --silent',
+    `${JSON.stringify(starState.data)} ${JSON.stringify(starred.data)} ${foreignStar.status} ${JSON.stringify(ghCalls)}`);
   const badHost = await new Promise((resolve) => {
     // fetch() cannot override Host; use http.request.
     http.get({ host: '127.0.0.1', port: PORT, path: '/api/agents', headers: { host: 'evil.example:47801' } }, (res) => { res.resume(); resolve(res.statusCode); })

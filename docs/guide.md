@@ -53,11 +53,16 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
-- **Two Spaces side by side**: ⌥-click a Space in the left bar (or right-click → *Open Beside*, or ⌘K →
-  *Spaces: Open a Space Beside…*). Each half is that Space's whole screen in its own colour; the sidebar follows the
-  half you click into, and a chat opens on its Space's half. Clicking a third Space replaces the focused half. The ×
-  on a half's name (or ⌥-click again) closes it; its tabs stay on its screen. Side by side, a Space's own split is
-  folded into one tab row, and ⌘\ does not move chats across Spaces.
+- **Two Spaces side by side**: drag a Space from the left bar onto the left or right half of the window, or ⌥-click
+  it (or right-click → *Open Beside*, or ⌘K → *Spaces: Open a Space Beside…*). Each half is that Space's whole screen
+  in its own colour; the sidebar follows the half you click into, and a chat opens on its Space's half. Clicking a
+  third Space replaces the focused half; dropping one replaces the half it is dropped on, and dropping the other
+  half's Space swaps them. The × on a half's name (or ⌥-click again) closes it; its tabs stay on its screen. Side by
+  side, a Space's own split is folded into one tab row, and ⌘\ does not move chats across Spaces.
+- **Fold a Space**: click a Space's name at the start of its tabs and its chats fold into the name, as a count (amber
+  when one of them needs input). Side by side, the folded Space gives up its half: the other one fills the window, and
+  the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
+  too. Alone on screen, folding keeps only the chat on view in the tab row.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
   Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
   a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code

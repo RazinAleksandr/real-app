@@ -398,6 +398,18 @@ try {
     expect(back, 'focus did not return to the terminal');
   });
 
+  await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
+    await page.click('.term-container');
+    await page.keyboard.type('draft to delete');
+    await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('draft to delete'));
+    const tabs = await page.locator('.tab').count();
+    await page.keyboard.press('Meta+Backspace');
+    await page.waitForFunction(() => (globalThis.__orbitFakeKills || []).some((k) => k.text === 'draft to delete'), null, { timeout: 3000 });
+    await page.waitForFunction(() => !document.querySelector('.xterm-rows').textContent.includes('draft to delete'));
+    expect((await page.locator('.tab').count()) === tabs, 'a tab closed');
+    await page.waitForSelector('.tab.active:has-text("atlas-main")');
+  });
+
   await check('layout change sends a resize frame', async () => {
     const before = await page.evaluate(() => (globalThis.__orbitFakeResizes || []).length);
     await page.keyboard.press('Meta+b'); // hide sidebar -> wider terminal
@@ -1707,6 +1719,125 @@ try {
     }
   });
 
+  await check('a Space folds into its name: side by side the other fills the window, swap, restart, its chat unfolds it; alone only the chat on view stays', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) =>
+      `${g.querySelector('.space-chip-name')?.textContent || ''}:${[...g.querySelectorAll('.tab .tab-label')].map((t) => t.textContent).join(',')}`).join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    const open = async (name) => {
+      await p.click(`.row-agent:has-text("${name}")`);
+      await p.waitForSelector(`.tab.active:has-text("${name}")`);
+    };
+    const chip = (id) => p.click(`.space-chip[data-space="${id}"] .space-chip-main`);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await open('atlas-main');
+      await open('atlas-evals'); // needs input in the fixtures
+      await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
+      await open('voice-wakeword');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword', 'side by side');
+
+      // Northwind folds: Research fills the window, Northwind waits as its name (2 tabs, one needs input) before it.
+      await chip('northwind');
+      await want('Research:voice-wakeword', 'after folding Northwind');
+      const fold = p.locator('.space-fold.start[data-space="northwind"]');
+      const foldText = `${await fold.locator('.space-fold-name').textContent()} ${await fold.locator('.space-chip-count').textContent()}`;
+      expect(foldText === 'Northwind 2', `folded chip: ${foldText}`);
+      expect((await fold.locator('.space-chip-count.warn').count()) === 1, 'the count does not show the chat that needs input');
+      const [g, ed] = await Promise.all([p.locator('.editor .group').boundingBox(), p.locator('.editor').boundingBox()]);
+      expect(g.width > ed.width - 4, `Research fills ${g.width} of ${ed.width}`);
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      expect((await p.locator('.sash-split').count()) === 0, 'split sash shown with one side folded');
+      await p.reload();
+      await want('Research:voice-wakeword', 'folded after a restart');
+      await p.waitForSelector('.space-fold[data-space="northwind"]');
+
+      // Folding the open one swaps: one of the two is always open. Research waits at the end of Northwind's tabs.
+      await chip('research');
+      await want('Northwind:atlas-main,atlas-evals', 'after folding Research');
+      await p.waitForSelector('.space-fold.end[data-space="research"]');
+      await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
+
+      // A click on the folded name: back to two halves, the focus on it.
+      await p.click('.space-fold[data-space="research"] .space-fold-main');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword', 'after unfolding Research');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      await p.waitForSelector('.sash-split');
+
+      // A chat of the folded Space opened (from the Inbox) unfolds it, on its side.
+      await chip('research');
+      await want('Northwind:atlas-main,atlas-evals', 'Research folded again');
+      await p.click('.ab-item[title^="Inbox"]');
+      await p.click('.inbox-item:has-text("voice-latency")');
+      await want('Northwind:atlas-main,atlas-evals | Research:voice-wakeword,voice-latency', 'a chat of the folded Space');
+
+      // Alone on screen: the chats fold into the name, the one on view keeps its tab.
+      await p.click('.space-chip[data-space="research"] .space-chip-close');
+      await p.waitForSelector('.editor:not(.pair)');
+      await want('Northwind:atlas-main,atlas-evals', 'Northwind alone');
+      await chip('northwind');
+      await want('Northwind:atlas-evals', 'alone and folded');
+      expect((await p.locator('.space-chip .space-chip-count').innerText()) === '2', 'count of the folded chats');
+      expect((await p.locator('.space-chip-main').getAttribute('aria-expanded')) === 'false', 'aria-expanded');
+      await chip('northwind');
+      await want('Northwind:atlas-main,atlas-evals', 'unfolded');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('drag a Space from the activity bar onto a half: it opens there beside, replaces that side, swaps; none onto itself', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const sides = () => p.evaluate(() => [...document.querySelectorAll('.editor .group')].map((g) => g.querySelector('.space-chip-name')?.textContent || '').join(' | '));
+    const want = (w, what) => p.waitForFunction((w) => [...document.querySelectorAll('.editor .group')].map((g) => g.querySelector('.space-chip-name')?.textContent || '').join(' | ') === w, w, { timeout: 5000 })
+      .catch(async () => expect(false, `${what}: "${await sides()}", want "${w}"`));
+    // HTML drag and drop with the mouse: the drop zones exist only while a Space is dragged.
+    const drag = async (id, x, during) => {
+      const src = await p.locator(`.ab-space[data-space="${id}"]`).boundingBox();
+      const ed = await p.locator('.editor').boundingBox();
+      await p.mouse.move(src.x + src.width / 2, src.y + src.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(ed.x + ed.width * x, ed.y + 300, { steps: 8 });
+      await p.mouse.move(ed.x + ed.width * x + 5, ed.y + 310, { steps: 3 });
+      if (during) await during();
+      await p.mouse.up();
+      await p.waitForSelector('.space-drop', { state: 'detached', timeout: 3000 });
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.waitForSelector('.tab.active:has-text("atlas-main")');
+      await drag('research', 0.25, async () => {
+        const label = (await p.locator('.space-drop-half.over .space-drop-label').innerText()).replace(/\s+/g, ' ').trim();
+        expect(label === 'Research on the left · Northwind beside', `drop label: ${label}`);
+        expect((await p.locator('.space-drop-half').count()) === 2, 'two drop zones');
+      });
+      await want('Research | Northwind', 'Research dropped on the left');
+      await p.waitForSelector('.ab-space.selected[data-space="research"]');
+      await drag('personal', 0.75);
+      await want('Research | Personal', 'Personal dropped on the right side');
+      await drag('research', 0.75);
+      await want('Personal | Research', 'Research dropped on the other side: they swap');
+      await drag('personal', 0.25, async () => {
+        expect((await p.locator('.space-drop-half.off[data-side="0"]').count()) === 1, 'a zone on the side it is already on');
+      });
+      await want('Personal | Research', 'dropped onto itself');
+      await p.waitForSelector('.tab:has-text("atlas-main")', { state: 'detached' }); // Northwind's tabs stay on its screen
+      await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.tab:has-text("atlas-main")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -1830,6 +1961,115 @@ try {
       await p.click('.cm-item:has-text("New Orchestrator")');
       await p.waitForSelector('.new-form-title:has-text("New orchestrator")');
       expect((await p.locator('.nf-agent').count()) === 0, 'the orchestrator form should not offer Codex');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('star ask: after real use, when a chat finishes and you are not typing; Later, gh, the browser, never, already starred', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const KEY = 'orbit.starAsk.fixtures';
+    const DAY = 24 * 3600 * 1000;
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const seed = (v) => p.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [KEY, v]);
+    const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), KEY);
+    const finish = () => p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
+    const card = '.toasts .star-ask';
+    const due = { turns: 40, firstAt: Date.now() - 2 * DAY, step: 20, next: 0, until: 0, done: false };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.welcome');
+
+      // A fresh install: the first finished reply only starts the count.
+      await finish();
+      await wait(2200);
+      expect((await p.locator(card).count()) === 0, 'asked on the first reply');
+      const first = await saved();
+      expect(first.turns === 1 && first.firstAt > Date.now() - 60000, `fresh count: ${JSON.stringify(first)}`);
+
+      // 19 replies over two days: the 20th asks — but not while you type.
+      await seed({ turns: 19, firstAt: Date.now() - 2 * DAY });
+      await finish();
+      for (let i = 0; i < 6; i++) {
+        await p.keyboard.press('Shift');
+        await wait(400);
+      }
+      expect((await p.locator(card).count()) === 0, 'the card showed up while typing');
+      await p.waitForSelector(`${card}:has-text("Enjoying Real?")`, { timeout: 5000 });
+      await p.waitForSelector(`${card} .star-ask-star:has-text("Star on GitHub")`);
+      expect(!(await p.evaluate(() => document.activeElement?.closest('.star-ask'))), 'the card took the focus');
+
+      // Later: three days and twice as many replies.
+      await p.click(`${card} .star-ask-later`);
+      await p.waitForSelector(card, { state: 'detached' });
+      let v = await saved();
+      expect(v.step === 40 && v.next === 60 && v.until > Date.now() + 2.9 * DAY && !v.done, `after Later: ${JSON.stringify(v)}`);
+      await finish();
+      await wait(2200);
+      expect((await p.locator(card).count()) === 0, 'asked again right after Later');
+
+      // gh stars it: a thank-you, then the card goes and never comes back.
+      await seed(due);
+      await finish();
+      await p.waitForSelector(`${card} .star-ask-star:has-text("Star on GitHub")`, { timeout: 5000 });
+      await p.click(`${card} .star-ask-star`);
+      await p.waitForSelector(`${card}:has-text("Thank you!")`);
+      expect((await p.evaluate(() => globalThis.__orbitFixtureCalls)).includes('POST /api/star'), 'no POST /api/star');
+      await p.waitForSelector(card, { state: 'detached', timeout: 4000 });
+      expect((await saved()).done === true, 'starred but not done');
+
+      // gh cannot star (missing, signed out): the button opens the repository instead.
+      await seed(due);
+      await p.evaluate(() => { globalThis.__orbitFixtureStar = { starred: null, ok: false }; });
+      await finish();
+      await p.waitForSelector(`${card} .star-ask-star:has-text("Open GitHub")`, { timeout: 5000 });
+      await p.click(`${card} .star-ask-star`);
+      await p.waitForSelector(card, { state: 'detached' });
+      const opened = await p.evaluate(() => window.__opened);
+      expect(opened.length === 1 && opened[0] === 'https://github.com/RazinAleksandr/real-app', `opened: ${JSON.stringify(opened)}`);
+      expect((await saved()).done === true, 'opened GitHub but not done');
+
+      // gh can see it but the star fails: the same button turns into Open GitHub.
+      await seed(due);
+      await p.evaluate(() => { globalThis.__orbitFixtureStar = { starred: false, ok: false }; });
+      await finish();
+      await p.waitForSelector(`${card} .star-ask-star:has-text("Star on GitHub")`, { timeout: 5000 });
+      await p.click(`${card} .star-ask-star`);
+      await p.waitForSelector(`${card} .star-ask-star:has-text("Open GitHub")`);
+      await p.click(`${card} .toast-close`);
+      await p.waitForSelector(card, { state: 'detached' });
+
+      // Don't ask again.
+      await seed(due);
+      await p.evaluate(() => { globalThis.__orbitFixtureStar = { starred: false, ok: true }; });
+      await finish();
+      await p.waitForSelector(card, { timeout: 5000 });
+      await p.click(`${card} .star-ask-never`);
+      await p.waitForSelector(card, { state: 'detached' });
+      v = await saved();
+      expect(v.done === true && v.never === true, `after Don't ask again: ${JSON.stringify(v)}`);
+      await finish();
+      await wait(2200);
+      expect((await p.locator(card).count()) === 0, 'asked after Don’t ask again');
+
+      // Already starred (gh says so): never asks.
+      await seed(due);
+      await p.evaluate(() => { globalThis.__orbitFixtureStar = { starred: true }; });
+      await finish();
+      await p.waitForFunction((k) => JSON.parse(localStorage.getItem(k) || '{}').done === true, KEY, { timeout: 5000 });
+      expect((await p.locator(card).count()) === 0, 'asked although already starred');
+
+      // Settings → About: Star on GitHub, at any time.
+      await p.evaluate(() => { globalThis.__orbitFixtureStar = { ok: true }; });
+      await p.keyboard.press('Meta+Comma');
+      await p.click('.sp-nav button:has-text("About")');
+      await p.click('.sp-star');
+      await p.waitForSelector('.toast:has-text("Real is starred on GitHub")');
     } finally {
       await ctx.close();
     }

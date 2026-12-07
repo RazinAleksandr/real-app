@@ -138,6 +138,8 @@ export const api = {
   pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
   trust: (path) => request('POST', '/api/trust', { path }),
+  starStatus: () => request('GET', '/api/star'),
+  star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
   setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),

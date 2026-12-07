@@ -5,8 +5,8 @@
 <h1 align="center">Real</h1>
 
 <p align="center">
-  <b>All your coding agents. One place.</b><br>
-  You don't need an IDE for code. You need an IDE for agents.
+  <b>Stop reading code. Talk to your agents.</b><br>
+  All your coding agents in one place.
 </p>
 
 <p align="center">
