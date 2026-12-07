@@ -6,6 +6,8 @@ import { slugify } from './lib.js';
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
+// `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
+const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -162,11 +164,19 @@ const DEMO_AGENT_DEFS = [
   ['personal', null, 'weekly-plan', 'dormant', 2 * D, 'Plan my week: gym, groceries and the dentist', { uc: 2 }],
 ];
 const DEMO_SPACE_ACCOUNT = { acme: 'acme', side: 'default', personal: 'default' };
+const NEW_USER_AGENT_DEFS = [
+  ['other', null, 'fix-login-bug', 'idle', 35, 'Users get logged out after a page refresh. Find out why', { cwd: `${HOME}/work/acme/website`, uc: 6 }],
+  ['other', null, 'write-tests', 'dormant', 50, 'Write API tests for signup, orders and login', { cwd: `${HOME}/work/acme/api`, uc: 5 }],
+  ['other', null, 'rate-limits', 'dormant', 26 * H, 'Add rate limits to the public API', { cwd: `${HOME}/work/acme/api`, uc: 7 }],
+  ['other', null, 'onboarding-flow', 'dormant', 2 * D, 'Build the three onboarding screens', { cwd: `${HOME}/side-project/mobile-app`, uc: 8 }],
+  ['other', null, 'pricing-page', 'dormant', 3 * D, 'Make a simple pricing page with three plans', { cwd: `${HOME}/side-project/landing`, uc: 5 }],
+  ['other', null, 'weekly-plan', 'dormant', 4 * D, 'Plan my week: gym, groceries and the dentist', { cwd: HOME, uc: 2 }],
+];
 
 function buildState() {
   seed = 7;
   const now = Date.now();
-  const spaces = (DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
+  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
     id: s.id,
     title: s.title,
     root: s.root,
@@ -184,7 +194,7 @@ function buildState() {
   const byName = {};
   const inferred = new Map(); // id -> project the "automatic" mode picks
   const makeAgent = ([spaceId, projectId, name, status, age, lastPrompt, extra = {}]) => {
-    const space = spaces.find((s) => s.id === spaceId);
+    const space = spaces.find((s) => s.id === spaceId) || { root: extra.cwd };
     const id = uuid();
     const root = !projectId || extra.run === 'root';
     const a = {
@@ -217,7 +227,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -364,6 +374,12 @@ function usageView() {
       today: claude(41.37, 52.4e6, [{ model: 'claude-opus-5-5', cost: 35.2, tokens: 40.1e6 }, { model: 'claude-sonnet-5-5', cost: 6.17, tokens: 12.3e6 }]),
       week: claude(286.5, 391e6, [{ model: 'claude-opus-5-5', cost: 241.8, tokens: 301e6 }, { model: 'claude-sonnet-5-5', cost: 43.9, tokens: 86e6 },
         { model: 'claude-haiku-5-5', cost: 0.8, tokens: 4e6 }]),
+      // Research signed in to the same Fabrikam account from a config folder of its own: one card, both parts
+      ids: ['default', 'research-login'],
+      parts: [
+        { id: 'default', path: '~/.claude', spaces: ['personal'], today: { cost: 30.12, tokens: 38.1e6 }, week: { cost: 201.4, tokens: 270e6 } },
+        { id: 'research-login', path: '~/.claude-accounts/research', spaces: ['research'], today: { cost: 11.25, tokens: 14.3e6 }, week: { cost: 85.1, tokens: 121e6 } },
+      ],
     },
     northwind: {
       plan: null,
@@ -462,7 +478,7 @@ function spacesView() {
   const d = getDb();
   // autosave: the server snapshots each Space's windows every 15 s (savedAt = last snapshot)
   const tick = Math.floor(Date.now() / 15000) * 15000;
-  return d.spaces.map((s, i) => ({
+  const out = d.spaces.map((s, i) => ({
     ...s,
     windows: s.windows ? { ...s.windows } : null,
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
@@ -478,6 +494,10 @@ function spacesView() {
       };
     }),
   }));
+  // Like the server: chats in no Space's folder are listed under the virtual Space Other (hidden by default).
+  if (d.agents.some((a) => a.spaceId === 'other'))
+    out.push({ id: 'other', title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
+  return out;
 }
 
 function graphView(spaceId) {
@@ -956,6 +976,30 @@ export async function fixtureRequest(method, rawPath, body) {
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
+  if (method === 'POST' && path === '/api/spaces') {
+    const title = String(body?.title || '').trim();
+    const where = String(body?.root || '').trim();
+    if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
+    if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
+    const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
+    if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
+      throw new FixtureHttpError(400, { error: 'too_broad', message: `${root.replace(HOME, '~')} holds every other folder: pick one inside it, such as ~/work` });
+    const same = d.spaces.find((x) => x.root === root);
+    if (same) throw new FixtureHttpError(409, { error: 'exists', spaceId: same.id, message: `${where} is already the Space ${same.title}` });
+    const base = slugify(title) || slugify(root.split('/').pop()) || 'space';
+    let id = base;
+    for (let i = 2; d.spaces.some((x) => x.id === id) || id === 'other'; i++) id = `${base}-${i}`;
+    const inside = d.agents.filter((a) => a.spaceId === 'other' && a.cwd && (a.cwd === root || a.cwd.startsWith(`${root}/`)));
+    const names = [...new Set(inside.map((a) => a.cwd.slice(root.length + 1).split('/')[0]).filter(Boolean))].sort();
+    d.spaces.push({ id, title, root, chromeProfile: null, folders: [root], windows: null, projects: names.map((p) => ({ id: p, title: p, path: `${root}/${p}`, agentCount: 0, lastActive: null })) });
+    for (const a of inside) {
+      const seg = a.cwd.slice(root.length + 1).split('/')[0] || null;
+      Object.assign(a, { spaceId: id, folderSpaceId: id, projectId: seg, runsIn: seg ? 'project' : 'root', projectSource: seg ? 'folder' : null });
+    }
+    setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
+    return { space: spacesView().find((x) => x.id === id), created: false };
+  }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
     return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
@@ -1066,6 +1110,30 @@ export async function fixtureRequest(method, rawPath, body) {
       l.code = String(body.code).trim();
       return { ok: true };
     }
+  }
+  // Remove Space: its chats go back to Other; New Project: a folder in the root
+  m = path.match(/^\/api\/spaces\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    const i = d.spaces.findIndex((x) => x.id === m[1]);
+    if (i < 0) throw new FixtureHttpError(404, { error: 'not_found', message: `no Space ${m[1]}` });
+    d.spaces.splice(i, 1);
+    for (const a of d.agents) if (a.spaceId === m[1]) Object.assign(a, { spaceId: 'other', folderSpaceId: 'other', projectId: null, runsIn: 'root', projectSource: null });
+    setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
+    return { ok: true };
+  }
+  m = path.match(/^\/api\/spaces\/([^/]+)\/projects$/);
+  if (m && method === 'POST') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: 'unknown Space' });
+    const name = String(body?.name || '').trim();
+    if (!name) throw new FixtureHttpError(400, { error: 'name_required', message: 'Name the project' });
+    if (/[/\\:]/.test(name) || name.startsWith('.'))
+      throw new FixtureHttpError(400, { error: 'bad_name', message: 'A project name is a folder name: no / or :, and not starting with a dot' });
+    if (s.projects.some((p) => p.id === name)) throw new FixtureHttpError(409, { error: 'exists', message: `${s.root.replace(HOME, '~')}/${name} already exists` });
+    const project = { id: name, title: name, path: `${s.root}/${name}`, agentCount: 0, lastActive: null };
+    s.projects.push(project);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { project };
   }
   m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/);
   if (m && method === 'POST') {

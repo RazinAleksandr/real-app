@@ -49,6 +49,7 @@
 
 1. 下载 **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**，打开后把 Real 拖到“应用程序”文件夹。
 2. 打开 Real。它会自行启动本地服务器；Node 运行时等所有组件都已内置在应用中。
+3. 创建第一个 Space：点击左侧栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`。Real 会推荐你以前的聊天运行过的文件夹。其中的子文件夹会成为项目，这些聊天也会出现在其中。
 
 需要搭载 Apple 芯片、macOS 13.3 或更高版本的 Mac，并已安装且登录 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。
 

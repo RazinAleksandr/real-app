@@ -13,6 +13,7 @@ import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
+import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
@@ -22,7 +23,7 @@ import PairScreen from './components/Pair.jsx';
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.isMobile || st.dialog || st.accountDialog || st.signIn) return;
+  if (st.isMobile || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -115,6 +116,7 @@ export default function App() {
       <Toasts />
       <Dialog />
       <AccountDialog />
+      <SpaceDialog />
       <SignInDialog />
       <HelpLayer />
       <ZoomHud />

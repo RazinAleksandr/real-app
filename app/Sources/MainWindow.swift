@@ -55,6 +55,24 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         onVisibilityChange?()
     }
 
+    /// The folder picker as a sheet on this window (New Space → Choose…). `start`: a path or ~/path to open in.
+    func pickFolder(start: String?, done: @escaping (URL?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "The Space's folder: the folders inside it are its projects."
+        if let start, !start.isEmpty {
+            let url = URL(fileURLWithPath: (start as NSString).expandingTildeInPath, isDirectory: true)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { panel.directoryURL = url }
+        }
+        show()
+        panel.beginSheetModal(for: window) { response in done(response == .OK ? panel.url : nil) }
+    }
+
     /// Puts the window on screen without activating the app or taking key status (`--ui-smoke`).
     func showBehindOtherWindows() {
         window.orderBack(nil)

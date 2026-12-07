@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, toggleJournal,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, removeSpace, toggleJournal,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
@@ -39,6 +39,9 @@ export default function ActivityBar() {
       beside.includes(sp.id)
         ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
         : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+      { separator: true },
+      { label: 'New Space…', run: () => openNewSpace() },
+      !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
     ]);
   };
 
@@ -92,6 +95,11 @@ export default function ActivityBar() {
             </button>
           );
         })}
+        <button type="button" className="ab-item ab-add" title="New Space: a folder you work in; its folders are its projects" onClick={() => openNewSpace()}>
+          <span className="ab-add-box">
+            <Icon name="plus" size={16} strokeWidth={1.4} />
+          </span>
+        </button>
         <div className="ab-sep" />
         <button
           type="button"

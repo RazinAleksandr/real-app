@@ -146,6 +146,41 @@ async function main() {
   const graph = await api('GET', `/api/graph?space=${encodeURIComponent(sample?.spaceId || 'demo')}`);
   check('GET /api/graph', graph.data.nodes?.length > 0, `${graph.data.nodes.length} nodes, ${graph.data.edges.length} edges`);
 
+  // New Space / New Project / Remove Space: a folder in the scratch contexts.json (the real one is never written).
+  const FRESH = path.join(SANDBOX, 'fresh');
+  fs.rmSync(FRESH, { recursive: true, force: true });
+  const ctxPath = path.join(HOME_DIR, 'contexts.json');
+  const newSpace = await api('POST', '/api/spaces', { title: 'Fresh (sandbox)', root: FRESH });
+  const entry = JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'];
+  const listed = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
+  check('POST /api/spaces: a new Space is its folder (created), written to contexts.json, listed',
+    newSpace.status === 200 && newSpace.data.space?.id === 'fresh-sandbox' && newSpace.data.created === true && fs.statSync(FRESH).isDirectory()
+      && entry?.title === 'Fresh (sandbox)' && entry.folders?.length === 1 && path.resolve(entry.folders[0].replace(/^~/, os.homedir())) === FRESH
+      && listed?.root === FRESH && listed.projects.length === 0, `${newSpace.status} ${JSON.stringify(entry || newSpace.data).replaceAll(SANDBOX, '<sandbox>')}`);
+  const refusals = await Promise.all([
+    api('POST', '/api/spaces', { title: 'Again', root: FRESH }),
+    api('POST', '/api/spaces', { title: 'Home', root: '~' }),
+    api('POST', '/api/spaces', { title: 'Disk', root: '/' }),
+    api('POST', '/api/spaces', { title: 'Relative', root: 'work/x' }),
+    api('POST', '/api/spaces', { title: '  ', root: path.join(SANDBOX, 'nameless') }),
+  ]);
+  check('POST /api/spaces refuses: a folder that is a Space already, the home folder, /, a relative path, no name',
+    refusals.map((r) => `${r.status}:${r.data.error}`).join(' ') === '409:exists 400:too_broad 400:too_broad 400:bad_root 400:title_required'
+      && !fs.existsSync(path.join(SANDBOX, 'nameless')), refusals.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const newProject = await api('POST', '/api/spaces/fresh-sandbox/projects', { name: 'api' });
+  const withProject = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
+  const badProjects = await Promise.all(['api', '../escape', '.hidden', ''].map((name) => api('POST', '/api/spaces/fresh-sandbox/projects', { name })));
+  check('POST /api/spaces/:id/projects: a project is a new folder in the root; taken, ../, hidden and empty names refused',
+    newProject.status === 200 && newProject.data.project?.path === path.join(FRESH, 'api') && fs.statSync(path.join(FRESH, 'api')).isDirectory()
+      && withProject.projects.some((x) => x.id === 'api') && badProjects.map((r) => r.status).join(',') === '409,400,400,400' && !fs.existsSync(path.join(SANDBOX, 'escape')),
+    `${newProject.status} ${withProject.projects.map((x) => x.id)} ${badProjects.map((r) => `${r.status}:${r.data.error}`).join(' ')}`);
+  const removed = await api('DELETE', '/api/spaces/fresh-sandbox');
+  const removedAgain = await api('DELETE', '/api/spaces/fresh-sandbox');
+  check('DELETE /api/spaces/:id: gone from contexts.json and the list, its folder stays',
+    removed.status === 200 && removedAgain.status === 404 && !JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox']
+      && !(await api('GET', '/api/spaces')).data.some((x) => x.id === 'fresh-sandbox') && fs.existsSync(path.join(FRESH, 'api')), `${removed.status} ${removedAgain.status}`);
+  fs.rmSync(FRESH, { recursive: true, force: true });
+
   // A pasted image (or a file dropped in a browser): saved under ORBIT_HOME/uploads, its path back.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
   const up = await fetch(`${BASE}/api/uploads?name=${encodeURIComponent('../My shot.png')}`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: png });
@@ -355,7 +390,7 @@ async function main() {
   const nologin = await api('GET', '/api/logins/nope');
   check('account API errors: unknown account 400, unknown Space 404, unknown sign-in 404', reuse.status === 400 && bad.status === 404 && nologin.status === 404, `${reuse.status} ${bad.status} ${nologin.status}`);
   const real = readRealContexts();
-  check('the real contexts.json was not touched', !real.contexts.demo2 && !Object.values(real.contexts).some((c) => String(c.claude_config_dir || '').includes(HOME_DIR)), Object.keys(real.contexts).join(','));
+  check('the real contexts.json was not touched', !real.contexts.demo2 && !real.contexts['fresh-sandbox'] && !Object.values(real.contexts).some((c) => String(c.claude_config_dir || '').includes(HOME_DIR)), Object.keys(real.contexts).join(','));
 
   // ---- remote ----
   const ip = lanIp();

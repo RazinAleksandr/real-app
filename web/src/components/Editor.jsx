@@ -6,7 +6,7 @@ import UsagePage from './UsagePage.jsx';
 import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
-  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn,
+  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn, realSpaces, openNewSpace,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
@@ -439,6 +439,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
 // The main screen: an empty group shows it, and so does the Home tab (the Real mark in the title bar opens it).
 function EmptyEditor() {
   const showGuide = useApp((s) => s.settings.showGuide !== false);
+  const noSpaces = useApp((s) => !realSpaces(s).length);
   return (
     <div className="watermark">
       <div className="welcome">
@@ -450,13 +451,13 @@ function EmptyEditor() {
           <div className="watermark-keys">
             {[
               [['Mod', 'K'], 'Command palette', () => openPalette()],
-              [['Mod', 'N'], 'New chat', () => newAgentHere()],
+              noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
               [['Mod', 'G'], 'Map', () => openMapAt()],
               [['Mod', 'I'], 'Inbox', () => showSidebarView('inbox', { toggle: false })],
             ].map(([k, label, run]) => (
-              <button type="button" key={label} className="watermark-row" onClick={run}>
+              <button type="button" key={label} className={cx('watermark-row', !k && 'primary')} onClick={run}>
                 <span>{label}</span>
-                <Kbd>{k}</Kbd>
+                {k && <Kbd>{k}</Kbd>}
               </button>
             ))}
           </div>

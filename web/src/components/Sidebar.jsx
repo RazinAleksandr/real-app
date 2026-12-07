@@ -3,7 +3,8 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
-  errorToast, toast, openMapAt, openAccountDialog, accountNameOf,
+  errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
+  createProject, removeSpace,
 } from '../state.js';
 import { api } from '../api.js';
 import {
@@ -16,6 +17,7 @@ import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, CodexBadge } from './Accounts.jsx';
+import { StartPanel } from './SpaceDialog.jsx';
 
 // A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
 // how many chats it has. The tooltip spells it out.
@@ -111,6 +113,8 @@ function SpaceView() {
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
   const newForm = useApp((s) => s.newForm);
+  const projectForm = useApp((s) => s.projectForm);
+  const hasSpaces = useApp((s) => realSpaces(s).length > 0);
   const activeKey = useApp(activeTabKey);
   const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
   const [filter, setFilter] = useState('');
@@ -129,6 +133,8 @@ function SpaceView() {
     const mine = agents.filter((a) => a.spaceId === sid);
     const isCol = (key, dflt = false) => (f ? false : collapsed[key] ?? dflt);
     const out = [];
+    // Chats in no Space (Other): the way to give their folder a Space
+    if (space.virtual && !f) out.push({ key: 'add:space', type: 'add', act: 'space', depth: 0, label: 'New Space…', hint: 'give these folders a Space' });
     const formRow = (match) =>
       newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
     const live = mine.filter((a) => !a.archived);
@@ -170,7 +176,10 @@ function SpaceView() {
       const open = list.filter((a) => isOpenState(stateOf(a))).length;
       projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
-        projRows.push(...formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id));
+        const form = formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id);
+        projRows.push(...form);
+        if (!list.length && !f && !form.length)
+          projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
         const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
         const shown = showAll ? list : list.slice(0, PROJECT_LIMIT);
         shown.forEach((a) => projRows.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 2, inProject: true }));
@@ -180,21 +189,27 @@ function SpaceView() {
       }
     }
     const kProj = `sec:${sid}:projects`;
-    if (!f || projRows.length) {
-      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj), legend: true });
-      if (!isCol(kProj)) out.push(...projRows);
+    const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
+    if (!space.virtual && (!f || projRows.length)) {
+      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, add: space.root ? 'project' : null });
+      if (!isCol(kProj) || pForm) {
+        if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
+        out.push(...projRows);
+        if (!projects.length && !f && !pForm)
+          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}` });
+      }
     }
 
     // General: Space-root chats that are not about one project
     const general = chats.filter((a) => !a.projectId && matches(a, f)).sort(byRecent);
     const kGen = `sec:${sid}:chats`;
     if (!f || general.length) {
-      out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: 'chat' });
+      out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
         out.push(...formRow((nf) => nf.role !== 'orchestrator' && !nf.projectId));
         general.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
-        if (!general.length && !(newForm && newForm.role !== 'orchestrator' && !newForm.projectId))
-          out.push({ key: 'empty-chats', type: 'empty', text: `Chats in ${rootLabel(space)} that are not about one project` });
+        if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && newForm.role !== 'orchestrator' && !newForm.projectId))
+          out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
       }
     }
 
@@ -218,9 +233,9 @@ function SpaceView() {
       if (!isCol(kArch, true)) archived.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
     }
     return out;
-  }, [space, agents, collapsed, newForm, filter, expanded]);
+  }, [space, agents, collapsed, newForm, projectForm, filter, expanded]);
 
-  const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty');
+  const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty' && r.type !== 'pform');
 
   useEffect(() => {
     if (!cursor) return;
@@ -228,14 +243,7 @@ function SpaceView() {
     if (el) el.scrollIntoView({ block: 'nearest' });
   }, [cursor]);
 
-  if (!space) {
-    return (
-      <div className="pane-empty">
-        <p>No Spaces configured.</p>
-        <p className="muted small">Add contexts to ~/.config/contexts/contexts.json (shared with ctx).</p>
-      </div>
-    );
-  }
+  if (!space || (!hasSpaces && !space.virtual)) return <StartPanel />;
 
   const activate = (r, e) => {
     setCursor(r.key);
@@ -246,6 +254,10 @@ function SpaceView() {
       toggleCollapsed(r.key, !r.collapsed);
     } else if (r.type === 'section') {
       toggleCollapsed(r.key, !r.collapsed);
+    } else if (r.type === 'add') {
+      if (r.act === 'space') openNewSpace();
+      else if (r.act === 'project') openNewProject(space.id);
+      else add('agent', r.projectId);
     } else if (r.type === 'more') {
       setExpanded((x) => {
         const next = { ...x, [r.projectKey]: !x[r.projectKey] };
@@ -275,6 +287,7 @@ function SpaceView() {
   const spaceMenu = (x, y) =>
     openContextMenu(x, y, [
       { label: 'New Chat', kbd: `${MOD}N`, run: () => add('agent', getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
+      !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
       { label: 'New Orchestrator', run: () => add('orchestrator') },
       withWindows && { separator: true },
       withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
@@ -285,6 +298,8 @@ function SpaceView() {
       { label: 'Show on Map', run: () => openMapAt(space.id) },
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+      !space.virtual && { separator: true },
+      !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
     ]);
 
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
@@ -374,12 +389,11 @@ function SpaceView() {
           )}
         </span>
         <div className="pane-actions">
-          <IconButton icon={<Icon name="plus" />} title={`New chat (${MOD}N)`} onClick={() => add('agent', getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null)} />
           <IconButton icon={<Icon name="refresh" />} title="Refresh" onClick={() => refresh().catch((e) => errorToast(e))} />
           <IconButton
             className="space-menu-btn"
             icon={<Icon name="more" />}
-            title="More actions: new orchestrator, windows, accounts, map"
+            title="More: new chat, project or orchestrator, windows, accounts, map"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               spaceMenu(r.left, r.bottom + 2);
@@ -421,6 +435,7 @@ function SpaceView() {
       <div className="tree" role="tree" tabIndex={0} ref={treeRef} onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
         {rows.map((r) => {
           if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
+          if (r.type === 'pform') return <NewProjectRow key={r.key} space={space} />;
           if (r.type === 'empty')
             return (
               <div key={r.key} className="row row-empty" style={{ paddingLeft: 28 }}>
@@ -429,6 +444,23 @@ function SpaceView() {
             );
           const isCursor = cursor === r.key;
           const ref = (el) => (el ? rowRefs.current.set(r.key, el) : rowRefs.current.delete(r.key));
+          if (r.type === 'add')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                className={cx('row row-add', `add-${r.act}`, isCursor && 'cursor')}
+                style={{ paddingLeft: r.depth ? 10 + r.depth * 10 : 8 }}
+                onClick={(e) => activate(r, e)}
+              >
+                <Icon name="plus" size={12} className="row-add-icon" />
+                <span className="row-label">
+                  {r.label}
+                  {r.hint && <span className="row-sub"> {r.hint}</span>}
+                </span>
+              </div>
+            );
           if (r.type === 'section')
             return (
               <div
@@ -451,10 +483,11 @@ function SpaceView() {
                   <IconButton
                     className="row-action"
                     icon={<Icon name="plus" size={13} />}
-                    title={`New General chat in ${rootLabel(space)}`}
+                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}` : `New General chat in ${rootLabel(space)}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      add(r.add);
+                      if (r.add === 'project') openNewProject(space.id);
+                      else add(r.add);
                     }}
                   />
                 )}
@@ -536,6 +569,65 @@ function SpaceView() {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+// New Project: a name field at the top of Projects, VS Code's New Folder. Enter creates the folder in the Space
+// root, Esc (or leaving it empty) cancels.
+function NewProjectRow({ space }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const inputRef = useRef(null);
+  useEffect(() => inputRef.current?.focus(), []);
+  const submit = async () => {
+    const n = name.trim();
+    if (!n) return closeNewProject();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await createProject(space.id, n);
+    } catch (e) {
+      setError(e?.message || String(e));
+      setBusy(false);
+      inputRef.current?.select();
+    }
+  };
+  return (
+    <div className="new-project" onKeyDown={(e) => e.stopPropagation()}>
+      <div className="np-row">
+        <Icon name="folder" size={13} className="np-icon" />
+        <input
+          ref={inputRef}
+          className="input np-input"
+          placeholder="project name"
+          value={name}
+          readOnly={busy}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              closeNewProject();
+            } else if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          onBlur={() => !name.trim() && !busy && closeNewProject()}
+          spellCheck={false}
+          autoComplete="off"
+          aria-label={`New project in ${space.title}`}
+        />
+        {busy && <Spinner size={10} />}
+      </div>
+      <div className={cx('np-hint', error && 'np-error')} role={error ? 'alert' : undefined}>
+        {error || `${shortPath(space.root)}/${name.trim() || '…'}`}
       </div>
     </div>
   );

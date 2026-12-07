@@ -52,8 +52,9 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
-- **New chat** (⌘N): pick the project and where it runs: the Space root or the project folder. The choice is
-  remembered per Space.
+- **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
+  where it runs: the Space root or the project folder. The choice is remembered per Space. With no Space yet, ⌘N
+  opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -95,6 +96,16 @@ The same palette opens over any app with ⌥Space.
 ## Spaces: enter and close
 
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
+
+- **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
+  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+  folders your chats ran in, and a name. The folder is created if it does not exist; the home folder itself is
+  refused. Its folders become projects, and the chats that ran in it leave Other for it. Real writes the Space to
+  `~/.config/contexts/contexts.json`, the file ctx reads too.
+- **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
+  creates that folder in the Space root and shows the project open, with *New chat* in it.
+- **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
+  its files and its chats stay (the chats go back to Other).
 
 - **Enter** brings back the Space's windows exactly as saved: the Chrome profile with its tabs and window bounds,
   the VS Code window at its saved frame and its terminals.
@@ -184,6 +195,9 @@ each is used and when it resets, and what the chats used today and in the last 7
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
+- One card per account: two Spaces with their own login to the same account (same email and organisation) share one
+  card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
+  folder's part.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 

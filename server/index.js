@@ -12,7 +12,9 @@ import {
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
-import { OTHER_SPACE, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, startAutosave } from './lib/spaces.js';
+import {
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, startAutosave,
+} from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
@@ -280,6 +282,27 @@ async function api(req, res, url) {
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
+  if (m === 'POST' && p === '/api/spaces') {
+    const b = await readBody(req);
+    const { id, created } = createSpace({ title: b.title, root: b.root });
+    await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
+    broadcast({ type: 'spaces' });
+    return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
+    const out = removeSpace(decodeURIComponent(mm[1]));
+    await registry.refresh(true).catch(() => {});
+    broadcast({ type: 'spaces' });
+    return out;
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/projects$/))) {
+    const space = loadSpaces().find((s) => s.id === decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    const project = createProject(space, (await readBody(req)).name);
+    broadcast({ type: 'spaces' });
+    return { project };
+  }
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {

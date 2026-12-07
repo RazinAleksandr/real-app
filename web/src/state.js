@@ -117,6 +117,8 @@ let state = {
   journalFocus: 0, // set when the Journal opens on purpose: its composer takes the focus
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
+  spaceDialog: null, // New Space: { root, title, nonce }
+  projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, message, canInstall } (app.js)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
@@ -1034,6 +1036,80 @@ export function closeNewForm() {
   setState({ newForm: null });
 }
 
+// ------------------------------------------------------------------ Spaces and projects
+
+// Real Spaces (not the Other list of chats in no Space).
+export const realSpaces = (s = state) => s.spaces.filter((sp) => !sp.virtual && sp.id !== 'other');
+
+// The New Space dialog, optionally with a folder (a suggestion) or a name filled in.
+export function openNewSpace(prefill = {}) {
+  if (state.isMobile) return;
+  setState({ spaceDialog: { root: '', title: '', ...prefill, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeNewSpace() {
+  if (state.spaceDialog) setState({ spaceDialog: null });
+}
+
+// A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
+// The chats that ran in it leave Other for it. Errors are thrown to the dialog.
+export async function createSpace({ title, root }) {
+  const { space } = await api.createSpace(title, root);
+  setState({ spaceDialog: null });
+  await refresh();
+  selectSpace(space.id);
+  const chats = state.agents.filter((a) => a.spaceId === space.id && !a.archived).length;
+  toast({
+    title: `Space ${space.title} is ready`,
+    body: chats
+      ? `${chats} chat${chats === 1 ? '' : 's'} from ${shortPath(space.root)} ${chats === 1 ? 'is' : 'are'} in it now.`
+      : `Projects are the folders in ${shortPath(space.root)}: add one with + next to Projects.`,
+    timeout: 7000,
+  });
+  return space;
+}
+
+// Remove Space: Real and ctx forget it; its folder, files and chats stay (the chats show in Other again).
+export async function removeSpace(id) {
+  const sp = state.spaces.find((x) => x.id === id);
+  if (!sp || sp.virtual) return false;
+  const ok = await confirmDialog({
+    title: `Remove the Space ${sp.title}?`,
+    body: `Real and ctx forget it. The folder ${shortPath(sp.root)}, its files and its chats stay: the chats go back to Other (Settings → Chats shows it), and New Space brings them back.`,
+    ok: 'Remove Space',
+  });
+  if (!ok) return false;
+  try {
+    await api.removeSpace(id);
+    await refresh();
+    toast({ title: `${sp.title} removed`, body: `${shortPath(sp.root)} is untouched.` });
+    return true;
+  } catch (e) {
+    errorToast(e, 'Could not remove the Space');
+    return false;
+  }
+}
+
+// New Project: a name field at the top of the Space's Projects; the project is a new folder in the Space root.
+export function openNewProject(spaceId = state.selectedSpaceId) {
+  const sp = state.spaces.find((x) => x.id === spaceId);
+  if (state.isMobile || !sp || sp.virtual || !sp.root) return;
+  if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
+  wls.set('sidebarVisible', true);
+  toggleCollapsed(`sec:${spaceId}:projects`, false);
+  setState({ projectForm: { spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true, contextMenu: null, palette: null });
+}
+export function closeNewProject() {
+  if (state.projectForm) setState({ projectForm: null });
+}
+// → the project; it is shown open, so its "New chat" row is right there. Errors are thrown to the field.
+export async function createProject(spaceId, name) {
+  const { project } = await api.createProject(spaceId, name);
+  await refreshSpaces();
+  toggleCollapsed(`p:${spaceId}/${project.id}`, false);
+  setState({ projectForm: null, lastProject: { spaceId, projectId: project.id } });
+  return project;
+}
+
 // "Run in" default for a new chat in a Space: what the user picked last time there, else where most of
 // that Space's chats run (Northwind: mostly the root).
 export function defaultRunIn(spaceId, s = state) {
@@ -1062,6 +1138,7 @@ export function rememberAgentKind(spaceId, kind) {
 
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
+  if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
   const a = activeAgent();
   if (a && a.role !== 'orchestrator') return openNewForm({ spaceId: a.spaceId, projectId: a.projectId, role: 'agent' });
   const lp = state.lastProject;

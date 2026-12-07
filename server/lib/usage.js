@@ -338,6 +338,19 @@ export function probeClaude({ bin, env, cwd, timeoutMs = PROBE_TIMEOUT_MS }) {
   });
 }
 
+// Accounts (config dirs) signed in as the same person: same agent, email and organisation. Signed-out ones and ones
+// without an email stay alone. → groups in the order of the list (the default first).
+export function sameAccount(list) {
+  const groups = new Map();
+  for (const a of list) {
+    const email = a.loggedIn !== false && a.email ? String(a.email).toLowerCase() : null;
+    const key = email ? `${email}\n${a.orgName || ''}` : `id:${a.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a);
+  }
+  return [...groups.values()];
+}
+
 // ------------------------------------------------------------------ the service
 
 // claudeAccounts()/codexAccounts(): [{ id, label, configDir, loggedIn, plan, spaces }] (default first)
@@ -455,27 +468,36 @@ export class Usage {
       if (!byAccount.has(id)) byAccount.set(id, []);
       byAccount.get(id).push(e);
     }
+    // One card per signed-in account: config dirs logged in as the same person (email and organisation) share one plan,
+    // so their limits are asked once and their chats add up; `parts` keeps what each config dir used.
     const accounts = [];
-    for (const a of this.o.claudeAccounts()) {
-      const mine = byAccount.get(a.id) || [];
-      const limits = await this.claudeLimits(a, refresh);
-      accounts.push({
-        id: a.id, agent: 'claude', label: a.label, plan: limits.plan || a.plan || null, spaces: a.spaces || [], loggedIn: a.loggedIn,
-        limits,
-        today: claudeTotals(sumRows(mine, today, 6), prices),
-        week: claudeTotals(sumRows(mine, weekFrom, 6), prices),
-      });
-    }
-    for (const a of this.o.codexAccounts()) {
-      const mine = byAccount.get(a.id) || [];
-      const newest = mine.map((e) => e.limits).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null;
-      const limits = parseCodexLimits(newest, now);
-      accounts.push({
-        id: a.id, agent: 'codex', label: a.label, plan: limits.plan || a.plan || null, spaces: a.spaces || [], loggedIn: a.loggedIn,
-        limits,
-        today: codexTotals(sumRows(mine, today, 4)),
-        week: codexTotals(sumRows(mine, weekFrom, 4)),
-      });
+    for (const agent of ['claude', 'codex']) {
+      const list = agent === 'claude' ? this.o.claudeAccounts() : this.o.codexAccounts();
+      for (const group of sameAccount(list)) {
+        const lead = group.find((a) => a.loggedIn !== false) || group[0];
+        const files = (a) => byAccount.get(a.id) || [];
+        const all = group.flatMap(files);
+        const totals = (entries, from) => (agent === 'claude' ? claudeTotals(sumRows(entries, from, 6), prices) : codexTotals(sumRows(entries, from, 4)));
+        let limits;
+        if (agent === 'claude') limits = await this.claudeLimits(lead, refresh);
+        else limits = parseCodexLimits(all.map((e) => e.limits).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null, now);
+        const card = {
+          id: lead.id, agent, label: lead.label, plan: limits.plan || lead.plan || null,
+          spaces: [...new Set(group.flatMap((a) => a.spaces || []))], loggedIn: lead.loggedIn,
+          limits,
+          today: totals(all, today),
+          week: totals(all, weekFrom),
+        };
+        if (group.length > 1) {
+          card.ids = group.map((a) => a.id);
+          card.parts = group.map((a) => {
+            const t = totals(files(a), today);
+            const w = totals(files(a), weekFrom);
+            return { id: a.id, path: a.path || null, spaces: a.spaces || [], today: { cost: t.cost, tokens: t.tokens }, week: { cost: w.cost, tokens: w.tokens } };
+          });
+        }
+        accounts.push(card);
+      }
     }
     return { accounts, today, weekFrom, scannedAt: this.scannedAt, scanMs: this.scanMs, priced: Object.keys(prices).length > 0 };
   }
