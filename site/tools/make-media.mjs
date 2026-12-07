@@ -261,7 +261,7 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
     <img class="shot" src="${img(path.join(media, 'hero-2880.webp'))}">
     <div class="phone"><img src="${img(path.join(media, 'phone-chat.webp'))}"></div>
     <div class="t"><div class="brand"><img src="${img(appIcon)}">Real</div>
-    <h1>All your coding agents. <span>One place.</span></h1><p>Open-source macOS app · and on your phone</p></div>
+    <h1>Stop reading code. <span>Talk to your agents.</span></h1><p>All your coding agents. One place.</p></div>
   </body></html>`);
   await wait(500);
   await page.screenshot({ path: path.join(out, 'og.png') });

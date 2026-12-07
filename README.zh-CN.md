@@ -5,8 +5,8 @@
 <h1 align="center">Real</h1>
 
 <p align="center">
-  <b>所有编程智能体，尽在一处。</b><br>
-  你需要的不是写代码的 IDE，而是管理智能体的 IDE。
+  <b>别再读代码了。和你的智能体对话。</b><br>
+  所有编程智能体，尽在一处。
 </p>
 
 <p align="center">
