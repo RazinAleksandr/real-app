@@ -271,11 +271,10 @@ function MobileSpace({ id }) {
   if (!space) return <MobileHome />;
   const mine = agents.filter((a) => a.spaceId === id && !a.archived);
   const pinned = mine.filter((a) => a.pinned).sort(byRecent);
-  const orch = mine.filter((a) => a.role === 'orchestrator').sort(byRecent);
-  const general = mine.filter((a) => a.role !== 'orchestrator' && !a.projectId).sort(byRecent);
+  const general = mine.filter((a) => !a.projectId).sort(byRecent);
   const projectIds = [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])];
   const byProject = projectIds
-    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.role !== 'orchestrator' && a.projectId === pid).sort(byRecent) }))
+    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.projectId === pid).sort(byRecent) }))
     .filter((x) => x.list.length)
     .sort((x, y) => x.title.localeCompare(y.title));
   return (
@@ -310,10 +309,6 @@ function MobileSpace({ id }) {
         ))}
         {general.length > 0 && <div className="m-section">General</div>}
         {general.map((a) => (
-          <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-        ))}
-        {orch.length > 0 && <div className="m-section">Orchestrators</div>}
-        {orch.map((a) => (
           <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
         ))}
         {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}

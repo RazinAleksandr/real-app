@@ -518,25 +518,30 @@ try {
     await page.keyboard.press('Escape');
   });
 
-  await check('no mode switch; a Space without an orchestrator hides the section', async () => {
+  await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
-    expect((await page.locator('.row-section:has-text("Orchestrators")').count()) === 0, 'empty Orchestrators section shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
     expect(order.join(',').startsWith('Pinned,Projects,General'), `sections: ${order.join(',')}`);
-    // New orchestrator lives in the Space header menu
     await page.click('.space-menu-btn');
-    await page.waitForSelector('.cm-item:has-text("New Orchestrator")');
+    await page.waitForSelector('.cm-item:has-text("New Chat")');
+    expect((await page.locator('.cm-item:has-text("Orchestrator")').count()) === 0, 'the Space menu offers an orchestrator');
     await page.keyboard.press('Escape');
-  });
-
-  await check('palette offers "Send to orchestrator" when the Space has one', async () => {
+    await page.click('.row-agent:has-text("atlas-evals")', { button: 'right' });
+    await page.waitForSelector('.cm-item:has-text("Archive")');
+    expect((await page.locator('.cm-item:has-text("Orchestrator")').count()) === 0, 'the chat menu offers Make Orchestrator');
+    await page.keyboard.press('Escape');
+    // a question about the whole Space goes to a chat; ⌘K never offers an orchestrator
     await page.click('.ab-space[title^="Research"]');
+    expect((await page.locator('.row-section:has-text("Orchestrators")').count()) === 0, 'an Orchestrators section is shown');
     await page.keyboard.press('Meta+k');
     await page.keyboard.type('what is blocking the voice latency work');
     await page.waitForSelector('.pal-item.route.top');
-    await page.waitForSelector('.pal-item:has-text("Send to orchestrator")');
-    const top = await page.locator('.pal-item.route.top .pal-label').innerText();
-    expect(!top.includes('orchestrator'), `orchestrator is the default target: ${top}`);
+    expect(!/orchestrator/i.test(await page.locator('.palette').innerText()), 'the palette mentions an orchestrator');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+k');
+    await page.keyboard.type('>new');
+    await page.waitForSelector('.pal-item:has-text("New Chat in Current Project")');
+    expect((await page.locator('.pal-item:has-text("Orchestrator")').count()) === 0, 'a palette command creates an orchestrator');
     await page.keyboard.press('Escape');
     await page.click('.ab-space[title^="Northwind"]');
   });
@@ -677,11 +682,11 @@ try {
 
   await check('tree keyboard navigation opens an agent', async () => {
     await page.click('.ab-space[title^="Research"]');
-    await page.click('.row-section:has-text("Orchestrators")');
-    await page.click('.row-section:has-text("Orchestrators")'); // collapse + expand, leaves focus in the tree
+    await page.click('.row-section:has-text("General")');
+    await page.click('.row-section:has-text("General")'); // collapse + expand, leaves focus in the tree
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await page.waitForSelector('.tab.active:has-text("research-orchestrator")');
+    await page.waitForSelector('.tab.active:has-text("research-planning")');
     await page.click('.ab-space[title^="Northwind"]');
   });
 
@@ -2102,14 +2107,10 @@ try {
       expect((await p.locator('.cm-item:has-text("Open in VS Code")').count()) === 0, 'Codex chats do not open in VS Code');
       await p.keyboard.press('Escape');
 
-      // The form remembers Codex for this Space; orchestrators stay on Claude Code
+      // The form remembers Codex for this Space
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.nf-agent [data-agent="codex"][aria-checked="true"]');
       await p.keyboard.press('Escape');
-      await p.click('.space-menu-btn');
-      await p.click('.cm-item:has-text("New Orchestrator")');
-      await p.waitForSelector('.new-form-title:has-text("New orchestrator")');
-      expect((await p.locator('.nf-agent').count()) === 0, 'the orchestrator form should not offer Codex');
     } finally {
       await ctx.close();
     }

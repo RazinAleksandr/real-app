@@ -138,7 +138,7 @@ function SpaceView() {
     const formRow = (match) =>
       newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
     const live = mine.filter((a) => !a.archived);
-    const chats = live.filter((a) => a.role !== 'orchestrator');
+    const chats = live;
 
     // Pinned (a shortcut: pinned chats also stay in their project)
     const pinned = live.filter((a) => a.pinned && matches(a, f)).sort(byRecent);
@@ -176,7 +176,7 @@ function SpaceView() {
       const open = list.filter((a) => isOpenState(stateOf(a))).length;
       projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
-        const form = formRow((nf) => nf.role !== 'orchestrator' && nf.projectId === p.id);
+        const form = formRow((nf) => nf.projectId === p.id);
         projRows.push(...form);
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
@@ -206,22 +206,10 @@ function SpaceView() {
     if (!f || general.length) {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
-        out.push(...formRow((nf) => nf.role !== 'orchestrator' && !nf.projectId));
+        out.push(...formRow((nf) => !nf.projectId));
         general.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
-        if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && newForm.role !== 'orchestrator' && !newForm.projectId))
+        if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
-      }
-    }
-
-    // Orchestrators: optional, only when the Space has one
-    const orch = live.filter((a) => a.role === 'orchestrator' && matches(a, f)).sort(byRecent);
-    const kOrch = `sec:${sid}:orch`;
-    const orchForm = newForm && newForm.spaceId === sid && newForm.role === 'orchestrator';
-    if (orch.length || orchForm) {
-      out.push({ key: kOrch, type: 'section', label: 'Orchestrators', count: orch.length, collapsed: isCol(kOrch) && !orchForm });
-      if (!isCol(kOrch) || orchForm) {
-        out.push(...formRow((nf) => nf.role === 'orchestrator'));
-        orch.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
       }
     }
 
@@ -257,7 +245,7 @@ function SpaceView() {
     } else if (r.type === 'add') {
       if (r.act === 'space') openNewSpace();
       else if (r.act === 'project') openNewProject(space.id);
-      else add('agent', r.projectId);
+      else add(r.projectId);
     } else if (r.type === 'more') {
       setExpanded((x) => {
         const next = { ...x, [r.projectKey]: !x[r.projectKey] };
@@ -277,18 +265,14 @@ function SpaceView() {
     }
   };
 
-  const add = (kind, projectId = null) => {
-    if (kind === 'orchestrator') openNewForm({ spaceId: space.id, projectId: null, role: 'orchestrator' });
-    else openNewForm({ spaceId: space.id, projectId, role: 'agent' });
-  };
+  const add = (projectId = null) => openNewForm({ spaceId: space.id, projectId });
 
   const withWindows = hasWindows(space);
   const busy = isBusyOp(op);
   const spaceMenu = (x, y) =>
     openContextMenu(x, y, [
-      { label: 'New Chat', kbd: `${MOD}N`, run: () => add('agent', getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
+      { label: 'New Chat', kbd: `${MOD}N`, run: () => add(getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
       !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
-      { label: 'New Orchestrator', run: () => add('orchestrator') },
       withWindows && { separator: true },
       withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
       withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
@@ -393,7 +377,7 @@ function SpaceView() {
           <IconButton
             className="space-menu-btn"
             icon={<Icon name="more" />}
-            title="More: new chat, project or orchestrator, windows, accounts, map"
+            title="More: new chat or project, windows, accounts, map"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               spaceMenu(r.left, r.bottom + 2);
@@ -487,7 +471,7 @@ function SpaceView() {
                     onClick={(e) => {
                       e.stopPropagation();
                       if (r.add === 'project') openNewProject(space.id);
-                      else add(r.add);
+                      else add();
                     }}
                   />
                 )}
@@ -534,7 +518,7 @@ function SpaceView() {
                   title={`New chat in ${r.project.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    add('agent', r.project.id);
+                    add(r.project.id);
                   }}
                 />
               </div>

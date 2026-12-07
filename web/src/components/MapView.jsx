@@ -58,7 +58,7 @@ function recencyOpacity(a, now) {
 
 // Older dots: size = log of the number of user messages. Chip dots are all the same size.
 function dotSize(a, kind) {
-  if (kind === 'chip') return a.role === 'orchestrator' ? 10 : 8;
+  if (kind === 'chip') return 8;
   if (a.userCount == null) return 9;
   return Math.round(Math.min(14, 6 + 2.1 * Math.log1p(Math.max(0, a.userCount))));
 }
@@ -103,7 +103,6 @@ function chatData(a, now, colors, kind) {
     halo: Math.round(Math.max(2, size * 0.32) * 10) / 10,
     ring: size >= 10 ? 1.6 : 1.3,
     root: runsInOf(a) === 'root',
-    orch: a.role === 'orchestrator',
     op: Math.round(op * 100) / 100,
     spaceId: a.spaceId,
   };
@@ -471,11 +470,11 @@ export default function MapView({ visible, mobile = false }) {
       }
       members.get(rid).ids.push(a.id);
     }
-    // newest first, in reading order; an orchestrator leads its General block
+    // newest first, in reading order
     const newest = (x, y) => {
       const a = byId.get(x);
       const b = byId.get(y);
-      return (b.role === 'orchestrator') - (a.role === 'orchestrator') || (b.lastActive || 0) - (a.lastActive || 0) || a.name.localeCompare(b.name);
+      return (b.lastActive || 0) - (a.lastActive || 0) || a.name.localeCompare(b.name);
     };
     for (const r of members.values()) r.ids.sort(newest);
     // An empty General block is noise: drop it unless it is the Space's only block.
@@ -854,7 +853,7 @@ export default function MapView({ visible, mobile = false }) {
     syncRef.current('theme');
   }, [theme]);
 
-  // delegation edges from /api/graph (orchestrator links the agent list does not carry)
+  // delegation edges from /api/graph (a chat that started another one: links the agent list does not carry)
   const idsKey = agents.map((a) => a.id).join(',');
   useEffect(() => {
     let cancelled = false;
@@ -1260,9 +1259,6 @@ function Legend() {
           <Icon name="home" size={11} /> runs in Space root
         </span>
         <span className="lg-item">
-          <span className="lg-diamond" /> orchestrator
-        </span>
-        <span className="lg-item">
           <span className="legend-dash" /> delegates
         </span>
       </div>
@@ -1322,7 +1318,7 @@ function Hints({ open, setOpen, totals, inbox, spacesCount, fixtures }) {
 function projectLine(a, space) {
   const src = projectSourceOf(a);
   const t = projectTitle(space, a.projectId);
-  if (!a.projectId) return a.role === 'orchestrator' ? 'Orchestrator' : 'General';
+  if (!a.projectId) return 'General';
   return `${t}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}`;
 }
 
@@ -1515,8 +1511,8 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
           {busy ? <Spinner size={10} /> : <Icon name="send" size={12} />} Send
         </button>
       </form>
-      {a.role !== 'orchestrator' && a.projectId && !mobile && (
-        <button type="button" className="link small mc-new" onClick={() => openNewForm({ spaceId: a.spaceId, projectId: a.projectId, role: 'agent' })}>
+      {a.projectId && !mobile && (
+        <button type="button" className="link small mc-new" onClick={() => openNewForm({ spaceId: a.spaceId, projectId: a.projectId })}>
           New chat in {projectTitle(space, a.projectId)}
         </button>
       )}

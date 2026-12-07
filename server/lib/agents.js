@@ -1,9 +1,9 @@
-// Write-path actions on agents: create, resume, stop, send, patch, orchestrator prompts, trust.
+// Write-path actions on agents: create, resume, stop, send, patch, trust.
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
-import { discoverProjects, findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
+import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
@@ -11,21 +11,7 @@ import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
-import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, ORBIT_HOME, SERVER_DIR, claudeEnv, isUnder, readJson, relTime, run, sleep, stripAnsi } from './util.js';
-
-const TEMPLATE = path.join(SERVER_DIR, 'orchestrator-prompt.md');
-const PLACEHOLDER_TEMPLATE = `# Orchestrator of {{SPACE_TITLE}}
-
-Space id: {{SPACE_ID}} · root: {{ROOT}} · your name: {{SELF_NAME}}
-
-## Projects
-{{PROJECTS}}
-
-## Agents
-{{AGENTS}}
-
-Use \`orbit agents\`, \`orbit send\`, \`orbit tail\`, \`orbit new\` and \`orbit spaces\` to coordinate agents.
-`;
+import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
 // (`projects` is shared by every account).
@@ -47,30 +33,7 @@ export class Agents {
     return a;
   }
 
-  // Render server/orchestrator-prompt.md for a Space into ORBIT_HOME/prompts/<spaceId>.md.
-  renderOrchestratorPrompt(space, selfName) {
-    if (!fs.existsSync(TEMPLATE)) fs.writeFileSync(TEMPLATE, PLACEHOLDER_TEMPLATE);
-    const tpl = fs.readFileSync(TEMPLATE, 'utf8');
-    const projects = discoverProjects(space);
-    const agents = this.registry.list({ space: space.id }).filter((a) => !a.archived).slice(0, 40);
-    const vars = {
-      SPACE_TITLE: space.title,
-      SPACE_ID: space.id,
-      ROOT: space.root || '',
-      SELF_NAME: selfName,
-      PROJECTS: projects.length ? projects.map((p) => `- \`${p.id}\` ${p.title}: ${p.path}`).join('\n') : '- (no projects yet)',
-      AGENTS: agents.length
-        ? agents.map((a) => `- \`${a.name}\` (${a.projectId || 'space-level'}, ${a.status}, last active ${relTime(a.lastActive)})`).join('\n')
-        : '- (no agents yet)',
-    };
-    const out = tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
-    const file = path.join(ORBIT_HOME, 'prompts', `${space.id}.md`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, out);
-    return file;
-  }
-
-  async create({ spaceId, projectId = null, name, role, prompt, parent, from, runIn, agentKind = 'claude' }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude' }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -98,9 +61,7 @@ export class Agents {
       if (!r.agent) throw new HttpError(400, { error: 'bad_parent', message: `parent ${parent} ${r.matches.length ? 'is ambiguous' : 'not found'}` });
       parentId = r.agent.id;
     }
-    const isOrch = role === 'orchestrator';
     if (agentKind === 'codex') {
-      if (isOrch) throw new HttpError(400, { error: 'bad_role', message: 'Orchestrators run on Claude Code' });
       if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
       await requireSignedIn(space.codexHome, 'codex');
       const r = await codexRuntime.create({ cwd, home: space.codexHome, args: this.config.codexArgs, prompt: String(prompt) });
@@ -112,13 +73,11 @@ export class Agents {
       await this.registry.refresh(true);
       return this.require(r.id);
     }
-    const promptFile = isOrch ? this.renderOrchestratorPrompt(space, name) : undefined;
     // New chats run on the Space's Claude account.
     await requireSignedIn(space.claudeConfigDir);
-    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, promptFile, prompt: prompt || undefined,
+    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined,
       configDir: space.claudeConfigDir });
     this.registry.setFlags(entry.sessionId, {
-      role: isOrch ? 'orchestrator' : undefined,
       parent: parentId || undefined,
       projectSet: project && runIn === 'root' ? project.id : undefined,
     });
@@ -138,16 +97,11 @@ export class Agents {
     const job = (async () => {
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       const known = this.registry.meta.get(a.id)?.kind === 'background';
-      let promptFile;
-      if (a.role === 'orchestrator' && !known) {
-        const space = getSpace(a.spaceId);
-        if (space) promptFile = this.renderOrchestratorPrompt(space, a.name);
-      }
       // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
-      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, promptFile, known, configDir });
+      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -310,10 +264,6 @@ export class Agents {
     const patch = {};
     if ('pinned' in body) patch.pinned = !!body.pinned;
     if ('archived' in body) patch.archived = !!body.archived;
-    if ('role' in body) {
-      if (body.role !== 'orchestrator' && body.role !== 'agent') throw new HttpError(400, { error: 'bad_role' });
-      patch.role = body.role === 'orchestrator' ? 'orchestrator' : null;
-    }
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
       // Its project was the old Space's, so it starts over in the new one (inferred from the files it touched).

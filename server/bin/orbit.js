@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// orbit: a thin HTTP client of the Orbit server, for people and for orchestrator agents.
+// orbit: a thin HTTP client of the Real server (Orbit was its first name), for people and for the chats themselves.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,7 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--role orchestrator] [--agent claude|codex]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex]
   orbit send <name|id> "text"
   orbit tail <name|id>
   orbit spaces [--json]
@@ -113,7 +113,7 @@ async function main() {
     if (flags.json) return console.log(JSON.stringify(list, null, 2));
     if (!list.length) return console.log('(no agents)');
     for (const a of list) {
-      const flagsTxt = [a.agentKind === 'codex' ? 'codex' : '', a.role === 'orchestrator' ? 'orch' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
+      const flagsTxt = [a.agentKind === 'codex' ? 'codex' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
       console.log(`${pad(a.status, 14)} ${pad(a.name, 36)} ${pad(`${a.spaceId}/${a.projectId || '-'}`, 30)} ${pad(rel(a.lastActive), 5)} ${a.short} ${flagsTxt}`);
     }
     return;
@@ -128,7 +128,6 @@ async function main() {
       spaceId: flags.space,
       projectId: flags.project || null,
       name: flags.name,
-      role: flags.role,
       prompt: flags.prompt,
       parent,
       from,

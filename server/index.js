@@ -173,7 +173,7 @@ function graphPayload(spaceFilter) {
   const ids = new Set(list.map((a) => a.id));
   for (const s of spaces) {
     const sid = `space:${s.id}`;
-    nodes.push({ id: sid, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null, role: null });
+    nodes.push({ id: sid, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     const titles = new Map((s.root ? discoverProjects(s) : []).map((p) => [p.id, p.title]));
     const seen = new Set();
     for (const a of list.filter((x) => x.spaceId === s.id)) {
@@ -182,12 +182,12 @@ function graphPayload(spaceFilter) {
         const pid = `project:${s.id}/${a.projectId}`;
         if (!seen.has(pid)) {
           seen.add(pid);
-          nodes.push({ id: pid, type: 'project', label: titles.get(a.projectId) || a.projectId, spaceId: s.id, projectId: a.projectId, status: null, role: null });
+          nodes.push({ id: pid, type: 'project', label: titles.get(a.projectId) || a.projectId, spaceId: s.id, projectId: a.projectId, status: null });
           edges.push({ source: sid, target: pid, type: 'contains' });
         }
         parentNode = pid;
       }
-      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: a.spaceId, projectId: a.projectId, runsIn: a.runsIn, projectSource: a.projectSource, status: a.status, role: a.role });
+      nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: a.spaceId, projectId: a.projectId, runsIn: a.runsIn, projectSource: a.projectSource, status: a.status });
       edges.push({ source: parentNode, target: a.id, type: 'contains' });
     }
   }
@@ -308,7 +308,7 @@ async function api(req, res, url) {
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, role: b.role, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
       agentKind: b.agentKind || 'claude',
     });
   }

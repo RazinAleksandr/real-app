@@ -3690,13 +3690,6 @@ button.crumb:hover {
   white-space: nowrap;
   pointer-events: auto;
 }
-.lg-diamond {
-  width: 8px;
-  height: 8px;
-  background: var(--fg-muted);
-  transform: rotate(45deg);
-  display: inline-block;
-}
 .lg-size {
   display: inline-block;
   width: 16px;

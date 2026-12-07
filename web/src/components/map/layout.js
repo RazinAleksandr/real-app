@@ -24,7 +24,7 @@ const SPACE_GAP = 60;
 export const RECENT = { project: 6, general: 4 }; // chips per block
 
 export function regionIdFor(a) {
-  if (a.role === 'orchestrator' || !a.projectId) return `G:${a.spaceId}`;
+  if (!a.projectId) return `G:${a.spaceId}`;
   return `P:${a.spaceId}/${a.projectId}`;
 }
 

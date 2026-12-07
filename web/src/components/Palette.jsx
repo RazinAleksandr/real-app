@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
-  orchestratorFor, agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openNewProject, removeSpace,
 } from '../state.js';
@@ -131,7 +131,6 @@ async function createFrom(target, text, submit) {
       spaceId: target.spaceId,
       projectId: target.projectId || null,
       name: target.name,
-      role: target.role || 'agent',
       prompt: submit ? text : undefined,
     });
     if (!a || !a.id) return;
@@ -150,7 +149,6 @@ function buildCommands(s) {
   const sp = s.spaces.find((x) => x.id === s.selectedSpaceId);
   const cmds = [
     { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
-    { id: 'new-orch', label: 'New Orchestrator', run: () => openNewForm({ spaceId: s.selectedSpaceId, role: 'orchestrator' }) },
     { id: 'new-space', label: 'Spaces: New Space…', run: () => openNewSpace() },
     { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
@@ -256,7 +254,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const t = setTimeout(async () => {
       try {
         const a = activeAgent();
-        const result = await api.route({ text: query, spaceId, agentId: a ? a.id : undefined, mode: 'auto' });
+        const result = await api.route({ text: query, spaceId, agentId: a ? a.id : undefined });
         if (routeCache.size > 50) routeCache = new Map();
         routeCache.set(routeKey, result);
         if (my === seq.current) setRoute({ status: 'done', key: routeKey, result });
@@ -294,15 +292,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
           const a = agentById(target.id, st);
           return a ? { type: 'route', agent: a } : null;
         }
-        if (target.kind === 'orchestrator') {
-          const o = orchestratorFor(target.spaceId, st);
-          if (o) return { type: 'route', agent: o, orchestrator: true };
-          return {
-            type: 'route-new',
-            target: { spaceId: target.spaceId, projectId: null, name: `${target.spaceId}-orchestrator`, role: 'orchestrator' },
-          };
-        }
-        if (target.kind === 'new') return { type: 'route-new', target: { ...target, role: 'agent' } };
+        if (target.kind === 'new') return { type: 'route-new', target };
         return null;
       };
       const top = result ? resolve(result.target) : null;
@@ -315,14 +305,9 @@ function PaletteInner({ initial, panel = false, onDone }) {
       if (result) {
         (result.alternatives || [])
           .map((id) => agentById(id, st))
-          .filter((a) => a && a.role !== 'orchestrator' && !seen.has(a.id) && (seen.add(a.id), true))
+          .filter((a) => a && !seen.has(a.id) && (seen.add(a.id), true))
           .slice(0, 3)
           .forEach((a, i) => items.push({ type: 'route', agent: a, rank: i + 1, key: `r${i + 1}` }));
-      }
-      // The orchestrator is optional: when the Space has one, it is always one of the choices.
-      const orch = orchestratorFor(spaceId, st);
-      if (orch && !seen.has(orch.id) && (result || route.status === 'error')) {
-        items.push({ type: 'route', agent: orch, orchestrator: true, viaOrchestrator: true, rank: items.length || 1, key: 'ro' });
       }
       if (route.status === 'error') items.push({ type: 'route-error', key: 're', error: route.error });
       out.push({ title: 'Send to', loading: route.status === 'loading', items });
@@ -436,8 +421,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         spaceId: target.spaceId,
         projectId: target.projectId || null,
         name: target.name,
-        role: target.role || 'agent',
-        prompt: submit ? t : undefined,
+          prompt: submit ? t : undefined,
       });
       if (!a || !a.id) throw new Error('the server returned no agent');
       if (submit) finish({ kind: 'ok', text: `Created ${a.name} and sent the request ✓` });
@@ -451,7 +435,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
     if (status?.kind === 'busy') return;
     switch (item.type) {
       case 'route':
-        if (item.rank > 0 && !item.viaOrchestrator) api.feedback(query, item.agent.id).catch(() => {});
+        if (item.rank > 0) api.feedback(query, item.agent.id).catch(() => {});
         if (how === 'send') panelSend(item.agent, query);
         else openInMain(item.agent.id, query, onDone);
         return;
@@ -482,7 +466,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
     }
     switch (item.type) {
       case 'route':
-        if (item.rank > 0 && !item.viaOrchestrator) api.feedback(query, item.agent.id).catch(() => {});
+        if (item.rank > 0) api.feedback(query, item.agent.id).catch(() => {});
         if (how === 'send') send(item.agent, query);
         else jump(item.agent, query);
         return;
@@ -505,7 +489,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         selectSpace(item.space.id);
         setState({ lastProject: { spaceId: item.space.id, projectId: item.project.id } });
         toggleCollapsed(`p:${item.space.id}/${item.project.id}`, false);
-        if (how === 'send') openNewForm({ spaceId: item.space.id, projectId: item.project.id, role: 'agent' });
+        if (how === 'send') openNewForm({ spaceId: item.space.id, projectId: item.project.id });
         return;
       case 'space':
         close();
@@ -663,21 +647,6 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
     onMouseDown: (e) => e.preventDefault(),
     onClick,
   };
-  if (item.type === 'route' && item.viaOrchestrator) {
-    const a = item.agent;
-    return (
-      <div {...common}>
-        <div className="pal-line">
-          <Icon name="orchestrator" size={14} />
-          <span className="pal-label">Send to orchestrator</span>
-          <span className="pal-sub muted">
-            <StatusDot agent={a} /> {a.name} decides which chat gets it
-          </span>
-          <span className="pal-right muted small">alternative</span>
-        </div>
-      </div>
-    );
-  }
   if (item.type === 'route') {
     const a = item.agent;
     return (
@@ -685,8 +654,7 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
         <div className="pal-line">
           <StatusDot agent={a} />
           <span className="pal-label">{a.name}</span>
-          {item.orchestrator && <span className="tag">orchestrator</span>}
-          {!item.orchestrator && a.projectId && runsInOf(a) === 'root' && (
+          {a.projectId && runsInOf(a) === 'root' && (
             <span className="pal-root muted" title="Runs in the Space root">
               <Icon name="home" size={11} />
             </span>
@@ -714,7 +682,7 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
         <div className="pal-line">
           <Icon name="plus" size={14} />
           <span className="pal-label">
-            New {t.role === 'orchestrator' ? 'orchestrator' : 'chat'} <b>{t.name}</b>
+            New chat <b>{t.name}</b>
           </span>
           <span className="pal-sub muted">
             {spaceTitle(t.spaceId)}
@@ -754,7 +722,6 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
         <div className="pal-line">
           <StatusDot agent={a} />
           <span className="pal-label">{a.name}</span>
-          {a.role === 'orchestrator' && <span className="tag">orchestrator</span>}
           <span className="pal-sub muted">
             {item.sub}
             {a.projectId ? ` / ${a.projectId}` : ''}
