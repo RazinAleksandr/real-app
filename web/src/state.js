@@ -83,7 +83,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'journalScope'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'journalView'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -112,7 +112,8 @@ let state = {
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
   journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
-  journalScope: wls.get('journalScope', 'here') === 'all' ? 'all' : 'here', // here: the focused chat, its project, its Space
+  // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
+  journalView: wls.get('journalView', 'all') === 'here' ? 'here' : 'all',
   noteSheet: null, // phone: the note being written or read { id | null, place, nonce }
   journalFocus: 0, // set when the Journal opens on purpose: its composer takes the focus
   palette: null, // { text }
@@ -461,7 +462,7 @@ export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
 }
 export function setJournalScope(scope) {
-  setState({ journalScope: scope === 'all' ? 'all' : 'here' });
+  setState({ journalView: scope === 'here' ? 'here' : 'all' });
 }
 
 // Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.

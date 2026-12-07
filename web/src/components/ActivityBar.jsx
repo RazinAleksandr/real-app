@@ -104,7 +104,7 @@ export default function ActivityBar() {
         <button
           type="button"
           className={cx('ab-item ab-journal', journalOpen && 'active-tab')}
-          title={`Journal${isMac ? ` (${MOD}J)` : ''}${chatNotes ? `: ${chatNotes} note${chatNotes === 1 ? '' : 's'} about this chat` : ''}`}
+          title={`AJournal${isMac ? ` (${MOD}J)` : ''}${chatNotes ? `: ${chatNotes} note${chatNotes === 1 ? '' : 's'} about this chat` : ''}`}
           aria-pressed={journalOpen}
           onClick={() => toggleJournal()}
         >

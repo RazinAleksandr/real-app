@@ -768,7 +768,7 @@ export function JournalPanel() {
   const spaces = useApp((s) => s.spaces);
   const agents = useApp((s) => s.agents);
   const theme = useApp((s) => s.resolvedTheme);
-  const scope = useApp((s) => s.journalScope);
+  const scope = useApp((s) => s.journalView);
   const focusNonce = useApp((s) => s.journalFocus);
   const spaceId = useApp((s) => s.selectedSpaceId);
   const chatId = useApp((s) => activeAgent(s)?.id || null);
@@ -787,19 +787,31 @@ export function JournalPanel() {
   const justAdded = recent.map((id) => notes.find((n) => n.id === id)).filter((n) => n && !shownHere.has(n.id));
   useEffect(() => setRecent([]), [chatId, spaceId]);
 
-  const list = q || scope === 'all' ? notes.filter((n) => matchesNote(n, q)) : null;
+  const list = q || scope === 'all' || !(chat || space) ? notes.filter((n) => matchesNote(n, q)) : null;
   const hereCount = shownHere.size + justAdded.length;
 
   return (
-    <aside className="journal-panel" aria-label="Journal" data-path-drop="">
+    <aside className="journal-panel" aria-label="AJournal" data-path-drop="">
       <header className="jn-head">
-        <span className="jn-title">Journal</span>
+        <span className="jn-title">AJournal</span>
         <div className="jn-seg" role="tablist">
-          {['here', 'all'].map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={scope === k} className={cx(scope === k && 'on')} onClick={() => setJournalScope(k)}>
-              {k === 'here' ? 'Here' : 'All'}
+          <button type="button" role="tab" aria-selected={scope === 'all'} className={cx(scope === 'all' && 'on')} title="Every note, by day" onClick={() => setJournalScope('all')}>
+            All notes
+          </button>
+          {(chat || space) && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === 'here'}
+              className={cx('jn-seg-here', scope === 'here' && 'on')}
+              style={accent ? { '--space': accent } : undefined}
+              title={chat ? `Notes about ${chat.name}, its project and ${space?.title || 'its Space'}` : `Notes in ${space.title}`}
+              onClick={() => setJournalScope('here')}
+            >
+              <span className="jn-dot" />
+              <span className="jn-seg-label">{chat ? chat.name : space.title}</span>
             </button>
-          ))}
+          )}
         </div>
         <span className="jn-grow" />
         <button type="button" className={cx('jn-icon', searching && 'on')} title="Search notes" onClick={() => (setSearching((x) => !x), setQuery(''))}>
@@ -859,7 +871,7 @@ export function JournalPanel() {
                 <div>
                   {chat ? `Notes about ${chat.name}, its project and ${space?.title || 'its Space'} show up here.` : space ? `Notes in ${space.title} show up here.` : 'Notes show up here.'}{' '}
                   <button type="button" className="jn-link" onClick={() => setJournalScope('all')}>
-                    See all notes
+                    Show all notes
                   </button>
                 </div>
               </div>

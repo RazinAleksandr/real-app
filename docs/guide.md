@@ -137,16 +137,17 @@ Space header → account chip, or "…" → *Claude account…*.
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
 can keep working the old way. The Contexts extension (0.1.4+) remembers it across Close/Open.
 
-## Journal
+## AJournal
 
 Short notes with pictures and voice, each in a Space, a project or a chat. ⌘J or the book icon above the Map opens
-the panel on the right.
+the panel on the right, with all your notes by day.
 
 - Write and press ⌘↵. Leave the place on **Auto**: Real reads the note (Claude haiku on your default account, like
   ⌥Space) and files it in the right Space, project or chat; until then the card says *Placing…*. Click the place chip
   to choose yourself, or a card's place to move it later. Your moves teach Auto.
 - Pictures: the photo button, ⌘V, or a drop (from Finder too). Voice: the microphone; macOS asks once.
-- **Here** shows the notes about the chat you are in, its project and its Space; **All** shows every note by day.
+- **All notes** shows every note by day. The tab beside it carries the name of the chat you are in (or its Space) and
+  shows only the notes about it: the chat's own, its project's and its Space's.
 - **Add to chat** (on a card, or *Add all*) types the note into the chat's input with its date and place; pictures go
   in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes themselves: `orbit notes`.
 - On the phone: the book icon on the home screen or in a Space, a big **+** to write, a tap to open a note. In a chat,
@@ -174,7 +175,7 @@ the panel on the right.
 | ⌘N | new chat |
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
-| ⌘J | Journal |
+| ⌘J | AJournal |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |

@@ -2249,7 +2249,7 @@ try {
     }
   });
 
-  await check('Journal: ⌘J opens it; a note with no place files itself; a picture and a Finder file; Here; Add to chat types it (not sent); move; delete', async () => {
+  await check('AJournal: ⌘J opens all notes; the chat tab; a note with no place files itself; a picture and a Finder file; Add to chat types it (not sent); move; delete', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2261,10 +2261,19 @@ try {
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
-      // ⌘J: the panel, the cursor in its composer; Here: this chat's note, its project's, its Space's.
+      // ⌘J: AJournal with all notes by day, the cursor in its composer.
       await p.keyboard.press('Meta+KeyJ');
-      await p.waitForSelector('.journal-panel');
+      await p.waitForSelector('.journal-panel .jn-title:text-is("AJournal")');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-compose .jn-text'));
+      const tabs = await p.locator('.jn-seg button').allTextContents();
+      expect(tabs.join('|') === 'All notes|atlas-evals', `tabs: ${tabs}`);
+      expect((await p.locator('.jn-seg button.on').textContent()) === 'All notes', 'All notes is the default');
+      await p.waitForSelector('.journal-panel .jn-section-head.day:has-text("Today")');
+      expect((await p.locator('.journal-panel .jn-card').count()) >= 7, 'every note is listed');
+
+      // The chat's tab: this chat's note, its project's, its Space's.
+      await p.click('.jn-seg button:has-text("atlas-evals")');
+      await p.locator('.jn-compose .jn-text').focus();
       const sections = await p.locator('.journal-panel .jn-section-title').allTextContents();
       expect(sections.slice(0, 3).join('|') === 'This chat|Atlas|Northwind', `sections: ${sections}`);
       expect((await p.locator(`.jn-section:has-text("This chat") .jn-card`).count()) === 1, 'the chat note under This chat');
@@ -2309,8 +2318,8 @@ try {
       const moved = (await reqs('PATCH', '^/api/notes/')).pop();
       expect(moved?.body?.spaceId === 'research' && moved.body.projectId === 'proposals' && moved.body.agentId === null, `move: ${JSON.stringify(moved?.body)}`);
 
-      // All: by day; delete asks first.
-      await p.click('.jn-seg button:has-text("All")');
+      // All notes: by day; delete asks first.
+      await p.click('.jn-seg button:has-text("All notes")');
       await p.waitForSelector('.journal-panel .jn-section-head.day:has-text("Today")');
       await p.click(card('Ask the ledger'), { button: 'right' });
       await p.click('.cm-item:has-text("Delete…")');
