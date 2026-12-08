@@ -1,5 +1,5 @@
 // Checks for RealKit that run with only the Command Line Tools (no Xcode, no XCTest):
-//   swift run realkit-check              the Noise NK test vector, tampering, the wire format, QR links
+//   swift run realkit-check              the Noise NK test vector, tampering, the wire format, QR links, swipes
 //   swift run realkit-check e2e <link>   pair through a relay with the Mac's QR link, then talk to the Mac
 //                                        (scripts/e2e.mjs starts a scratch Mac server and a local relay for it)
 import Foundation
@@ -114,6 +114,20 @@ func offline() throws {
     Offer.parse("http://evil.example/#pair=v1.F1xtur3sH0st1d00000000.\(key).abcdefghijklmnopqrstuv") == nil
       && Offer.parse("https://real-relay.example/#pair=v1.F1xtur3sH0st1d00000000.AAAA.abcdefghijklmnopqrstuv") == nil
       && Offer.parse("https://example.com/") == nil)
+
+  // A swipe on a full-screen terminal app (Claude Code's full-screen mode) as mouse-wheel ticks
+  var w = TerminalWheel()
+  let ticks = [10.0, 10, 10, -40, 3].map { w.move($0, rowHeight: 14) }
+  check("a swipe: one wheel tick per row of travel, the rest carried; down is wheel up", ticks == [0, 1, 1, -2, 0], "\(ticks)")
+  let flick = TerminalWheel.coast(velocity: 2400, rowHeight: 14)
+  let half = flick.count / 2
+  let slowing = flick.prefix(half).reduce(0, +) > flick.suffix(flick.count - half).reduce(0, +)
+  check(
+    "a flick coasts: a few more ticks the same way, slowing down, at most 40",
+    !flick.isEmpty && flick.allSatisfy { $0 >= 0 } && slowing && (5...40).contains(flick.reduce(0, +)), "\(flick)")
+  check(
+    "a flick up coasts down; a slow lift does not coast",
+    TerminalWheel.coast(velocity: -2400, rowHeight: 14).reduce(0, +) < 0 && TerminalWheel.coast(velocity: 200, rowHeight: 14).isEmpty)
 }
 
 @MainActor

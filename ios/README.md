@@ -67,4 +67,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list).
+- `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
+  does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
+  it gets, the screen shows the wheel sequences arriving.
 - `-RealPair <link>` pairs on launch, as if the link was pasted.

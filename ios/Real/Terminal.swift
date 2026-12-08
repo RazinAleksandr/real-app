@@ -35,7 +35,7 @@ final class TerminalSession: NSObject {
   /// SwiftTerm's view, made once.
   func hostView() -> TerminalView {
     if let view { return view }
-    let v = TerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 480), font: Self.font)
+    let v = RealTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 480), font: Self.font)
     v.terminalDelegate = self
     v.keyboardAppearance = .default
     view = v
@@ -114,7 +114,17 @@ final class TerminalSession: NSObject {
   private func feed(_ data: Data) {
     guard let view else { return }
     view.feed(byteArray: Self.drawable(data))
-    if !hasOutput { hasOutput = true }
+    if !hasOutput {
+      hasOutput = true
+      #if DEBUG
+        if Fixtures.termScroll != 0, let v = view as? RealTerminalView {
+          Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            v.scrollWheel(Fixtures.termScroll, at: CGPoint(x: v.bounds.midX, y: v.bounds.midY))
+          }
+        }
+      #endif
+    }
     tail = String((tail + String(decoding: data, as: UTF8.self)).suffix(4000))
   }
 
@@ -206,6 +216,84 @@ extension TerminalSession: @preconcurrency TerminalViewDelegate {
   func bell(source: TerminalView) {}
   func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
   func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}
+
+/// SwiftTerm's view, where a finger scrolls full-screen apps too. Claude Code's full-screen mode draws on the alternate
+/// screen (no scrollback to pan) and asks for the mouse; SwiftTerm would then send a pan as a mouse drag, which selects
+/// text there. Here a vertical pan becomes mouse-wheel ticks instead (TerminalWheel), as a trackpad sends them on the
+/// Mac. When the app does not ask for the mouse, the view scrolls its own scrollback as before.
+final class RealTerminalView: TerminalView {
+  private var wheel = TerminalWheel()
+  private var coasting: Task<Void, Never>?
+  private let panRules = WheelPanRules()
+
+  override init(frame: CGRect, font: UIFont?) {
+    super.init(frame: frame, font: font)
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    panRules.view = self
+    pan.delegate = panRules
+    addGestureRecognizer(pan)
+  }
+
+  required init?(coder: NSCoder) { super.init(coder: coder) }
+
+  /// SwiftTerm adds its drag-as-mouse pan here; leaving it out keeps a pan a scroll. Taps still reach the app as clicks.
+  override func mouseModeChanged(source: Terminal) {}
+
+  /// The app asked for the mouse: a pan goes to it as the wheel.
+  var wheelScrolls: Bool { getTerminal().mouseMode != .off }
+
+  private var rowHeight: CGFloat { bounds.height / CGFloat(max(getTerminal().rows, 1)) }
+
+  @objc private func panned(_ g: UIPanGestureRecognizer) {
+    switch g.state {
+    case .began:
+      coasting?.cancel()
+      wheel.reset()
+    case .changed:
+      let dy = g.translation(in: self).y
+      g.setTranslation(.zero, in: self)
+      scrollWheel(wheel.move(dy, rowHeight: rowHeight), at: g.location(in: self))
+    case .ended:
+      let at = g.location(in: self)
+      let frames = TerminalWheel.coast(velocity: g.velocity(in: self).y, rowHeight: rowHeight)
+      coasting = Task { @MainActor [weak self] in
+        for n in frames {
+          try? await Task.sleep(for: .seconds(TerminalWheel.frame))
+          guard !Task.isCancelled, let self else { return }
+          self.scrollWheel(n, at: at)
+        }
+      }
+    default:
+      break
+    }
+  }
+
+  /// `ticks` wheel events at the cell under `point`: positive scrolls up (earlier lines), negative down.
+  func scrollWheel(_ ticks: Int, at point: CGPoint) {
+    guard ticks != 0, wheelScrolls else { return }
+    let t = getTerminal()
+    let col = min(max(Int(point.x / (bounds.width / CGFloat(max(t.cols, 1)))), 0), t.cols - 1)
+    let row = min(max(Int((point.y - contentOffset.y) / rowHeight), 0), t.rows - 1)
+    let flags = t.encodeButton(button: ticks > 0 ? 4 : 5, release: false, shift: false, meta: false, control: false)
+    for _ in 0..<abs(ticks) { t.sendEvent(buttonFlags: flags, x: col, y: row) }
+  }
+}
+
+/// When the wheel pan starts: the app asked for the mouse and the finger moves up or down more than sideways. It runs
+/// beside SwiftTerm's own gestures (taps, long press to select).
+private final class WheelPanRules: NSObject, UIGestureRecognizerDelegate {
+  weak var view: RealTerminalView?
+
+  func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+    guard let view, view.wheelScrolls, let pan = g as? UIPanGestureRecognizer else { return false }
+    let v = pan.velocity(in: view)
+    return abs(v.y) > abs(v.x)
+  }
+
+  func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    true
+  }
 }
 
 /// The web terminal's two themes (web/src/terminals.js).

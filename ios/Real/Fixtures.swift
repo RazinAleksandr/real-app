@@ -16,6 +16,8 @@
     static var draft: String? { UserDefaults.standard.string(forKey: "RealDraft") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
+    /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).
+    static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
 
     static let pairing = Pairing(
       base: URL(string: "https://real-relay.example")!, hostId: "F1xtur3sH0st1d00000000", key: Data(count: 32), token: "fixture",

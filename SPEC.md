@@ -289,7 +289,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **iPhone app chat** (`ios/Real/ChatView.swift`): a **Terminal | Chat** switch under the title; Terminal is the default,
   as chats open on the Mac, and the choice is remembered. Terminal is SwiftTerm over `/ws/term` through the relay (the web
   terminal's colours, 12 pt monospaced, resize messages as the view changes; ⏺ drawn as ●, which iOS fonts have). Tapping
-  it types straight into the session with SwiftTerm's key bar; it reconnects when the relay comes back. A chat that isn't
+  it types straight into the session with SwiftTerm's key bar; it reconnects when the relay comes back. A finger
+  scrolls it: when the app in the terminal asks for the mouse (Claude Code's full-screen mode draws on the alternate
+  screen, which has no scrollback), a vertical swipe goes to it as mouse-wheel ticks at the finger's cell, one per row
+  of travel plus a short coast after a flick (`RealKit/TerminalWheel`), as a trackpad sends them on the Mac; otherwise
+  the view scrolls its own scrollback. A chat that isn't
   running shows **Resume** (opening `/ws/term` wakes it); one running interactively in another terminal shows why it
   can't be shown and **Show Chat**. The composer stays under both views: while the terminal is open it types into it
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
