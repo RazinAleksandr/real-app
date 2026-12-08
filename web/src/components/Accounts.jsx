@@ -179,16 +179,21 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const list = defaultFirst((loaded && loaded.filter((a) => accountKind(a) === kind)) || accountsFromSpaces(spaces, kind));
   const name = AGENT_SHORT[kind];
   const hasCodex = spaces.some((sp) => spaceAccount(sp, 'codex'));
-  const ids = [...list.map((a) => a.id), 'new'];
+  // A Space with an account of its own (not the default, used by no other Space) has nothing to separate: "+ Separate
+  // account" would give it the same folder. It signs that account in to another login instead.
+  const own = list.find((a) => a.id === current);
+  const ownAccount = !!own && !isDefaultAccount(own) && (own.spaces || []).every((id) => id === space.id);
+  const ids = [...list.map((a) => a.id), ...(ownAccount ? [] : ['new'])];
   const titleOf = (id) => spaces.find((s) => s.id === id)?.title || id;
   const chosen = list.find((a) => a.id === choice) || null;
   const unchanged = choice === current;
   const signInOnly = unchanged && isSignedOut(spaceAcc);
+  const signInAgain = unchanged && ownAccount && !signInOnly;
   const willSignIn = choice === 'new' || isSignedOut(chosen);
 
   const apply = async () => {
     if (busy) return;
-    if (signInOnly) {
+    if (signInOnly || signInAgain) {
       openSignIn(space.id, current);
       return;
     }
@@ -272,24 +277,26 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
               </button>
             );
           })}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={choice === 'new'}
-            data-acct="new"
-            tabIndex={choice === 'new' ? 0 : -1}
-            className={cx('acct-opt acct-new', choice === 'new' && 'on')}
-            onClick={() => setChoice('new')}
-          >
-            <span className="ao-line">
-              <span className="ao-label">+ Separate account for this Space</span>
-            </span>
-            <span className="ao-used">
-              {kind === 'codex'
-                ? 'Its own ChatGPT sign-in and its own chat history. config.toml, AGENTS.md, skills, plugins and prompts stay shared with ~/.codex.'
-                : 'Its own sign-in and org policies. Settings, skills, plugins, memory and chat history stay shared with the default.'}
-            </span>
-          </button>
+          {!ownAccount && (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={choice === 'new'}
+              data-acct="new"
+              tabIndex={choice === 'new' ? 0 : -1}
+              className={cx('acct-opt acct-new', choice === 'new' && 'on')}
+              onClick={() => setChoice('new')}
+            >
+              <span className="ao-line">
+                <span className="ao-label">+ Separate account for this Space</span>
+              </span>
+              <span className="ao-used">
+                {kind === 'codex'
+                  ? 'Its own ChatGPT sign-in and its own chat history. config.toml, AGENTS.md, skills, plugins and prompts stay shared with ~/.codex.'
+                  : 'Its own sign-in and org policies. Settings, skills, plugins, memory and chat history stay shared with the default.'}
+              </span>
+            </button>
+          )}
         </div>
         <p className="acct-note">
           {kind === 'codex'
@@ -301,9 +308,15 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
           <button type="button" className="btn" onClick={() => closeAccountDialog()}>
             Cancel
           </button>
-          <button type="button" className="btn primary acct-apply" disabled={busy || (unchanged && !signInOnly)} onClick={apply}>
+          <button
+            type="button"
+            className="btn primary acct-apply"
+            disabled={busy || (unchanged && !signInOnly && !signInAgain)}
+            onClick={apply}
+            title={signInAgain ? `Sign ${accountDir(own)} in to another ${name} login` : undefined}
+          >
             {busy && <Spinner size={10} />}
-            {signInOnly ? 'Sign in…' : willSignIn && !unchanged ? 'Apply and sign in' : 'Apply'}
+            {signInOnly ? 'Sign in…' : signInAgain ? 'Sign In Again…' : willSignIn && !unchanged ? 'Apply and sign in' : 'Apply'}
           </button>
         </div>
       </div>
