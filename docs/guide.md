@@ -136,6 +136,16 @@ Space header → account chip, or "…" → *Claude account…*.
   gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
+## Files in a chat
+
+A file path in a chat, in the terminal or in the Chat view, is a link when the file exists (absolute paths, `~/…`,
+paths relative to the chat's folder, with or without `:line`). Real opens files; it does not show or edit them itself.
+
+- In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
+  Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
+- In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
+  folders; anything else stays on the Mac.
+
 ## VS Code
 
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you

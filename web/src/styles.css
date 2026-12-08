@@ -2979,6 +2979,17 @@ button.sb-item:hover {
   color: var(--c-link);
   text-decoration: none;
 }
+/* a file path that exists (filelinks.js): quiet until pointed at, like a terminal link */
+.c-md a.file-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+.c-md a.file-link:hover {
+  color: var(--c-link);
+  text-decoration-color: currentColor;
+}
 .c-md strong {
   font-weight: 600;
 }

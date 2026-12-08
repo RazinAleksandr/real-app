@@ -2619,6 +2619,79 @@ try {
       await ctx.close();
     }
   });
+  await check('File links: a path in the terminal that is a file is a link: click = Quick Look, ⌘-click = open, right-click = Quick Look / Open / Open in VS Code / Copy Path (Real.app)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.row-agent:has-text("atlas-evals")');
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Read(src/index.ts)'));
+      // The middle of "src/index.ts" on screen: a Range over its characters in xterm's DOM rows.
+      const at = await p.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf('src/index.ts');
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 2);
+          r.setEnd(n, i + 6);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      });
+      expect(at, 'src/index.ts on screen');
+      await p.mouse.move(at.x, at.y);
+      await p.waitForSelector('.xterm-screen.xterm-cursor-pointer, .xterm .xterm-cursor-pointer', { timeout: 4000 });
+      const asked = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/paths$/.test(r.path)).flatMap((r) => r.body.paths));
+      expect(asked.includes('src/index.ts') && !asked.some((t) => t.includes('://')), `asked: ${asked}`);
+      await p.mouse.click(at.x, at.y);
+      await p.keyboard.down('Meta');
+      await p.mouse.click(at.x, at.y);
+      await p.keyboard.up('Meta');
+      const sent = await p.evaluate(() => window.__posted.filter((m) => /File$/.test(m.type)));
+      expect(sent.length === 2 && sent[0].type === 'previewFile' && sent[1].type === 'openFile' && /\/src\/index\.ts$/.test(sent[0].path) && sent[0].path.startsWith('/'), `posted: ${JSON.stringify(sent)}`);
+      await p.mouse.click(at.x, at.y, { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Quick Look")');
+      const items = (await p.locator('.cm-item').allTextContents()).map((t) => t.replace(/(Click|⌘-click)$/, '').trim());
+      expect(items.join('|') === 'Quick Look|Open|Open in VS Code|Copy Path', `menu: ${items}`);
+      await p.click('.cm-item:has-text("Open in VS Code")');
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.path === '/api/files/vscode'));
+      const code = await p.evaluate(() => globalThis.__orbitFixtureRequests.find((r) => r.path === '/api/files/vscode').body);
+      expect(/\/src\/index\.ts$/.test(code.path), `vscode: ${JSON.stringify(code)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('File links in the Chat view (phone, no Real.app): an existing file is a link, a missing one is not; a tap opens it read-only from the server', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-evals")');
+      await m.waitForSelector('.c-md a.file-link:text-is("src/index.ts")', { timeout: 5000 });
+      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts', 'only the file that exists');
+      expect((await m.locator('.c-md code a.file-link').count()) === 1, 'inside the inline code');
+      await m.tap('.c-md a.file-link');
+      const opened = await m.evaluate(() => window.__opened);
+      expect(opened.length === 1 && /^\/api\/files\?path=%2F.*src%2Findex\.ts$/.test(opened[0]), `opened: ${opened}`);
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
   // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.
