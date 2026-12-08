@@ -11,6 +11,8 @@ final class AppModel {
   private(set) var agents: [Agent] = []
   private(set) var spaces: [Space] = []
   private(set) var isPairing = false
+  /// The Mac's chats or Spaces came in since pairing: until then the home shows a spinner, not "No chats yet".
+  private(set) var loaded = false
   /// Debug builds launched with `-RealFixtures YES`: the fixture world, no Mac.
   private(set) var isFixtures = false
   /// Why the last pairing failed, or why the phone was signed out.
@@ -29,7 +31,7 @@ final class AppModel {
   init() {
     #if DEBUG
       if Fixtures.enabled {
-        (pairing, agents, spaces, isFixtures) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, true)
+        (pairing, agents, spaces, isFixtures, loaded) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, true, true)
         journal.set(Fixtures.notes)
         return
       }
@@ -123,6 +125,7 @@ final class AppModel {
     pairing = nil
     agents = []
     spaces = []
+    loaded = false
     journal.set([])
   }
 
@@ -187,13 +190,20 @@ final class AppModel {
     guard let api else { return }
     async let a = api.agents()
     async let s = api.spaces()
-    if let a = try? await a { setAgents(a) }
-    await journal.load(api)
+    var got = false
+    if let a = try? await a {
+      setAgents(a)
+      got = true
+    }
     if let s = try? await s {
       spaces = s
+      got = true
     } else if let s = try? await api.spaces() {
       spaces = s
+      got = true
     }
+    if got { loaded = true }
+    await journal.load(api)
   }
 
   private struct Event: Decodable {

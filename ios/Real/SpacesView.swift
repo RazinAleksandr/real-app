@@ -19,14 +19,17 @@ struct SpacesTab: View {
               }
             }
           }
-          VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Spaces")
-            ForEach(model.visibleSpaces) { sp in
-              NavigationLink(value: Route.space(sp.id)) { SpaceCard(space: sp) }
-                .buttonStyle(.plain)
+          if !model.visibleSpaces.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+              SectionTitle(text: "Spaces")
+              ForEach(model.visibleSpaces) { sp in
+                NavigationLink(value: Route.space(sp.id)) { SpaceCard(space: sp) }
+                  .buttonStyle(.plain)
+              }
             }
           }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 24)
@@ -34,12 +37,14 @@ struct SpacesTab: View {
       }
       .background(Color(.systemGroupedBackground))
       .overlay {
-        if model.isReady && model.spaces.isEmpty && model.agents.isEmpty {
-          ContentUnavailableView(
-            "No chats yet", systemImage: "bubble.left.and.text.bubble.right",
-            description: Text("Chats you start on your Mac show up here."))
-        } else if !model.isReady && model.spaces.isEmpty {
-          ProgressView()
+        if model.visibleSpaces.isEmpty {
+          if model.loaded {
+            ContentUnavailableView(
+              "No chats yet", systemImage: "bubble.left.and.text.bubble.right",
+              description: Text("Chats you start on your Mac show up here."))
+          } else {
+            ProgressView()
+          }
         }
       }
       .refreshable { await model.refresh() }

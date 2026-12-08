@@ -10,7 +10,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
-  the session on the Mac, the keys a phone keyboard lacks (Esc, arrows, Tab, Ctrl-C), "/" for the chat's commands
+  the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
+  and one that hides the keyboard), "/" for the chat's commands
   and skills, and Notes: a Journal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
 - **Journal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
