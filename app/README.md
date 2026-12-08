@@ -44,6 +44,11 @@ and macOS keys permissions to it. codesign only finds identities in keychains on
 keychain and trust settings are never touched. If signing with the identity fails, the build falls back to ad-hoc
 and says so. Delete `~/.config/orbit/signing` to start over (permissions then have to be granted once more).
 
+When that keychain also holds a "Developer ID Application" identity (the owner's Mac; the certificate is imported
+there by hand, never into the login keychain), `build.sh` signs with it instead: inside out, with the hardened
+runtime, `node.entitlements` for `node` and `Real.entitlements` for the app, and Apple's timestamp in `build.sh dmg`.
+The designated requirement is then the Developer ID team's.
+
 ### Release
 
 `release.sh` builds from `main` only (clean and pushed), installs server and web dependencies from the lockfiles,
@@ -53,11 +58,13 @@ and publishes `Real.dmg` as release `v<version>` with `gh`. The website links to
 release. The DMG window (`dmg/settings.py`, background from `tools/make-dmg-background.swift`) is written by
 [dmgbuild](https://github.com/dmgbuild/dmgbuild), installed once into `build/.dmgbuild`, without scripting Finder.
 
-Real has no Apple Developer ID, so it is not notarized: Gatekeeper stops the first launch of a downloaded copy until
-the user clicks Open Anyway in System Settings → Privacy & Security. The bundle is signed with the local certificate
-above, so its designated requirement, and with it the Accessibility permission, stays the same across releases built
-on the same Mac. A downloaded copy is quarantined file by file, and macOS would kill node-pty's unsigned
-`spawn-helper` (every terminal), so at launch `Quarantine.swift` removes the attribute from Real's own bundle.
+Releases are signed with Developer ID and notarized: `release.sh` needs the identity and the `notarytool`
+credentials profile `real-notary` in the signing keychain (it checks both first), sends `Real.dmg` to Apple, waits for
+the answer (its log is printed when Apple refuses), staples the ticket to the image and checks the image and the app
+with `spctl`. To store the profile: `xcrun notarytool store-credentials real-notary --apple-id <id> --team-id <team>
+--keychain ~/.config/orbit/signing/orbit-signing.keychain-db` (it asks for an app-specific password). Releases up to
+0.5.0 were signed with the local certificate and not notarized; at launch `Quarantine.swift` still removes the
+quarantine attribute from Real's own bundle, which those copies needed for node-pty's `spawn-helper`.
 
 ## Run
 

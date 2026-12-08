@@ -6,13 +6,17 @@
 #
 # The version is server/package.json's; bump it (on a branch, through deploy, like any change) before the next release,
 # with its section in CHANGELOG.md: that is the release text, and the app's What's New shows it before an update.
-# Real is not notarized (no Apple Developer ID yet), so the notes also say how to open it the first time.
+# The image is signed with the Developer ID in Real's signing keychain (app/build.sh) and notarized by Apple with the
+# notarytool profile "real-notary" stored in the same keychain (APP.md "Signing"), so macOS opens it without a warning.
 set -euo pipefail
 
 APP_DIR=${0:A:h}
 ROOT=${APP_DIR:h}
 DMG=$APP_DIR/build/Real.dmg
 PATTERNS=${REAL_PRIVATE_PATTERNS:-$HOME/.config/real/private-patterns.txt}
+SIGN_DIR=$HOME/.config/orbit/signing
+KEYCHAIN=$SIGN_DIR/orbit-signing.keychain-db
+NOTARY=(--keychain-profile real-notary --keychain "$KEYCHAIN")
 
 step() { print -P "%F{cyan}==>%f $*" }
 die()  { print -u2 -P "%F{red}error:%f $*"; exit 1 }
@@ -26,6 +30,11 @@ VERSION=$(node -p "require('./server/package.json').version")
 TAG=v$VERSION
 [[ -z $(git ls-remote --tags origin "refs/tags/$TAG") ]] || die "$TAG is already released: bump the version in server/package.json"
 gh auth status >/dev/null 2>&1 || die "gh is not signed in"
+security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q '"Developer ID Application: ' \
+  || die "no Developer ID Application identity in $KEYCHAIN (APP.md \"Signing\")"
+security unlock-keychain -p "$(<"$SIGN_DIR/keychain-password")" "$KEYCHAIN"
+xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1 \
+  || die "notarytool cannot sign in with the profile real-notary in $KEYCHAIN (APP.md \"Signing\")"
 # "## 0.5.0 — <date>" up to the next "## ": its New / Improved / Fixed lists.
 CHANGES=$(awk -v v="$VERSION" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md)
 [[ -n ${CHANGES//[[:space:]]/} ]] || die "CHANGELOG.md has no section for $VERSION: write what is new in it first"
@@ -40,12 +49,23 @@ done
 
 "$APP_DIR/build.sh" dmg
 
+step "Notarizing $DMG (Apple checks it, usually a few minutes)"
+result=$(xcrun notarytool submit "$DMG" "${NOTARY[@]}" --wait --output-format json) || die "notarytool failed: $result"
+nstatus=$(node -pe 'JSON.parse(process.argv[1]).status' "$result")
+if [[ $nstatus != Accepted ]]; then
+  xcrun notarytool log "$(node -pe 'JSON.parse(process.argv[1]).id' "$result")" "${NOTARY[@]}" >&2 || true
+  die "Apple did not accept the image: $nstatus (its log is above)"
+fi
+xcrun stapler staple -q "$DMG" || die "could not staple the notarization ticket to $DMG"
+spctl -a -t open --context context:primary-signature "$DMG" 2>/dev/null || die "Gatekeeper refuses $DMG"
+
 step "Checking what is inside $DMG"
 mnt=$(mktemp -d)
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$DMG"
 {
   [[ -d $mnt/Real.app && -L $mnt/Applications ]] || die "the image does not hold Real.app and the Applications link"
   codesign --verify --strict --deep "$mnt/Real.app" || die "the app's signature does not verify"
+  spctl -a -t exec "$mnt/Real.app" 2>/dev/null || die "Gatekeeper refuses Real.app: it is not notarized"
   # The image is public: no home paths, and none of the private patterns (employer, client and project names).
   ! grep -rqa "/Users/${USER}/" "$mnt/Real.app" || die "the app contains /Users/$USER paths"
   if [[ -f $PATTERNS ]]; then
@@ -67,11 +87,7 @@ $CHANGES
 
 ## Install
 
-**Install:** open Real.dmg and drag Real to Applications.
-
-**First launch:** Real is not notarized by Apple yet, so macOS stops it the first time ("Apple could not verify…").
-Open System Settings → Privacy & Security, scroll down and click **Open Anyway**. You only do this once.
-Or, in Terminal: \`xattr -dr com.apple.quarantine /Applications/Real.app\`
+Open Real.dmg and drag Real to Applications. Real is notarized by Apple and updates itself.
 
 Needs a Mac with Apple silicon, macOS 13.3 or later, and a coding agent (today,
 [Claude Code](https://claude.com/claude-code)) installed and signed in.
