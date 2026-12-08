@@ -203,8 +203,11 @@ the right, laid out like Apple's Journal.
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
-  shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
-  `/model`…), yours and the project's, and the ones of your enabled plugins.
+  shows **Resume**. Type **/** in the message field, or **+** → **Skills and commands**, for the chat's skills
+  and commands, under Skills, Commands and Built-in: yours and the project's, your enabled plugins', the agent's own
+  (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
+  start of the message). A Codex chat lists its skills as **$name** (the repo's `.agents/skills`, `~/.agents/skills`,
+  `~/.codex/skills`); type **$** for those alone.
 - **Photos and files in a message**: **+** at the start of the message field adds photos or files (Files: iCloud
   Drive, On My iPhone, other apps), up to 10, 30 MB each. Each goes to the Mac as you pick it (kept under
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes

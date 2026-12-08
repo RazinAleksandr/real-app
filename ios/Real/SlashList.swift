@@ -34,20 +34,49 @@ struct SlashList: View {
     return "/" + c.name + text.dropFirst(1 + word.count)
   }
 
+  /// Nothing typed yet: Skills, then the custom Commands, then the agent's Built-in ones, under their names. Typed:
+  /// one list, best match first.
+  static func sections(_ all: [SlashCommand], _ query: String) -> [(title: String?, items: [SlashCommand])] {
+    let list = matches(all, query)
+    guard query.isEmpty else { return list.isEmpty ? [] : [(nil, list)] }
+    return [
+      ("Skills", list.filter { $0.kind == "skill" }),
+      ("Commands", list.filter { $0.kind != "skill" && $0.kind != "builtin" }),
+      ("Built-in", list.filter { $0.kind == "builtin" }),
+    ].filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
+  }
+
   var body: some View {
-    let list = Self.matches(commands, query)
-    if !list.isEmpty {
+    let sections = Self.sections(commands, query)
+    let rows = sections.reduce(0) { $0 + $1.items.count }
+    if rows > 0 {
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(list) { c in
-            Button { pick(c) } label: { SlashRow(command: c) }
-              .buttonStyle(.plain)
-            if c.id != list.last?.id { Divider().padding(.leading, 16) }
+        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+          ForEach(sections, id: \.title) { section in
+            Section {
+              ForEach(section.items) { c in
+                Button { pick(c) } label: { SlashRow(command: c) }
+                  .buttonStyle(.plain)
+                if c.id != section.items.last?.id { Divider().padding(.leading, 16) }
+              }
+            } header: {
+              if let title = section.title {
+                Text(title)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(.secondary)
+                  .textCase(.uppercase)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(.horizontal, 16)
+                  .padding(.top, 10)
+                  .padding(.bottom, 4)
+                  .background(.bar)
+              }
+            }
           }
         }
-        .padding(.vertical, 4)
+        .padding(.bottom, 4)
       }
-      .frame(height: min(CGFloat(list.count) * 54 + 8, 286))
+      .frame(height: min(CGFloat(rows) * 54 + CGFloat(sections.filter { $0.title != nil }.count) * 32 + 8, 340))
       .scrollBounceBehavior(.basedOnSize)
       .clipShape(.rect(cornerRadius: 22))
       .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -63,7 +92,7 @@ private struct SlashRow: View {
     HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-          Text("/" + command.name)
+          Text(command.token)
             .font(.system(.callout, design: .monospaced).weight(.semibold))
             .lineLimit(1)
           if let a = command.args, !a.isEmpty {

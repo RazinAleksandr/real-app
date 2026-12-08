@@ -140,11 +140,15 @@ public struct SlashCommand: Decodable, Identifiable, Sendable, Hashable {
   public let source: String?
   /// What it takes after its name, as its author wrote it ("[pr-number]"); nil: nothing.
   public let args: String?
+  /// What names it in a message: "/" (nil), or "$" for a Codex skill.
+  public let trigger: String?
 
   public var id: String { name }
+  /// As it goes in the message: "/compact", "$imagegen"
+  public var token: String { (trigger ?? "/") + name }
 
-  public init(name: String, description: String?, kind: String, source: String? = nil, args: String? = nil) {
-    (self.name, self.description, self.kind, self.source, self.args) = (name, description, kind, source, args)
+  public init(name: String, description: String?, kind: String, source: String? = nil, args: String? = nil, trigger: String? = nil) {
+    (self.name, self.description, self.kind, self.source, self.args, self.trigger) = (name, description, kind, source, args, trigger)
   }
 }
 

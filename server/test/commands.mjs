@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What "/" lists in a chat (lib/commands.js), against a made-up account, project and Codex home in .sandbox/commands:
 // built-in commands, custom commands (the project's win), skills (hidden ones left out), the commands and skills of
-// enabled plugins only, skills synced from claude.ai, Codex prompts. Nothing outside the sandbox is read.
+// enabled plugins only, skills synced from claude.ai, Codex skills and prompts. Nothing outside the sandbox is read.
 //
 //   node test/commands.mjs
 import fs from 'node:fs';
@@ -68,6 +68,10 @@ write('work/.claude/commands/outside.md', '---\ndescription: Above the git root\
 
 // Codex
 write('codex/prompts/fix.md', '---\ndescription: Fix the failing test\nargument-hint: <test>\n---\nFix $1');
+write('codex/skills/imagegen/SKILL.md', '---\nname: imagegen\ndescription: Make an image\n---\n');
+write('codex/skills/.system/skill-creator/SKILL.md', '---\nname: skill-creator\ndescription: Write a skill\n---\n');
+write('home/.agents/skills/notes/SKILL.md', '---\nname: notes\ndescription: Your notes skill\n---\n');
+write('work/repo/.agents/skills/release/SKILL.md', '---\nname: release\ndescription: Ship this repo\n---\n');
 
 const claude = listCommands({ agentKind: 'claude', configDir: CONFIG, cwd: CWD }).commands;
 const by = Object.fromEntries(claude.map((c) => [c.name, c]));
@@ -93,11 +97,16 @@ check('nothing from above the git root', !by.outside);
 const firstBuiltin = claude.findIndex((c) => c.kind === 'builtin');
 check('custom commands and skills first, then the built-in ones', firstBuiltin > 0 && claude.slice(firstBuiltin).every((c) => c.kind === 'builtin'), `first builtin at ${firstBuiltin}/${claude.length}`);
 
-const codex = listCommands({ agentKind: 'codex', configDir: path.join(SANDBOX, 'codex'), cwd: CWD }).commands;
+const codex = listCommands({ agentKind: 'codex', configDir: path.join(SANDBOX, 'codex'), cwd: CWD }, { home: path.join(SANDBOX, 'home') }).commands;
 const cx = Object.fromEntries(codex.map((c) => [c.name, c]));
 check('Codex: prompts:<name> from its home, its own commands, none of Claude\'s',
   cx['prompts:fix']?.kind === 'prompt' && cx['prompts:fix'].args === '<test>' && cx.approvals?.kind === 'builtin' && !cx.hello && !cx.writer,
   codex.map((c) => c.name).join(' '));
+check('Codex skills, named with $: the repo\'s, yours (~/.agents and its home), the system\'s; first in the list',
+  cx.release?.source === 'project' && cx.notes?.source === 'user' && cx.imagegen?.source === 'user' && cx['skill-creator']?.source === 'system'
+    && ['release', 'notes', 'imagegen', 'skill-creator'].every((n) => cx[n].trigger === '$' && cx[n].kind === 'skill')
+    && codex.findIndex((c) => c.kind !== 'skill') === 4 && !cx['prompts:fix'].trigger,
+  codex.map((c) => `${c.trigger || '/'}${c.name}`).join(' '));
 
 const none = listCommands({ agentKind: 'claude', configDir: path.join(SANDBOX, 'missing'), cwd: path.join(SANDBOX, 'missing-too') }).commands;
 check('an account with nothing installed: the built-in commands only', none.length > 10 && none.every((c) => c.kind === 'builtin'), `${none.length}`);
