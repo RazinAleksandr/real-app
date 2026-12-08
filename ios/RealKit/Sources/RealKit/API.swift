@@ -1,7 +1,7 @@
 // The Mac's API (SPEC.md) as the phone uses it: chats, Spaces, a chat's messages, typing into a chat.
 import Foundation
 
-public struct Agent: Decodable, Identifiable, Sendable, Hashable {
+public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let id: String
   public let short: String?
   public let name: String?

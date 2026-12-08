@@ -1,3 +1,4 @@
+import AVFoundation
 import RealKit
 import SwiftUI
 import VisionKit
@@ -7,8 +8,46 @@ struct PairView: View {
   @Environment(AppModel.self) private var model
   @State private var scanning = false
   @State private var badCode = false
+  @State private var cameraOff = false
+  @State private var about = false
 
   var body: some View {
+    // scrolls only when the text is too large for the screen
+    GeometryReader { geo in
+      ScrollView {
+        content.frame(minHeight: geo.size.height)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+    }
+    .background {
+      RadialGradient(colors: [Theme.accent.opacity(0.22), .clear], center: .init(x: 0.5, y: 0.28), startRadius: 0, endRadius: 360)
+        .ignoresSafeArea()
+    }
+    .overlay(alignment: .topTrailing) {
+      Button("About Real", systemImage: "info.circle") { about = true }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .frame(width: 44, height: 44)
+        .padding(.trailing, 16)
+    }
+    .fullScreenCover(isPresented: $scanning) {
+      ScannerSheet { code in
+        scanning = false
+        use(code)
+      }
+    }
+    .sheet(isPresented: $about) { AboutView() }
+    .alert("Camera access is off", isPresented: $cameraOff) {
+      Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Allow the camera in Settings → Real to scan the code. Or, on your Mac, copy the pairing link in Real → Remote and tap Paste.")
+    }
+    .sensoryFeedback(.error, trigger: model.pairError)
+    .animation(.smooth, value: model.isPairing)
+  }
+
+  private var content: some View {
     VStack(spacing: 0) {
       Spacer()
       Image("Mark")
@@ -26,6 +65,14 @@ struct PairView: View {
         .multilineTextAlignment(.center)
         .padding(.top, 10)
         .padding(.horizontal, 12)
+      Link(destination: Links.site) {
+        Text("No Real on your Mac yet? It’s free: **Get Real for Mac**")
+          .font(.footnote)
+          .multilineTextAlignment(.center)
+          .frame(minHeight: 44)
+          .contentShape(.rect)
+      }
+      .padding(.top, 2)
       Spacer()
       VStack(spacing: 14) {
         if model.isPairing {
@@ -43,7 +90,7 @@ struct PairView: View {
               .transition(.opacity)
           }
           Button {
-            scanning = true
+            Task { await scan() }
           } label: {
             Label("Scan QR Code", systemImage: "qrcode.viewfinder")
               .font(.headline)
@@ -58,6 +105,11 @@ struct PairView: View {
           .labelStyle(.titleAndIcon)
           .buttonBorderShape(.capsule)
           .tint(.secondary)
+          Button { model.startDemo() } label: {
+            Text("Try the Demo").frame(minWidth: 120, minHeight: 44).contentShape(.rect)
+          }
+          .font(.subheadline.weight(.semibold))
+          .accessibilityHint("Opens sample Spaces, chats and notes. Nothing is sent anywhere.")
         }
         Label("End-to-end encrypted", systemImage: "lock.fill")
           .font(.footnote)
@@ -68,19 +120,17 @@ struct PairView: View {
     .padding(.horizontal, 28)
     .padding(.bottom, 12)
     .frame(maxWidth: 520)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background {
-      RadialGradient(colors: [Theme.accent.opacity(0.22), .clear], center: .init(x: 0.5, y: 0.28), startRadius: 0, endRadius: 360)
-        .ignoresSafeArea()
+    .frame(maxWidth: .infinity)
+  }
+
+  /// The camera's permission first: a scanner without it is a black screen.
+  private func scan() async {
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized: scanning = true
+    case .notDetermined:
+      if await AVCaptureDevice.requestAccess(for: .video) { scanning = true } else { cameraOff = true }
+    default: cameraOff = true
     }
-    .fullScreenCover(isPresented: $scanning) {
-      ScannerSheet { code in
-        scanning = false
-        use(code)
-      }
-    }
-    .sensoryFeedback(.error, trigger: model.pairError)
-    .animation(.smooth, value: model.isPairing)
   }
 
   private func use(_ text: String) {

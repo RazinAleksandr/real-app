@@ -70,7 +70,13 @@ final class JournalStore {
   private static let dir = URL.applicationSupportDirectory.appending(path: "outbox", directoryHint: .isDirectory)
   private static let index = dir.appending(path: "outbox.json")
 
-  init() {
+  /// The demo's Journal: the fixture notes, and new ones in memory only (no outbox: nothing reaches a Mac later).
+  let demo: Bool
+
+  init(demo: Bool = false) {
+    self.demo = demo
+    NoteFiles.shared.demo = demo
+    guard !demo else { return }
     if let data = try? Data(contentsOf: Self.index), let list = try? JSONDecoder().decode([Kept].self, from: data) { outbox = list }
   }
 
@@ -80,7 +86,7 @@ final class JournalStore {
   }
 
   func load(_ api: RealAPI?) async {
-    guard let api, let list = try? await api.notes() else { return }
+    guard !demo, let api, let list = try? await api.notes() else { return }
     withAnimation(.snappy) { set(list) }
   }
 
@@ -103,6 +109,20 @@ final class JournalStore {
   /// A new note: to the Mac now, or kept here until it is reachable. Returns an error to show, or nil.
   func create(title: String, text: String, place: NotePlace, files: [NewFile], api: RealAPI?, ready: Bool) async -> String? {
     let createdAt = Date().timeIntervalSince1970 * 1000
+    if demo {
+      let id = UUID().uuidString
+      for f in files { NoteFiles.shared.demoFiles["\(id)/\(f.name)"] = f.data }
+      // Auto lands in the first Space the demo has, as the Mac's Auto would pick one
+      let space = place.spaceId ?? "northwind"
+      var project: String?
+      if case .project(_, let p) = place { project = p }
+      apply(
+        note: Note(
+          id: id, title: title, text: text, createdAt: createdAt, spaceId: space, projectId: project,
+          placedBy: place == .auto ? "auto" : "user", attachments: files.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime) }),
+        deletedId: nil)
+      return nil
+    }
     if ready, let api {
       var created: Note?
       do {
@@ -129,6 +149,15 @@ final class JournalStore {
   func update(_ note: Note, title: String, text: String, place: NotePlace?, add: [NewFile], remove: [String], api: RealAPI?) async
     -> String?
   {
+    if demo {
+      var n = note
+      (n.title, n.text) = (title, text)
+      if let place, place != .auto { (n.spaceId, n.projectId, n.placedBy) = (place.spaceId, Self.project(of: place), "user") }
+      for f in add { NoteFiles.shared.demoFiles["\(n.id)/\(f.name)"] = f.data }
+      n.attachments = (n.attachments ?? []).filter { !remove.contains($0.name) } + add.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime) }
+      apply(note: n, deletedId: nil)
+      return nil
+    }
     guard let api else { return "Your Mac is not reachable. Try again when it is." }
     do {
       var body: [String: Any] = [:]
@@ -150,7 +179,13 @@ final class JournalStore {
     }
   }
 
+  private static func project(of place: NotePlace) -> String? {
+    if case .project(_, let p) = place { return p }
+    return nil
+  }
+
   func delete(_ note: Note, api: RealAPI?) async {
+    if demo { return apply(note: nil, deletedId: note.id) }
     guard let api else { return }
     if (try? await api.deleteNote(note.id)) != nil { apply(note: nil, deletedId: note.id) }
   }
@@ -190,7 +225,7 @@ final class JournalStore {
 
   /// Sends the kept notes, oldest first, with the time they were written.
   func flush(_ api: RealAPI?) async {
-    guard let api, !sending, !outbox.isEmpty else { return }
+    guard !demo, let api, !sending, !outbox.isEmpty else { return }
     sending = true
     defer { sending = false }
     for k in outbox.reversed() {
@@ -250,13 +285,19 @@ final class NoteFiles {
   static let shared = NoteFiles()
   private let memory = NSCache<NSString, UIImage>()
   private let dir = URL.cachesDirectory.appending(path: "notes", directoryHint: .isDirectory)
+  /// The demo: fixture photos are drawn, and files added to its notes stay in memory.
+  var demo = false {
+    didSet {
+      memory.removeAllObjects()
+      demoFiles = [:]
+    }
+  }
+  var demoFiles: [String: Data] = [:]
 
   func data(_ noteId: String, _ name: String, api: RealAPI?) async -> Data? {
+    if demo { return demoFiles["\(noteId)/\(name)"] ?? Fixtures.image(name) }
     let url = dir.appending(path: noteId).appending(path: name)
     if let d = try? Data(contentsOf: url) { return d }
-    #if DEBUG
-      if Fixtures.enabled { return Fixtures.image(name) }
-    #endif
     guard let api, let d = try? await api.file(noteId, name) else { return nil }
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? d.write(to: url)

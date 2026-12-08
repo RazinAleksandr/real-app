@@ -188,6 +188,13 @@ the right, laid out like Apple's Journal.
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
   shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
   `/model`…), yours and the project's, and the ones of your enabled plugins.
+- Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
+  can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
+  The same menu has **About Real**: the version, the privacy policy, support and the source code.
+- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+  the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
+  removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
+  link copied on the Mac; with the microphone off, notes still take text and photos.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 

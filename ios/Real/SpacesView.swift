@@ -90,27 +90,31 @@ struct SectionTitle: View {
 /// A Space on the home screen: its mark, size, what is going on, and the latest chat.
 private struct SpaceCard: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   let space: Space
 
   var body: some View {
     let chats = model.chats(in: space.id)
     let projects = Set(chats.compactMap(\.projectId)).union((space.projects ?? []).map(\.id)).count
+    // the largest text sizes: the counts go under the name, the latest chat's prompt is left out
+    let big = typeSize.isAccessibilitySize
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 14) {
-        SpaceMark(space: space, size: 46)
+        if !big { SpaceMark(space: space, size: 46) }
         VStack(alignment: .leading, spacing: 2) {
           Text(space.title).font(.headline)
           Text(projects > 0 ? "\(plural(chats.count, "chat")) · \(plural(projects, "project"))" : plural(chats.count, "chat"))
             .font(.subheadline)
             .foregroundStyle(.secondary)
+          if big { StatusCounts(chats: chats).padding(.top, 4) }
         }
         Spacer(minLength: 8)
-        StatusCounts(chats: chats)
+        if !big { StatusCounts(chats: chats) }
         Image(systemName: "chevron.right")
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.tertiary)
       }
-      if let latest = chats.first {
+      if let latest = chats.first, !big {
         Divider()
         HStack(spacing: 8) {
           StatusDot(status: latest.status, size: 7)
@@ -151,12 +155,14 @@ struct SpaceMark: View {
           .foregroundStyle(.white)
       }
       .shadow(color: accent.opacity(0.35), radius: 6, y: 3)
+      .accessibilityHidden(true)  // the Space's name is next to it
   }
 }
 
 /// A chat waiting for you (or just finished), as a card on the home screen.
 private struct InboxCard: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   let agent: Agent
 
   var body: some View {
@@ -168,11 +174,13 @@ private struct InboxCard: View {
         } else {
           Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.open).font(.subheadline)
         }
-        Text(agent.title).font(.body.weight(.semibold)).lineLimit(1)
+        Text(agent.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
         Spacer(minLength: 8)
-        Text(needs ? "Needs you" : "Finished")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(needs ? Theme.needs : Theme.open)
+        if !typeSize.isAccessibilitySize {
+          Text(needs ? "Needs you" : "Finished")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(needs ? Theme.needs : Theme.open)
+        }
       }
       if let text = agent.lastReply ?? agent.lastPrompt, !text.isEmpty {
         Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)

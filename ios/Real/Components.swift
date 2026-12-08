@@ -122,46 +122,74 @@ struct StatusCounts: View {
   }
 }
 
-/// While the session to the Mac is not up: a glass capsule under the title.
+/// While the session to the Mac is not up, or in the demo: a glass capsule under the title.
 struct ConnectionBanner: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
     if let text {
       HStack(spacing: 8) {
-        ProgressView().controlSize(.small)
+        if model.isDemo {
+          Image(systemName: "play.rectangle.on.rectangle").foregroundStyle(Theme.accent).accessibilityHidden(true)
+        } else {
+          ProgressView().controlSize(.small)
+        }
         Text(text).font(.footnote.weight(.medium))
+        if model.isDemo {
+          Button("Leave") { model.leaveDemo() }
+            .font(.footnote.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+            .padding(.vertical, -12)
+            .accessibilityLabel("Leave")
+            .accessibilityHint("Ends the demo and goes back to pairing.")
+        }
       }
       .padding(.horizontal, 14)
       .padding(.vertical, 8)
       .glassEffect(.regular, in: .capsule)
       .padding(.vertical, 6)
+      .dynamicTypeSize(...DynamicTypeSize.xxLarge)  // one line over the content, not half the screen
       .transition(.move(edge: .top).combined(with: .opacity))
     }
   }
 
   private var text: String? {
-    switch model.relay?.state {
-    case .ready, .none, .failed, .stopped: nil
-    case .waiting: "\(model.macName) is offline · waiting"
-    default: "Connecting to \(model.macName)…"
+    if model.isDemo { return model.demoBadge ? "Demo · sample data, nothing is sent" : nil }
+    guard let relay = model.relay else { return nil }
+    switch relay.state {
+    case .ready, .failed, .stopped: return nil
+    // the relay answers, the Mac doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
+    case .waiting: return "\(model.macName) is offline · open Real on it"
+    case .connecting where relay.retries >= 3: return "No connection · check your network"
+    default: return "Connecting to \(model.macName)…"
     }
   }
 }
 
-/// The paired Mac in the toolbar: its name, and pairing with another one.
+/// The paired Mac in the toolbar: its name, pairing with another one, About; in the demo, leaving it.
 struct MacMenu: View {
   @Environment(AppModel.self) private var model
   @State private var confirm = false
+  @State private var about = false
 
   var body: some View {
     Menu {
-      Section(model.macName) {
-        Button("Pair with Another Mac", systemImage: "qrcode.viewfinder", role: .destructive) { confirm = true }
+      if model.isDemo {
+        Section("Demo") {
+          Button("Leave the Demo", systemImage: "xmark.circle") { model.leaveDemo() }
+        }
+      } else {
+        Section(model.macName) {
+          Button("Pair with Another Mac", systemImage: "qrcode.viewfinder", role: .destructive) { confirm = true }
+        }
       }
+      Button("About Real", systemImage: "info.circle") { about = true }
     } label: {
-      Image(systemName: "laptopcomputer")
+      Image(systemName: model.isDemo && model.demoBadge ? "play.rectangle.on.rectangle" : "laptopcomputer")
+        .accessibilityLabel(model.isDemo ? "Demo" : model.macName)
     }
+    .sheet(isPresented: $about) { AboutView() }
     .confirmationDialog("Pair with another Mac?", isPresented: $confirm, titleVisibility: .visible) {
       Button("Forget \(model.macName)", role: .destructive) { model.forget() }
     } message: {

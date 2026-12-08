@@ -13,8 +13,10 @@ final class AppModel {
   private(set) var isPairing = false
   /// The Mac's chats or Spaces came in since pairing: until then the home shows a spinner, not "No chats yet".
   private(set) var loaded = false
-  /// Debug builds launched with `-RealFixtures YES`: the fixture world, no Mac.
-  private(set) var isFixtures = false
+  /// The demo: the fixture world, no Mac ("Try the Demo" on the pairing screen; `-RealFixtures YES` in debug builds).
+  private(set) var isDemo = false
+  /// The demo says it is one (banner, menu); not in screenshots, which show the app as it looks with a Mac.
+  private(set) var demoBadge = true
   /// Why the last pairing failed, or why the phone was signed out.
   var pairError: String?
   /// The tab on screen, and the Space the Map should open on (Space → Show on Map).
@@ -22,8 +24,9 @@ final class AppModel {
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
   private(set) var done: [String: Date] = [:]
-  /// The Journal's notes, and the ones written here while the Mac was away.
-  let journal = JournalStore()
+  /// The Journal's notes, and the ones written here while the Mac was away. The demo has its own, kept in memory only,
+  /// so nothing written there reaches a Mac later.
+  private(set) var journal = JournalStore()
 
   @ObservationIgnored private var events: RelaySocket?
   @ObservationIgnored private var eventsRetry: Task<Void, Never>?
@@ -31,8 +34,8 @@ final class AppModel {
   init() {
     #if DEBUG
       if Fixtures.enabled {
-        (pairing, agents, spaces, isFixtures, loaded) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, true, true)
-        journal.set(Fixtures.notes)
+        startDemo()
+        demoBadge = false
         return
       }
       // `-RealPair <link>`: pair on launch, as if the link was pasted (simulator checks against a scratch Mac).
@@ -48,7 +51,7 @@ final class AppModel {
 
   var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
-  var isReady: Bool { isFixtures || relay?.state == .ready }
+  var isReady: Bool { isDemo || relay?.state == .ready }
 
   func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
@@ -89,6 +92,10 @@ final class AppModel {
 
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
   func patch(_ id: String, _ body: [String: Any]) async {
+    if isDemo {
+      withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(body) : $0 } }
+      return
+    }
     guard let api else { return }
     do {
       try await api.patch(id, body)
@@ -96,9 +103,31 @@ final class AppModel {
     } catch {}
   }
 
+  // MARK: demo
+
+  /// The fixture world (Northwind, Research, Personal) without a Mac: everything can be looked at and tried; nothing
+  /// is sent anywhere. A pairing on this iPhone stays in the Keychain and comes back when the demo ends.
+  func startDemo() {
+    stop()
+    pairError = nil
+    (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
+    journal = JournalStore(demo: true)
+    journal.set(Fixtures.notes)
+    tab = .spaces
+  }
+
+  func leaveDemo() {
+    guard isDemo else { return }
+    (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    journal = JournalStore()
+    pairing = Keychain.load()
+    if let p = pairing { connect(RelayClient(pairing: p)) }
+  }
+
   // MARK: pairing
 
   func pair(with offer: Offer) {
+    if isDemo { leaveDemo() }
     stop()
     pairError = nil
     isPairing = true
@@ -120,6 +149,7 @@ final class AppModel {
 
   /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
   func forget() {
+    if isDemo { return leaveDemo() }
     stop()
     Keychain.delete()
     pairing = nil
@@ -135,6 +165,7 @@ final class AppModel {
     case "bad_secret": "This code is no longer valid. Show a new one on your Mac."
     case "unknown_device": "This iPhone was removed on your Mac. Scan the code again to pair."
     case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in its Remote panel."
+    case "auth_required": "Your Mac asked this iPhone to pair again. Scan the code in Real → Remote."
     default:
       waiting
         ? "Your Mac is offline. Open Real on it, then scan again."
@@ -156,8 +187,8 @@ final class AppModel {
           await self.journal.flush(self.api)
         }
       case .failed:
-        // Removed on the Mac (or never paired): back to the pairing screen, with the reason.
-        if self.pairing != nil, c.error == "unknown_device" {
+        // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
+        if self.pairing != nil, let e = c.error, RelayClient.fatal.contains(e) {
           self.pairError = Self.explain(c.error)
           self.forget()
         }

@@ -55,6 +55,7 @@ struct ChatView: View {
           Text("Chat").tag(ChatMode.chat)
         }
         .pickerStyle(.segmented)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(maxWidth: 260)
         .padding(.horizontal, 16)
         .padding(.top, 2)
@@ -84,7 +85,7 @@ struct ChatView: View {
     .task { await chat.run(model) }
     .onAppear {
       model.seen(agentId)
-      if showsTerminal { term.start(model.api, fixture: model.isFixtures) }
+      if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
     #if DEBUG
       // -RealDraft: once the composer takes text (a live chat: after its first page)
@@ -93,7 +94,7 @@ struct ChatView: View {
       }
     #endif
     .onChange(of: showsTerminal) { _, on in
-      if on { term.start(model.api, fixture: model.isFixtures) }
+      if on { term.start(model.api, fixture: model.isDemo) }
     }
     .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
     .onChange(of: model.isReady) { _, ready in if ready { term.reconnect(model.api) } }
@@ -111,7 +112,7 @@ struct ChatView: View {
         .padding(.leading, 6)
         .background(TermTheme.background(dark: scheme == .dark))
         .overlay {
-          if term.phase == .connecting || (term.phase == .open && !term.hasOutput && !model.isFixtures) {
+          if term.phase == .connecting || (term.phase == .open && !term.hasOutput && !model.isDemo) {
             ProgressView().tint(.secondary)
           }
         }
@@ -256,12 +257,10 @@ struct ChatView: View {
   }
 
   private func loadCommands() {
-    #if DEBUG
-      if model.isFixtures {
-        commands = Fixtures.commands
-        return
-      }
-    #endif
+    if model.isDemo {
+      commands = Fixtures.commands
+      return
+    }
     guard let api = model.api, !loadingCommands else { return }
     loadingCommands = true
     Task {
@@ -347,6 +346,7 @@ private struct KeyRow: View {
       .font(.footnote.weight(.semibold))
     }
     .padding(.horizontal, 12)
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)  // seven keys in one row: larger sizes squeeze their labels
   }
 
   private func key(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {

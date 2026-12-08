@@ -20,6 +20,12 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Search**: every chat by name, prompt or reply.
+- **Demo**: "Try the Demo" on the pairing screen opens the fixture world (Northwind, Research, Personal) in any build,
+  for people without a Mac and for App Review. Messages, answers, pins and notes change only what is on screen; the
+  demo's Journal is kept in memory, so nothing written there reaches a Mac later. A pairing on the iPhone stays in
+  the Keychain and comes back when the demo ends.
+- **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
+  support, the source code and SwiftTerm's license.
 
 Not yet: notifications (they need APNs and a push service on the Mac's side).
 
@@ -51,19 +57,31 @@ open Real.xcodeproj                                          # pick your iPhone,
 With a free Apple ID the app runs for 7 days, then Xcode installs it again. The iPhone needs Developer Mode
 (Settings → Privacy & Security) the first time.
 
+## App Store
+
+- **Version**: `MARKETING_VERSION` (the App Store version) and `CURRENT_PROJECT_VERSION` (the build number, new for
+  every upload) in `Real.xcconfig`.
+- **Privacy manifest**: `Real/PrivacyInfo.xcprivacy`. No tracking, no collected data; the required-reason APIs are
+  `UserDefaults` (CA92.1) and file timestamps (C617.1, `stat`/`fstat` in SwiftTerm's KittyGraphics.swift). Check it
+  again when a dependency or a new API comes in.
+- **Encryption**: `ITSAppUsesNonExemptEncryption` is false. The app uses only standard algorithms from CryptoKit
+  (`ios/AppStore/README.md`).
+
 ## Checks
 
 ```sh
 cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
+xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
 
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
-- `-RealFixtures YES` shows the fixture world (Northwind, Research, Personal) with no Mac; screenshots in the repo come
-  from it only.
+- `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
+  screenshots in the repo come from it only.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
