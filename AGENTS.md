@@ -69,7 +69,9 @@ or `git stash pop`.
 
 - **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
   pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
-  `checks`, and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude,
+  `checks`, and the privacy `scan` must pass before a pull request can be merged. When GitHub has no macOS runner for
+  a job (it shows as cancelled, and `checks` passes with a warning), run that job's commands from the table above on
+  your Mac and write their counts in the pull request. The rest needs a signed-in Claude,
   the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
   asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
