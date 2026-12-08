@@ -26,6 +26,8 @@ struct ChatView: View {
   @State private var pickingPhotos = false
   @State private var pickingFiles = false
   @State private var sent = 0
+  /// The transcript's place: back at the newest message after you send, or open the keyboard, as chat apps do.
+  @State private var scroll = ScrollPosition(edge: .bottom)
   @FocusState private var focused: Bool
 
   init(agentId: String) {
@@ -67,7 +69,8 @@ struct ChatView: View {
         .padding(.bottom, 8)
       }
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
+    // bars, not insets: the content under them fades into a solid edge instead of showing through (iOS 26)
+    .safeAreaBar(edge: .bottom, spacing: 0) {
       // typing straight into the terminal: its own key bar is over the keyboard, the composer waits below
       if !(mode == .terminal && term.typing) { bottomBar }
     }
@@ -212,6 +215,11 @@ struct ChatView: View {
     }
     .defaultScrollAnchor(.bottom)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    .scrollPosition($scroll)
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .onChange(of: sent) { toBottom() }
+    .onChange(of: chat.pending.count) { toBottom() }
+    .onChange(of: focused) { _, on in if on { toBottom() } }
     .scrollDismissesKeyboard(.interactively)
     .overlay {
       if !chat.loaded {
@@ -223,6 +231,14 @@ struct ChatView: View {
       } else if chat.items.isEmpty && chat.pending.isEmpty {
         ContentUnavailableView("No messages yet", systemImage: "text.bubble")
       }
+    }
+  }
+
+  /// After the layout settles (the keyboard, the bar losing its attachments).
+  private func toBottom() {
+    Task {
+      try? await Task.sleep(for: .milliseconds(250))
+      withAnimation(.snappy) { scroll.scrollTo(edge: .bottom) }
     }
   }
 
@@ -257,7 +273,8 @@ struct ChatView: View {
           .padding(.horizontal, 24)
           .onTapGesture { chat.error = nil }
       }
-      if keysAllowed || focused {
+      // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons, as chat apps do
+      if mode == .terminal && (keysAllowed || focused) {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
           sent += 1
           if termOpen, term.key(seq) { return }

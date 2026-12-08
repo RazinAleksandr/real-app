@@ -9,11 +9,11 @@ struct UserBubble: View {
   var body: some View {
     HStack {
       Spacer(minLength: 52)
+      // grey, as in chat apps: colour in Real means a status (blue is working)
       Text(text)
-        .foregroundStyle(.white)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Theme.accent.gradient, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
         .textSelection(.enabled)
     }
     .opacity(pending ? 0.55 : 1)

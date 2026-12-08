@@ -200,8 +200,8 @@ the right, laid out like Apple's Journal.
   at the top right has Pair with Another Mac, Forget, and About Real.
 - **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
-  **Chat** and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
-  the keyboard; the keyboard key at the end of that bar puts the keyboard away. Above the message field, a row of keys
+  **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
+  the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
   shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
   `/model`…), yours and the project's, and the ones of your enabled plugins.
