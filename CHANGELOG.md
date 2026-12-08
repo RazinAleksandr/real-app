@@ -5,6 +5,20 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.6.0 — 2026-12-09
+
+### New
+
+- **File paths in a chat are links.** A path in the terminal or the Chat view opens in Quick Look on click; ⌘-click
+  opens it in its app, and right-click adds Open in VS Code and Copy Path. On the phone the file opens read-only.
+
+### Fixed
+
+- **Codex chats start where an admin policy forbids full access.** Real used to ask Codex for full access, and where
+  a policy allows only read-only and workspace-write, Codex refused and Resume failed. Real now starts Codex with its
+  own settings there.
+- **Links in the terminal open in the browser.** A click no longer shows a warning and then an error.
+
 ## 0.5.1 — 2026-12-08
 
 ### Improved

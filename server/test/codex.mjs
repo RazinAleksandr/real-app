@@ -243,6 +243,18 @@ async function main() {
   check('… the terminal in Real shows it resumed', await waitFor(() => /resumed/.test(strip(t5.text)), 5000), strip(t5.text).replace(/\s+/g, ' ').slice(0, 120));
   t5.close();
 
+  // An admin policy that allows only read-only and workspace-write: Codex refuses full access and exits.
+  await api('POST', `/api/agents/${a.id}/stop`);
+  await waitFor(async () => (await api('GET', `/api/agents/${a.id}`)).data.status === 'dormant', 5000);
+  fs.writeFileSync(path.join(home, 'managed-policy'), '');
+  const pr = await api('POST', `/api/agents/${a.id}/resume`);
+  check('Codex policy refuses full access → resume runs it without the flag', pr.status === 200 && pr.data.attachable === true, `${pr.status} ${JSON.stringify(pr.data).slice(0, 200)}`);
+  const pc = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-policy', prompt: 'hi', agentKind: 'codex' });
+  check('… and a new Codex chat starts in that Space too', pc.status === 200 && pc.data.attachable === true, `${pc.status} ${JSON.stringify(pc.data).slice(0, 200)}`);
+  check('… the server log says why', /policy refused --dangerously-bypass-approvals-and-sandbox/.test(fs.readFileSync(path.join(SANDBOX, 'server.log'), 'utf8')));
+  if (pc.data.id) await api('POST', `/api/agents/${pc.data.id}/stop`);
+  fs.unlinkSync(path.join(home, 'managed-policy'));
+
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);
   fs.writeFileSync(path.join(home, 'expired'), '');

@@ -177,7 +177,10 @@ the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broa
 
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
 of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
-`check_for_update_on_startup=false`. Viewers share that PTY (a new one gets the output so far, then sets the size);
+`check_for_update_on_startup=false`. An admin policy for Codex may allow only read-only and workspace-write; Codex then
+refuses full access and exits at once. Real then starts it once more without that flag (Codex's own settings apply) and,
+when that works, keeps doing so for that Codex account until the server restarts. A new Codex chat that exits before it
+writes its session fails with 500 `create_failed` (Codex's output in `output`). Viewers share that PTY (a new one gets the output so far, then sets the size);
 closing every view leaves it running; it ends with the server, and opening or messaging it again runs
 `codex resume <id> [prompt]`. Chats, names, status and replies come from `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl`
 and `session_index.jsonl` of every Codex account (sub-agent and `codex exec` sessions are left out). Status: working /
