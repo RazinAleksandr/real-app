@@ -1,1 +1,1 @@
-coding agent,ai agent,terminal,developer,mac,journal,voice notes,chat,cli,programming,remote
+coding agent,ai,terminal,developer,mac,journal,notes,voice memo,chat,cli,programming,remote,spaces

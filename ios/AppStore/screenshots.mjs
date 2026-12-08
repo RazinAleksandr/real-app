@@ -5,7 +5,7 @@
 //   --skip-build   use the debug build that is already in ios/DerivedData
 //   --skip-shots   only put the captions on the screens already in <dir>/raw
 // One simulator (iPhone 17 Pro Max), shut down at the end if this script booted it. The captions tell one story, in
-// the app's own order: pair → Spaces → a chat → the Map → the Journal (ios/AppStore/README.md).
+// the app's own order: pair → Spaces → a chat → the Map → AJournal (ios/AppStore/README.md).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,7 +26,7 @@ const W = 1320;
 const H = 2868;
 
 // Each screen: launch arguments of the debug build (ios/README.md), seconds to settle, the step of the story, captions.
-const STEPS = { en: ['Pair', 'Spaces', 'Chat', 'Map', 'Journal'], ru: ['Сопряжение', 'Spaces', 'Чат', 'Map', 'Journal'] };
+const STEPS = { en: ['Pair', 'Spaces', 'Chat', 'Map', 'AJournal'], ru: ['Сопряжение', 'Spaces', 'Чат', 'Map', 'AJournal'] };
 const SHOTS = [
   { name: 'pair', args: [], wait: 3, step: 0,
     en: ['Pair with your Mac', 'Scan the code in Real → Remote. No account, no sign-up.'],
@@ -44,11 +44,11 @@ const SHOTS = [
     en: ['The same session as on your Mac', 'Its terminal, with Esc, arrows, Tab and Ctrl-C one tap away.'],
     ru: ['Та же сессия, что на Mac', 'Её терминал, а Esc, стрелки, Tab и Ctrl-C — в одно касание.'] },
   { name: 'map', args: ['-RealFixtures', 'YES', '-RealTab', 'map'], wait: 4, step: 3,
-    en: ['Every chat on one Map', 'Spaces as regions, projects as blocks, chats by status.'],
-    ru: ['Все чаты на одной карте', 'Spaces — области, проекты — блоки, чаты по статусу.'] },
+    en: ['Your chats on the Map', 'Spaces as regions, projects as blocks, chats by status.'],
+    ru: ['Чаты на карте', 'Spaces — области, проекты — блоки, чаты по статусу.'] },
   { name: 'journal', args: ['-RealFixtures', 'YES', '-RealTab', 'journal'], wait: 3, step: 4,
-    en: ['A Journal of what you learned', 'Notes by Space and project, filed by Auto on the Mac.'],
-    ru: ['Journal: что вы узнали и решили', 'Заметки по Spaces и проектам, Auto на Mac раскладывает их сам.'] },
+    en: ['AJournal: what you learned', 'The agents’ journal, filed by Space and project.'],
+    ru: ['AJournal: что вы узнали и решили', 'Журнал агентов по Spaces и проектам.'] },
   { name: 'notes', args: ['-RealFixtures', 'YES', '-RealTab', 'journal', '-RealRoute', 'journal:all'], wait: 4, step: 4,
     en: ['Notes with photos and voice memos', 'Written without the Mac, a note waits here and goes over later.'],
     ru: ['Заметки с фото и голосовыми', 'Заметка, написанная без Mac, ждёт здесь и уйдёт потом.'] },

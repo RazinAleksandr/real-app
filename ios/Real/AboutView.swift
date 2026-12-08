@@ -36,7 +36,7 @@ struct AboutView: View {
               .font(.subheadline)
               .foregroundStyle(.secondary)
               .textSelection(.enabled)
-            Text("Your Mac’s Spaces, chats and Journal on your iPhone. It works with Real on your Mac, through an end-to-end encrypted relay. No account, and nothing is collected.")
+            Text("Your Mac’s Spaces, chats and AJournal on your iPhone. It works with Real on your Mac, through an end-to-end encrypted relay. No account, and nothing is collected.")
               .font(.footnote)
               .foregroundStyle(.secondary)
               .multilineTextAlignment(.center)

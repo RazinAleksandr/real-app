@@ -37,7 +37,7 @@
 - **你的话直达有上下文的地方。** 在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd> 输入任务，Real 会推荐已经了解这段代码的对话，并原样发送你的文字，不经任何转述。
 - **为每一部分工作准备一个 Space。** 公司、客户、研究、个人项目：每个 Space 都有自己的文件夹、Claude 和 Codex 账号、Real 中自己的已打开聊天屏幕，以及带浏览器标签页和编辑器的 macOS 桌面。
 - **聊天能读到的日志。** 在 Mac 和手机上写带图片和语音的笔记。位置留在 Auto，Real 会把每条笔记放进对应的 Space、项目或对话；点一下就能放进对话的输入框。
-- **Real for iPhone。** 原生应用：你的 Space、其中的对话（以对话形式或在真实终端中）、地图和日志。用 Mac 上的二维码配对：无需账号，任何网络，端到端加密。
+- **Real for iPhone。** 原生应用：你的 Space、其中的对话（以对话形式或在真实终端中）、地图和 AJournal。用 Mac 上的二维码配对：无需账号，任何网络，端到端加密。
 
 ## 40 秒看懂 Real
 
@@ -97,7 +97,7 @@ Real 按你工作本来的组织方式整理对话：按文件夹。
 
 ### Real for iPhone
 
-在 Mac 上的 Real → Remote 中打开 **Use from anywhere**，然后在 Real for iPhone 中扫描二维码。任何网络都能用，无需 Tailscale、端口转发或账号，中间的中继只能看到密文。应用首先显示等你处理的对话，然后是你的 Space。对话默认在终端中打开，带 Esc、方向键和 Tab 按键行；也可以切换成对话形式，点一下即可回答智能体的问题。地图和日志也在其中；Mac 不在线时写的笔记会先留在 iPhone 上。手边没有 Mac？**Try the Demo** 会用示例数据展示应用。
+在 Mac 上的 Real → Remote 中打开 **Use from anywhere**，然后在 Real for iPhone 中扫描二维码。任何网络都能用，无需 Tailscale、端口转发或账号，中间的中继只能看到密文。应用首先显示等你处理的对话，然后是你的 Space。对话默认在终端中打开，带 Esc、方向键和 Tab 按键行；也可以切换成对话形式，点一下即可回答智能体的问题。地图和 AJournal 也在其中；Mac 不在线时写的笔记会先留在 iPhone 上。手边没有 Mac？**Try the Demo** 会用示例数据展示应用。
 
 Real for iPhone 免费，即将上架 App Store；在此之前可以从源码构建（[ios/README.md](ios/README.md)）。其他手机可以用同一个二维码在浏览器中打开 Real，或在 Wi-Fi 下用 6 位配对码连接。
 

@@ -203,7 +203,7 @@ the right, laid out like Apple's Journal.
   link copied on the Mac; with the microphone off, notes still take text and photos.
 - **Map**: the Spaces as regions, projects as blocks and chats as chips in their status colour. Tap a region to zoom
   in, a chat for its card; **All** and the range at the top filter it.
-- **Journal**: the same notes as AJournal on the Mac, with photos and voice memos. A note written while the Mac is
+- **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. In a chat, the book icon at the top lists the notes of
   its project and its Space's General; a tap adds one to the message.
 - The iPhone app has no push notifications yet. The phone web app (below) does.

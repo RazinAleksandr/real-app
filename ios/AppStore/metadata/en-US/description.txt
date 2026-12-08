@@ -7,10 +7,10 @@ THE SAME SESSION AS ON THE MAC
 A chat opens in its terminal: the session that runs on your Mac, with Esc, the arrows, Tab and Ctrl-C above the keyboard. Switch to Chat for the transcript: Markdown, tool steps folded, and an agent's question as buttons you answer with one tap. Type "/" for the chat's commands and skills. Real finds Claude Code sessions wherever you started them, with no wrapper to install.
 
 MAP
-Every chat on one map: Spaces as regions, projects as blocks, chats as chips in the colour of their status. Tap to zoom in.
+Your chats on a map: Spaces as regions, projects as blocks, chats as chips in the colour of their status. Tap to zoom in.
 
-JOURNAL
-Write down what you learned or decided, with photos and voice memos. On the Mac, Auto files each note under its Space and project, and you can add a note to any chat's message. A note written while your Mac is away waits on the iPhone and goes to the Mac when it is back.
+AJOURNAL
+The agents' journal: write down what you learned or decided, with photos and voice memos. Auto files each note under its Space and project, and the Notes button in a chat adds a note of its project to your message. A note written while your Mac is away waits on the iPhone and goes to the Mac when it is back.
 
 PRIVATE, AND YOU CAN CHECK IT
 - Pair by scanning a QR code. No account, no sign-up.
