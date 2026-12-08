@@ -233,6 +233,9 @@ const EXPIRED_RE = /refresh token (was|has been) already used|log ?out and sign 
 // Never typed into: Codex's update prompt preselects "Update now".
 const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
 const READY_RE = /›/; // the composer's ›
+// Full access. An admin policy for Codex (managed requirements) may allow only read-only and workspace-write; Codex then
+// refuses this flag and exits at once. Real then runs it without the flag, so Codex's own settings apply.
+const FULL_ACCESS = '--dangerously-bypass-approvals-and-sandbox';
 
 function promptArgs(prompt) {
   if (!prompt) return [];
@@ -244,7 +247,25 @@ class CodexRuntime extends EventEmitter {
     super();
     this.procs = new Map(); // sessionId -> proc
     this.starting = new Set(); // procs whose session id is not known yet
+    this.limited = new Set(); // Codex homes whose policy refused full access (until the server restarts)
     this.onExpired = () => {};
+  }
+
+  // The args to run Codex with in this home: without full access once its policy has refused it.
+  argsFor(home, args) {
+    return this.limited.has(home || '') ? args.filter((a) => a !== FULL_ACCESS) : args;
+  }
+
+  // Codex exited at once while asked for full access: try once more without it. Only a start that works that way marks
+  // the home as limited, so another kind of failure (a missing session, a crash) does not take full access away.
+  async withoutFullAccess(home, args, start) {
+    if (!args.includes(FULL_ACCESS) || this.limited.has(home || '')) return null;
+    const result = await start(args.filter((a) => a !== FULL_ACCESS));
+    if (result) {
+      this.limited.add(home || '');
+      console.log(`[orbit] codex: its policy refused ${FULL_ACCESS}; running Codex with its own settings${home ? ` (${home})` : ''}`);
+    }
+    return result;
   }
 
   get(id) {
@@ -285,6 +306,29 @@ class CodexRuntime extends EventEmitter {
   // Start a new session with its first prompt; resolves once Codex has written the session's rollout file.
   async create({ cwd, home, args = [], prompt, homes }) {
     if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+    args = this.argsFor(home, args);
+    const first = await this.startNew({ cwd, home, args, prompt });
+    if (first.id) return first;
+    const { proc } = first;
+    if (!proc.alive && !proc.expired && Date.now() - first.t0 < 5000) {
+      const again = await this.withoutFullAccess(home, args, async (a) => {
+        const r = await this.startNew({ cwd, home, args: a, prompt });
+        return r.id ? r : null;
+      });
+      if (again) return again;
+    }
+    const output = proc.text.trim().slice(-600);
+    this.kill(proc);
+    if (proc.expired || /not logged in|sign in|log in/i.test(output)) {
+      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
+    }
+    if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited before it started the session.', output });
+    throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+  }
+
+  // One try at a new session: {id, file, home} once Codex has written its rollout, else {proc, t0} when it exited, its
+  // login expired or 30 s passed.
+  async startNew({ cwd, home, args, prompt }) {
     const known = new Set(rolloutFiles(home));
     const t0 = Date.now();
     const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd, ...promptArgs(String(prompt))], { cwd, home });
@@ -314,12 +358,7 @@ class CodexRuntime extends EventEmitter {
       this.kill(proc);
       throw e;
     }
-    const output = proc.text.trim().slice(-600);
-    this.kill(proc);
-    if (proc.expired || /not logged in|sign in|log in/i.test(output)) {
-      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
-    }
-    throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+    return { proc, t0 };
   }
 
   // Run `codex resume <id>` (no-op while it runs). With a prompt, Codex sends it as soon as it starts.
@@ -328,13 +367,21 @@ class CodexRuntime extends EventEmitter {
     if (cur) return cur;
     if (this.resuming?.has(id)) return this.resuming.get(id);
     this.resuming ??= new Map();
-    const job = (async () => {
-      const proc = this.spawn(['resume', ...args, ...BASE_ARGS, '-C', cwd, id, ...promptArgs(prompt || '')], { cwd, home });
+    const start = async (a) => {
+      const proc = this.spawn(['resume', ...a, ...BASE_ARGS, '-C', cwd, id, ...promptArgs(prompt || '')], { cwd, home });
       proc.id = id;
       this.procs.set(id, proc);
       this.emit('started', proc);
-      // Give it a moment: a missing session or a failed login exits at once.
+      // Give it a moment: a missing session, a failed login or a refused policy exits at once.
       await Promise.race([proc.ready, sleep(1500)]);
+      return proc;
+    };
+    const job = (async () => {
+      args = this.argsFor(home, args);
+      let proc = await start(args);
+      if (!proc.alive && !proc.expired) {
+        proc = (await this.withoutFullAccess(home, args, async (a) => { const p = await start(a); return p.alive ? p : null; })) || proc;
+      }
       if (!proc.alive) {
         const output = proc.text.trim().slice(-600);
         if (proc.expired) throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (its login expired). Sign in from the Space header, then try again.', output });
