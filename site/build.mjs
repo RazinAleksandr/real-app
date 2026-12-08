@@ -149,13 +149,13 @@ function phoneFrame(base, t, screen, altKey, eager) {
 
 // The App Store button of the iPhone page: Apple's badge once the app is in the Store, the TestFlight beta before that,
 // or a plain "Coming soon".
-function storeButton(lang, base, t) {
+function storeButton(lang, base, t, cls = 'btn btn-primary') {
   if (cfg.iosAppUrl) {
     const badge = `badges/app-store-${lang}.svg`;
     if (!existsSync(path.join(here, 'static', badge))) throw new Error(`site/static/${badge} is missing: download Apple's badge (see site/README.md)`);
     return `<a class="store-badge" href="${esc(cfg.iosAppUrl)}"><img src="${base}${badge}" height="48" alt="${esc(t.storeBadgeAlt)}"></a>`;
   }
-  if (cfg.iosBetaUrl) return `<a class="btn btn-primary" href="${esc(cfg.iosBetaUrl)}">${esc(t.storeBeta)}</a>`;
+  if (cfg.iosBetaUrl) return `<a class="${cls}" href="${esc(cfg.iosBetaUrl)}">${esc(t.storeBeta)}</a>`;
   return `<span class="btn btn-soon" aria-disabled="true">${esc(t.storeSoon)}</span>`;
 }
 
@@ -170,7 +170,7 @@ function render(lang, page = null) {
   const root = base + t.path;
   const href = (p) => root + p || './';
   const cta = cfg.downloadUrl
-    ? `<a class="btn" href="${esc(cfg.downloadUrl)}">${esc(t.download)}</a>`
+    ? `<a class="btn btn-primary" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>`
     : `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`;
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
@@ -220,6 +220,8 @@ function render(lang, page = null) {
     pageTitle: page ? `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}` : '',
     pageDescription: page ? t[page.description] : '',
     storeBtn: storeButton(lang, base, t),
+    // on the home page the Mac download leads; the iPhone app is the lighter second button
+    storeBtnLite: storeButton(lang, base, t, 'btn'),
     pvMoreHtml: t.pvMore.replace('{privacy}', esc(href('privacy/'))),
     supportEmail: SUPPORT_EMAIL,
     consentSettingsLabel: t.consentSettings,
@@ -258,7 +260,7 @@ function render(lang, page = null) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport']);
+  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport']);
   const file = !page ? 'page.html' : page.id === 'iphone' ? 'iphone.html' : `pages/${page.id}.${lang}.html`;
   const template = page ? partials(src('layout.html')).replace('{{content}}', () => partials(src(file))) : partials(src(file));
   return template
@@ -297,7 +299,7 @@ function notFound() {
 <title>${esc(t.notFoundTitle)} · Real</title><meta name="robots" content="noindex">
 <link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${basePath}css/site.css?v=${v}"></head>
-<body><main class="end" style="min-height:100vh;display:grid;place-items:center"><div class="hero-bg" aria-hidden="true"><i class="orb o3"></i></div>
+<body><main class="end" style="min-height:100vh;display:grid;place-items:center">
 <div class="end-in"><img src="${basePath}icon.svg" width="72" height="72" alt="Real">
 <h2>${esc(t.notFoundTitle)}</h2><p style="color:var(--muted);margin-top:12px">${esc(t.notFoundText)} · ${esc(T.ru.notFoundText)}</p>
 <div class="ctas"><a class="btn btn-primary" href="${basePath}">${esc(t.notFoundBack)}</a><a class="btn" href="${basePath}ru/">${esc(T.ru.notFoundBack)}</a></div></div></main></body></html>

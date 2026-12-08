@@ -1,6 +1,6 @@
 // Regenerates the pictures and clips of the website from the real UI in fixtures mode (fake data only):
 //   node site/tools/make-media.mjs                       → everything
-//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, phone, icons, readme, iphone
+//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, ajournal, phone, icons, readme, iphone
 //   node site/tools/make-media.mjs --only iphone --shots <dir>   → the iPhone app's screens for /iphone/, from the plain
 //     screens of ios/AppStore/screenshots.mjs (<its out>/raw, default ~/.config/real/appstore/screenshots/raw)
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
@@ -58,7 +58,7 @@ for w in ws:
 
 await mkdir(media, { recursive: true });
 await mkdir(tmp, { recursive: true });
-if (['clips', 'shots', 'phone', 'icons', 'readme'].some(part) && !existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
+if (['clips', 'shots', 'phone', 'ajournal', 'icons', 'readme'].some(part) && !existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
 
 // ------------------------------------------------------------------ clips from the captionless video guide
 if (part('clips')) {
@@ -95,7 +95,7 @@ if (part('clips')) {
 }
 
 // ------------------------------------------------------------------ screenshots of the real UI (fixtures, demo world)
-if (part('shots') || part('phone')) {
+if (part('shots') || part('phone') || part('ajournal')) {
   const server = await preview({ root: web, preview: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
   const port = server.httpServer.address().port;
   const APP = `http://127.0.0.1:${port}/?fixtures=1&demo=simple`;
@@ -152,6 +152,24 @@ if (part('shots') || part('phone')) {
       webp(path.join(tmp, 'account.png'), path.join(media, 'account'), [], 86);
       await writeFile(path.join(media, 'hero.json'), JSON.stringify(hero, null, 1) + '\n');
       log('screenshots: hero, account');
+    }
+    if (part('ajournal')) {
+      // AJournal on the Mac: All Entries (notes with a photo and a voice memo) beside the chats, in the fixture world that has
+      // notes (Northwind, Research, Personal; the demo world has none)
+      const c = await context(DESK);
+      const page = await c.newPage();
+      await page.goto(APP.replace('&demo=simple', ''));
+      await page.addStyleTag({ content: `${HIDE} .acct-chip.signed-out { display: none !important; }` });
+      await wait(1500);
+      await page.click('.ab-journal');
+      await page.click('.jn-row[data-journal="all"]');
+      await wait(1500);
+      await scrub(page);
+      // the right part of the window, 16:10: the Map's edge and the AJournal panel, large enough to read
+      await page.screenshot({ path: path.join(tmp, 'ajournal.png'), clip: { x: 544, y: 0, width: 896, height: 560 } });
+      await c.close();
+      webp(path.join(tmp, 'ajournal.png'), path.join(media, 'ajournal'), [896, 1792], 84);
+      log('screenshots: ajournal');
     }
     if (part('phone')) {
       // Mac: the Remote panel with Use from anywhere switched on, down to the QR code the iPhone scans
