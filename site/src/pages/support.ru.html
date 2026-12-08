@@ -1,0 +1,53 @@
+<!-- /ru/support/: перевод support.en.html. Сообщения приложения приведены как есть, по-английски. -->
+<article class="doc">
+  <h1>Поддержка</h1>
+  <p class="doc-lede">Помощь с Real для Mac и Real для iPhone. Если здесь нет ответа, откройте issue или напишите автору.</p>
+
+  <div class="doc-cards">
+    <a class="doc-card" href="{{repo}}/issues" rel="noopener"><b>GitHub Issues</b><span>Ошибки и идеи, публично. Сначала поищите: возможно, ответ уже есть.</span></a>
+    <a class="doc-card" href="mailto:{{supportEmail}}"><b>{{supportEmail}}</b><span>Всё остальное, а также проблемы безопасности — приватно.</span></a>
+  </div>
+
+  <h2 id="needs">Что нужно</h2>
+  <ul>
+    <li>Mac с Apple silicon и macOS 13.3 или новее, на нём <a href="{{homeHref}}">Real для Mac</a> (бесплатно).</li>
+    <li>Claude Code или Codex, установленный на этом Mac, с выполненным входом.</li>
+    <li>Для Real для iPhone: iOS 26.</li>
+  </ul>
+
+  <h2 id="pair">Как связать iPhone с Mac</h2>
+  <ol>
+    <li>На Mac откройте Real → Remote и включите <b>Use from anywhere</b>. Появится QR-код.</li>
+    <li>В Real для iPhone нажмите <b>Scan QR Code</b> и наведите камеру на код.</li>
+  </ol>
+  <p>Код одноразовый и действует 10 минут, новый появляется сам. Без камеры: на Mac нажмите кнопку копирования рядом с кодом, передайте ссылку на iPhone (общий буфер обмена, AirDrop или Сообщения) и нажмите <b>Paste</b>.</p>
+  <p>Mac нет под рукой? <b>Try the Demo</b> на экране сопряжения покажет приложение на примере. Ничего не отправляется. Выйти из демо можно в баннере вверху.</p>
+
+  <h2 id="problems">Частые проблемы</h2>
+  <dl class="doc-qa">
+    <dt>«This code was already used or is more than 10 minutes old.»</dt>
+    <dd>Каждый код связывает один iPhone и только один раз. Отсканируйте новый код на Mac.</dd>
+    <dt>«… is offline · open Real on it»</dt>
+    <dd>iPhone достаёт до relay, а ваш Mac нет: Real на нём закрыт, или Mac спит или выключен. Откройте Real на Mac, и iPhone переподключится сам. Заметки, написанные за это время, ждут на iPhone и уйдут тогда же.</dd>
+    <dt>«No connection · check your network»</dt>
+    <dd>iPhone не может связаться с relay. Проверьте Wi‑Fi или мобильные данные; попытки продолжаются сами.</dd>
+    <dt>«This iPhone was removed on your Mac.»</dt>
+    <dd>Кто-то нажал Remove рядом с ним в панели Remote на Mac. Отсканируйте новый код, чтобы связать снова.</dd>
+    <dt>«Your Mac already has 20 paired devices.»</dt>
+    <dd>Удалите ненужные в Real → Remote на Mac.</dd>
+    <dt>Камера или микрофон выключены</dt>
+    <dd>Включите их в Настройках → Real на iPhone. Без камеры можно связаться через Paste; микрофон нужен только для голосовых заметок.</dd>
+    <dt>Нет нужного чата</dt>
+    <dd>Real показывает сессии Claude Code и Codex на вашем Mac, кто бы их ни запустил. Чат, убранный в архив на Mac, скрыт и на iPhone.</dd>
+  </dl>
+
+  <h2 id="remove">Как отвязать iPhone</h2>
+  <p>На Mac: Real → Remote, затем Remove рядом с iPhone. Без нового кода он больше не подключится. На iPhone: меню Mac в верхнем углу → Forget. Если выключить Use from anywhere, отключатся все телефоны.</p>
+
+  <h2 id="more">Ещё</h2>
+  <ul>
+    <li><a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">Руководство</a>: все части Real по шагам.</li>
+    <li><a href="{{privacyHref}}">Политика конфиденциальности</a>: что каждая часть Real делает с данными.</li>
+    <li><a href="{{iphoneHref}}">Real для iPhone</a>: что умеет приложение.</li>
+  </ul>
+</article>

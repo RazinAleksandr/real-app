@@ -154,7 +154,7 @@ or `git stash pop`.
 | Native shell, bridge, signing, updates | APP.md |
 | Anything the user sees or does | docs/guide.md |
 | A feature worth announcing, install steps | README.md, README.ru.md, README.zh-CN.md (all three) |
-| The website's text | `site/src/i18n.mjs` (English and Russian) |
+| The website's text | `site/src/i18n.mjs` (English and Russian); Privacy and Support in `site/src/pages/` |
 
 Write docs and UI text plainly: short sentences, concrete words, no marketing. Screenshots and videos come from the
 fixture worlds only.
