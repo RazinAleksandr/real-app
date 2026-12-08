@@ -1,6 +1,7 @@
 # Real for iPhone
 
-The native iOS app: your Mac's chats in your pocket, through the Real relay (`relay/`), end-to-end encrypted.
+The native iOS app: your Mac's Spaces, chats, Map and Journal, through the Real relay (`relay/`), end-to-end
+encrypted. Free, no account, no data collected. Web page: <https://razinaleksandr.github.io/real-app/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
@@ -32,6 +33,14 @@ Not yet: notifications (they need APNs and a push service on the Mac's side).
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
 plugin).
+
+## Get it
+
+- **App Store**: coming. The listing's texts, review notes and screenshots script are in [AppStore/](AppStore/).
+- **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
+- **From source**: below, on your own iPhone with your own Apple ID.
+
+It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
 
 ## Layout
 
