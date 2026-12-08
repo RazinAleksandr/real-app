@@ -21,9 +21,13 @@ struct ChatView: View {
   @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
-  @State private var photos: [ChatPhoto] = []
+  @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
+  @State private var pickingPhotos = false
+  @State private var pickingFiles = false
   @State private var sent = 0
+  /// The transcript's place: back at the newest message after you send, or open the keyboard, as chat apps do.
+  @State private var scroll = ScrollPosition(edge: .bottom)
   @FocusState private var focused: Bool
 
   init(agentId: String) {
@@ -65,7 +69,8 @@ struct ChatView: View {
         .padding(.bottom, 8)
       }
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
+    // bars, not insets: the content under them fades into a solid edge instead of showing through (iOS 26)
+    .safeAreaBar(edge: .bottom, spacing: 0) {
       // typing straight into the terminal: its own key bar is over the keyboard, the composer waits below
       if !(mode == .terminal && term.typing) { bottomBar }
     }
@@ -96,9 +101,10 @@ struct ChatView: View {
         if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
       }
       .task {
-        guard photos.isEmpty else { return }
-        photos = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
-          .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatPhoto(thumb: $0, path: n) } }
+        guard attached.isEmpty else { return }
+        attached = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
+          .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatAttachment(name: n, thumb: $0, path: n) } }
+        if let f = Fixtures.chatFile { attached.append(ChatAttachment(name: f, thumb: nil, path: f)) }
       }
       // the app preview (ios/AppStore/preview.mjs): a tap on the open question's option, or the draft sent
       .task {
@@ -109,7 +115,7 @@ struct ChatView: View {
         }).first {
           sent += 1
           withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: model.api) } }
-        } else if !draft.isEmpty || !photos.isEmpty {
+        } else if !draft.isEmpty || !attached.isEmpty {
           send()
         }
       }
@@ -209,6 +215,11 @@ struct ChatView: View {
     }
     .defaultScrollAnchor(.bottom)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    .scrollPosition($scroll)
+    .scrollEdgeEffectStyle(.hard, for: .all)
+    .onChange(of: sent) { toBottom() }
+    .onChange(of: chat.pending.count) { toBottom() }
+    .onChange(of: focused) { _, on in if on { toBottom() } }
     .scrollDismissesKeyboard(.interactively)
     .overlay {
       if !chat.loaded {
@@ -220,6 +231,14 @@ struct ChatView: View {
       } else if chat.items.isEmpty && chat.pending.isEmpty {
         ContentUnavailableView("No messages yet", systemImage: "text.bubble")
       }
+    }
+  }
+
+  /// After the layout settles (the keyboard, the bar losing its attachments).
+  private func toBottom() {
+    Task {
+      try? await Task.sleep(for: .milliseconds(250))
+      withAnimation(.snappy) { scroll.scrollTo(edge: .bottom) }
     }
   }
 
@@ -254,7 +273,8 @@ struct ChatView: View {
           .padding(.horizontal, 24)
           .onTapGesture { chat.error = nil }
       }
-      if keysAllowed || focused {
+      // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons, as chat apps do
+      if mode == .terminal && (keysAllowed || focused) {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
           sent += 1
           if termOpen, term.key(seq) { return }
@@ -263,31 +283,35 @@ struct ChatView: View {
           focused = false
         }
       }
-      if !photos.isEmpty { ChatPhotoStrip(photos: $photos) }
+      if !attached.isEmpty { ChatAttachmentStrip(items: $attached) }
       Composer(
-        text: $draft, focused: $focused, picked: $picked, enabled: termOpen || chat.canSend,
-        photos: photos.count, photosReady: photos.allSatisfy { $0.path != nil },
+        text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
+        attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
+        pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true },
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
       ) { send() }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil)
-    .animation(.snappy(duration: 0.2), value: photos.isEmpty)
+    .animation(.snappy(duration: 0.2), value: attached.isEmpty)
+    .photosPicker(isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: max(1, ChatAttachment.most - attached.count), matching: .images)
+    .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+      if case .success(let urls) = result { addFiles(urls) }
+    }
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
   }
 
-  /// The composer's text and photos into the session: its open terminal here, or through the Mac.
+  /// The composer's text, photos and files into the session: its open terminal here, or through the Mac.
   private func send() {
     let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
-    let sending = photos
-    let images = sending.compactMap(\.path)
+    let sending = attached
     draft = ""
-    withAnimation(.snappy) { photos = [] }
+    withAnimation(.snappy) { attached = [] }
     sent += 1
-    if termOpen, term.submit(text, images: images) { return }
+    if termOpen, term.submit(text, files: sending) { return }
     Task {
-      if !(await chat.send(text, images: images, codex: agent?.isCodex == true, api: model.api)) {
+      if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: model.api)) {
         draft = text
-        photos = sending
+        attached = sending
       }
     }
   }
@@ -299,22 +323,47 @@ struct ChatView: View {
     let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).dateTimeSeparator(.standard))
       .replacingOccurrences(of: ":", with: "-")
     for (i, item) in items.enumerated() {
-      guard let data = try? await item.loadTransferable(type: Data.self), let (jpeg, thumb) = ChatPhoto.jpeg(data) else { continue }
-      let name = "photo-\(stamp)-\(i + 1).jpg"
-      let photo = ChatPhoto(thumb: thumb, path: model.isDemo ? name : nil)
-      withAnimation(.snappy) { photos.append(photo) }
-      guard !model.isDemo, let api = model.api else { continue }
-      Task {
-        do {
-          let path = try await api.upload(name: name, data: jpeg, mime: "image/jpeg")
-          if let k = photos.firstIndex(where: { $0.id == photo.id }) { photos[k].path = path }
-        } catch {
-          if let k = photos.firstIndex(where: { $0.id == photo.id }) { photos[k].failed = true }
-          chat.error = "Couldn’t send the photo to the Mac. Remove it and try again."
-        }
+      guard let data = try? await item.loadTransferable(type: Data.self), let (jpeg, thumb) = ChatAttachment.jpeg(data) else { continue }
+      add(ChatAttachment(name: "photo-\(stamp)-\(i + 1).jpg", thumb: thumb), data: jpeg)
+    }
+  }
+
+  /// Files from the Files app (iCloud Drive, On My iPhone, other apps' providers), read while access is granted.
+  private func addFiles(_ urls: [URL]) {
+    for url in urls.prefix(max(0, ChatAttachment.most - attached.count)) {
+      let open = url.startAccessingSecurityScopedResource()
+      defer { if open { url.stopAccessingSecurityScopedResource() } }
+      guard let data = try? Data(contentsOf: url) else {
+        chat.error = "Couldn’t read \(url.lastPathComponent)."
+        continue
+      }
+      guard data.count <= ChatAttachment.maxBytes else {
+        chat.error = "\(url.lastPathComponent) is over 30 MB, the most a chat takes."
+        continue
+      }
+      let image = ChatAttachment.mime(url.lastPathComponent).hasPrefix("image/") ? UIImage(data: data) : nil
+      add(ChatAttachment(name: url.lastPathComponent, thumb: image), data: data)
+    }
+  }
+
+  /// Shows the attachment above the field and sends it to the Mac; its path arrives when the Mac has it.
+  private func add(_ item: ChatAttachment, data: Data) {
+    var item = item
+    if model.isDemo { item.path = item.name }
+    withAnimation(.snappy) { attached.append(item) }
+    guard !model.isDemo, let api = model.api else { return }
+    let id = item.id
+    Task {
+      do {
+        let path = try await api.upload(name: item.name, data: data, mime: ChatAttachment.mime(item.name))
+        if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].path = path }
+      } catch {
+        if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].failed = true }
+        chat.error = "Couldn’t send \(item.isImage ? "the photo" : item.name) to the Mac. Remove it and try again."
       }
     }
   }
+
 
   private func loadCommands() {
     if model.isDemo {
@@ -424,29 +473,33 @@ private struct KeyRow: View {
 private struct Composer: View {
   @Binding var text: String
   var focused: FocusState<Bool>.Binding
-  @Binding var picked: [PhotosPickerItem]
   let enabled: Bool
-  /// Photos above the field, and whether each is on the Mac yet (Send waits for them).
-  let photos: Int
-  let photosReady: Bool
+  /// Photos and files above the field, and whether each is on the Mac yet (Send waits for them).
+  let attached: Int
+  let attachedReady: Bool
+  let pickPhotos: () -> Void
+  let pickFiles: () -> Void
   let placeholder: String
   let onSend: () -> Void
 
   private var canSend: Bool {
-    enabled && photosReady && (photos > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    enabled && attachedReady && (attached > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
   var body: some View {
     HStack(alignment: .bottom, spacing: 2) {
-      PhotosPicker(selection: $picked, maxSelectionCount: max(1, 10 - photos), matching: .images) {
-        Image(systemName: "photo")
-          .font(.system(size: 17, weight: .medium))
+      Menu {
+        Button("Photos", systemImage: "photo.on.rectangle", action: pickPhotos)
+        Button("Files", systemImage: "folder", action: pickFiles)
+      } label: {
+        Image(systemName: "plus")
+          .font(.system(size: 18, weight: .medium))
           .frame(width: 36, height: 36)
       }
-      .disabled(!enabled || photos >= 10)
+      .disabled(!enabled || attached >= ChatAttachment.most)
       .padding(.leading, 6)
       .padding(.bottom, 3)
-      .accessibilityLabel("Add Photos")
+      .accessibilityLabel("Attach")
       TextField(placeholder, text: $text, axis: .vertical)
         .lineLimit(1...6)
         .focused(focused)
