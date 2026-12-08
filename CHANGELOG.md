@@ -5,6 +5,18 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.5.1 — 2026-12-08
+
+### Improved
+
+- **Notarized by Apple.** macOS opens a downloaded Real without the "could not verify" warning. After this update
+  macOS asks once more for what you allowed Real before, such as Accessibility and the microphone. If Real is
+  already on the Accessibility list, turn it off and on again.
+
+### Fixed
+
+- **Copy resume command in a Codex chat** now copies `codex resume`, not the Claude Code command.
+
 ## 0.5.0 — 2026-12-08
 
 ### New
