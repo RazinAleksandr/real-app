@@ -155,7 +155,8 @@ public final class RelayClient {
     msg.p = path
     if let body {
       msg.ct = contentType
-      if let text = String(data: body, encoding: .utf8) { msg.b = text } else { msg.b64 = body.base64EncodedString() }
+      let isText = contentType.hasPrefix("application/json") || contentType.hasPrefix("text/")
+      if isText, let text = String(data: body, encoding: .utf8) { msg.b = text } else { msg.b64 = body.base64EncodedString() }
     }
     return try await withCheckedThrowingContinuation { (c: CheckedContinuation<RelayResponse, Error>) in
       pending[id] = c

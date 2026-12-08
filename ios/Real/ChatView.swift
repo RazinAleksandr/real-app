@@ -8,6 +8,7 @@ struct ChatView: View {
   @Environment(AppModel.self) private var model
   @State private var chat: ChatModel
   @State private var draft = ""
+  @State private var showNotes = false
   @State private var sent = 0
   @FocusState private var focused: Bool
 
@@ -92,7 +93,42 @@ struct ChatView: View {
     .navigationBarTitleDisplayMode(.inline)
     .navigationSubtitle(subtitle)
     .toolbarTitleDisplayMode(.inline)
+    .toolbar {
+      if let agent {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Notes", systemImage: "book.pages") { showNotes = true }
+            .disabled(!chat.canSend)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu("More", systemImage: "ellipsis") {
+            Button(agent.pinned == true ? "Unpin" : "Pin", systemImage: agent.pinned == true ? "pin.slash" : "pin") {
+              Task { await model.patch(agent.id, ["pinned": agent.pinned != true]) }
+            }
+            Button("Show on Map", systemImage: "map") {
+              model.mapFocus = agent.spaceId
+              model.tab = .map
+            }
+            Divider()
+            Button("Archive", systemImage: "archivebox", role: .destructive) {
+              Task { await model.patch(agent.id, ["archived": true]) }
+            }
+          }
+        }
+      }
+    }
+    .sheet(isPresented: $showNotes) {
+      if let agent {
+        NotesForChat(agent: agent) { line in
+          draft = draft.isEmpty ? line : draft + "\n\n" + line
+          showNotes = false
+          focused = true
+        }
+        .presentationDetents([.medium, .large])
+      }
+    }
+    .toolbar(.hidden, for: .tabBar)
     .task { await chat.run(model) }
+    .onAppear { model.seen(agentId) }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
   }
 
@@ -105,7 +141,8 @@ struct ChatView: View {
       case "vscode": "in VS Code"
       default: chat.loaded ? "read-only" : nil
       }
-    return [Theme.label(agent.status), model.space(agent.spaceId)?.title, via].compactMap { $0 }.joined(separator: " · ")
+    let place = agent.projectId == nil ? model.space(agent.spaceId)?.title : model.projectTitle(model.space(agent.spaceId), agent.projectId)
+    return [Theme.label(agent.status), place, via].compactMap { $0 }.joined(separator: " · ")
   }
 }
 
@@ -170,5 +207,67 @@ private struct Composer: View {
     .padding(.horizontal, 12)
     .padding(.top, 4)
     .padding(.bottom, 8)
+  }
+}
+
+/// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap adds the note to the message
+/// being written; nothing is sent until you tap send.
+private struct NotesForChat: View {
+  @Environment(AppModel.self) private var model
+  let agent: Agent
+  let add: (String) -> Void
+
+  var body: some View {
+    let space = model.space(agent.spaceId)
+    let mine = model.journal.notes.filter { $0.spaceId == agent.spaceId && ($0.projectId == agent.projectId || $0.projectId == nil) }
+    let groups: [(String, [Note])] = [
+      (model.projectTitle(space, agent.projectId), mine.filter { $0.projectId == agent.projectId && agent.projectId != nil }),
+      ("\(space?.title ?? "Space") · General", mine.filter { $0.projectId == nil }),
+    ].filter { !$0.1.isEmpty }
+    NavigationStack {
+      List {
+        ForEach(groups, id: \.0) { title, notes in
+          Section {
+            ForEach(notes) { n in
+              Button { add(Self.line(n, space: space, model: model)) } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                  if let t = n.title, !t.isEmpty { Text(t).font(.body.weight(.semibold)) }
+                  if let text = n.text, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
+                  Text(n.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.tertiary)
+                }
+                .foregroundStyle(.primary)
+              }
+            }
+          } header: {
+            HStack {
+              Text(title)
+              Spacer()
+              Button("Add All") { add(notes.map { Self.line($0, space: space, model: model) }.joined(separator: "\n\n")) }
+                .font(.caption.weight(.semibold))
+                .textCase(nil)
+            }
+          }
+        }
+      }
+      .overlay {
+        if groups.isEmpty {
+          ContentUnavailableView("No notes here yet", systemImage: "book.closed", description: Text("Notes in this chat’s project show up here."))
+        }
+      }
+      .navigationTitle("Notes")
+      .navigationSubtitle("Nothing is sent until you tap send")
+      .navigationBarTitleDisplayMode(.inline)
+    }
+  }
+
+  /// The words a note adds to a message (web Chat.jsx), with where its files are on the Mac.
+  static func line(_ n: Note, space: Space?, model: AppModel) -> String {
+    let place = n.projectId == nil ? "\(space?.title ?? "") › General" : "\(space?.title ?? "") › \(model.projectTitle(space, n.projectId))"
+    var out = "[Journal note · \(n.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) · \(place)]"
+    if let t = n.title, !t.isEmpty { out += "\n" + t }
+    if let text = n.text, !text.isEmpty { out += "\n" + text }
+    let files = (n.attachments ?? []).map(\.name)
+    if !files.isEmpty { out += "\nAttached: " + files.joined(separator: ", ") }
+    return out
   }
 }

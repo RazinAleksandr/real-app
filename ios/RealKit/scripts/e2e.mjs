@@ -23,7 +23,7 @@ const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.rep
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // Not ORBIT_PARENT_PID: run from a terminal inside Real, the scratch server would stop with that Real.app.
 const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
