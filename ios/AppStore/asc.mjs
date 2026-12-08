@@ -193,7 +193,10 @@ async function listing() {
   await price();
 }
 
-// Free, in every territory, once: a price schedule with the free price point, and availability everywhere
+// Free, in every territory but mainland China, once: a price schedule with the free price point, and availability.
+// China asks for a security assessment and an AIGC (AI-generated content) filing first, and Claude Code and Codex are
+// not offered there.
+const NOT_IN = ['CHN'];
 async function price() {
   // a new app has an empty price schedule: a price is set when it has a manual price
   const has = await get(`/v1/appPriceSchedules/${app.id}/manualPrices?limit=1`).then((r) => r.data.length > 0, (e) => (e.status === 404 ? false : Promise.reject(e)));
@@ -230,11 +233,11 @@ async function price() {
       included: territories.map((t) => ({
         type: 'territoryAvailabilities',
         id: `\${${t}}`,
-        attributes: { available: true },
+        attributes: { available: !NOT_IN.includes(t) },
         relationships: { territory: rel('territories', t) },
       })),
     });
-    log(`availability: all ${territories.length} territories and new ones`);
+    log(`availability: ${territories.length - NOT_IN.length} territories (not ${NOT_IN.join(', ')}) and new ones`);
   } else log('availability: already set');
 }
 
