@@ -65,8 +65,8 @@ or `git stash pop`.
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 
 - **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
-  pull request into `deploy` or `main` and on every push to `deploy`, side by side on Linux; its last job, `checks`,
-  and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude, macOS or the
+  pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
+  `checks`, and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude, macOS or the
   private `ctx`, so it runs on your Mac and its counts go in the pull request (the template asks): the server smoke
   test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
@@ -164,4 +164,5 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
 - Commit with your GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
 - Notes about your own machine, Spaces or data go in an ignored local file (`CLAUDE.local.md`, `AGENTS.local.md`).
 - Real-data screenshots and logs stay outside the repository. New images and videos are accepted only in
-  `site/static`, `web/public`, `demo/assets` and `app/Resources`, and must come from the fixture worlds.
+  `site/static`, `web/public`, `demo/assets`, `app/Resources` and the iOS asset catalogs (`ios/*/Assets.xcassets`);
+  screenshots and videos must come from the fixture worlds.
