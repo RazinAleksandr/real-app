@@ -20,26 +20,32 @@ Two kinds of build:
 
 The owner does these in the browser; give them the steps, don't guess the values:
 
-1. **App Store Connect → Apps → +, New App**: platform iOS, name (`ios/AppStore/metadata/en-US/name.txt`), primary
-   language English (U.S.), the bundle id (registered under Certificates, Identifiers & Profiles → Identifiers, or
-   by Xcode on the first archive), SKU (any, e.g. `real-ios`), full access.
-2. **App Information**: subtitle, categories (Developer Tools, then Productivity), the content rights answer (no
-   third-party content), age rating questionnaire (all None → 4+), privacy policy URL
-   `https://razinaleksandr.github.io/real-app/privacy/`. Russian: add the localization and paste `metadata/ru/*`.
-3. **App Privacy**: Data Not Collected (`ios/AppStore/README.md` has the reasoning).
-4. **Pricing and Availability**: Free, all countries or the owner's choice.
-5. **The signing settings** on this Mac, outside the repository: `~/.config/real/ios/Local.xcconfig` with
+1. **App Store Connect → Apps → +, New App**: platform iOS, name (`ios/AppStore/metadata/en-US/name.txt`), the
+   bundle id (registered under Certificates, Identifiers & Profiles → Identifiers, or by Xcode on the first archive),
+   SKU (any, e.g. `real-ios`), full access. The language it starts with does not matter: `asc.mjs listing` makes
+   English (U.S.) the primary one.
+2. **The team's account in Xcode** (Settings → Accounts) on this Mac: `ios/release.sh` signs and uploads through it.
+3. **The signing settings** on this Mac, outside the repository: `~/.config/real/ios/Local.xcconfig` with
    `DEVELOPMENT_TEAM` and `PRODUCT_BUNDLE_IDENTIFIER` (the app's bundle id). `ios/release.sh` copies it into the
    checkout it builds.
-6. **The App Store Connect API key** (for uploads from the command line): Users and Access → Integrations → App
-   Store Connect API → Team Keys → +, access App Manager. Download `AuthKey_<KEY ID>.p8` (only once) into
+4. **The App Store Connect API key**, for `ios/AppStore/asc.mjs`: Users and Access → Integrations → App Store
+   Connect API → Team Keys → +, access App Manager. Download `AuthKey_<KEY ID>.p8` (only once) into
    `~/.config/real/asc/`, and write `~/.config/real/asc/key.env`:
    ```sh
    ASC_KEY_ID=<key id>
    ASC_ISSUER_ID=<issuer id, at the top of that page>
    ```
-   `chmod 600` both. Never copy them into the repository or into chat. Without a key, `ios/release.sh` makes the
-   archive and the owner uploads it with Xcode's Organizer (step 4).
+   `chmod 600` both. Never copy the key into the repository or into chat (the two ids alone open nothing). An App
+   Manager key cannot use Apple's cloud signing, which is why the build signs with Xcode's account.
+5. **The App Review contact**, also outside the repository: `~/.config/real/asc/contact.env` with
+   `CONTACT_FIRST_NAME`, `CONTACT_LAST_NAME`, `CONTACT_PHONE` (`+<country code> …`) and `CONTACT_EMAIL`. Ask the owner.
+6. **TestFlight**: an internal group with access to every build and the owner as tester (TestFlight → Internal
+   Testing → +), once.
+7. **App Privacy** (the API cannot set it): App Store Connect → the app → App Privacy → Get Started → "No, we do not
+   collect data from this app" → Publish (`ios/AppStore/README.md` has the reasoning).
+
+Everything else on the page (texts, URLs, categories, age rating, price, availability, review notes, screenshots)
+comes from `node ios/AppStore/asc.mjs listing` and `screenshots` (step 6).
 
 None of these ids goes into the repository: the privacy hook and gitleaks check every push.
 
@@ -88,8 +94,8 @@ Remove `real-ios-build` afterwards (`git worktree remove --force`, the link only
 
 ## 4. Upload (the owner's go)
 
-- With the API key: `ios/release.sh --upload` (it builds again with a new build number and uploads).
-- Without it, tell the owner: Xcode → Window → Organizer → Archives → the new archive → **Distribute App** → **App
+- `ios/release.sh --upload` (it builds again with a new build number and uploads, signed with Xcode's account).
+- Or, by hand: Xcode → Window → Organizer → Archives → the new archive → **Distribute App** → **App
   Store Connect** → **Upload** → keep automatic signing → Upload. Or drag the `.ipa` into Apple's Transporter app.
 
 App Store Connect processes the build (5–30 minutes, an e-mail when done). Then:
@@ -106,17 +112,19 @@ Chat; a note with a photo; the Map; About shows `X.Y.Z (build)`. Note anything w
 
 ## 6. Submit for review (the owner's go)
 
-App Store Connect → the app → the iOS version (+ Version X.Y.Z the first time):
+App Store Connect → the app → **+ Version** with the new number (not for the first version), then from the checkout
+of `main`:
 
-- **What's New** (not for the first version), promotional text, description, keywords, support URL
-  `https://razinaleksandr.github.io/real-app/support/`, marketing URL `https://razinaleksandr.github.io/real-app/iphone/`,
-  from `ios/AppStore/metadata/<lang>/`.
-- **Screenshots**: 6.9" from `~/.config/real/appstore/screenshots/<lang>/` (made by `ios/AppStore/screenshots.mjs`).
-- **Build**: the TestFlight build from step 4.
-- **App Review Information**: no sign-in needed; notes from `ios/AppStore/review_notes.txt` (with the pairing video
-  link in place of `PAIRING_VIDEO_URL`); the owner's contact.
-- **Version Release**: manual, so the owner releases it after approval.
-- **Add for Review → Submit**.
+```sh
+node ios/AppStore/asc.mjs listing       # texts and What's New (EN, RU), URLs, categories, age rating, review notes, price
+node ios/AppStore/asc.mjs screenshots   # 6.9" from ~/.config/real/appstore/screenshots/<lang>/ (screenshots.mjs)
+node ios/AppStore/asc.mjs build         # the newest processed build of this version
+node ios/AppStore/asc.mjs status
+```
+
+Then, in the browser, with the owner: look the page over in both languages, check **App Privacy** is published and
+the review contact is there, set **Version Release** to manual (the owner releases after approval), and **Add for
+Review → Submit**.
 
 Review usually takes 1–2 days. A rejection comes with Apple's reason in Resolution Center: fix it on a branch, build
 again (a new build number), reply there.

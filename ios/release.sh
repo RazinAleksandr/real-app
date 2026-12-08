@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Builds Real for iPhone for the App Store and, with an App Store Connect API key, uploads it (TestFlight first).
+# Builds Real for iPhone for the App Store and uploads it (TestFlight first).
 #
 #   ios/release.sh                 archive + an .ipa for App Store Connect (upload it with Xcode's Organizer or Transporter)
-#   ios/release.sh --upload        archive + upload, with the API key in ~/.config/real/asc (below)
-#   ios/release.sh --check         only the checks before a build (versions, signing settings, the key)
+#   ios/release.sh --upload        archive + upload to App Store Connect
+#   ios/release.sh --check         only the checks before a build (versions, signing settings)
 #
 # The version is MARKETING_VERSION in ios/Real.xcconfig. The build number is new for every upload: the UTC time,
 # YYYYMMDD.HHMM, so it always grows. App Store submissions are built from a clean `main`; a TestFlight beta may come
@@ -13,9 +13,10 @@
 #   ios/Local.xcconfig (ignored by git), or ~/.config/real/ios/Local.xcconfig, which is copied in:
 #     DEVELOPMENT_TEAM = <team id>
 #     PRODUCT_BUNDLE_IDENTIFIER = <the bundle id of the App Store Connect app>
-#   ~/.config/real/asc/AuthKey_<key id>.p8 and ~/.config/real/asc/key.env with ASC_KEY_ID=… and ASC_ISSUER_ID=…
-#     (App Store Connect → Users and Access → Integrations → App Store Connect API, role App Manager). With it,
-#     xcodebuild manages the certificates and profiles itself; without it, Xcode needs the account signed in.
+#   The team's account signed in to Xcode (Settings → Accounts): xcodebuild signs with Apple's cloud signing and
+#   uploads through it. An App Store Connect API key signs instead with REAL_IOS_SIGN_WITH_KEY=1, but only a key with
+#   Admin access may use cloud signing; the App Manager key in ~/.config/real/asc (AuthKey_<id>.p8, key.env with
+#   ASC_KEY_ID and ASC_ISSUER_ID) is for ios/AppStore/asc.mjs, which fills the App Store page.
 # Builds go to ~/.config/real/ios-builds/<version>-<build>/, never into the repository.
 set -euo pipefail
 
@@ -60,17 +61,14 @@ NOTES=$IOS/AppStore/metadata/en-US/release_notes.txt
 [[ -s $NOTES ]] || die "ios/AppStore/metadata/en-US/release_notes.txt is empty: write What's New first"
 node "$IOS/AppStore/check.mjs" >/dev/null || die "ios/AppStore/check.mjs fails: fix the listing texts first"
 
-# the API key: optional for a local export, needed for --upload
-AUTH=()
-if [[ -f $ASC/key.env ]]; then
+# signing: Xcode's signed-in account, or the API key when asked for (it needs Admin access for cloud signing)
+AUTH=(-allowProvisioningUpdates)
+if [[ -n ${REAL_IOS_SIGN_WITH_KEY:-} ]]; then
+  [[ -f $ASC/key.env ]] || die "REAL_IOS_SIGN_WITH_KEY needs the App Store Connect API key in $ASC (see the top of this script)"
   source "$ASC/key.env"
   KEY=$ASC/AuthKey_${ASC_KEY_ID:-}.p8
   [[ -n ${ASC_KEY_ID:-} && -n ${ASC_ISSUER_ID:-} && -f $KEY ]] || die "$ASC/key.env needs ASC_KEY_ID and ASC_ISSUER_ID, next to AuthKey_<ASC_KEY_ID>.p8"
   AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-elif (( UPLOAD )); then
-  die "--upload needs the App Store Connect API key in $ASC (see the top of this script); without it, upload with Xcode's Organizer"
-else
-  AUTH=(-allowProvisioningUpdates)
 fi
 
 step "Real for iPhone $VERSION ($BUILD) from ${BRANCH:-HEAD} $(git rev-parse --short HEAD)${AUTH[2]:+, API key $ASC_KEY_ID}"
