@@ -441,6 +441,26 @@ try {
     await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('Welcome to Claude Code'));
   });
 
+  await check('a link in the terminal (OSC 8) opens on click, without the "could be dangerous" question', async () => {
+    await page.evaluate(() => {
+      window.__opened = [];
+      window.__open = window.__open || window.open;
+      window.open = (url) => (window.__opened.push(url), null);
+      window.__asked = 0;
+      window.confirm = () => (window.__asked++, false);
+    });
+    const link = page.locator('.xterm-rows span:has-text("Docs")').last();
+    const box = await link.boundingBox();
+    await page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await wait(150);
+    await page.mouse.click(box.x + 4, box.y + box.height / 2);
+    await wait(150);
+    const r = await page.evaluate(() => ({ opened: window.__opened, asked: window.__asked }));
+    await page.evaluate(() => (window.open = window.__open));
+    expect(r.asked === 0, 'asked "could be dangerous"');
+    expect(r.opened.length === 1 && r.opened[0] === 'https://docs.example/', `window.open: ${JSON.stringify(r.opened)}`);
+  });
+
   await check('Cmd+K works while xterm has focus', async () => {
     await page.click('.term-container');
     const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
