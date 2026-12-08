@@ -1,36 +1,36 @@
-Keep your coding agents moving while you are away from your Mac. Real shows every Claude Code and Codex chat on your Mac, puts the ones waiting for you on top, and lets you answer with one tap.
+Real shows what your AI agents are doing on your computer and lets you answer them from your iPhone. The agents run in Real, in Spaces and projects you set up there. On the phone you see the same chats, with the ones waiting for you on top.
 
-It is the free iPhone companion to Real for Mac: no account, no subscription. No Mac at hand? Tap Try the Demo.
+Agents do more than write code: research, documents, specs, data. Real works the same for all of it.
 
-ANSWER IN ONE TAP
-When an agent asks a question, its options show as buttons. Tap one and the agent goes on. Switch to Chat for the whole conversation: Markdown, with tool steps folded.
+QUESTIONS
+When an agent asks something, its options appear as buttons. Tap one, and the agent goes on. The Chat view shows the whole conversation, with tool steps folded.
 
-THE REAL TERMINAL
-A chat opens in the terminal of its session on your Mac, not a copy. Esc, the arrows, Tab and Ctrl-C sit above the keyboard, and "/" lists the chat's commands and skills. Real finds Claude Code sessions wherever you started them, with no wrapper to install.
+TERMINAL
+Each chat also opens in its own terminal, the same session that runs on the computer. Esc, the arrows, Tab and Ctrl-C are above the keyboard, and "/" lists the chat's commands and skills.
 
-SEND A PHOTO
-Show the agent a screenshot, a whiteboard or a bug on another screen: the photo goes to your Mac and into the chat as an image.
+PHOTOS
+Send a screenshot or a photo of a whiteboard to a chat. The agent gets it as an image.
 
-EVERY CHAT AT A GLANCE
-The Map shows all your chats in the colour of their status: blue is working, amber needs you, green is open. Spaces are regions, projects are blocks. Tap to zoom in.
+MAP
+All chats on one screen, coloured by status: blue is working, amber is waiting for you, green is open. Spaces are regions, projects are blocks inside them.
 
-ORGANIZED LIKE YOUR WORK
-Spaces keep work, side projects and personal things apart, each with its own folders and its own Claude or Codex account. Open a Space for its projects, and a project for its chats.
+SPACES
+A Space is one part of your work: a company, a side project, personal things. Each has its own folders and its own Claude or Codex account.
 
-A JOURNAL YOUR AGENTS CAN READ
-AJournal keeps what you learned and decided, with photos and voice memos. Auto files each note under its Space and project, and the Notes button in a chat adds a note to your message. A note written while your Mac is away waits on the iPhone and goes over when the Mac is back.
+AJOURNAL
+Notes for you and your agents, with photos and voice memos, filed by Space and project. The Notes button in a chat adds a note to your message. A note written while the computer is offline waits on the phone and goes over later.
 
-GET STARTED
-1. Install Real on your Mac, free: razinaleksandr.github.io/real-app
+HOW TO START
+1. Install Real on your computer (free): razinaleksandr.github.io/real-app
 2. In Real, open Remote and turn on Use from anywhere.
 3. Scan the QR code with this app.
 
-PRIVATE BY DESIGN
-- No account, no sign-up, no analytics, no tracking.
-- The iPhone and the Mac talk end to end encrypted with the Noise protocol, on Apple's CryptoKit. The relay between them passes bytes it cannot read.
-- Open source under the MIT license: github.com/RazinAleksandr/real-app
+To look around first, tap Try the Demo.
+
+PRIVACY
+No account and no analytics. The phone and the computer talk end to end encrypted (the Noise protocol, on Apple's CryptoKit); the relay between them passes bytes it cannot read. The code is open, under the MIT license: github.com/RazinAleksandr/real-app
 
 WHAT YOU NEED
-A Mac with Apple silicon and macOS 13.3 or later, with Claude Code or Codex signed in.
+Real runs on a Mac with Apple silicon and macOS 13.3 or later, with Claude Code or Codex signed in.
 
 Claude Code is made by Anthropic and Codex by OpenAI. Real is an independent app, not affiliated with or endorsed by either.

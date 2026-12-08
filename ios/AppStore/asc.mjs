@@ -8,6 +8,7 @@
 //   node ios/AppStore/asc.mjs status                     the app, its version in progress, builds, TestFlight
 //   node ios/AppStore/asc.mjs listing                    texts, URLs, categories, age rating, review notes, price
 //   node ios/AppStore/asc.mjs screenshots [--dir <dir>]  the screenshots (default ~/.config/real/appstore/screenshots)
+//   node ios/AppStore/asc.mjs preview [--file <mp4>]     the app preview video (default ~/.config/real/appstore/preview.mp4)
 //   node ios/AppStore/asc.mjs build                      the newest processed build of this version, for review
 //
 // The bundle id is PRODUCT_BUNDLE_IDENTIFIER in ios/Local.xcconfig or ~/.config/real/ios/Local.xcconfig. What the API
@@ -28,7 +29,8 @@ const SITE = 'https://razinaleksandr.github.io/real-app/';
 const LOCALES = { 'en-US': 'en-US', ru: 'ru' };
 const PRIMARY = 'en-US';
 const COPYRIGHT = `${new Date().getUTCFullYear()} Aleksandr Razin`; // the author, as in LICENSE
-const SCREEN_TYPE = 'APP_IPHONE_67'; // the 6.9" set (1320 × 2868); App Store Connect scales it for smaller iPhones
+const SCREEN_TYPE = 'APP_IPHONE_67';
+const PREVIEW_TYPE = 'IPHONE_67'; // the 6.9" set (1320 × 2868); App Store Connect scales it for smaller iPhones
 
 const die = (m) => { console.error(`asc: ${m}`); process.exit(1); };
 const log = (m) => console.log(`  ${m}`);
@@ -84,7 +86,8 @@ if (cmd === 'status') await status();
 else if (cmd === 'listing') await listing();
 else if (cmd === 'screenshots') await screenshots();
 else if (cmd === 'build') await attachBuild();
-else die('usage: asc.mjs status | listing | screenshots [--dir <dir>] | build');
+else if (cmd === 'preview') await preview();
+else die('usage: asc.mjs status | listing | screenshots [--dir <dir>] | preview [--file <mp4>] | build');
 
 async function status() {
   console.log(`${app.attributes.name} (${app.attributes.bundleId}), primary language ${app.attributes.primaryLocale}`);
@@ -257,20 +260,41 @@ async function screenshots() {
     let set = sets.find((s) => s.attributes.screenshotDisplayType === SCREEN_TYPE);
     if (!set) set = (await api('POST', '/v1/appScreenshotSets', one('appScreenshotSets', null, { screenshotDisplayType: SCREEN_TYPE }, { appStoreVersionLocalization: rel('appStoreVersionLocalizations', loc.id) }))).data;
     for (const old of (await get(`/v1/appScreenshotSets/${set.id}/appScreenshots`)).data) await api('DELETE', `/v1/appScreenshots/${old.id}`);
-    for (const f of files) {
-      const bytes = fs.readFileSync(path.join(dir, folder[locale], f));
-      const shot = (await api('POST', '/v1/appScreenshots', one('appScreenshots', null, { fileName: f, fileSize: bytes.length }, { appScreenshotSet: rel('appScreenshotSets', set.id) }))).data;
-      for (const op of shot.attributes.uploadOperations) {
-        const r = await fetch(op.url, {
-          method: op.method,
-          headers: Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value])),
-          body: bytes.subarray(op.offset, op.offset + op.length),
-        });
-        if (!r.ok) die(`uploading ${f}: ${r.status}`);
-      }
-      await api('PATCH', `/v1/appScreenshots/${shot.id}`, one('appScreenshots', shot.id, { uploaded: true, sourceFileChecksum: crypto.createHash('md5').update(bytes).digest('hex') }));
-    }
+    for (const f of files) await upload('appScreenshots', 'appScreenshotSet', 'appScreenshotSets', set.id, f, fs.readFileSync(path.join(dir, folder[locale], f)));
     log(`${locale}: ${files.length} screenshots`);
+  }
+}
+
+// One file into a screenshot or preview set: reserve it, send its parts where Apple says, then mark it uploaded.
+async function upload(type, setRel, setType, setId, name, bytes) {
+  const item = (await api('POST', `/v1/${type}`, one(type, null, { fileName: name, fileSize: bytes.length }, { [setRel]: rel(setType, setId) }))).data;
+  for (const op of item.attributes.uploadOperations) {
+    const r = await fetch(op.url, {
+      method: op.method,
+      headers: Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value])),
+      body: bytes.subarray(op.offset, op.offset + op.length),
+    });
+    if (!r.ok) die(`uploading ${name}: ${r.status}`);
+  }
+  await api('PATCH', `/v1/${type}/${item.id}`, one(type, item.id, { uploaded: true, sourceFileChecksum: crypto.createHash('md5').update(bytes).digest('hex') }));
+}
+
+// ---------------------------------------------------------------- the app preview (preview.mjs), the same in each language
+async function preview() {
+  if (!version) die('no version in progress');
+  const i = process.argv.indexOf('--file');
+  const file = i > 0 ? process.argv[i + 1] : path.join(os.homedir(), '.config', 'real', 'appstore', 'preview.mp4');
+  if (!fs.existsSync(file)) die(`no ${file}: run preview.mjs`);
+  const bytes = fs.readFileSync(file);
+  const verLocs = (await get(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`)).data;
+  for (const [, locale] of Object.entries(LOCALES)) {
+    const loc = verLocs.find((l) => l.attributes.locale === locale) || die(`no ${locale} version page: run "listing" first`);
+    const sets = (await get(`/v1/appStoreVersionLocalizations/${loc.id}/appPreviewSets`)).data;
+    let set = sets.find((s) => s.attributes.previewType === PREVIEW_TYPE);
+    if (!set) set = (await api('POST', '/v1/appPreviewSets', one('appPreviewSets', null, { previewType: PREVIEW_TYPE }, { appStoreVersionLocalization: rel('appStoreVersionLocalizations', loc.id) }))).data;
+    for (const old of (await get(`/v1/appPreviewSets/${set.id}/appPreviews`)).data) await api('DELETE', `/v1/appPreviews/${old.id}`);
+    await upload('appPreviews', 'appPreviewSet', 'appPreviewSets', set.id, path.basename(file), bytes);
+    log(`${locale}: app preview ${path.basename(file)} (App Store Connect processes it, then it shows on the page)`);
   }
 }
 

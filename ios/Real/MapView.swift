@@ -212,7 +212,9 @@ private struct MapScreen: View {
     #if DEBUG
       .task {
         // `-RealMapFocus <space id>` and `-RealMapChat <chat id>`: screenshots of a zoomed Space and of a chat's card.
-        try? await Task.sleep(for: .seconds(0.6))
+        // `-RealMapAfter <seconds>`: later, so the app preview shows the zoom
+        let after = UserDefaults.standard.double(forKey: "RealMapAfter")
+        try? await Task.sleep(for: .seconds(after > 0 ? after : 0.6))
         if let sid = UserDefaults.standard.string(forKey: "RealMapFocus") { model.mapFocus = sid }
         if let id = UserDefaults.standard.string(forKey: "RealMapChat") { selection = Selection(id: id) }
       }

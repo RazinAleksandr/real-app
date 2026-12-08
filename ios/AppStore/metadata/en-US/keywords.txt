@@ -1,1 +1,1 @@
-coding,ai,terminal,developer,mac,journal,notes,voice memo,chat,cli,programming,remote,ide,companion
+ai,assistant,terminal,developer,coding,research,product,notes,voice memo,chat,cli,remote,journal,mac
