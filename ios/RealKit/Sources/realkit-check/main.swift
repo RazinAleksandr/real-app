@@ -179,6 +179,10 @@ func e2e(_ link: String) async {
     check(
       "a chat's photo goes to the Mac (/api/uploads) and its path comes back",
       path.hasSuffix("/photo-chat.jpg") && path.contains("uploads") && FileManager.default.contents(atPath: path) == photo, path)
+    let pdf = Data("%PDF-1.4 spec".utf8)
+    let file = try await api.upload(name: "spec v2.pdf", data: pdf, mime: "application/pdf")
+    check(
+      "a chat's file goes the same way, its name kept", file.hasSuffix("/spec v2.pdf") && FileManager.default.contents(atPath: file) == pdf, file)
   } catch {
     check("a chat's photo goes to the Mac", false, "\(error)")
   }
