@@ -709,7 +709,7 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at the relevant code and the current test status.' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts` and the current test status (see src/missing.ts too).' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
@@ -1245,6 +1245,18 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
+  // File links (server lib/files.js): a path is a file when it names a source file and not "missing".
+  m = path.match(/^\/api\/agents\/([^/]+)\/paths$/);
+  if (m && method === 'POST') {
+    const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
+    if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
+    const links = (body?.paths || [])
+      .map((text) => [text, /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text)])
+      .filter(([, x]) => /^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(x[1]) && !x[1].includes('missing'))
+      .map(([text, x]) => ({ text, path: x[1].startsWith('/') ? x[1] : `${a.cwd}/${x[1].replace(/^\.\//, '')}`, line: x[2] ? Number(x[2]) : null, col: x[3] ? Number(x[3]) : null, space: a.spaceId !== 'other', code: a.spaceId !== 'other' }));
+    return { links };
+  }
+  if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
@@ -1404,6 +1416,9 @@ function box(lines, width, color) {
   return out;
 }
 
+// A link as Claude Code prints one (OSC 8): the terminal shows the text and opens the address on click.
+const osc8 = (url, text) => `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
+
 function banner(agent, cols) {
   const w = Math.max(24, Math.min(cols - 1, 60));
   const cwd = agent.cwd.replace(HOME, '~');
@@ -1420,7 +1435,9 @@ function banner(agent, cols) {
       ORANGE,
     ),
     '',
-    ...(DEMO ? [] : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`, '']),
+    ...(DEMO
+      ? []
+      : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session. ${osc8('https://docs.example/', 'Docs')}${RESET}`, '']),
   ].join('\r\n');
 }
 

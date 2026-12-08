@@ -25,33 +25,38 @@ const DEVICE = 'iPhone 17 Pro Max';
 const W = 1320;
 const H = 2868;
 
-// Each screen: launch arguments of the debug build (ios/README.md), seconds to settle, the step of the story, captions.
-const STEPS = { en: ['Pair', 'Spaces', 'Chat', 'Map', 'AJournal'], ru: ['Сопряжение', 'Spaces', 'Чат', 'Map', 'AJournal'] };
+// Each screen: launch arguments of the debug build (ios/README.md), seconds to settle, `zoom` (rows of the screen,
+// in pixels, shown large over the phone when what tells is at its foot, which the page cuts off), captions (a headline of a few
+// words, then one line). The order is the one the best product pages use: what it does for you, acting on it, the
+// details, then setting up (ios/AppStore/README.md).
 const SHOTS = [
-  { name: 'pair', args: [], wait: 3, step: 0,
-    en: ['Pair with your Mac', 'Scan the code in Real → Remote. No account, no sign-up.'],
-    ru: ['Сопряжение с Mac', 'Отсканируйте код в Real → Remote. Без аккаунта и регистрации.'] },
-  { name: 'home', args: ['-RealFixtures', 'YES'], wait: 3, step: 1,
-    en: ['What needs you, then your Spaces', 'Work, side projects, personal: each Space with its own account.'],
-    ru: ['Что ждёт вас, потом ваши Spaces', 'Работа, свои проекты, личное: у каждого Space свой аккаунт.'] },
-  { name: 'space', args: ['-RealFixtures', 'YES', '-RealRoute', 'space:northwind'], wait: 3, step: 1,
-    en: ['A Space: its projects and their chats', 'The order you set up on the Mac, not a feed of sessions.'],
-    ru: ['Space: проекты и их чаты', 'Порядок, как на Mac, а не лента сессий.'] },
-  { name: 'chat', args: ['-RealFixtures', 'YES', '-RealOpen', 'a1', '-chatMode', 'chat'], wait: 4, step: 2,
-    en: ['Answer an agent’s question with one tap', 'The transcript, tool steps folded, the question as buttons.'],
-    ru: ['Ответ на вопрос агента одним касанием', 'Переписка, шаги свёрнуты, вопрос — кнопками.'] },
-  { name: 'terminal', args: ['-RealFixtures', 'YES', '-RealOpen', 'a1', '-chatMode', 'terminal'], wait: 6, step: 2,
-    en: ['The same session as on your Mac', 'Its terminal, with Esc, arrows, Tab and Ctrl-C one tap away.'],
-    ru: ['Та же сессия, что на Mac', 'Её терминал, а Esc, стрелки, Tab и Ctrl-C — в одно касание.'] },
-  { name: 'map', args: ['-RealFixtures', 'YES', '-RealTab', 'map'], wait: 4, step: 3,
-    en: ['Your chats on the Map', 'Spaces as regions, projects as blocks, chats by status.'],
-    ru: ['Чаты на карте', 'Spaces — области, проекты — блоки, чаты по статусу.'] },
-  { name: 'journal', args: ['-RealFixtures', 'YES', '-RealTab', 'journal'], wait: 3, step: 4,
-    en: ['AJournal: what you learned', 'The agents’ journal, filed by Space and project.'],
-    ru: ['AJournal: что вы узнали и решили', 'Журнал агентов по Spaces и проектам.'] },
-  { name: 'notes', args: ['-RealFixtures', 'YES', '-RealTab', 'journal', '-RealRoute', 'journal:all'], wait: 4, step: 4,
-    en: ['Notes with photos and voice memos', 'Written without the Mac, a note waits here and goes over later.'],
-    ru: ['Заметки с фото и голосовыми', 'Заметка, написанная без Mac, ждёт здесь и уйдёт потом.'] },
+  { name: 'home', args: ['-RealFixtures', 'YES'], wait: 3,
+    en: ['The chats waiting for you come first', 'Every agent’s chat, by Space and project.'],
+    ru: ['Сначала чаты, которые ждут вас', 'Чаты всех агентов по Spaces и проектам.'] },
+  { name: 'answer', args: ['-RealFixtures', 'YES', '-RealOpen', 'a1', '-chatMode', 'chat'], wait: 4,
+    en: ['Answer with a tap', 'An agent’s question comes with its options as buttons.'],
+    ru: ['Ответ одним касанием', 'Варианты ответа на вопрос агента — кнопками.'] },
+  { name: 'terminal', args: ['-RealFixtures', 'YES', '-RealOpen', 'a1', '-chatMode', 'terminal'], wait: 6,
+    en: ['Its own terminal', 'The same session that runs on your computer.'],
+    ru: ['Свой терминал у каждого чата', 'Та же сессия, что идёт на компьютере.'] },
+  { name: 'photo', args: ['-RealFixtures', 'YES', '-RealOpen', 'a1', '-chatMode', 'terminal', '-RealChatPhotos', '2'], wait: 6, zoom: [2200, 2868],
+    en: ['Send a photo', 'The agent gets it as an image.'],
+    ru: ['Фото в чат', 'Агент получит его как картинку.'] },
+  { name: 'map', args: ['-RealFixtures', 'YES', '-RealTab', 'map'], wait: 4,
+    en: ['All chats on one map', 'Blue is working, amber is waiting for you, green is open.'],
+    ru: ['Все чаты на одной карте', 'Синий — работает, янтарный — ждёт вас, зелёный — открыт.'] },
+  { name: 'space', args: ['-RealFixtures', 'YES', '-RealRoute', 'space:northwind'], wait: 3,
+    en: ['A Space for each part of your work', 'A company, a side project, personal things.'],
+    ru: ['Space для каждой части работы', 'Компания, свой проект, личное.'] },
+  { name: 'journal', args: ['-RealFixtures', 'YES', '-RealTab', 'journal'], wait: 3,
+    en: ['AJournal', 'Notes for you and your agents, by project.'],
+    ru: ['AJournal', 'Заметки для вас и агентов, по проектам.'] },
+  { name: 'note', args: ['-RealFixtures', 'YES', '-RealTab', 'journal', '-RealRoute', 'note:n2'], wait: 4, zoom: [2140, 2868],
+    en: ['Photos and voice memos in notes', 'Written offline, a note waits on the phone.'],
+    ru: ['Фото и голосовые в заметках', 'Написанная без сети заметка ждёт на телефоне.'] },
+  { name: 'pair', args: [], wait: 3,
+    en: ['Pair with a QR code', 'No account. End-to-end encrypted.'],
+    ru: ['Сопряжение по QR-коду', 'Без аккаунта, со сквозным шифрованием.'] },
 ];
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts });
@@ -74,7 +79,7 @@ const app = path.join(derived, 'Build/Products/Debug-iphonesimulator/Real.app');
 if (!existsSync(app)) throw new Error(`no build at ${app}: run without --skip-build`);
 const bundleId = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', path.join(app, 'Info.plist')]).trim();
 
-// 2. the simulator: light appearance, the status bar Apple's own screenshots use
+// 2. the simulator: dark appearance, the status bar Apple's own screenshots use
 const devices = JSON.parse(simctl('list', 'devices', 'available', '-j')).devices;
 const device = Object.values(devices).flat().find((d) => d.name === DEVICE);
 if (!device) throw new Error(`no ${DEVICE} simulator: install the iOS 26 runtime in Xcode → Settings → Components`);
@@ -82,7 +87,7 @@ const udid = device.udid;
 const booted = device.state === 'Booted';
 if (!booted) simctl('boot', udid);
 run('xcrun', ['simctl', 'bootstatus', udid, '-b'], { stdio: 'ignore' });
-simctl('ui', udid, 'appearance', 'light');
+simctl('ui', udid, 'appearance', 'dark');
 simctl('status_bar', udid, 'override', '--time', '9:41', '--dataNetwork', 'wifi', '--wifiMode', 'active', '--wifiBars', '3',
   '--cellularMode', 'active', '--cellularBars', '4', '--batteryState', 'charged', '--batteryLevel', '100');
 simctl('install', udid, app);
@@ -102,7 +107,8 @@ simctl('status_bar', udid, 'clear');
 if (!booted) simctl('shutdown', udid);
 }
 
-// 4. the captions: one light page per screen, the story's steps across the top, the screen in a plain phone outline
+// 4. the captions: a dark page per screen in the website's colours, the headline and its line at the top left, the screen large in a thin phone
+// outline that runs off the bottom (the top of a screen is what tells)
 const require = createRequire(path.join(ios, '..', 'web', 'package.json'));
 const { chromium } = require('playwright');
 const browser = await chromium.launch();
@@ -116,23 +122,24 @@ for (const lang of langs) {
     // inline: a page from setContent may not load file:// images
     const img = `data:image/png;base64,${readFileSync(path.join(raw, `${n}-${s.name}.png`)).toString('base64')}`;
     const [title, line] = s[lang];
-    const steps = STEPS[lang].map((t, j) => `<li class="${j === s.step ? 'on' : j < s.step ? 'past' : ''}"><b>${j + 1}</b>${esc(t)}</li>`).join('');
+    // the rows as their own picture: the page's renderer crops them (object-position on a box of their height)
+    const zoom = s.zoom ? `<div class="zoom" style="aspect-ratio: 1320 / ${s.zoom[1] - s.zoom[0]}"><img src="${img}"
+      style="height: ${(2868 / (s.zoom[1] - s.zoom[0])) * 100}%; width: 100%; object-fit: cover; transform: translateY(-${(s.zoom[0] / 2868) * 100}%)"></div>` : '';
     await page.setContent(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><style>
       * { margin: 0; box-sizing: border-box }
-      body { width: ${W}px; height: ${H}px; overflow: hidden; background: #f1efea; color: #16181d;
-        font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif; padding: 132px 110px 0; }
-      ol { display: flex; gap: 14px; list-style: none; font: 600 34px/1 -apple-system, sans-serif; color: #9b9a95 }
-      li { display: flex; align-items: center; gap: 12px; padding: 14px 24px 14px 14px; border-radius: 40px }
-      li b { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 2.5px solid currentColor; font-size: 24px }
-      li.past { color: #5f6168 }
-      li.on { color: #fff; background: #16181d }
-      li.on b { border-color: #fff }
-      h1 { margin-top: 84px; font-size: 92px; line-height: 1.04; letter-spacing: -2px; font-weight: 700 }
-      p { margin-top: 26px; font-size: 44px; line-height: 1.3; color: #55575e; max-width: 1060px }
-      .phone { position: absolute; left: 50%; top: ${lang === 'ru' ? 760 : 740}px; width: 1000px; transform: translateX(-50%);
-        border: 22px solid #16181d; border-radius: 132px; overflow: hidden; box-shadow: 0 40px 90px rgba(22,24,29,.18); background: #16181d }
-      .phone img { display: block; width: 100%; border-radius: 110px }
-    </style><body><ol>${steps}</ol><h1>${esc(title)}</h1><p>${esc(line)}</p><div class="phone"><img src="${img}"></div></body></html>`);
+      body { width: ${W}px; height: ${H}px; overflow: hidden; color: #f2f4f7;
+        background: linear-gradient(#0f1115, #0a0b0e 60%); padding: 170px 110px 0;
+        font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif; }
+      h1 { font-size: 104px; line-height: 1.05; letter-spacing: -2.6px; font-weight: 700; max-width: 1100px; text-wrap: balance }
+      p { margin-top: 32px; font-size: 48px; line-height: 1.3; color: #9aa3ae; max-width: 1060px; text-wrap: pretty }
+      .phone { position: absolute; left: 50%; top: 780px; width: 1120px; transform: translateX(-50%);
+        padding: 20px; border-radius: 150px; background: #1d1d21;
+        box-shadow: 0 0 0 3px #38383e, 0 60px 140px rgba(0,0,0,.7) }
+      .phone img { display: block; width: 100%; border-radius: 130px }
+      .zoom { position: absolute; left: 0; bottom: 0; width: ${W}px; overflow: hidden;
+        border-radius: 72px 72px 0 0; background: #1d1d21; border-top: 3px solid #4a4a52; box-shadow: 0 -40px 120px rgba(0,0,0,.8) }
+      .zoom img { display: block; width: 100% }
+    </style><body><h1>${esc(title)}</h1><p>${esc(line)}</p><div class="phone"><img src="${img}"></div>${zoom}</body></html>`);
     await page.waitForFunction(() => document.querySelector('img').naturalWidth > 0);
     const file = path.join(dir, `${n}-${s.name}.png`);
     await page.screenshot({ path: file });

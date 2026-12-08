@@ -1,3 +1,4 @@
+import PhotosUI
 import RealKit
 import SwiftUI
 
@@ -20,6 +21,8 @@ struct ChatView: View {
   @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
+  @State private var photos: [ChatPhoto] = []
+  @State private var picked: [PhotosPickerItem] = []
   @State private var sent = 0
   @FocusState private var focused: Bool
 
@@ -91,6 +94,24 @@ struct ChatView: View {
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
         if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
+      }
+      .task {
+        guard photos.isEmpty else { return }
+        photos = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
+          .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatPhoto(thumb: $0, path: n) } }
+      }
+      // the app preview (ios/AppStore/preview.mjs): a tap on the open question's option, or the draft sent
+      .task {
+        guard let after = Fixtures.autoAfter else { return }
+        try? await Task.sleep(for: .seconds(after))
+        if Fixtures.autoAnswer > 0, let m = chat.items.reversed().compactMap({ i -> ChatMessage? in
+          if case .question(let m, false) = i { return m } else { return nil }
+        }).first {
+          sent += 1
+          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: model.api) } }
+        } else if !draft.isEmpty || !photos.isEmpty {
+          send()
+        }
       }
     #endif
     .onChange(of: showsTerminal) { _, on in
@@ -242,18 +263,57 @@ struct ChatView: View {
           focused = false
         }
       }
+      if !photos.isEmpty { ChatPhotoStrip(photos: $photos) }
       Composer(
-        text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
+        text: $draft, focused: $focused, picked: $picked, enabled: termOpen || chat.canSend,
+        photos: photos.count, photosReady: photos.allSatisfy { $0.path != nil },
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
-      ) {
-        let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
-        draft = ""
-        sent += 1
-        if termOpen, term.submit(text) { return }
-        Task { if !(await chat.send(text, api: model.api)) { draft = text } }
-      }
+      ) { send() }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil)
+    .animation(.snappy(duration: 0.2), value: photos.isEmpty)
+    .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
+  }
+
+  /// The composer's text and photos into the session: its open terminal here, or through the Mac.
+  private func send() {
+    let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
+    let sending = photos
+    let images = sending.compactMap(\.path)
+    draft = ""
+    withAnimation(.snappy) { photos = [] }
+    sent += 1
+    if termOpen, term.submit(text, images: images) { return }
+    Task {
+      if !(await chat.send(text, images: images, codex: agent?.isCodex == true, api: model.api)) {
+        draft = text
+        photos = sending
+      }
+    }
+  }
+
+  /// Each picked photo goes to the Mac now, so Send only pastes its path. In the demo there is no Mac to send it to.
+  private func addPhotos(_ items: [PhotosPickerItem]) async {
+    guard !items.isEmpty else { return }
+    picked = []
+    let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).dateTimeSeparator(.standard))
+      .replacingOccurrences(of: ":", with: "-")
+    for (i, item) in items.enumerated() {
+      guard let data = try? await item.loadTransferable(type: Data.self), let (jpeg, thumb) = ChatPhoto.jpeg(data) else { continue }
+      let name = "photo-\(stamp)-\(i + 1).jpg"
+      let photo = ChatPhoto(thumb: thumb, path: model.isDemo ? name : nil)
+      withAnimation(.snappy) { photos.append(photo) }
+      guard !model.isDemo, let api = model.api else { continue }
+      Task {
+        do {
+          let path = try await api.upload(name: name, data: jpeg, mime: "image/jpeg")
+          if let k = photos.firstIndex(where: { $0.id == photo.id }) { photos[k].path = path }
+        } catch {
+          if let k = photos.firstIndex(where: { $0.id == photo.id }) { photos[k].failed = true }
+          chat.error = "Couldn’t send the photo to the Mac. Remove it and try again."
+        }
+      }
+    }
   }
 
   private func loadCommands() {
@@ -364,20 +424,35 @@ private struct KeyRow: View {
 private struct Composer: View {
   @Binding var text: String
   var focused: FocusState<Bool>.Binding
+  @Binding var picked: [PhotosPickerItem]
   let enabled: Bool
+  /// Photos above the field, and whether each is on the Mac yet (Send waits for them).
+  let photos: Int
+  let photosReady: Bool
   let placeholder: String
   let onSend: () -> Void
 
-  private var canSend: Bool { enabled && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private var canSend: Bool {
+    enabled && photosReady && (photos > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
 
   var body: some View {
-    HStack(alignment: .bottom, spacing: 6) {
+    HStack(alignment: .bottom, spacing: 2) {
+      PhotosPicker(selection: $picked, maxSelectionCount: max(1, 10 - photos), matching: .images) {
+        Image(systemName: "photo")
+          .font(.system(size: 17, weight: .medium))
+          .frame(width: 36, height: 36)
+      }
+      .disabled(!enabled || photos >= 10)
+      .padding(.leading, 6)
+      .padding(.bottom, 3)
+      .accessibilityLabel("Add Photos")
       TextField(placeholder, text: $text, axis: .vertical)
         .lineLimit(1...6)
         .focused(focused)
         .disabled(!enabled)
         .padding(.vertical, 12)
-        .padding(.leading, 16)
+        .padding(.leading, 4)
       Button(action: onSend) {
         Image(systemName: "arrow.up")
           .font(.system(size: 15, weight: .bold))

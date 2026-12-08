@@ -15,6 +15,12 @@ enum Fixtures {
     /// `-RealDraft /`: the opened chat starts with this in its composer, focused (the "/" list). The view is
     /// `-chatMode chat | terminal` (the remembered choice).
     static var draft: String? { UserDefaults.standard.string(forKey: "RealDraft") }
+    /// `-RealChatPhotos N`: the opened chat's composer starts with N of the demo photos.
+    static var chatPhotos: Int { UserDefaults.standard.integer(forKey: "RealChatPhotos") }
+    /// `-RealAuto <seconds>`: then the opened chat answers its open question with option `-RealAutoAnswer N`, or
+    /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
+    static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }
+    static var autoAnswer: Int { UserDefaults.standard.integer(forKey: "RealAutoAnswer") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
     /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).

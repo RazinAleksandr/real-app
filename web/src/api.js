@@ -142,8 +142,28 @@ export function noteFileUrl(note, att) {
   return token ? `${u}?token=${encodeURIComponent(token)}` : u;
 }
 
+// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay.
+export function fileUrl(path) {
+  const u = `/api/files?path=${encodeURIComponent(path)}`;
+  return token ? `${u}&token=${encodeURIComponent(token)}` : u;
+}
+export async function fileBlob(path) {
+  const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
+  if (r.status !== 200) {
+    let body = null;
+    try {
+      body = JSON.parse(new TextDecoder().decode(r.body));
+    } catch {}
+    throw new ApiError(r.status, body);
+  }
+  return new Blob([r.body], { type: r.ct || 'application/octet-stream' });
+}
+
 export const api = {
   health: () => request('GET', '/api/health'),
+  // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
+  filePaths: (agentId, paths) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths }),
+  openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();

@@ -75,6 +75,7 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
   a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
+  A link in the chat opens in your browser on click.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 
@@ -136,6 +137,16 @@ Space header → account chip, or "…" → *Claude account…*.
   gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
+## Files in a chat
+
+A file path in a chat, in the terminal or in the Chat view, is a link when the file exists (absolute paths, `~/…`,
+paths relative to the chat's folder, with or without `:line`). Real opens files; it does not show or edit them itself.
+
+- In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
+  Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
+- In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
+  folders; anything else stays on the Mac.
+
 ## VS Code
 
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
@@ -194,6 +205,9 @@ the right, laid out like Apple's Journal.
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
   shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
   `/model`…), yours and the project's, and the ones of your enabled plugins.
+- **Photos in a message**: the photo button at the start of the message field picks up to 10. Each goes to the Mac
+  as you pick it (kept under `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above
+  the field; send pastes their paths before your text, and Claude Code and Codex attach them (`[Image #1]`).
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
@@ -204,7 +218,8 @@ the right, laid out like Apple's Journal.
 - **Map**: the Spaces as regions, projects as blocks and chats as chips in their status colour. Tap a region to zoom
   in, a chat for its card; **All** and the range at the top filter it.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
-  away waits on the iPhone and goes over when the Mac is back. In a chat, the book icon at the top lists the notes of
+  away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
+  note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
   its project and its Space's General; a tap adds one to the message.
 - The iPhone app has no push notifications yet. The phone web app (below) does.
 

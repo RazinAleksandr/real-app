@@ -6,6 +6,7 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { deliverText, noteForChat } from '../state.js';
 import { cx } from '../lib.js';
+import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
@@ -234,9 +235,14 @@ function Steps({ list, open, onToggle, working, tail }) {
   );
 }
 
-function Markdown({ text }) {
+// agentId: its file paths become links (filelinks.js), relative ones from that chat's folder.
+function Markdown({ text, agentId }) {
   const html = useMemo(() => md.render(String(text || '')), [text]);
-  return <div className="c-md" dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef(null);
+  useEffect(() => {
+    if (agentId && ref.current) linkifyElement(ref.current, agentId);
+  }, [html, agentId]);
+  return <div ref={ref} className="c-md" onClick={onFileLinkEvent} onContextMenu={onFileLinkEvent} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 // The option the transcript says was picked (server: question.answer), if it matches one.
@@ -421,7 +427,7 @@ export function ChatView({ agent, chat }) {
     } else if (it.kind === 'assistant') {
       rows.push(
         <div key={it.key} className="c-assistant">
-          <Markdown text={it.msg.text} />
+          <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
     } else if (it.kind === 'question' && it.msg.question) {

@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// File links (lib/files.js): which paths in a chat are files, and GET /api/files, read-only and only inside a Space.
+// First the functions, then a server of its own on SMOKE_FILES_PORT with remote access on (a token), as a phone or a
+// browser off this Mac sees it. Everything lives in .sandbox/files; nothing of the user's is read.
+//
+//   node test/files.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const SANDBOX = path.join(path.dirname(SERVER_DIR), '.sandbox', 'files');
+const WORK = path.join(SANDBOX, 'work');
+const OUTSIDE = path.join(SANDBOX, 'outside');
+const HOME_DIR = path.join(SANDBOX, 'home');
+const CTX_FILE = path.join(SANDBOX, 'contexts.json');
+const PORT = Number(process.env.SMOKE_FILES_PORT || 47807);
+const TOKEN = 'files-test-token-0123456789';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+function check(name, ok, evidence = '') {
+  results.push(!!ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${String(evidence).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+}
+
+fs.rmSync(SANDBOX, { recursive: true, force: true });
+fs.mkdirSync(path.join(WORK, 'alpha', 'src'), { recursive: true });
+fs.mkdirSync(OUTSIDE, { recursive: true });
+fs.mkdirSync(HOME_DIR, { recursive: true });
+fs.writeFileSync(path.join(WORK, 'alpha', 'src', 'app.js'), 'export const answer = 42;\n');
+fs.writeFileSync(path.join(WORK, 'alpha', 'README.md'), '# Alpha\n<script>alert(1)</script>\n');
+fs.writeFileSync(path.join(WORK, 'alpha', 'page.html'), '<script>alert(1)</script>');
+fs.writeFileSync(path.join(WORK, 'alpha', 'blob.bin'), Buffer.from([0, 1, 2, 3]));
+fs.writeFileSync(path.join(OUTSIDE, 'secret.txt'), 'not for the phone');
+fs.symlinkSync(path.join(OUTSIDE, 'secret.txt'), path.join(WORK, 'alpha', 'escape.txt'));
+fs.writeFileSync(CTX_FILE, JSON.stringify({ contexts: { fdemo: { title: 'Files demo (sandbox)', folders: [WORK] } } }, null, 2));
+process.env.ORBIT_HOME = HOME_DIR;
+process.env.ORBIT_CONTEXTS_FILE = CTX_FILE;
+process.env.ORBIT_CODE_BIN = '/usr/bin/true';
+
+const { checkPaths, spaceFile } = await import('../lib/files.js');
+const cwd = path.join(WORK, 'alpha');
+const links = checkPaths(['src/app.js:12:3', './README.md', 'src/missing.js', 'src', path.join(OUTSIDE, 'secret.txt'), 'escape.txt', 'blob.bin', 42], cwd);
+const by = Object.fromEntries(links.map((l) => [l.text, l]));
+check('relative paths from the chat\'s folder, with :line:col', by['src/app.js:12:3']?.path === path.join(cwd, 'src/app.js') && by['src/app.js:12:3'].line === 12 && by['src/app.js:12:3'].col === 3 && by['./README.md']?.line === null, JSON.stringify(links.map((l) => l.text)));
+check('only files that exist: no missing file, no folder, no non-text', !by['src/missing.js'] && !by.src && links.length === 5, links.length);
+check('outside a Space (or a link out of it): a file, but not for the phone', by[path.join(OUTSIDE, 'secret.txt')]?.space === false && by['escape.txt']?.space === false && by['src/app.js:12:3'].space === true, '');
+check('code: text in a Space with VS Code; not a binary file, not outside', by['src/app.js:12:3'].code === true && by['./README.md'].code === true && by['blob.bin'].code === false && by['escape.txt'].code === false, '');
+let err = null;
+try { spaceFile(path.join(WORK, 'alpha', 'escape.txt')); } catch (e) { err = e; }
+check('spaceFile: a link pointing out of the Space → 403 outside_space', err?.status === 403 && err.body.error === 'outside_space', err?.message);
+check('spaceFile: HTML goes out as plain text, sandboxed', spaceFile(path.join(cwd, 'page.html')).headers['content-type'] === 'text/plain; charset=utf-8' && /sandbox/.test(spaceFile(path.join(cwd, 'page.html')).headers['content-security-policy']), '');
+
+// ---- a server, as a phone sees it -----------------------------------------------------------------------------------
+fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: true, token: TOKEN } }));
+const { ORBIT_PARENT_PID: _p, ...env } = process.env;
+const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+const server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
+  env: { ...env, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false' },
+  stdio: ['ignore', log, log],
+});
+// A request from off this Mac: a foreign Host on loopback counts as remote (index.js authorize).
+// (fetch() would not send another Host, so node:http.) → { status, headers: { get }, text(), json() }
+function remote(p, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method, headers: { ...headers, host: 'phone.example' } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ status: res.statusCode, headers: { get: (k) => res.headers[k.toLowerCase()] || null }, text: async () => text, json: async () => JSON.parse(text) });
+      });
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+try {
+  for (let i = 0; i < 50; i++) {
+    if ((await fetch(`http://127.0.0.1:${PORT}/api/health`).catch(() => null))?.ok) break;
+    await sleep(200);
+  }
+  const q = (p) => `/api/files?path=${encodeURIComponent(p)}`;
+  const noToken = await remote(q(path.join(cwd, 'src/app.js')));
+  check('GET /api/files without the token → 401', noToken.status === 401, noToken.status);
+  const ok = await remote(`${q(path.join(cwd, 'src/app.js'))}&token=${TOKEN}`);
+  check('…with it: the file, as text, read-only', ok.status === 200 && (await ok.text()) === 'export const answer = 42;\n' && ok.headers.get('content-type').startsWith('text/plain') && ok.headers.get('x-content-type-options') === 'nosniff', ok.status);
+  const out = await remote(q(path.join(OUTSIDE, 'secret.txt')), { headers: { 'x-orbit-token': TOKEN } });
+  check('a file outside every Space → 403, not its bytes', out.status === 403 && (await out.json()).error === 'outside_space', out.status);
+  const dots = await remote(q(`${cwd}/../../outside/secret.txt`), { headers: { 'x-orbit-token': TOKEN } });
+  check('…nor through ../', dots.status === 403, dots.status);
+  const code = await remote('/api/files/vscode', { method: 'POST', headers: { 'x-orbit-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js') }) });
+  check('Open in VS Code from off this Mac → 403 local_only', code.status === 403 && (await code.json()).error === 'local_only', code.status);
+  const here = await fetch(`http://127.0.0.1:${PORT}/api/files/vscode`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js'), line: 3 }) });
+  check('…on this Mac: code --goto (a stand-in here)', here.status === 200, here.status);
+} finally {
+  server.kill();
+}
+
+const passed = results.filter(Boolean).length;
+console.log(`\n${passed}/${results.length} passed`);
+process.exit(passed === results.length ? 0 : 1);

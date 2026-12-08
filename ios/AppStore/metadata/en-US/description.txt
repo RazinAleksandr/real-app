@@ -1,25 +1,36 @@
-Real for iPhone shows the coding agents working on your Mac, in the order you set up there: Spaces, then projects, then chats. It is the companion to Real for Mac, which is free.
+Real shows what your AI agents are doing on your computer and lets you answer them from your iPhone. The agents run in Real, in Spaces and projects you set up there. On the phone you see the same chats, with the ones waiting for you on top.
 
-SPACES, PROJECTS, CHATS
-A Space is one part of your work: a company, a side project, personal things. Each has its own folders and its own Claude or Codex account. The home screen shows the chats that need you first, then your Spaces. Open a Space for its projects, and a project for its chats.
+Agents do more than write code: research, documents, specs, data. Real works the same for all of it.
 
-THE SAME SESSION AS ON THE MAC
-A chat opens in its terminal: the session that runs on your Mac, with Esc, the arrows, Tab and Ctrl-C above the keyboard. Switch to Chat for the transcript: Markdown, tool steps folded, and an agent's question as buttons you answer with one tap. Type "/" for the chat's commands and skills. Real finds Claude Code sessions wherever you started them, with no wrapper to install.
+QUESTIONS
+When an agent asks something, its options appear as buttons. Tap one, and the agent goes on. The Chat view shows the whole conversation, with tool steps folded.
+
+TERMINAL
+Each chat also opens in its own terminal, the same session that runs on the computer. Esc, the arrows, Tab and Ctrl-C are above the keyboard, and "/" lists the chat's commands and skills.
+
+PHOTOS
+Send a screenshot or a photo of a whiteboard to a chat. The agent gets it as an image.
 
 MAP
-Your chats on a map: Spaces as regions, projects as blocks, chats as chips in the colour of their status. Tap to zoom in.
+All chats on one screen, coloured by status: blue is working, amber is waiting for you, green is open. Spaces are regions, projects are blocks inside them.
+
+SPACES
+A Space is one part of your work: a company, a side project, personal things. Each has its own folders and its own Claude or Codex account.
 
 AJOURNAL
-The agents' journal: write down what you learned or decided, with photos and voice memos. Auto files each note under its Space and project, and the Notes button in a chat adds a note of its project to your message. A note written while your Mac is away waits on the iPhone and goes to the Mac when it is back.
+Notes for you and your agents, with photos and voice memos, filed by Space and project. The Notes button in a chat adds a note to your message. A note written while the computer is offline waits on the phone and goes over later.
 
-PRIVATE, AND YOU CAN CHECK IT
-- Pair by scanning a QR code. No account, no sign-up.
-- The iPhone and the Mac talk end to end encrypted with the Noise protocol (Noise_NK_25519_ChaChaPoly_SHA256, on Apple's CryptoKit). The relay between them passes bytes it cannot read.
-- The app collects no data: no analytics, no tracking.
-- The code is open, under the MIT license: github.com/RazinAleksandr/real-app
+HOW TO START
+1. Install Real on your computer (free): razinaleksandr.github.io/real-app
+2. In Real, open Remote and turn on Use from anywhere.
+3. Scan the QR code with this app.
 
-FREE
-Real for Mac and Real for iPhone are free. No subscription, no paid relay.
+To look around first, tap Try the Demo.
+
+PRIVACY
+No account and no analytics. The phone and the computer talk end to end encrypted (the Noise protocol, on Apple's CryptoKit); the relay between them passes bytes it cannot read. The code is open, under the MIT license: github.com/RazinAleksandr/real-app
 
 WHAT YOU NEED
-Real on a Mac with Apple silicon (macOS 13.3 or later) and a coding agent signed in: Claude Code or Codex. No Mac at hand? Tap Try the Demo to look around.
+Real runs on a Mac with Apple silicon and macOS 13.3 or later, with Claude Code or Codex signed in.
+
+Claude Code is made by Anthropic and Codex by OpenAI. Real is an independent app, not affiliated with or endorsed by either.
