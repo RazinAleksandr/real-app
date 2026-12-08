@@ -2317,7 +2317,7 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-insights');
       expect((await title()) === 'AJournal', `title: ${await title()}`);
-      expect(Number(await p.locator('.jn-streak-n').textContent()) >= 1, 'a weeks streak');
+      expect(Number(await p.locator('.jn-stat-streak .jn-stat-n').textContent()) >= 1, 'a weeks streak');
       expect((await p.locator('.jn-places .jn-place-dot').count()) === 3, 'a circle for each Space with notes');
       const rows = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
       expect(rows.join('|') === 'all|space:northwind|space:research|space:personal|unsorted', `journals: ${rows}`);

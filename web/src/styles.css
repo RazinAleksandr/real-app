@@ -4949,14 +4949,16 @@ html.palette-page #root {
   --jn-line: rgba(255, 255, 255, 0.07);
   --jn-soft: rgba(255, 255, 255, 0.055);
   --jn-text: #ececec;
-  --jn-accent: #a993ff;
-  --jn-accent-soft: rgba(169, 147, 255, 0.16);
+  --jn-accent: #3794ff;
+  --jn-accent-soft: rgba(55, 148, 255, 0.16);
   --jn-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.18);
   --jn-soft-strong: rgba(255, 255, 255, 0.1);
   --jn-map: #1c2420;
   --jn-map-line: rgba(255, 255, 255, 0.07);
   --jn-red: #ff453a;
   --jn-menu: #2c2c2e;
+  --jn-streak: #ff9f0a;
+  --jn-days: #32c75a;
 }
 :root[data-theme='light'] {
   --jn-bg: #f3ecd9;
@@ -4964,14 +4966,16 @@ html.palette-page #root {
   --jn-line: rgba(88, 72, 30, 0.13);
   --jn-soft: rgba(88, 72, 30, 0.065);
   --jn-text: #3b3a33;
-  --jn-accent: #7254d6;
-  --jn-accent-soft: rgba(114, 84, 214, 0.12);
+  --jn-accent: #268bd2;
+  --jn-accent-soft: rgba(38, 139, 210, 0.12);
   --jn-shadow: 0 1px 2px rgba(88, 72, 30, 0.1), 0 6px 16px rgba(88, 72, 30, 0.08);
   --jn-soft-strong: rgba(88, 72, 30, 0.09);
   --jn-map: #e5ead6;
   --jn-map-line: rgba(70, 90, 40, 0.14);
   --jn-red: #e0352b;
   --jn-menu: #fffdf7;
+  --jn-streak: #cb6d16;
+  --jn-days: #5f8f00;
 }
 
 .ab-note-dot {
@@ -5418,120 +5422,101 @@ button.jn-place:hover {
   flex: 1;
 }
 
-/* home */
-.jn-card-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--fg-strong);
-}
-.jn-insights {
-  padding: 14px 16px 16px;
-  border-radius: 18px;
-  color: #fff;
-  background: linear-gradient(135deg, #5b3fd0 0%, #9a4fd2 55%, #d465a4 100%);
+/* home, as on the iPhone: Insights, Places and Journals, each a heading over a plain card */
+.jn-insights-card {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 14px 0;
+  border-radius: 16px;
+  background: var(--jn-card);
   box-shadow: var(--jn-shadow);
 }
-.jn-insights .jn-card-title {
-  color: #fff;
-}
-.jn-insights-body {
+.jn-stat {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 22px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
 }
-.jn-streak {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+.jn-stat + .jn-stat {
+  border-left: 1px solid var(--jn-line);
 }
-.jn-streak-n {
-  font-size: 52px;
-  font-weight: 800;
-  line-height: 0.86;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
+.jn-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.jn-streak-label {
-  font-size: 15px;
+.jn-stat-streak .jn-stat-label { color: var(--jn-streak); }
+.jn-stat-year .jn-stat-label { color: var(--jn-accent); }
+.jn-stat-days .jn-stat-label { color: var(--jn-days); }
+.jn-stat-n {
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1.1;
-}
-.jn-streak-label span {
-  display: block;
-}
-.jn-stats {
-  display: grid;
-  gap: 8px;
-  text-align: right;
-}
-.jn-stats b {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  font-size: 17px;
-  font-weight: 700;
+  color: var(--fg-strong);
   font-variant-numeric: tabular-nums;
 }
-.jn-stats span {
-  display: block;
+.jn-stat-unit {
   font-size: 11.5px;
-  opacity: 0.85;
+  color: var(--fg-muted);
 }
-.jn-places {
-  position: relative;
-  height: 150px;
-  margin-top: 12px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: var(--jn-map);
+.jn-places-card {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  min-height: 92px;
+  padding: 14px 12px 12px;
+  border-radius: 16px;
+  background: var(--jn-card);
   box-shadow: var(--jn-shadow);
 }
-.jn-places svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.jn-places .jn-card-title {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  pointer-events: none;
-}
-.jn-contours path {
-  fill: none;
-  stroke: var(--jn-map-line);
-  stroke-width: 1.2;
-}
 .jn-place-dot {
-  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-strong);
 }
-.jn-place-dot:hover circle:last-of-type {
-  opacity: 1;
-}
-.jn-place-n {
-  fill: #fff;
-  font-size: 15px;
-  font-weight: 700;
-}
-.jn-place-name {
-  fill: #fff;
-  font-size: 9px;
-  font-weight: 600;
-}
-.jn-places-empty {
-  position: absolute;
-  inset: 0;
+.jn-ball {
   display: grid;
   place-items: center;
+  border-radius: 50%;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--space) 78%, #fff), var(--space));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--space) 38%, transparent);
+  transition: transform 0.12s ease;
+}
+.jn-place-dot:hover .jn-ball {
+  transform: scale(1.05);
+}
+.jn-place-name {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-places-empty {
+  align-self: center;
+  margin: auto;
   font-size: 12.5px;
   color: var(--fg-muted);
 }
+.jn-insights > .jn-list-head {
+  margin-top: 4px;
+}
 .jn-list-head {
-  margin: 22px 4px 8px;
+  margin: 20px 4px 8px;
   font-size: 20px;
   font-weight: 700;
   color: var(--fg-strong);
@@ -5581,6 +5566,13 @@ button.jn-place:hover {
   font-size: 11px;
   font-weight: 700;
 }
+.jn-glyph-all,
+.jn-glyph-unsorted {
+  width: 28px;
+  height: 28px;
+}
+.jn-glyph-all { background: var(--jn-accent); }
+.jn-glyph-unsorted { background: var(--fg-faint); }
 .jn-row-label {
   flex: 1;
   min-width: 0;
