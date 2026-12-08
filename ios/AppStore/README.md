@@ -16,8 +16,8 @@ App Store Connect API use. The screenshots are made by `screenshots.mjs` and are
 `node ios/AppStore/check.mjs` checks the limits.
 
 The name is **Real** (no app of that exact name was in the App Store on 2026-12-08; "Real Agents" is a game's).
-App Store Connect says for sure when the app is created; if "Real" is taken, use "Real: Coding Agents", then "Real:
-Agent Spaces". It can change with any later version. The journal is called AJournal everywhere (the agents'
+App Store Connect says for sure when the app is created; if "Real" is taken, use "Real: Agent Spaces". It can change
+with any later version. The journal is called AJournal everywhere (the agents'
 journal), as in the Mac app.
 
 Names, keywords and the subtitle carry no other company's trademark (Guideline 2.3.7 and 5.2.1): Claude Code and
