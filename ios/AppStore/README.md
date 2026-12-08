@@ -13,7 +13,9 @@ App Store Connect API use. The screenshots are made by `screenshots.mjs` and are
 | Keywords | 100, commas, no spaces after them | `keywords.txt` |
 | What's New | 4000 | `release_notes.txt` (from version 1.0.1 on; the first version has none) |
 
-`node ios/AppStore/check.mjs` checks the limits.
+`node ios/AppStore/check.mjs` checks the limits. `node ios/AppStore/asc.mjs listing` and `screenshots` put the texts, the
+answers below and the screenshots on the App Store Connect page through its API (`.claude/skills/ios-release`, step 6);
+App Privacy is set on the website (the API cannot).
 
 The name in the App Store is **Real: Agent Spaces**: App Store Connect had "Real" taken when the app was created
 (2026-12-08), and "Real Agents" is a game's. Under the icon the app is still "Real". The name can change with any later

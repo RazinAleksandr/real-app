@@ -79,9 +79,10 @@ With a free Apple ID the app runs for 7 days, then Xcode installs it again. The 
 ## Release
 
 `ios/release.sh` archives a Release build with a new build number (`YYYYMMDD.HHMM`, UTC), checks the archive and
-exports the `.ipa`; with an App Store Connect API key in `~/.config/real/asc/` (`--upload`) it uploads it to App
-Store Connect for TestFlight. The whole path (What's New, TestFlight, review) is in
-`.claude/skills/ios-release/SKILL.md`. Signing ids and the key stay outside the repository.
+exports the `.ipa`, signed with the team's account in Xcode; `--upload` uploads it to App Store Connect for
+TestFlight. `ios/AppStore/asc.mjs` fills the App Store page (texts, answers, screenshots, the build) through the App
+Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's New, TestFlight, review) is in
+`.claude/skills/ios-release/SKILL.md`. Signing ids, the key and the review contact stay outside the repository.
 
 ## Checks
 
