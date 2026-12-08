@@ -482,40 +482,46 @@ private struct Composer: View {
   let placeholder: String
   let onSend: () -> Void
 
+  /// One line of text with its padding: the height of the empty field.
+  private static let row: CGFloat = 46
+
   private var canSend: Bool {
     enabled && attachedReady && (attached > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
   var body: some View {
-    HStack(alignment: .bottom, spacing: 2) {
+    // "+" and send sit in boxes as tall as one line of text and hug the bottom, so their centres line up with each
+    // other and with the first line, and stay at the last line as the text grows (as in Messages and ChatGPT)
+    HStack(alignment: .bottom, spacing: 0) {
       Menu {
         Button("Photos", systemImage: "photo.on.rectangle", action: pickPhotos)
         Button("Files", systemImage: "folder", action: pickFiles)
       } label: {
         Image(systemName: "plus")
-          .font(.system(size: 18, weight: .medium))
-          .frame(width: 36, height: 36)
+          .font(.system(size: 19, weight: .medium))
+          .frame(width: 44, height: Self.row)
+          .contentShape(.rect)
       }
       .disabled(!enabled || attached >= ChatAttachment.most)
-      .padding(.leading, 6)
-      .padding(.bottom, 3)
       .accessibilityLabel("Attach")
       TextField(placeholder, text: $text, axis: .vertical)
         .lineLimit(1...6)
         .focused(focused)
         .disabled(!enabled)
         .padding(.vertical, 12)
-        .padding(.leading, 4)
+        .frame(minHeight: Self.row)
       Button(action: onSend) {
         Image(systemName: "arrow.up")
           .font(.system(size: 15, weight: .bold))
-          .frame(width: 30, height: 30)
+          .foregroundStyle(canSend ? Color.white : Color(.tertiaryLabel))
+          .frame(width: 32, height: 32)
+          .background(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
+          .frame(width: 46, height: Self.row)
+          .contentShape(.rect)
       }
-      .buttonStyle(.glassProminent)
-      .buttonBorderShape(.circle)
+      .buttonStyle(.plain)
       .disabled(!canSend)
-      .padding(.trailing, 6)
-      .padding(.bottom, 6)
+      .accessibilityLabel("Send")
     }
     .glassEffect(.regular, in: .rect(cornerRadius: 23))
     .padding(.horizontal, 12)

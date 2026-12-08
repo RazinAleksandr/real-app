@@ -118,13 +118,13 @@ private struct MapScreen: View {
 
   @State private var layout = MapLayout.Model()
   @State private var camera = Camera()
-  /// A camera move in flight (tap to zoom, fit): drawn between `from` and `camera`.
-  @State private var flight: (from: Camera, start: Date)?
+  /// A camera move in flight (tap to zoom, fit, the glide after a flick): drawn between `from` and `camera`.
+  @State private var flight: Flight?
   /// Chats gliding to their new places after a relayout.
   @State private var glide: (from: [String: CGPoint], start: Date)?
-  @State private var gestureBase: Camera?
-  @State private var pinch: (scale: CGFloat, anchor: CGPoint)?
-  @State private var drag: CGSize = .zero
+  /// Where the fingers have put the camera, before the rubber band at the edges.
+  @State private var held: Camera?
+  @State private var fingers = MapFingers()
   /// The region zoomed into (S:…, P:…, G:…); the rest fades.
   @State private var focus: String?
   @State private var selection: Selection?
@@ -134,7 +134,7 @@ private struct MapScreen: View {
   @State private var touched = false
   @State private var area: CGRect = .zero
 
-  private static let flightTime = 0.48
+  nonisolated private static let flightTime = 0.48
   private static let glideTime = 0.52
   private static let readZoom: CGFloat = 1.3
   private static let maxZoom: CGFloat = 3
@@ -162,11 +162,18 @@ private struct MapScreen: View {
           }
           labels(cam: cam, full: full, byId: byId)
         }
+        // zoomed in, the labels are wider than the screen: without a fixed frame the stack grows and centres itself,
+        // and the whole Map slides off its camera
+        .frame(width: full.width, height: full.height, alignment: .topLeading)
+        .clipped()
       }
       .frame(width: full.width, height: full.height)
       .contentShape(.rect)
-      .gesture(SimultaneousGesture(magnify, pan))
+      // UIKit's pinch and pan, recognized together: one or two fingers move the Map while they zoom it
+      .gesture(MapFingerGesture(fingers: fingers, pinch: false))
+      .gesture(MapFingerGesture(fingers: fingers, pinch: true))
       .onTapGesture(coordinateSpace: .local) { tap($0, byId: byId) }
+      .onAppear(perform: wireFingers)
       .ignoresSafeArea()
       .onChange(of: key, initial: true) { old, _ in
         area = visible
@@ -200,9 +207,9 @@ private struct MapScreen: View {
       .presentationBackgroundInteraction(.enabled(upThrough: .height(cardHeight)))
     }
     .task(id: flight?.start) {
-      guard flight != nil else { return }
-      try? await Task.sleep(for: .seconds(Self.flightTime))
-      flight = nil
+      guard let f = flight else { return }
+      try? await Task.sleep(for: .seconds(f.time))
+      if flight?.start == f.start { flight = nil }
     }
     .task(id: glide?.start) {
       guard glide != nil else { return }
@@ -229,16 +236,25 @@ private struct MapScreen: View {
 
   // MARK: camera
 
-  private func currentCamera(_ now: Date) -> Camera {
-    guard let flight else { return camera }
-    return Camera.mix(flight.from, camera, ease(now.timeIntervalSince(flight.start) / Self.flightTime))
+  private struct Flight {
+    let from: Camera
+    let start: Date
+    var time = 0.48
+    /// A flick's glide only slows down; a jump to a place speeds up, then slows.
+    var glide = false
   }
 
-  private func move(to target: Camera) {
+  private func currentCamera(_ now: Date) -> Camera {
+    guard let flight else { return camera }
+    let t = min(1, max(0, now.timeIntervalSince(flight.start) / flight.time))
+    return Camera.mix(flight.from, camera, flight.glide ? CGFloat(1 - pow(1 - t, 3)) : ease(t))
+  }
+
+  private func move(to target: Camera, glide: Bool = false, time: Double = MapScreen.flightTime) {
     if reduceMotion {
       camera = target
     } else {
-      flight = (currentCamera(.now), .now)
+      flight = Flight(from: currentCamera(.now), start: .now, time: time, glide: glide)
       camera = target
     }
   }
@@ -251,7 +267,53 @@ private struct MapScreen: View {
     return Camera(scale: s, x: a.midX - rect.midX * s, y: a.midY - rect.midY * s)
   }
 
-  private var minZoom: CGFloat { max(0.02, min(0.25, fit(layout.bounds).scale * 0.5)) }
+  /// Out to the whole Map, no further.
+  private var minZoom: CGFloat { fit(layout.bounds).scale }
+
+  /// The camera nearest to `c` that keeps the Map on screen, as a scroll view keeps its content: zoomed out to the
+  /// whole Map it is the whole Map; a side smaller than the screen stays inside it, a larger one leaves no gap.
+  private func settled(_ c: Camera) -> Camera {
+    let whole = fit(layout.bounds)
+    let s = min(Self.maxZoom, max(whole.scale, c.scale))
+    if s <= whole.scale * 1.001 { return whole }
+    var cam = c
+    if s != c.scale {
+      // back inside the zoom range around the screen's centre
+      let mid = CGPoint(x: area.midX, y: area.midY)
+      let k = s / c.scale
+      cam = Camera(scale: s, x: mid.x - (mid.x - c.x) * k, y: mid.y - (mid.y - c.y) * k)
+    }
+    let r = cam.screen(layout.bounds)
+    let a = viewport
+    cam.x += Self.pull(r.minX, r.maxX, a.minX, a.maxX)
+    cam.y += Self.pull(r.minY, r.maxY, a.minY, a.maxY)
+    return cam
+  }
+
+  /// The screen less the controls on top, where the Map has to stay.
+  private var viewport: CGRect { area.inset(by: UIEdgeInsets(top: 72, left: 10, bottom: 12, right: 10)) }
+
+  private static func pull(_ lo: CGFloat, _ hi: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+    if hi - lo <= b - a { return lo < a ? a - lo : hi > b ? b - hi : 0 }
+    return lo > a ? a - lo : hi < b ? b - hi : 0
+  }
+
+  /// Past the edge the Map follows the fingers less and less (UIScrollView's rubber band). Zoom past its limits shows
+  /// as is (the fingers are held to half and 1.4 times them) and springs back on release.
+  private func banded(_ c: Camera) -> Camera {
+    func band(_ d: CGFloat, _ size: CGFloat) -> CGFloat {
+      guard d != 0, size > 0 else { return 0 }
+      return (1 - 1 / (abs(d) * 0.55 / size + 1)) * size * (d < 0 ? -1 : 1)
+    }
+    let r = c.screen(layout.bounds)
+    let a = viewport
+    let dx = Self.pull(r.minX, r.maxX, a.minX, a.maxX)
+    let dy = Self.pull(r.minY, r.maxY, a.minY, a.maxY)
+    var cam = c
+    cam.x += dx + band(-dx, area.width)
+    cam.y += dy + band(-dy, area.height)
+    return cam
+  }
 
   private func fitAll() {
     focus = nil
@@ -287,56 +349,48 @@ private struct MapScreen: View {
 
   // MARK: gestures
 
-  private var magnify: some Gesture {
-    MagnifyGesture(minimumScaleDelta: 0)
-      .onChanged { v in
-        if gestureBase == nil { gestureBase = camera }
-        pinch = (v.magnification, v.startLocation)
-        applyGesture()
+  private func wireFingers() {
+    fingers.on = { touch in
+      switch touch {
+      case let .move(anchor, k, delta): moveBy(anchor: anchor, k: k, delta: delta)
+      case let .end(velocity): release(velocity)
       }
-      .onEnded { _ in
-        pinch = nil
-        endGesture()
-      }
+    }
   }
 
-  private var pan: some Gesture {
-    DragGesture(minimumDistance: 4)
-      .onChanged { v in
-        if gestureBase == nil { gestureBase = camera }
-        drag = v.translation
-        applyGesture()
-      }
-      .onEnded { _ in
-        drag = .zero
-        endGesture()
-      }
-  }
-
-  private func applyGesture() {
-    guard let base = gestureBase else { return }
+  private func moveBy(anchor: CGPoint, k: CGFloat, delta: CGPoint) {
+    var c = held ?? currentCamera(.now)
     flight = nil
     touched = true
-    var cam = base
-    if let pinch {
-      let s = min(Self.maxZoom, max(minZoom, base.scale * pinch.scale))
-      let k = s / base.scale
-      cam = Camera(scale: s, x: pinch.anchor.x - (pinch.anchor.x - base.x) * k, y: pinch.anchor.y - (pinch.anchor.y - base.y) * k)
-    }
-    cam.x += drag.width
-    cam.y += drag.height
-    camera = cam
+    // zoom around the point between the fingers, then follow them
+    let s = min(Self.maxZoom * 1.4, max(minZoom * 0.5, c.scale * k))
+    let f = s / c.scale
+    c = Camera(scale: s, x: anchor.x - (anchor.x - c.x) * f + delta.x, y: anchor.y - (anchor.y - c.y) * f + delta.y)
+    held = c
+    camera = banded(c)
   }
 
-  private func endGesture() {
-    if pinch == nil && drag == .zero { gestureBase = nil } else { gestureBase = camera }
-    if pinch != nil || drag != .zero { drag = .zero }
+  /// Fingers up: a flick glides on and slows down; then the Map settles back on screen.
+  private func release(_ velocity: CGPoint) {
+    guard var c = held else { return }
+    held = nil
+    let fling = hypot(velocity.x, velocity.y) > 200 && !reduceMotion
+    if fling {
+      // how far UIScrollView's normal deceleration carries it
+      c.x += velocity.x * 0.33
+      c.y += velocity.y * 0.33
+    }
+    let target = settled(c)
+    let d = hypot(target.x - camera.x, target.y - camera.y)
+    guard d > 0.5 || abs(target.scale - camera.scale) > 0.001 else { return }
+    move(to: target, glide: true, time: fling ? 0.7 : 0.35)
+    if target.scale <= minZoom * 1.001 { focus = nil }
   }
 
   /// A chat opens its card; a project or General zooms to it; a Space's margin zooms to the Space; the background closes
   /// the card.
   private func tap(_ p: CGPoint, byId: [String: Agent]) {
-    let cam = camera
+    let cam = currentCamera(.now)
     let w = cam.world(p)
     let slack = 6 / cam.scale
     if let hit = layout.chats.values.first(where: { c in
@@ -634,6 +688,13 @@ private struct MapScreen: View {
       .buttonStyle(.plain)
       .padding(.horizontal, 14)
       .padding(.vertical, 9)
+      // the whole capsule takes the tap (the text alone is 18 points tall, and a miss went to the Map under it):
+      // off the Space's name it is All
+      .contentShape(.capsule)
+      .onTapGesture {
+        touched = true
+        fitAll()
+      }
       .glassEffect(.regular.interactive(), in: .capsule)
 
       Spacer(minLength: 0)
@@ -650,6 +711,7 @@ private struct MapScreen: View {
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+        .contentShape(.capsule)
         .glassEffect(.regular.interactive(), in: .capsule)
       }
       .buttonStyle(.plain)
@@ -740,3 +802,78 @@ private struct ChatCard: View {
     }
   }
 #endif
+
+/// The Map's fingers, through UIKit: pinch and pan at once, a pan following one or two fingers. SwiftUI's
+/// MagnifyGesture has no centre that moves, and its drag loses track when a second finger lands.
+@MainActor
+final class MapFingers {
+  enum Touch {
+    /// Zoom by `k` around `anchor`, then move by `delta` (screen points)
+    case move(anchor: CGPoint, k: CGFloat, delta: CGPoint)
+    case end(velocity: CGPoint)
+  }
+
+  var on: (Touch) -> Void = { _ in }
+  weak var pan: UIPanGestureRecognizer?
+  weak var pinch: UIPinchGestureRecognizer?
+  private var last: CGPoint?
+  private var fingers = 0
+
+  private func active(_ g: UIGestureRecognizer?) -> Bool { g?.state == .began || g?.state == .changed }
+
+  /// `centre`: between the fingers, in the Map's space.
+  func changed(_ g: UIGestureRecognizer, centre: CGPoint, velocity: CGPoint) {
+    guard active(pan) || active(pinch) else {
+      if last != nil {
+        last = nil
+        fingers = 0
+        // both done: a flick's speed carries on
+        on(.end(velocity: g is UIPanGestureRecognizer ? velocity : .zero))
+      }
+      return
+    }
+    guard active(g) else { return }
+    let n = g.numberOfTouches
+    let k = (g as? UIPinchGestureRecognizer)?.scale ?? 1
+    (g as? UIPinchGestureRecognizer)?.scale = 1
+    // a finger landing or lifting moves the centre: start again from there, no jump
+    guard let last, n == fingers else {
+      self.last = centre
+      fingers = n
+      return
+    }
+    self.last = centre
+    on(.move(anchor: centre, k: k, delta: CGPoint(x: centre.x - last.x, y: centre.y - last.y)))
+  }
+}
+
+private struct MapFingerGesture: UIGestureRecognizerRepresentable {
+  let fingers: MapFingers
+  let pinch: Bool
+
+  func makeUIGestureRecognizer(context: Context) -> UIGestureRecognizer {
+    if pinch {
+      let g = UIPinchGestureRecognizer()
+      fingers.pinch = g
+      g.delegate = context.coordinator
+      return g
+    }
+    let g = UIPanGestureRecognizer()
+    g.maximumNumberOfTouches = 2
+    fingers.pan = g
+    g.delegate = context.coordinator
+    return g
+  }
+
+  func handleUIGestureRecognizerAction(_ g: UIGestureRecognizer, context: Context) {
+    fingers.changed(g, centre: context.converter.localLocation, velocity: context.converter.localVelocity ?? .zero)
+  }
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Together { Together() }
+
+  final class Together: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool {
+      (a is UIPanGestureRecognizer || a is UIPinchGestureRecognizer) && (b is UIPanGestureRecognizer || b is UIPinchGestureRecognizer)
+    }
+  }
+}
