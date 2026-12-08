@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds Orbit.app (APP.md "Bundle layout"): the Swift shell plus the bundled Node runtime, server, web UI and ctx,
-# signed with a stable local identity. Plain swiftc, no Xcode project.
+# signed with a stable identity (APP.md "Signing"). Plain swiftc, no Xcode project.
 #
 #   ./build.sh            build app/build/Orbit.app
 #   ./build.sh install    build, then replace /Applications/Orbit.app (quits a running Orbit first)
@@ -25,6 +25,10 @@ SIGN_DIR=$HOME/.config/orbit/signing
 KEYCHAIN=$SIGN_DIR/orbit-signing.keychain-db
 KEYCHAIN_PASSWORD_FILE=$SIGN_DIR/keychain-password
 IDENTITY="Orbit Local Signing"
+# A "Developer ID Application" identity in the same keychain (the owner's Mac): the app is signed with it for
+# Gatekeeper and notarization (APP.md "Signing"). Without one, the local identity above, as before.
+DEVELOPER_ID=$(security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null \
+  | awk -F'"' '/"Developer ID Application: /{ print $2; exit }')
 OPENSSL=/usr/bin/openssl                # LibreSSL: its PKCS#12 files import with `security`
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 DMG=$BUILD/Real.dmg
@@ -225,8 +229,30 @@ with_signing_keychain() {
   }
 }
 
+# Developer ID: inside out, each piece of code with the hardened runtime, as notarization asks. A secure timestamp
+# (Apple's server, so the network) only for the image that gets notarized; test builds work offline.
+# node-pty's addon and helper first, then node with the entitlements V8 needs (its own signature also allows
+# debugging, which notarization refuses), then the app with the microphone (Journal voice notes) and Apple Events
+# (ctx asks Chrome and VS Code for their windows).
+sign_developer_id() {
+  local ts=--timestamp=none
+  [[ $MODE == dmg ]] && ts=--timestamp
+  local -a opts=(--force --options runtime $ts --keychain "$KEYCHAIN" -s "$DEVELOPER_ID")
+  local f
+  for f in ${(f)"$(find "$RES" -type f \( -name '*.node' -o -name '*.dylib' -o -perm -u+x \) ! -path "$RES/node")"}; do
+    [[ $(file -b "$f") == Mach-O* ]] || continue
+    codesign "${opts[@]}" "$f" || return 1
+  done
+  codesign "${opts[@]}" --entitlements "$APP_DIR/node.entitlements" "$RES/node" || return 1
+  codesign "${opts[@]}" --entitlements "$APP_DIR/Real.entitlements" "$STAGE"
+}
+
 sign() {
-  if ensure_signing_identity && with_signing_keychain \
+  if [[ -n $DEVELOPER_ID ]]; then
+    ensure_signing_identity && with_signing_keychain sign_developer_id 2>"$BUILD/codesign.log" \
+      || die "signing with \"$DEVELOPER_ID\" failed: $(tail -1 "$BUILD/codesign.log" 2>/dev/null)"
+    SIGNATURE=$DEVELOPER_ID
+  elif ensure_signing_identity && with_signing_keychain \
        codesign --force --deep --timestamp=none --keychain "$KEYCHAIN" -s "$IDENTITY" "$STAGE" 2>"$BUILD/codesign.log"; then
     SIGNATURE="$IDENTITY"
   else
@@ -290,12 +316,17 @@ package_dmg() {
       -D background="$APP_DIR/Resources/dmg-background.png" "Real" "$DMG" >"$BUILD/dmg.log" 2>&1 \
     || die "dmgbuild failed (see $BUILD/dmg.log)"
   hdiutil verify -quiet "$DMG" || die "$DMG does not verify"
+  if [[ -n $DEVELOPER_ID ]]; then    # a signed image, so Gatekeeper can check it (and release.sh notarizes it)
+    with_signing_keychain codesign --force --timestamp --keychain "$KEYCHAIN" -s "$DEVELOPER_ID" "$DMG" \
+      || die "signing $DMG failed"
+  fi
   step "Built $DMG ($(du -h "$DMG" | cut -f1))"
 }
 
 # ---------------------------------------------------------------------------------------------- main
 
 main() {
+  MODE=${1:-}
   check_inputs
   rm -rf "$STAGE"
   mkdir -p "$BUILD"

@@ -634,6 +634,18 @@ try {
     expect((await calls()) === before + 2, `PATCH archived calls: ${(await calls()) - before}, want 2`);
   });
 
+  await check('a stopped Codex chat: Copy resume command gives codex resume, not claude', async () => {
+    await page.click('.ab-space[title^="Personal"]');
+    await page.click('.row-agent:has-text("brewfile-cleanup")', { button: 'right' });
+    await page.click('.cm-item:has-text("Stop")');
+    await page.click('.row-agent:has-text("brewfile-cleanup")');
+    await page.waitForSelector('.agent-panel:has-text("is not running")');
+    await page.click('.agent-panel .btn:has-text("Copy resume command")');
+    const t = await page.locator('.toast:has-text("Resume command copied")').last().innerText();
+    expect(/codex resume \S+/.test(t) && !t.includes('claude --resume'), `copied: ${t}`);
+    await page.click('.ab-space[title^="Northwind"]');
+  });
+
   await check('dormant agent: Resume then attach', async () => {
     await page.click('.row-agent:has-text("evals-report")');
     await page.waitForSelector('.agent-panel:has-text("is not running")');

@@ -53,8 +53,7 @@
 
 需要搭载 Apple 芯片、macOS 13.3 或更高版本的 Mac，并已安装且登录 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。
 
-> [!NOTE]
-> Real 尚未经过 Apple 公证，因此首次打开时 macOS 会提示无法验证该应用。请打开 **系统设置 → 隐私与安全性**，点击 **仍要打开**（只需一次），或运行 `xattr -dr com.apple.quarantine /Applications/Real.app`。
+Real 已通过 Apple 公证，macOS 打开时不会弹出警告，并且它会自动更新。
 
 从源码构建请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
 
@@ -148,7 +147,7 @@ flowchart LR
 ## 限制
 
 - 已验证 Claude Code 和 Codex。Codex 对话需要第一条提示才能开始，Real 退出时会停止（打开时继续），且不能在 VS Code 中打开。
-- 仅支持 Apple 芯片和 macOS 13.3 或更高版本。应用尚未公证（见“安装”）。
+- 仅支持 Apple 芯片和 macOS 13.3 或更高版本。
 - 在其他终端中以交互方式启动的会话在 Real 中为只读。在那里输入 `/bg` 即可交给 Real。
 - 空闲的后台会话在约一小时无客户端连接后会停止。它们显示为休眠，打开或发消息时会恢复。
 - 在 iPhone 上，推送通知需要把 Real 添加到主屏幕（扫码后会提示）。不开启 Use from anywhere 时，手机需要处于同一 Wi-Fi 或 Tailscale 网络。

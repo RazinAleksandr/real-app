@@ -150,9 +150,9 @@ Real updates itself from its GitHub releases, the same `Real.dmg` the website li
 - **Download** only on the user's Update: the image goes to `~/Library/Caches/local.orbit.app/Update`, is mounted
   read-only, its `Real.app` is copied out and the image detached. The copy must have the same bundle identifier, the
   release's version and a valid signature (strict, nested code, every architecture) that satisfies the running app's
-  designated requirement: releases and local builds are signed with the same "Orbit Local Signing" certificate. A
-  Developer ID signature with the same identifier is accepted too, for the move to a notarized build. An ad-hoc
-  signed copy is never replaced.
+  designated requirement (from 0.5.1 on, the Developer ID team; before, the "Orbit Local Signing" certificate). A
+  Developer ID signature with the same identifier is accepted too, which is how 0.4.0 and 0.5.0 move to the notarized
+  builds. An ad-hoc signed copy is never replaced.
 - **Install**: Restart to update quits Real (the server stops as usual); a `/bin/sh` script waits for the process to
   end, moves the old bundle aside, copies the new one in place (the old one comes back if that fails) and opens it.
 
@@ -163,6 +163,21 @@ install script.
 ## Signing
 
 Ad-hoc signatures change on every build, and macOS then forgets the Accessibility permission. The build therefore
-signs with a local self-signed identity "Orbit Local Signing" kept in its own keychain,
-`~/.config/orbit/signing/orbit-signing.keychain-db`. That keychain is created on the first build and never touches the
-login keychain. The certificate stays the same across builds, so permissions persist.
+signs with a stable identity kept in Real's own keychain, `~/.config/orbit/signing/orbit-signing.keychain-db`. That
+keychain is created on the first build and never touches the login keychain.
+
+- **Developer ID** (releases, the owner's Mac): when the keychain holds a "Developer ID Application" identity,
+  `build.sh` signs with it, inside out (node-pty's addon and helper, `node`, the app), every piece with the hardened
+  runtime. `node` gets `node.entitlements` (JIT and executable memory for V8, other libraries and `DYLD_*`
+  variables); the app gets `Real.entitlements` (the microphone for Journal voice notes, Apple Events for ctx). The
+  signatures carry Apple's secure timestamp only in `build.sh dmg`, so a test build works offline. The image is
+  signed too.
+- **Notarization**: `release.sh` sends `Real.dmg` to Apple with `notarytool` (the credentials profile `real-notary`,
+  stored in the same keychain), staples the ticket to the image and checks it with Gatekeeper (`spctl`) before
+  publishing. So macOS opens a downloaded Real without a warning.
+- **Local identity** (everyone else): without a Developer ID, the first build creates a self-signed "Orbit Local
+  Signing" certificate in that keychain and signs with it. It stays the same across builds, so permissions persist.
+  Such a build runs on the Mac that built it; macOS does not trust it anywhere else.
+
+The permissions macOS gives (Accessibility, microphone, automation) belong to the signature: after the switch to
+Developer ID in 0.5.1 macOS asks for them once more.
