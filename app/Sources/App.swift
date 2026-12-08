@@ -273,6 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             mainWindow.pickFolder(start: start) { [weak self] url in
                 self?.mainWindow.bridge.call(.folderPicked(requestId: requestId, path: url?.path))
             }
+        case .previewFile(let path):
+            FilePreview.shared.preview(path)
+        case .openFile(let path):
+            FilePreview.shared.open(path)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {

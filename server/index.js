@@ -29,6 +29,7 @@ import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubsc
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { Journal } from './lib/journal.js';
+import { checkPaths, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
 
@@ -329,6 +330,15 @@ async function api(req, res, url, auth = {}) {
     const q = url.searchParams;
     return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
+  // Paths in a chat as links (lib/files.js): which are files that exist, relative ones from the chat's folder
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/paths$/))) {
+    const a = agents.require(decodeURIComponent(mm[1]));
+    return { links: checkPaths((await readBody(req)).paths, a.cwd) };
+  }
+  if (m === 'POST' && p === '/api/files/vscode') {
+    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });
+    return openInVscode(await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);
@@ -452,6 +462,15 @@ async function handle(req, res) {
     try {
       const { file, mime } = journal.filePath(decodeURIComponent(fm[1]), decodeURIComponent(fm[2]));
       return sendFile(req, res, file, { ...headers, 'content-type': mime, 'cache-control': 'private, max-age=3600' });
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
+  // A file from a chat's link, read-only, for a page without Real.app (a browser, the phone): inside a Space only.
+  if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/files') {
+    try {
+      const { file, headers: fh } = spaceFile(url.searchParams.get('path'));
+      return sendFile(req, res, file, { ...headers, ...fh });
     } catch (e) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }

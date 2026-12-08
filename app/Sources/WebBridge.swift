@@ -21,6 +21,9 @@ enum BridgeMessage: Equatable, Sendable {
     case update(UpdateAction)
     /// New Space → Choose…: the folder picker; the answer goes back as folderPicked(requestId, path).
     case pickFolder(requestId: String, start: String?)
+    /// A file link in a chat (FilePreview.swift): a click shows it in Quick Look, ⌘-click opens it in its app.
+    case previewFile(path: String)
+    case openFile(path: String)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -52,6 +55,12 @@ enum BridgeMessage: Equatable, Sendable {
         case "pickFolder":
             guard let id = text("requestId") else { return nil }
             self = .pickFolder(requestId: id, start: text("start"))
+        case "previewFile":
+            guard let path = text("path") else { return nil }
+            self = .previewFile(path: path)
+        case "openFile":
+            guard let path = text("path") else { return nil }
+            self = .openFile(path: path)
         case "ready":
             self = .ready(page: text("page"))
         default:

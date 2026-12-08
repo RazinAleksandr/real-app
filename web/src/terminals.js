@@ -10,6 +10,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
+import { findPaths, checkLinks, openFileLink, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -222,6 +223,20 @@ class TermSession {
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => this.send(d));
+    // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
+    this.hoverLink = null;
+    this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
+    // A right-click on a link opens its menu; the capture phase keeps xterm from selecting the word under it first.
+    this.host.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (!this.hoverLink) return;
+        e.preventDefault();
+        e.stopPropagation();
+        showFileLinkMenu(this.hoverLink, e.clientX, e.clientY);
+      },
+      true,
+    );
     this.term.onResize(({ cols, rows }) => this.sendResize(cols, rows));
     this.term.attachCustomKeyEventHandler((e) => {
       // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
@@ -261,6 +276,41 @@ class TermSession {
       e.preventDefault();
       e.stopPropagation();
       this.attachFiles([...e.dataTransfer.files]);
+    });
+  }
+
+  // The file links on buffer line y (1-based). Cells, not characters, give the columns: a wide character (CJK,
+  // emoji) takes two cells.
+  fileLinks(y, done) {
+    const line = this.term.buffer.active.getLine(y - 1);
+    if (!line) return done(undefined);
+    let text = '';
+    const col = []; // character index → cell
+    for (let x = 0; x < line.length; x++) {
+      const cell = line.getCell(x);
+      if (!cell || cell.getWidth() === 0) continue;
+      const ch = cell.getChars() || ' ';
+      for (let i = 0; i < ch.length; i++) col.push(x);
+      text += ch;
+    }
+    col.push(line.length);
+    const found = findPaths(text);
+    if (!found.length) return done(undefined);
+    checkLinks(this.agentId, found.map((f) => f.text)).then((ok) => {
+      const links = found
+        .filter((f) => ok.get(f.text))
+        .map((f) => {
+          const link = ok.get(f.text);
+          return {
+            range: { start: { x: col[f.start] + 1, y }, end: { x: col[f.end - 1] + 1, y } },
+            text: f.text,
+            decorations: { pointerCursor: true, underline: true },
+            activate: (e) => openFileLink(link, { meta: e.metaKey }),
+            hover: () => (this.hoverLink = link),
+            leave: () => (this.hoverLink = null),
+          };
+        });
+      done(links.length ? links : undefined);
     });
   }
 
