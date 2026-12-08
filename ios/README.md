@@ -76,6 +76,13 @@ With a free Apple ID the app runs for 7 days, then Xcode installs it again. The 
 - **Encryption**: `ITSAppUsesNonExemptEncryption` is false. The app uses only standard algorithms from CryptoKit
   (`ios/AppStore/README.md`).
 
+## Release
+
+`ios/release.sh` archives a Release build with a new build number (`YYYYMMDD.HHMM`, UTC), checks the archive and
+exports the `.ipa`; with an App Store Connect API key in `~/.config/real/asc/` (`--upload`) it uploads it to App
+Store Connect for TestFlight. The whole path (What's New, TestFlight, review) is in
+`.claude/skills/ios-release/SKILL.md`. Signing ids and the key stay outside the repository.
+
 ## Checks
 
 ```sh
