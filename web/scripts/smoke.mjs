@@ -1020,7 +1020,7 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
-  await check('Real.app updates: a new version offers Update; a downloaded one Restart to update; Settings → About shows it', async () => {
+  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it', async () => {
     // Stand in for Real.app's bridge (Updater.swift sends updateState, the page posts {type:'update', action})
     await page.evaluate(() => {
       window.__posted = [];
@@ -1028,21 +1028,41 @@ try {
     });
     const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type === 'update').map((m) => m.action));
     const state = (st) => page.evaluate((x) => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, ...x }), st);
-    await state({ phase: 'available', version: '9.9.0', notesUrl: 'https://github.example/r/v9.9.0' });
-    await page.waitForSelector('.toast:has-text("Real 9.9.0 is available")');
-    await state({ phase: 'available', version: '9.9.0' }); // the next background check: no second toast
+    // The release's text (CHANGELOG.md): its New / Improved / Fixed lists, then the install steps of the release page.
+    const notes = ['### New', '- **Home.** What needs you, and the Spaces as cards.', '- **Journal** looks like the iPhone app.', '',
+      '### Fixed', '- A finished chat no longer shows as working (`busy` with', '  a shell left behind).', '', '---', '## Install',
+      '- Open Real.dmg and drag Real to Applications.'].join('\n');
+    const offer = { phase: 'available', version: '9.9.0', notesUrl: 'https://github.example/r/v9.9.0', notes };
+    await state(offer);
+    await page.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("2 new, 1 fixed.")');
+    await state(offer); // the next background check: no second toast
     expect((await page.locator('.toast:has-text("is available")').count()) === 1, 'the toast came twice');
-    await page.click('.toast:has-text("9.9.0") .btn:has-text("Update")');
+    // What's New: the lists only, bold leads; its Update downloads.
+    await page.click(`.toast:has-text("9.9.0") .btn:has-text("What's new")`);
+    await page.waitForSelector(`.whats-new h3:has-text("What's new in Real 9.9.0")`);
+    const heads = await page.locator('.whats-new .wn-section h4').allTextContents();
+    expect(heads.join() === 'New,Fixed', `sections: ${heads}`);
+    const items = await page.locator('.whats-new li').allTextContents();
+    expect(items.length === 3 && items[2] === 'A finished chat no longer shows as working (busy with a shell left behind).', `items: ${items.join(' | ')}`);
+    expect((await page.locator('.whats-new li strong').allTextContents()).join() === 'Home.,Journal', 'the bold leads');
+    expect(!(await page.locator('.whats-new').innerText()).includes('Real.dmg'), 'the install steps are shown');
+    await page.click('.whats-new .btn.primary:has-text("Update")');
+    await page.waitForSelector('.whats-new', { state: 'detached' });
     expect((await posted()).join() === 'download', `posted: ${await posted()}`);
-    await state({ phase: 'downloading', version: '9.9.0' });
+    await state({ phase: 'downloading', version: '9.9.0', notes });
     await page.waitForSelector('.toast:has-text("Downloading Real 9.9.0")');
-    await state({ phase: 'ready', version: '9.9.0' });
+    await state({ phase: 'ready', version: '9.9.0', notes });
     await page.waitForSelector('.toast:has-text("Real 9.9.0 is ready")');
     expect((await page.locator('.toast:has-text("Downloading")').count()) === 0, 'the download toast stayed');
     await page.keyboard.press('Meta+,');
     await page.waitForSelector('.settings-page');
     await page.click('.sp-nav button:has-text("About")');
     await page.waitForSelector('.sp-update:has-text("Real 9.9.0 is ready")');
+    await page.click(`.sp-update .btn:has-text("What's new")`);
+    await page.waitForSelector('.whats-new .btn.primary:has-text("Restart to update")');
+    await page.keyboard.press('Escape'); // closes What's New only: Settings stays, nothing is posted
+    await page.waitForSelector('.whats-new', { state: 'detached' });
+    await page.waitForSelector('.settings-page');
     await page.click('.sp-update .btn:has-text("Restart to update")');
     expect((await posted()).join() === 'download,install', `posted: ${await posted()}`);
     await state({ phase: 'failed', message: 'Could not check for updates: offline', announce: true });

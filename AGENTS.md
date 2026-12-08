@@ -32,10 +32,12 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   is in it and the checks that passed. The owner approves and merges it (a merge commit, so `main` and `deploy` keep
   the same history).
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
-  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json` and both lockfiles) that goes
-  through `deploy` like any change; after `deploy` → `main`, `app/release.sh` runs from a clean `main` checkout on the
-  Mac that holds the signing identity (the app's auto-update accepts only builds signed with it). Deploying the
-  relay (`relay/`, Cloudflare) is the owner's too.
+  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json`, both lockfiles and the
+  version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's New
+  before an update) that goes through `deploy` like any change. After `deploy` → `main`, `app/release.sh` runs from a
+  clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
+  with it). Claude Code follows `.claude/skills/release`. Deploying the relay (`relay/`, Cloudflare) is the owner's
+  too.
 
 ### One folder per branch
 

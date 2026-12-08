@@ -4,10 +4,10 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings,
+  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen } from './lib.js';
+import { windowsOpen, releaseSummary } from './lib.js';
 
 const handler = () => window.webkit?.messageHandlers?.orbit || null;
 
@@ -216,8 +216,8 @@ function zoomChanged(level, opts = {}) {
 export const updateApp = (action) => post('update', { action });
 
 // orbitApp.updateState: where Real's own update is. A new version gets a toast once per version (and again when the
-// user asked); a downloaded one waits with "Restart to update"; a check the user asked for also says "up to date" or why
-// not. The state also feeds Settings → About.
+// user asked), with what is new in it (its release notes, What's New); a downloaded one waits with "Restart to update";
+// a check the user asked for also says "up to date" or why not. The state also feeds Settings → About.
 let toastedVersion = null;
 function updateState(st) {
   if (!st || typeof st.phase !== 'string') return;
@@ -225,14 +225,17 @@ function updateState(st) {
   const key = 'app-update';
   if (st.phase === 'available' && (st.announce || toastedVersion !== st.version)) {
     toastedVersion = st.version;
+    const summary = releaseSummary(st.notes);
+    const notes = summary ? { label: "What's new", run: openWhatsNew } : { label: 'Release notes', run: () => updateApp('notes') };
     toast({
       key,
       kind: 'info',
       title: `Real ${st.version} is available`,
-      body: st.canInstall ? 'Real downloads it, checks its signature, then asks to restart.' : 'Download it from the release page.',
+      body: `${summary ? `${summary[0].toUpperCase()}${summary.slice(1)}. ` : ''}${
+        st.canInstall ? 'Real downloads it, checks its signature, then asks to restart.' : 'Download it from the release page.'}`,
       actions: st.canInstall
-        ? [{ label: 'Update', run: () => updateApp('download') }, { label: 'Release notes', run: () => updateApp('notes') }]
-        : [{ label: 'Release page', run: () => updateApp('notes') }],
+        ? [{ label: 'Update', run: () => updateApp('download') }, notes]
+        : [{ label: 'Release page', run: () => updateApp('notes') }, ...(summary ? [notes] : [])],
       timeout: 0,
     });
   } else if (st.phase === 'downloading') {

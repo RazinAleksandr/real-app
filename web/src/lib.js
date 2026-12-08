@@ -357,3 +357,30 @@ export function agentOtherAccount(a, space) {
 // Drag data type of a Space dragged from the activity bar onto a half of the window (Editor.jsx).
 export const SPACE_DND = 'application/x-orbit-space';
 export const AGENT_DND = 'application/x-orbit-agent'; // a chat dragged onto a Space in the left bar: Move to Space
+
+// ------------------------------------------------------------------ release notes (What's New)
+
+// A release's text is its section of CHANGELOG.md (app/release.sh puts it on the GitHub release; Updater.swift sends it
+// as updateState.notes): "### New", "### Improved", "### Fixed", each a list of "- **Lead.** More text." items. Other
+// headings (the install steps) and a "---" end a section.
+export const RELEASE_SECTIONS = ['New', 'Improved', 'Fixed'];
+export function parseReleaseNotes(md) {
+  const found = new Map();
+  let cur = null;
+  for (const raw of String(md || '').split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    const head = /^#{2,4}\s+(.+?)\s*$/.exec(line);
+    if (head || /^\s*-{3,}\s*$/.test(line)) {
+      const title = head && RELEASE_SECTIONS.find((s) => s.toLowerCase() === head[1].toLowerCase());
+      cur = title ? found.get(title) || found.set(title, []).get(title) : null;
+    } else if (cur) {
+      const item = /^[-*]\s+(.*)$/.exec(line);
+      if (item) cur.push(item[1].trim());
+      else if (/^\s+\S/.test(line) && cur.length) cur[cur.length - 1] += ` ${line.trim()}`;
+    }
+  }
+  return RELEASE_SECTIONS.filter((t) => found.get(t)?.length).map((title) => ({ title, items: found.get(title) }));
+}
+// "2 new, 3 fixed": for the update toast.
+export const releaseSummary = (md) =>
+  parseReleaseNotes(md).map((s) => `${s.items.length} ${s.title.toLowerCase()}`).join(', ');

@@ -2,7 +2,7 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import { isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
@@ -459,6 +459,11 @@ function UpdateRow() {
       {button && (
         <button type="button" className="btn small" onClick={() => updateApp(button[1])}>
           {button[0]}
+        </button>
+      )}
+      {(phase === 'available' || phase === 'ready') && u.notes && (
+        <button type="button" className="btn small" onClick={openWhatsNew}>
+          What's new
         </button>
       )}
     </>
