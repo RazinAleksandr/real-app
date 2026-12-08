@@ -555,7 +555,7 @@ function DormantPanel({ agent }) {
         <button type="button" ref={btn} className="btn primary" onClick={resume} disabled={busy}>
           {busy ? <Spinner size={10} /> : <Icon name="play" size={12} />} Resume
         </button>
-        <button type="button" className="btn" onClick={() => copy(`claude --resume ${agent.id}`, 'Resume command copied')}>
+        <button type="button" className="btn" onClick={() => copy(agent.agentKind === 'codex' ? `codex resume ${agent.id}` : `claude --resume ${agent.id}`, 'Resume command copied')}>
           Copy resume command
         </button>
       </div>
