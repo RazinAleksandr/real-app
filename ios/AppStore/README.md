@@ -81,12 +81,21 @@ Pro Max simulator (6.9", 1320 × 2868) and puts a caption over each. Output goes
 `--out <dir>`), outside the repository. Upload the PNG files in their numbered order; App Store Connect scales them
 down for the smaller iPhones.
 
-The eight screens tell one story in the app's order, with the step lit on a row across the top: pairing, the
-Spaces home, a Space, a chat answered with one tap, the same chat's terminal, the Map, the AJournal home, and
-AJournal's entries with photos and a voice memo. Captions say what is on the screen. The page is light paper
-(`#f1efea`), the captions near-black and left-aligned, the screen in a plain dark outline: not a gradient, not a
-black page with a centred white line, not two-tone captions (the three looks other agent apps use). Debug-only
+The nine screens go in the order the best product pages use (research of 2026-12-08: ChatGPT, Claude, Linear and
+the agent apps on the phone): what Real does for you first, then acting on it, the details, and setting up last. The
+Spaces home ("Every agent on your Mac, in your pocket"), a question answered with one tap, the terminal, a photo for a
+chat, the Map, a Space, AJournal, a note with photos, and pairing. The first three show in search results, so they
+carry the app on their own. Each caption is a headline of a few words and one plain line; neither names another
+company. The page is the website's dark (`#0a0b0e`, text `#f2f4f7`, the line `#9aa3ae`), the captions left-aligned
+like the site's headings, the screen in dark appearance, large, in a thin outline that runs off the bottom. Debug-only
 launch arguments drive each screen (`ios/README.md`); the status bar reads 9:41 with full signal and battery.
+
+## Header artwork
+
+`node ios/AppStore/artwork.mjs --screen <a dark screen of the Map>` draws the product page header and search result
+image of iOS 27 (App Store Connect → the version → Header): one universal 5244 × 2950 PNG. The phone with the Map sits
+in Apple's safe area (1402 × 962 at 1921, 660), and around it the Map goes on to the edges as Spaces, projects and
+chats in their status colours. No words, so one picture serves every language. Upload it on the website.
 
 ## Pairing video
 
