@@ -381,9 +381,7 @@ public final class RelayClient {
       if let id = m.id { sockets[id]?.opened() }
     case "wsm":
       guard let id = m.id, let s = sockets[id] else { return }
-      if let d = m.d { s.received(d) } else if let b = m.b64.flatMap({ Data(base64Encoded: $0) }), let t = String(data: b, encoding: .utf8) {
-        s.received(t)
-      }
+      if let d = m.d { s.received(Data(d.utf8), text: d) } else if let b = m.b64.flatMap({ Data(base64Encoded: $0) }) { s.received(b, text: nil) }
     case "wsclose":
       if let id = m.id, let s = sockets.removeValue(forKey: id) { s.closed(m.code ?? 1000) }
     default:
@@ -396,7 +394,7 @@ public final class RelayClient {
   }
 }
 
-/// A WebSocket to the Mac inside the session (text frames only: /ws/events).
+/// A WebSocket to the Mac inside the session: /ws/events (text, `onText`) or /ws/term (bytes, `onData`).
 @MainActor
 public final class RelaySocket {
   public let id: Int
@@ -407,6 +405,8 @@ public final class RelaySocket {
   private(set) var sent = false
   public var onOpen: (() -> Void)?
   public var onText: ((String) -> Void)?
+  /// Every message as bytes, text frames included: a terminal's output (UTF-8 may split across frames).
+  public var onData: ((Data) -> Void)?
   public var onClose: ((Int) -> Void)?
 
   init(id: Int, path: String, client: RelayClient) {
@@ -429,8 +429,10 @@ public final class RelaySocket {
     onOpen?()
   }
 
-  func received(_ text: String) {
-    if isOpen { onText?(text) }
+  func received(_ data: Data, text: String?) {
+    guard isOpen else { return }
+    onData?(data)
+    if let onText { onText(text ?? String(decoding: data, as: UTF8.self)) }
   }
 
   func closed(_ code: Int) {

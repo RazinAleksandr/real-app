@@ -11,6 +11,11 @@
     static var open: String? { UserDefaults.standard.string(forKey: "RealOpen") }
     /// `-RealRoute space:<id> | journal:all | journal:<space id> | note:<id> | note:new`: start on that screen.
     static var route: String? { UserDefaults.standard.string(forKey: "RealRoute") }
+    /// `-RealDraft /`: the opened chat starts with this in its composer, focused (the "/" list). The view is
+    /// `-chatMode chat | terminal` (the remembered choice).
+    static var draft: String? { UserDefaults.standard.string(forKey: "RealDraft") }
+    /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
+    static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
 
     static let pairing = Pairing(
       base: URL(string: "https://real-relay.example")!, hostId: "F1xtur3sH0st1d00000000", key: Data(count: 32), token: "fixture",
@@ -32,13 +37,13 @@
     static var agents: [Agent] {
       decode(
         """
-        [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude",
+        [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
           "lastActive":\(ago(2)),"lastPrompt":"Add passkey sign-in to the admin console, keep password login as a fallback"},
-         {"id":"a2","name":"billing-retries","spaceId":"northwind","projectId":"billing","status":"working","agentKind":"claude",
+         {"id":"a2","name":"billing-retries","spaceId":"northwind","projectId":"billing","status":"working","agentKind":"claude","attachable":true,
           "lastActive":\(ago(0.2)),"lastPrompt":"Retry failed invoices with exponential backoff and a dead-letter queue"},
-         {"id":"a3","name":"atlas-tests","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"codex",
+         {"id":"a3","name":"atlas-tests","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"codex","attachable":true,
           "lastActive":\(ago(48)),"lastPrompt":"Make the flaky session-expiry test deterministic"},
-         {"id":"a4","name":"eval-harness","spaceId":"research","projectId":"evals","status":"idle","agentKind":"claude",
+         {"id":"a4","name":"eval-harness","spaceId":"research","projectId":"evals","status":"idle","agentKind":"claude","attachable":true,
           "lastActive":\(ago(190)),"lastPrompt":"Compare the three retrieval setups on the held-out questions"},
          {"id":"a5","name":"reading-notes","spaceId":"research","projectId":null,"status":"dormant","agentKind":"claude",
           "lastActive":\(ago(1500)),"lastPrompt":"Summarize the two papers on long-context evaluation"},
@@ -90,6 +95,49 @@
         ],"total":8}
         """)
       return page.notes
+    }
+
+    /// What "/" lists in a fixture chat: a few of the agent's own commands, a custom command, skills, a plugin's.
+    static let commands: [SlashCommand] = [
+      SlashCommand(name: "release-notes", description: "Draft release notes from the merged pull requests", kind: "command", source: "project", args: "[since-tag]"),
+      SlashCommand(name: "frontend-design", description: "Distinctive, production-grade interfaces", kind: "skill", source: "user"),
+      SlashCommand(name: "pr-review:review", description: "Review the open pull request for bugs", kind: "skill", source: "pr-review"),
+      SlashCommand(name: "compact", description: "Clear the conversation but keep a summary in context", kind: "builtin", args: "[instructions]"),
+      SlashCommand(name: "context", description: "Show what fills the context window", kind: "builtin"),
+      SlashCommand(name: "model", description: "Choose the model", kind: "builtin"),
+      SlashCommand(name: "review", description: "Review a pull request", kind: "builtin"),
+      SlashCommand(name: "usage", description: "Show plan usage limits", kind: "builtin"),
+    ]
+
+    /// A fixture chat's terminal screen, drawn for `cols` columns (ANSI, the theme's 16 colors).
+    static func terminal(_ agentId: String, cols: Int) -> String {
+      let w = max(cols, 24)
+      let (dim, off, green, cyan, bold) = ("\u{1B}[90m", "\u{1B}[0m", "\u{1B}[32m", "\u{1B}[36m", "\u{1B}[1m")
+      func box(_ lines: [String], plain: [String]) -> [String] {
+        let inner = w - 4
+        let body = zip(lines, plain).map { line, p in "\(dim)│\(off) \(line)\(String(repeating: " ", count: max(0, inner - p.count))) \(dim)│\(off)" }
+        return ["\(dim)╭\(String(repeating: "─", count: w - 2))╮\(off)"] + body + ["\(dim)╰\(String(repeating: "─", count: w - 2))╯\(off)"]
+      }
+      let agent = agents.first { $0.id == agentId }
+      var out = ["", "\(dim)> \(agent?.lastPrompt ?? "Hello")\(off)", ""]
+      if agentId == "a1" {
+        out += [
+          "\(bold)⏺\(off) I’ll look at how sign-in works today, then add WebAuthn next to it.", "",
+          "\(green)⏺\(off) \(bold)Search\(off)(signIn|session in admin/)", "  \(dim)⎿\(off)  Found 6 files", "",
+          "\(green)⏺\(off) \(bold)Read\(off)(admin/auth/session.ts)", "  \(dim)⎿\(off)  Read 142 lines", "",
+          "\(bold)⏺\(off) Here is the plan:", "  1. A passkeys table keyed by user and credential id",
+          "  2. Register and verify with @simplewebauthn/server", "  3. Sign in with a passkey above the password form", "",
+        ]
+        let q = ["Recovery", "Someone loses their only passkey:", "❯ 1. Fall back to password", "  2. Email a one-time link", "  3. Ask an admin"]
+        let shown = ["\(bold)Recovery\(off)", q[1], "\(cyan)\(q[2])\(off)", q[3], q[4]]
+        out += box(shown, plain: q.map { String($0.prefix(w - 4)) })
+        out += ["\(dim)  Enter to select · ↑/↓ to move · Esc to cancel\(off)"]
+      } else {
+        out += ["\(bold)⏺\(off) Done. The change is on its branch, the checks pass.", ""]
+        out += box([">"], plain: [">"])
+        out += ["\(dim)  ? for shortcuts\(off)"]
+      }
+      return "\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
     }
 
     /// A soft gradient picture for a fixture photo.

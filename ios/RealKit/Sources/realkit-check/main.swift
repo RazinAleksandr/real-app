@@ -172,6 +172,42 @@ func e2e(_ link: String) async {
   for _ in 0..<60 where first == nil { try? await Task.sleep(for: .milliseconds(100)) }
   check("WebSocket through the session: /ws/events streams the chats", first?.contains("\"type\":\"agents\"") == true)
   sock.close()
+
+  // A chat's terminal (the stand-in `claude attach` of scripts/e2e.mjs): its screen as bytes at the phone's size,
+  // keys typed into it, a resize; then what "/" lists for that chat.
+  if let chat = (try? await api.agents())?.first(where: { $0.name == "e2e-term" }) {
+    let term = api.terminal(chat.id, cols: 48, rows: 20)
+    var screen = Data()
+    term.onData = { screen.append($0) }
+    func wait(for text: String) async -> Bool {
+      for _ in 0..<80 {
+        if String(decoding: screen, as: UTF8.self).contains(text) { return true }
+        try? await Task.sleep(for: .milliseconds(100))
+      }
+      return false
+    }
+    let attached = await wait(for: "attached 48x20")
+    term.send("hi\r")
+    let typed = await wait(for: #"got "hi\r""#)
+    term.send(#"{"type":"resize","cols":60,"rows":24}"#)
+    let resized = await wait(for: "resized 60x24")
+    let text = String(decoding: screen, as: UTF8.self)
+    check(
+      "a chat's terminal through the session: its screen at the phone's size (bytes: ⏺ and colours), keys, a resize",
+      chat.attachable == true && attached && typed && resized && text.contains("\u{23FA}") && text.contains("\u{1B}[32m"),
+      text.replacingOccurrences(of: "\u{1B}", with: "␛").replacingOccurrences(of: "\r\n", with: " ⏎ ").suffix(160).description)
+    term.close()
+    do {
+      let commands = try await api.commands(chat.id)
+      check(
+        "what \"/\" lists for a chat: its built-in commands, with what they take",
+        commands.contains { $0.name == "compact" && $0.kind == "builtin" && $0.args == "[instructions]" }, "\(commands.count) commands")
+    } catch {
+      check("what \"/\" lists for a chat", false, "\(error)")
+    }
+  } else {
+    check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
+  }
   c.stop()
 
   // the stored pairing works again (the app's next start)

@@ -625,6 +625,22 @@ function relayView() {
 }
 
 // ---------------------------------------------------------------- chat messages (the phone chat view)
+// GET /api/agents/:id/commands: what "/" lists (server lib/commands.js): a custom command, skills, a plugin's skill,
+// then a few of the agent's own commands.
+function fixtureCommands(a) {
+  const own = a.agentKind === 'codex'
+    ? [['model', 'Choose the model and reasoning effort'], ['approvals', 'Choose what Codex may do without asking'], ['review', 'Review the current changes']]
+    : [['compact', 'Clear the conversation but keep a summary in context', '[instructions]'], ['context', 'Show what fills the context window'], ['model', 'Choose the model', '[model]'], ['review', 'Review a pull request', '[pr]']];
+  const custom = a.agentKind === 'codex'
+    ? [{ name: 'prompts:release-notes', description: 'Draft release notes from the merged pull requests', kind: 'prompt', source: 'user', args: '[since-tag]' }]
+    : [
+        { name: 'release-notes', description: 'Draft release notes from the merged pull requests', kind: 'command', source: 'project', args: '[since-tag]' },
+        { name: 'frontend-design', description: 'Distinctive, production-grade interfaces', kind: 'skill', source: 'user', args: null },
+        { name: 'pr-review:review', description: 'Review the open pull request for bugs', kind: 'skill', source: 'pr-review', args: null },
+      ];
+  return [...custom, ...own.map(([name, description, args]) => ({ name, description, kind: 'builtin', source: 'builtin', args: args || null }))];
+}
+
 // GET /api/agents/:id/messages: a made-up transcript per chat, normalized like the server's. Every added or changed
 // message gets the next sequence number; the cursor is the last one, so `after=<cursor>` returns what changed since.
 
@@ -1229,12 +1245,13 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|take-over))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
+    if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
       if (body?.archived && !a.archived && a.attachable) {
         // like the server: Archive stops a running chat
