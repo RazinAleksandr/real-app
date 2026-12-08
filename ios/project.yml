@@ -7,6 +7,11 @@ options:
 packages:
   RealKit:
     path: RealKit
+  # The chat's terminal view: the platform has no terminal emulator. 1.11 draws with Core Text; from 1.12 it compiles
+  # a Metal shader (Xcode's separate Metal Toolchain download) and from 1.19 runs a build plugin (a trust prompt).
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    minorVersion: 1.11.2
 configFiles:
   Debug: Real.xcconfig
   Release: Real.xcconfig
@@ -19,6 +24,7 @@ targets:
         type: syncedFolder
     dependencies:
       - package: RealKit
+      - package: SwiftTerm
     info:
       path: Real/Info.plist
       properties:

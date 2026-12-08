@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Swift phone client (realkit-check e2e) against a real Real server: a scratch ORBIT_HOME, the local stand-in
-// relay (server/test/dev-relay.mjs), relay turned on, its QR link handed to Swift. Nothing touches the user's own
-// server or sessions. RELAY_TEST_URL=https://… runs it against a deployed relay instead.
+// relay (server/test/dev-relay.mjs), relay turned on, its QR link handed to Swift. The server runs with a scratch HOME
+// and a stand-in `claude`, so nothing touches the user's own server, chats or sessions. RELAY_TEST_URL=https://… runs it against a deployed relay instead.
 // Run from ios/RealKit: node scripts/e2e.mjs
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -25,12 +25,39 @@ const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
+// A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
+// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize.
+const WORK = path.join(TMP, 'work');
+fs.mkdirSync(WORK);
+const FAKE = path.join(TMP, 'claude');
+fs.writeFileSync(
+  FAKE,
+  `#!/usr/bin/env node
+const [cmd] = process.argv.slice(2);
+if (cmd === 'agents') {
+  console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
+} else if (cmd === 'attach') {
+  const size = () => process.stdout.columns + 'x' + process.stdout.rows;
+  process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
+  process.on('SIGWINCH', () => process.stdout.write('\\r\\n\\u23fa resized ' + size() + '\\r\\n'));
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => process.stdout.write('\\r\\n\\u23fa got ' + JSON.stringify(String(d)) + '\\r\\n'));
+  process.on('SIGHUP', () => process.exit(0));
+  setInterval(() => {}, 1000);
+}
+`,
+);
+fs.chmodSync(FAKE, 0o755);
 // Not ORBIT_PARENT_PID: run from a terminal inside Real, the scratch server would stop with that Real.app.
 const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
 const server = spawn(process.execPath, ['index.js'], {
   cwd: path.join(repo, 'server'),
   stdio: 'ignore',
-  env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
+  env: {
+    ...env, HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+  },
 });
 
 let code = 1;

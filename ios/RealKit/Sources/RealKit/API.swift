@@ -129,6 +129,29 @@ public struct NotesPage: Decodable, Sendable {
   public let total: Int?
 }
 
+/// A slash command a chat accepts (`GET /api/agents/:id/commands`).
+public struct SlashCommand: Decodable, Identifiable, Sendable, Hashable {
+  /// Without the slash: "compact", "review", "frontend:deploy"
+  public let name: String
+  public let description: String?
+  /// builtin · command · skill · prompt
+  public let kind: String
+  /// user · project · the plugin's name
+  public let source: String?
+  /// What it takes after its name, as its author wrote it ("[pr-number]"); nil: nothing.
+  public let args: String?
+
+  public var id: String { name }
+
+  public init(name: String, description: String?, kind: String, source: String? = nil, args: String? = nil) {
+    (self.name, self.description, self.kind, self.source, self.args) = (name, description, kind, source, args)
+  }
+}
+
+public struct CommandsPage: Decodable, Sendable {
+  public let commands: [SlashCommand]
+}
+
 public struct APIError: Error, LocalizedError, Sendable {
   public let status: Int
   public let code: String?
@@ -221,6 +244,17 @@ public struct RealAPI {
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
   public func send(_ agentId: String, text: String, submit: Bool = true) async throws {
     try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
+  }
+
+  /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and
+  /// `{"type":"resize","cols":…,"rows":…}` fits it. A chat that isn't running is resumed on the Mac first.
+  public func terminal(_ agentId: String, cols: Int, rows: Int) -> RelaySocket {
+    relay.socket("/ws/term?agent=\(Self.escape(agentId))&cols=\(cols)&rows=\(rows)")
+  }
+
+  /// What "/" offers in this chat: the agent's own commands, the account's and project's custom commands and skills.
+  public func commands(_ agentId: String) async throws -> [SlashCommand] {
+    try await get("/api/agents/\(Self.escape(agentId))/commands", as: CommandsPage.self).commands
   }
 
   static func escape(_ s: String) -> String {

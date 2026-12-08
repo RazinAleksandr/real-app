@@ -269,6 +269,11 @@ async function main() {
   const dup = await api('POST', '/api/agents', { spaceId: 'demo', projectId: 'alpha', name: workerName });
   check('Duplicate name → 409', dup.status === 409, `${dup.status} ${dup.data.error}`);
   check('Folder chat: runsIn project, projectSource folder', worker.runsIn === 'project' && worker.projectSource === 'folder', `${worker.runsIn}/${worker.projectSource}`);
+  const cmds = await api('GET', `/api/agents/${worker.id}/commands`);
+  const noCmds = await api('GET', '/api/agents/no-such-chat/commands');
+  check('GET /api/agents/:id/commands: what "/" lists (built-in compact); unknown chat → 404',
+    cmds.status === 200 && cmds.data.commands?.some((c) => c.name === 'compact' && c.kind === 'builtin') && noCmds.status === 404,
+    `${cmds.status} ${cmds.data.commands?.length} ${noCmds.status}`);
 
   // Run in the Space root but belong to a project; then move it by hand and back to automatic.
   const rootChat = await api('POST', '/api/agents', { spaceId: 'demo', projectId: 'alpha', runIn: 'root', name: `smoke-root-${stamp}` });

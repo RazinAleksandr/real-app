@@ -7,9 +7,12 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
 - **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its pinned
   chats and each project with its newest chats; swipe a chat to pin or archive it. Live through the Mac's events stream.
-- **A chat**: the transcript (Markdown, tool steps folded), a question's options as one-tap answers, a composer that
-  types into the session on the Mac, the keys a phone keyboard lacks (Esc, arrows, Tab, Ctrl-C), and Notes: a Journal
-  note of the chat's project added to the message (nothing is sent until you tap send).
+- **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
+  tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
+  folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
+  the session on the Mac, the keys a phone keyboard lacks (Esc, arrows, Tab, Ctrl-C), "/" for the chat's commands
+  and skills, and Notes: a Journal note of the chat's project added to the message (nothing is sent until you tap
+  send). A chat that isn't running shows Resume in place of its terminal.
 - **Journal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
@@ -17,7 +20,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   card.
 - **Search**: every chat by name, prompt or reply.
 
-Not yet: notifications (they need APNs, so a paid Apple Developer account) and the terminal.
+Not yet: notifications (they need APNs and a push service on the Mac's side).
+
+One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
+`project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
+plugin).
 
 ## Layout
 
@@ -25,7 +32,7 @@ Not yet: notifications (they need APNs, so a paid Apple Developer account) and t
   `server/lib/noise.js`), the chunked wire format (`Wire.swift`, as `server/lib/relay-wire.js`), the session
   (`RelayClient.swift`, as `web/src/relay.js`) and the Mac's API types (`API.swift`).
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, a project, search),
-  `ChatView` + `ChatModel` + `MessageViews`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
+  `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
   (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
@@ -58,4 +65,6 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   from it only.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
+- `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
+  with that text in its composer, focused (the "/" list).
 - `-RealPair <link>` pairs on launch, as if the link was pasted.

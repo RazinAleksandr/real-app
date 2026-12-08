@@ -35,6 +35,8 @@ final class ChatModel {
   private(set) var pending: [Pending] = []
   private(set) var chosen: [String: Int] = [:]
   var error: String?
+  /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
+  @ObservationIgnored var watching = true
   @ObservationIgnored private var cursor: String?
   @ObservationIgnored private var loadingOlder = false
 
@@ -77,7 +79,11 @@ final class ChatModel {
     #endif
     while !Task.isCancelled {
       if app.isReady, let api = app.api { await poll(api) }
-      try? await Task.sleep(for: .seconds(loaded ? 1.5 : 0.4))
+      // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
+      let since = Date()
+      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? 1.5 : 8) {
+        try? await Task.sleep(for: .milliseconds(250))
+      }
     }
   }
 

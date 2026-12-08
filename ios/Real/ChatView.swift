@@ -1,12 +1,23 @@
 import RealKit
 import SwiftUI
 
-/// One chat: its transcript (built only from the Mac's /messages, so it works for every chat), a one-tap answer for
-/// questions, and a composer that types into the session on the Mac.
+/// How a chat shows: its transcript, or its terminal as on the Mac (the default, as Real on the Mac opens chats).
+enum ChatMode: String { case chat, terminal }
+
+/// One chat, in two views: Terminal (the session's own screen, as on the Mac) and Chat (the transcript built from the
+/// Mac's /messages, with one-tap answers for questions). The composer below types into the session either way, and
+/// "/" lists the chat's commands and skills.
 struct ChatView: View {
   let agentId: String
   @Environment(AppModel.self) private var model
+  @Environment(\.colorScheme) private var scheme
+  @AppStorage("chatMode") private var mode: ChatMode = .terminal
   @State private var chat: ChatModel
+  @State private var term: TerminalSession
+  /// "Resume" was tapped: show the terminal, which wakes the chat on the Mac.
+  @State private var resumed = false
+  @State private var commands: [SlashCommand]?
+  @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
   @State private var sent = 0
@@ -15,11 +26,133 @@ struct ChatView: View {
   init(agentId: String) {
     self.agentId = agentId
     _chat = State(initialValue: ChatModel(agentId: agentId))
+    _term = State(initialValue: TerminalSession(agentId: agentId))
   }
 
   private var agent: Agent? { model.agent(agentId) }
 
+  /// live: the Mac can show its terminal now · asleep: not running (Resume wakes it) · elsewhere: an interactive
+  /// session in another terminal on the Mac, which Real can't show.
+  private enum TermState { case live, asleep, elsewhere }
+
+  private var termState: TermState {
+    guard let agent else { return .asleep }
+    if agent.attachable == true || resumed { return .live }
+    return agent.status == "live_elsewhere" ? .elsewhere : .asleep
+  }
+
+  private var showsTerminal: Bool { mode == .terminal && termState == .live }
+
   var body: some View {
+    Group {
+      if mode == .terminal { terminal } else { transcript }
+    }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      VStack(spacing: 0) {
+        ConnectionBanner()
+        Picker("View", selection: $mode.animation(.snappy)) {
+          Text("Terminal").tag(ChatMode.terminal)
+          Text("Chat").tag(ChatMode.chat)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 260)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+      }
+    }
+    .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+    .navigationTitle(agent?.title ?? "Chat")
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationSubtitle(subtitle)
+    .toolbarTitleDisplayMode(.inline)
+    .toolbar { toolbar }
+    .sheet(isPresented: $showNotes) {
+      if let agent {
+        NotesForChat(agent: agent) { line in
+          draft = draft.isEmpty ? line : draft + "\n\n" + line
+          showNotes = false
+          focused = true
+        }
+        .presentationDetents([.medium, .large])
+      }
+    }
+    .toolbar(.hidden, for: .tabBar)
+    .task { await chat.run(model) }
+    .onAppear {
+      model.seen(agentId)
+      if showsTerminal { term.start(model.api, fixture: model.isFixtures) }
+    }
+    #if DEBUG
+      // -RealDraft: once the composer takes text (a live chat: after its first page)
+      .task(id: termOpen || chat.canSend) {
+        if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
+      }
+    #endif
+    .onChange(of: showsTerminal) { _, on in
+      if on { term.start(model.api, fixture: model.isFixtures) }
+    }
+    .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
+    .onChange(of: model.isReady) { _, ready in if ready { term.reconnect(model.api) } }
+    .onChange(of: draft) { _, d in if d.hasPrefix("/"), commands == nil { loadCommands() } }
+    .onDisappear { term.stop() }
+    .sensoryFeedback(.impact(weight: .light), trigger: sent)
+  }
+
+  // MARK: terminal
+
+  @ViewBuilder private var terminal: some View {
+    switch termState {
+    case .live:
+      TerminalPane(session: term)
+        .padding(.leading, 6)
+        .background(TermTheme.background(dark: scheme == .dark))
+        .overlay {
+          if term.phase == .connecting || (term.phase == .open && !term.hasOutput && !model.isFixtures) {
+            ProgressView().tint(.secondary)
+          }
+        }
+        .overlay(alignment: .bottom) {
+          if case .closed(let code) = term.phase {
+            HStack(spacing: 12) {
+              Text(code == 1000 ? "The session detached" : "Disconnected")
+                .font(.footnote.weight(.medium))
+              Button("Reconnect") { term.reconnect(model.api) }
+                .font(.footnote.weight(.semibold))
+                .disabled(!model.isReady)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.bottom, 10)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+          }
+        }
+    case .asleep:
+      ContentUnavailableView {
+        Label("Not running", systemImage: "moon.zzz")
+      } description: {
+        Text("Its terminal shows while it runs. Resume it to wake it on \(model.macName).")
+      } actions: {
+        Button("Resume") { resumed = true }
+          .buttonStyle(.glassProminent)
+          .disabled(!model.isReady)
+      }
+    case .elsewhere:
+      ContentUnavailableView {
+        Label("In another terminal", systemImage: "macwindow")
+      } description: {
+        Text("This chat runs in a terminal on \(model.macName) that Real can’t show here.")
+      } actions: {
+        Button("Show Chat") { withAnimation(.snappy) { mode = .chat } }
+          .buttonStyle(.glass)
+      }
+    }
+  }
+
+  // MARK: transcript
+
+  private var transcript: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
@@ -63,73 +196,92 @@ struct ChatView: View {
         ContentUnavailableView("No messages yet", systemImage: "text.bubble")
       }
     }
-    .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      VStack(spacing: 6) {
-        if let error = chat.error, chat.loaded {
-          Text(error)
-            .font(.footnote)
-            .foregroundStyle(Theme.failed)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 24)
-            .onTapGesture { chat.error = nil }
-        }
-        Composer(
-          text: $draft, focused: $focused, enabled: chat.canSend,
-          placeholder: chat.loaded && !chat.canSend ? (chat.reason ?? "Read-only") : "Message",
-          keysAllowed: chat.keysAllowed
-        ) {
-          let text = draft
-          draft = ""
+  }
+
+  // MARK: composer
+
+  /// The text after "/" while the draft is still a bare command name.
+  private var slashQuery: String? {
+    guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return nil }
+    return String(draft.dropFirst())
+  }
+
+  /// The terminal is open here: the composer types into it, as the Mac's terminal does.
+  private var termOpen: Bool { showsTerminal && term.phase == .open }
+
+  private var bottomBar: some View {
+    VStack(spacing: 6) {
+      if let q = slashQuery, focused, let commands {
+        SlashList(commands: commands, query: q) { c in
+          draft = "/\(c.name) "
           sent += 1
-          Task { if !(await chat.send(text, api: model.api)) { draft = text } }
-        } onKey: { seq in
-          sent += 1
-          Task { await chat.key(seq, api: model.api) }
         }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+      }
+      if let error = chat.error, chat.loaded {
+        Text(error)
+          .font(.footnote)
+          .foregroundStyle(Theme.failed)
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 24)
+          .onTapGesture { chat.error = nil }
+      }
+      Composer(
+        text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
+        placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message",
+        keysAllowed: termOpen || chat.keysAllowed
+      ) {
+        let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
+        draft = ""
+        sent += 1
+        if termOpen, term.submit(text) { return }
+        Task { if !(await chat.send(text, api: model.api)) { draft = text } }
+      } onKey: { seq in
+        sent += 1
+        if termOpen, term.key(seq) { return }
+        Task { await chat.key(seq, api: model.api) }
       }
     }
-    .navigationTitle(agent?.title ?? "Chat")
-    .navigationBarTitleDisplayMode(.inline)
-    .navigationSubtitle(subtitle)
-    .toolbarTitleDisplayMode(.inline)
-    .toolbar {
-      if let agent {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("Notes", systemImage: "book.pages") { showNotes = true }
-            .disabled(!chat.canSend)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-          Menu("More", systemImage: "ellipsis") {
-            Button(agent.pinned == true ? "Unpin" : "Pin", systemImage: agent.pinned == true ? "pin.slash" : "pin") {
-              Task { await model.patch(agent.id, ["pinned": agent.pinned != true]) }
-            }
-            Button("Show on Map", systemImage: "map") {
-              model.mapFocus = agent.spaceId
-              model.tab = .map
-            }
-            Divider()
-            Button("Archive", systemImage: "archivebox", role: .destructive) {
-              Task { await model.patch(agent.id, ["archived": true]) }
-            }
+    .animation(.snappy(duration: 0.2), value: slashQuery == nil)
+  }
+
+  private func loadCommands() {
+    #if DEBUG
+      if model.isFixtures {
+        commands = Fixtures.commands
+        return
+      }
+    #endif
+    guard let api = model.api, !loadingCommands else { return }
+    loadingCommands = true
+    Task {
+      commands = try? await api.commands(agentId)  // nil: asked again at the next key
+      loadingCommands = false
+    }
+  }
+
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if let agent {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Notes", systemImage: "book.pages") { showNotes = true }
+          .disabled(!chat.canSend && !termOpen)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu("More", systemImage: "ellipsis") {
+          Button(agent.pinned == true ? "Unpin" : "Pin", systemImage: agent.pinned == true ? "pin.slash" : "pin") {
+            Task { await model.patch(agent.id, ["pinned": agent.pinned != true]) }
+          }
+          Button("Show on Map", systemImage: "map") {
+            model.mapFocus = agent.spaceId
+            model.tab = .map
+          }
+          Divider()
+          Button("Archive", systemImage: "archivebox", role: .destructive) {
+            Task { await model.patch(agent.id, ["archived": true]) }
           }
         }
       }
     }
-    .sheet(isPresented: $showNotes) {
-      if let agent {
-        NotesForChat(agent: agent) { line in
-          draft = draft.isEmpty ? line : draft + "\n\n" + line
-          showNotes = false
-          focused = true
-        }
-        .presentationDetents([.medium, .large])
-      }
-    }
-    .toolbar(.hidden, for: .tabBar)
-    .task { await chat.run(model) }
-    .onAppear { model.seen(agentId) }
-    .sensoryFeedback(.impact(weight: .light), trigger: sent)
   }
 
   private var subtitle: String {

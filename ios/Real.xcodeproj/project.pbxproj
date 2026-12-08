@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
+		AF18335B1C1018F384EF4660 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = E4F06DB88DE77B2C7B1791DA /* SwiftTerm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +48,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */,
+				AF18335B1C1018F384EF4660 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -109,6 +111,7 @@
 			name = Real;
 			packageProductDependencies = (
 				D8706EF212C889AAE9B67CD1 /* RealKit */,
+				E4F06DB88DE77B2C7B1791DA /* SwiftTerm */,
 			);
 			productName = Real;
 			productReference = 610D95697683A316A6192970 /* Real.app */;
@@ -138,6 +141,7 @@
 			mainGroup = 6BF29251D4217705C39C1184;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				8955441523E8E1953FBD5210 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 				7DBE00CB2FDA529E20B2859D /* XCLocalSwiftPackageReference "RealKit" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -360,10 +364,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		8955441523E8E1953FBD5210 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 1.11.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		D8706EF212C889AAE9B67CD1 /* RealKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RealKit;
+		};
+		E4F06DB88DE77B2C7B1791DA /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8955441523E8E1953FBD5210 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

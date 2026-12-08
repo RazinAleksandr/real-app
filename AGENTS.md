@@ -58,7 +58,7 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `chat`, `codex`, `deliver`, `journal`, `registry`, `remote`, `topics`, `term-size` |
+| server units | the module changed | `node test/<name>.mjs`: `chat`, `codex`, `commands`, `deliver`, `journal`, `registry`, `remote`, `topics`, `term-size` |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
@@ -127,9 +127,11 @@ or `git stash pop`.
 
 ### iPhone app (`ios/`)
 
-- SwiftUI for iOS 26, no dependencies. `RealKit` (a Swift package) is the relay client and the API types; it follows
-  `server/lib/noise.js`, `relay-wire.js` and `web/src/relay.js`, so a protocol change lands on both sides and in
-  `realkit-check`.
+- SwiftUI for iOS 26. One dependency, SwiftTerm for the chat's terminal (the platform has no terminal emulator),
+  pinned to 1.11.x: later versions need Xcode's Metal Toolchain and a build plugin. Nothing else. `RealKit` (a Swift
+  package) is the relay client and the API types; it follows `server/lib/noise.js`, `relay-wire.js` and
+  `web/src/relay.js`, so a protocol change lands on both sides and in `realkit-check`.
+- A native chat keeps what the Mac has: Terminal and Chat views (Terminal first), the "/" list, the key row.
 - Liquid Glass only on navigation and controls (the composer, buttons); messages and lists stay plain.
 - `project.yml` is the source of the Xcode project: change it and run `xcodegen`, never edit `Real.xcodeproj` by hand.
   The signing team goes in the ignored `ios/Local.xcconfig`.
