@@ -2281,7 +2281,9 @@ try {
       await p.click('.qp-item:has-text("Back to Northwind")');
       await p.waitForSelector(row('atlas-streaming'), { state: 'detached' });
       await p.click('.ab-space[data-space="northwind"]');
-      await p.waitForSelector(row('atlas-streaming'));
+      // It shows up in General first (the move is shown before the server answers), then the answer puts it back in
+      // its project. Drag only then: a row that moves under the mouse is not picked up (slow CI runners).
+      await p.waitForSelector(`${row('atlas-streaming')}[title*=" · Atlas"]`);
 
       // Drag the row onto a Space in the left bar.
       await p.dragAndDrop(row('atlas-streaming'), '.ab-space[data-space="personal"]');
