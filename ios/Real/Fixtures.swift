@@ -15,6 +15,8 @@ enum Fixtures {
     /// `-RealDraft /`: the opened chat starts with this in its composer, focused (the "/" list). The view is
     /// `-chatMode chat | terminal` (the remembered choice).
     static var draft: String? { UserDefaults.standard.string(forKey: "RealDraft") }
+    /// `-RealChatPhotos N`: the opened chat's composer starts with N of the demo photos.
+    static var chatPhotos: Int { UserDefaults.standard.integer(forKey: "RealChatPhotos") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
     /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).

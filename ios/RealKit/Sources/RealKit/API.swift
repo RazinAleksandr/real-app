@@ -246,6 +246,15 @@ public struct RealAPI {
     try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
   }
 
+  /// A file for a chat (a photo from the phone): the Mac keeps it under `~/.config/orbit/uploads` for a week → its
+  /// path there, which a chat takes as an attachment when it is pasted (Claude Code and Codex: `[Image #1]`).
+  public func upload(name: String, data: Data, mime: String) async throws -> String {
+    let r = try await relay.request("POST", "/api/uploads?name=\(Self.escape(name))", body: data, contentType: mime)
+    guard (200..<300).contains(r.status) else { throw APIError(status: r.status, code: nil, message: String(data: r.body, encoding: .utf8)) }
+    struct Saved: Decodable { let path: String }
+    return try JSONDecoder().decode(Saved.self, from: r.body).path
+  }
+
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and
   /// `{"type":"resize","cols":…,"rows":…}` fits it. A chat that isn't running is resumed on the Mac first.
   public func terminal(_ agentId: String, cols: Int, rows: Int) -> RelaySocket {
