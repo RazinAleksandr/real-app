@@ -127,11 +127,12 @@ final class ChatModel {
     hasMore = page.hasMore ?? false
   }
 
-  /// `images`: paths on the Mac (`/api/uploads`), each pasted on its own before the text, as a file dropped on the
-  /// Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's is typed.
-  func send(_ text: String, images: [String] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
+  /// `files`: photos and files on the Mac (`/api/uploads`), each path pasted on its own before the text, as a file
+  /// dropped on the Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's
+  /// is typed.
+  func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let shown = ChatPhoto.label(t, count: images.count)
+    let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
       messages += [.demo("user", shown), .demo("assistant", Fixtures.reply)]
       return true
@@ -141,8 +142,8 @@ final class ChatModel {
     pending.append(p)
     error = nil
     do {
-      for path in images {
-        let word = ChatPhoto.quoted(path)
+      for path in files.compactMap(\.path) {
+        let word = ChatAttachment.quoted(path)
         try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
       }
       try await api.send(agentId, text: t, submit: true)
