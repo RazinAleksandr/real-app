@@ -90,9 +90,9 @@ final class TerminalSession: NSObject {
   private func connectIfReady() {
     guard wanted, socket == nil, let size, phase != .open else { return }
     if fixture {
+      feed(Data(Fixtures.terminal(agentId, cols: size.cols).utf8))
+      phase = .open
       #if DEBUG
-        feed(Data(Fixtures.terminal(agentId, cols: size.cols).utf8))
-        phase = .open
         if Fixtures.termKeys { _ = view?.becomeFirstResponder() }
       #endif
       return
@@ -137,6 +137,12 @@ final class TerminalSession: NSObject {
   /// False: not open here (the caller sends it through the Mac's /send instead).
   func submit(_ text: String) -> Bool {
     guard phase == .open, !waking, socket != nil || fixture else { return false }
+    if fixture {
+      // the demo: the message shows as typed, and what would happen with a Mac
+      let typed = text.replacingOccurrences(of: "\n", with: "\r\n  ")
+      feed(Data("\r\n\r\n\u{1B}[90m> \(typed)\u{1B}[0m\r\n\r\n\u{1B}[1m⏺\u{1B}[0m \(Fixtures.reply)\r\n".utf8))
+      return true
+    }
     if !text.isEmpty { send(text.contains("\n") ? "\u{1B}[200~\(text)\u{1B}[201~" : text) }
     Task { @MainActor [weak self] in
       try? await Task.sleep(for: .milliseconds(60))

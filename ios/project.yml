@@ -29,8 +29,12 @@ targets:
       path: Real/Info.plist
       properties:
         CFBundleDisplayName: Real
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        # MARKETING_VERSION and CURRENT_PROJECT_VERSION live in Real.xcconfig; ios/release.sh sets the build number
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Encryption: Noise NK (X25519, ChaCha20-Poly1305, SHA-256) from Apple's CryptoKit only, standard algorithms
+        # through the OS, nothing proprietary: exempt from export documentation (ios/AppStore/README.md).
+        ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Real scans the QR code on your Mac to pair with it.
         NSMicrophoneUsageDescription: Real records voice memos for your Journal.
         UILaunchScreen: {}
