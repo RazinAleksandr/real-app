@@ -1,6 +1,7 @@
 # Real for iPhone
 
-The native iOS app: your Mac's chats in your pocket, through the Real relay (`relay/`), end-to-end encrypted.
+The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' journal), through the Real relay
+(`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://razinaleksandr.github.io/real-app/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
@@ -12,20 +13,34 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
-  and skills, and Notes: a Journal note of the chat's project added to the message (nothing is sent until you tap
+  and skills, and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
-- **Journal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
+- **AJournal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Search**: every chat by name, prompt or reply.
+- **Demo**: "Try the Demo" on the pairing screen opens the fixture world (Northwind, Research, Personal) in any build,
+  for people without a Mac and for App Review. Messages, answers, pins and notes change only what is on screen; the
+  demo's AJournal is kept in memory, so nothing written there reaches a Mac later. A pairing on the iPhone stays in
+  the Keychain and comes back when the demo ends.
+- **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
+  support, the source code and SwiftTerm's license.
 
 Not yet: notifications (they need APNs and a push service on the Mac's side).
 
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
 plugin).
+
+## Get it
+
+- **App Store**: coming. The listing's texts, review notes and screenshots script are in [AppStore/](AppStore/).
+- **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
+- **From source**: below, on your own iPhone with your own Apple ID.
+
+It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
 
 ## Layout
 
@@ -51,19 +66,38 @@ open Real.xcodeproj                                          # pick your iPhone,
 With a free Apple ID the app runs for 7 days, then Xcode installs it again. The iPhone needs Developer Mode
 (Settings → Privacy & Security) the first time.
 
+## App Store
+
+- **Version**: `MARKETING_VERSION` (the App Store version) and `CURRENT_PROJECT_VERSION` (the build number, new for
+  every upload) in `Real.xcconfig`.
+- **Privacy manifest**: `Real/PrivacyInfo.xcprivacy`. No tracking, no collected data; the required-reason APIs are
+  `UserDefaults` (CA92.1) and file timestamps (C617.1, `stat`/`fstat` in SwiftTerm's KittyGraphics.swift). Check it
+  again when a dependency or a new API comes in.
+- **Encryption**: `ITSAppUsesNonExemptEncryption` is false. The app uses only standard algorithms from CryptoKit
+  (`ios/AppStore/README.md`).
+
+## Release
+
+`ios/release.sh` archives a Release build with a new build number (`YYYYMMDD.HHMM`, UTC), checks the archive and
+exports the `.ipa`; with an App Store Connect API key in `~/.config/real/asc/` (`--upload`) it uploads it to App
+Store Connect for TestFlight. The whole path (What's New, TestFlight, review) is in
+`.claude/skills/ios-release/SKILL.md`. Signing ids and the key stay outside the repository.
+
 ## Checks
 
 ```sh
 cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
+xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
 
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
-- `-RealFixtures YES` shows the fixture world (Northwind, Research, Personal) with no Mac; screenshots in the repo come
-  from it only.
+- `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
+  screenshots in the repo come from it only.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat

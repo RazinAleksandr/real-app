@@ -82,20 +82,8 @@ kbd {
 
 /* ------------------------------------------------------------ hero */
 .hero { position: relative; padding: 148px 0 40px; text-align: center; isolation: isolate; }
-.hero-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.orb { position: absolute; border-radius: 50%; opacity: 0.55; will-change: transform; } /* soft by gradient, no blur filter: cheap to paint */
-.o1 { width: 760px; height: 560px; left: 50%; top: 360px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(59, 155, 255, 0.55), transparent); animation: drift 16s ease-in-out infinite alternate; }
-.o2 { width: 520px; height: 420px; left: calc(50% + 260px); top: 120px; background: radial-gradient(closest-side, rgba(139, 123, 255, 0.28), transparent); animation: drift 20s ease-in-out infinite alternate-reverse; }
-.o3 { width: 900px; height: 520px; left: 50%; bottom: -260px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(59, 155, 255, 0.45), transparent); }
-@keyframes drift { to { translate: 40px -30px; } }
-.grid {
-  position: absolute; inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px); background-size: 26px 26px;
-  mask-image: radial-gradient(70% 55% at 50% 28%, #000 20%, transparent 75%);
-  -webkit-mask-image: radial-gradient(70% 55% at 50% 28%, #000 20%, transparent 75%);
-}
 .eyebrow {
-  display: inline-flex; align-items: center; gap: 10px; padding: 7px 15px 7px 13px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 9px; padding: 7px 15px 7px 13px; border-radius: 999px;
   border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.035); color: #c9d0d9; font-size: 14px; font-weight: 500;
   transition: border-color 0.2s, background 0.2s;
 }
@@ -103,12 +91,12 @@ kbd {
 a.eyebrow:hover { border-color: rgba(255, 255, 255, 0.24); background: rgba(255, 255, 255, 0.07); }
 .eb-go { color: var(--dim); transition: transform 0.2s, color 0.2s; }
 a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
+.eyebrow svg { width: 15px; height: 15px; color: var(--fg); flex: none; }
 .hero h1 { margin: 26px auto 0; font-size: clamp(42px, 7vw, 88px); line-height: 1.03; letter-spacing: -0.034em; max-width: 13.5em; }
 .nw { white-space: nowrap; }
-.grad { background: linear-gradient(180deg, #ffffff 10%, #8fc5ff 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tagline { margin-top: 26px; color: var(--muted); font-size: clamp(18px, 2vw, 23px); line-height: 1.4; letter-spacing: -0.01em; }
 .tagline b { color: var(--fg); font-weight: 600; }
-.lede { margin: 26px auto 0; max-width: 40em; font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); line-height: 1.55; }
+.lede { margin: 26px auto 0; max-width: 38em; text-wrap: pretty; font-size: clamp(17px, 1.6vw, 20px); color: var(--muted); line-height: 1.55; }
 .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
 .agents { margin-top: 22px; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 10px; font-size: 13.5px; color: var(--dim); }
 .agents ul { display: contents; list-style: none; }
@@ -117,12 +105,18 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 /* downloads of Real.dmg (GitHub Releases), live: see site.js */
 .dl[hidden] { display: none; }
 .dl-n { font-variant-numeric: tabular-nums; }
-.facts { margin-top: 14px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
+.demo-line { margin-top: 18px; font-size: 14.5px; color: var(--dim); }
+.demo-line a { color: var(--muted); }
+.demo-line a:hover { color: var(--fg); }
+.link-demo { display: inline-flex; align-items: center; gap: 8px; padding: 4px 2px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.link-demo:hover { color: var(--fg); }
+.link-demo svg { width: 11px; height: 11px; }
+.facts { margin-top: 10px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
 
 .hero-stage { position: relative; margin: 64px 0 0; }
 .window {
   position: relative; margin: 0; border-radius: 16px; overflow: hidden; background: #0d0f13;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 50px 120px -20px rgba(0, 0, 0, 0.8), 0 0 120px -30px rgba(59, 155, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 50px 120px -20px rgba(0, 0, 0, 0.8);
 }
 .window-bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #16181d; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
 .window-bar i { width: 12px; height: 12px; border-radius: 50%; background: #3a3d44; }
@@ -202,16 +196,9 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .sbar-r svg { height: 3cqw; width: auto; fill: currentColor; }
 .sbar-r svg:last-child { height: 3.1cqw; }
 
-/* hero: the phone stands in front of the window, bottom right */
-.hero-phone { position: absolute; right: -3.5%; bottom: -10%; width: 18.5%; z-index: 3; }
-.js .hero-phone.reveal { transform: translateY(60px); transition-duration: 1.1s; transition-delay: 0.55s; }
-.js .hero-phone.reveal.in { transform: none; }
-.hero-phone .hp-term { animation: hp-term 10s ease-in-out infinite; opacity: 0; }
-@keyframes hp-term { 0%, 40% { opacity: 0; } 46%, 90% { opacity: 1; } 96%, 100% { opacity: 0; } }
 
 /* ------------------------------------------------------------ remote (phone) */
 .remote { position: relative; padding: 150px 0 30px; isolation: isolate; }
-.remote::before { content: ''; position: absolute; inset: 8% 0 0; z-index: -1; background: radial-gradient(45% 55% at 72% 50%, rgba(139, 123, 255, 0.16), transparent 70%), radial-gradient(35% 45% at 60% 60%, rgba(59, 155, 255, 0.14), transparent 70%); }
 .remote-in { width: min(1160px, 100% - 40px); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
 .remote h2 { font-size: clamp(34px, 4.4vw, 58px); line-height: 1.04; letter-spacing: -0.032em; }
 .remote-lede { margin-top: 20px; color: var(--muted); font-size: 18.5px; max-width: 30em; }
@@ -228,23 +215,25 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .mac-card img { border-radius: 14px; box-shadow: 0 0 0 1px var(--line-2), 0 30px 60px -12px rgba(0, 0, 0, 0.75); }
 .mac-card figcaption { margin-top: 10px; font-size: 13px; color: var(--dim); text-align: center; }
 
-/* the loop inside the phone (16 s), synced with the steps: pair → push on the lock screen → the chat, tap an answer →
-   answered, tap Terminal → the same session in the terminal */
-.scene { position: absolute; inset: 0; opacity: 0; background: #181818; }
+/* the loop inside the phone (16 s), synced with the steps: pair → home → a chat → its terminal → the Journal.
+   The native app's screens come from the simulator with their own status bar, so the screen has their aspect. */
+.iphone.native .iphone-screen { aspect-ratio: 1320 / 2868; background: #fff; }
+.iphone.native .iphone-screen > img, .iphone.native .scene > img { top: 0; }
+.scene { position: absolute; inset: 0; opacity: 0; background: #fff; }
 .sc-chat { opacity: 1; } /* the still frame without JS or with reduced motion */
-.remote .scene, .remote .step, .remote .push, .remote .tap, .remote .mac-card { animation-duration: 16s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused; }
-.remote.play .scene, .remote.play .step, .remote.play .push, .remote.play .tap, .remote.play .mac-card { animation-play-state: running; }
+.remote .scene, .remote .step, .remote .mac-card { animation-duration: 16s; animation-timing-function: linear; animation-iteration-count: infinite; animation-play-state: paused; }
+.remote.play .scene, .remote.play .step, .remote.play .mac-card { animation-play-state: running; }
 .remote.play .sc-chat { opacity: 0; }
 .sc-pair { animation-name: sc-pair; }
-.sc-lock { animation-name: sc-lock; }
+.sc-home { animation-name: sc-home; }
 .sc-chat { animation-name: sc-chat; }
-.sc-done { animation-name: sc-done; }
 .sc-term { animation-name: sc-term; }
+.sc-journal { animation-name: sc-journal; }
 @keyframes sc-pair { 0%, 18% { opacity: 1; } 20.5%, 97.5% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes sc-lock { 0%, 18% { opacity: 0; } 20.5%, 36% { opacity: 1; } 38.5%, 100% { opacity: 0; } }
+@keyframes sc-home { 0%, 18% { opacity: 0; } 20.5%, 36% { opacity: 1; } 38.5%, 100% { opacity: 0; } }
 @keyframes sc-chat { 0%, 36% { opacity: 0; transform: translateY(4%); } 39% { opacity: 1; transform: none; } 54% { opacity: 1; } 56.5%, 100% { opacity: 0; } }
-@keyframes sc-done { 0%, 54% { opacity: 0; } 56.5%, 70% { opacity: 1; } 72.5%, 100% { opacity: 0; } }
-@keyframes sc-term { 0%, 70% { opacity: 0; } 72.5%, 97.5% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sc-term { 0%, 54% { opacity: 0; } 56.5%, 70% { opacity: 1; } 72.5%, 100% { opacity: 0; } }
+@keyframes sc-journal { 0%, 70% { opacity: 0; } 72.5%, 97.5% { opacity: 1; } 100% { opacity: 0; } }
 .st1 { animation-name: st1; } .st2 { animation-name: st2; } .st3 { animation-name: st3; } .st4 { animation-name: st4; }
 @keyframes st1 { 0%, 19% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 21%, 97.5% { opacity: 0.5; background: transparent; border-color: transparent; } 100% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } }
 @keyframes st2 { 0%, 19% { opacity: 0.5; background: transparent; border-color: transparent; } 21%, 37% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 39%, 100% { opacity: 0.5; background: transparent; border-color: transparent; } }
@@ -252,23 +241,9 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 @keyframes st4 { 0%, 70.5% { opacity: 0.5; background: transparent; border-color: transparent; } 72.5%, 97.5% { opacity: 1; background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); } 100% { opacity: 0.5; background: transparent; border-color: transparent; } }
 .mac-card { animation-name: mac; }
 @keyframes mac { 0%, 18% { opacity: 1; transform: none; } 21%, 97% { opacity: 0.5; transform: scale(0.97); } 100% { opacity: 1; transform: none; } }
-.sc-lock { background: radial-gradient(90% 55% at 20% 20%, #3a4f8f 0%, transparent 60%), radial-gradient(80% 60% at 90% 80%, #5b3a8c 0%, transparent 65%), linear-gradient(170deg, #1a2547, #120f24 70%); }
-.sc-lock .sbar { background: transparent; }
-.lock-date { position: absolute; top: 21cqw; width: 100%; text-align: center; font: 600 4.8cqw/1 var(--text); color: rgba(255, 255, 255, 0.86); margin: 0; }
-.lock-time { position: absolute; top: 26cqw; width: 100%; text-align: center; font: 700 23cqw/1 var(--display); letter-spacing: -0.02em; color: rgba(255, 255, 255, 0.94); margin: 0; }
-.push { position: absolute; left: 3.6cqw; right: 3.6cqw; top: 66cqw; display: grid; grid-template-columns: 10cqw 1fr; gap: 3cqw; padding: 3.4cqw 3.8cqw; border-radius: 6cqw; background: rgba(36, 38, 48, 0.62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 2cqw 6cqw rgba(0, 0, 0, 0.35); animation-name: push; }
-.push img { width: 10cqw; height: 10cqw; border-radius: 2.4cqw; }
-.push p { margin: 0; }
-.push-top { display: flex; justify-content: space-between; font-size: 3.5cqw; color: rgba(255, 255, 255, 0.92); }
-.push-top span { color: rgba(255, 255, 255, 0.5); }
-.push-t { font: 600 3.7cqw/1.3 var(--text); margin-top: 0.6cqw !important; }
-.push-x { font-size: 3.5cqw; line-height: 1.3; color: rgba(255, 255, 255, 0.8); }
-@keyframes push { 0%, 22% { opacity: 0; transform: translateY(-30%) scale(0.95); } 25.5%, 100% { opacity: 1; transform: none; } }
-.home-bar { position: absolute; left: 50%; bottom: 2.2cqw; width: 35cqw; height: 1.3cqw; transform: translateX(-50%); border-radius: 99px; background: rgba(255, 255, 255, 0.85); }
-.tap { position: absolute; width: 13cqw; height: 13cqw; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(255, 255, 255, 0.8); transform: translate(-50%, -50%) scale(0.4); opacity: 0; animation-name: tap; }
-@keyframes tap { 0%, 49% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } 51% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); } 55% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); } 100% { opacity: 0; } }
-.tap2 { animation-name: tap2; }
-@keyframes tap2 { 0%, 65% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } 67% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); } 71% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); } 100% { opacity: 0; } }
+.remote-more { width: min(1160px, 100% - 40px); margin: 34px auto 0; font-size: 16px; }
+.remote-more a { color: var(--blue); font-weight: 600; }
+.remote-more a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ------------------------------------------------------------ features */
 .features { padding: 120px 0 40px; display: grid; gap: 140px; }
@@ -279,11 +254,17 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .feature h2 { font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.028em; }
 .feature-text > p:last-child { margin-top: 18px; color: var(--muted); font-size: 18px; }
 .screen { margin: 0; position: relative; }
-.screen video {
+.screen video, .screen .shot {
   width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: #0f1116;
   border-radius: 1.4% / 2.24%; /* clips the rounded corners baked into the footage */
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 40px 100px -24px rgba(0, 0, 0, 0.75);
 }
+.shot-pair { position: relative; }
+.shot-pair .shot { display: block; }
+/* AJournal on the iPhone, in front of the Map, so the Mac's AJournal panel stays in view */
+.shot-phone { position: absolute; left: 5%; bottom: -12%; width: 23%; }
+.shot-phone .iphone { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 30px 70px -16px rgba(0, 0, 0, 0.9); }
+#ajournal figcaption { margin-top: 64px; }
 .screen figcaption { margin-top: 14px; font-size: 13.5px; color: var(--dim); text-align: center; }
 
 /* ------------------------------------------------------------ bento */
@@ -366,7 +347,7 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 /* ------------------------------------------------------------ end, footer */
 .end { position: relative; isolation: isolate; padding: 150px 0 140px; text-align: center; overflow: hidden; }
 .end-in { display: grid; justify-items: center; }
-.end-icon { filter: drop-shadow(0 20px 50px rgba(59, 155, 255, 0.35)); }
+.end-icon { filter: drop-shadow(0 20px 40px rgba(0, 0, 0, 0.5)); }
 .end h2 { margin-top: 30px; font-size: clamp(36px, 5.4vw, 68px); line-height: 1.03; letter-spacing: -0.035em; }
 .foot { border-top: 1px solid var(--line); }
 .foot-in { display: flex; align-items: center; gap: 22px; padding: 26px 0 34px; font-size: 13.5px; color: var(--dim); flex-wrap: wrap; }
@@ -444,6 +425,107 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .js .hero-shot.reveal { transform: translateY(40px) scale(0.98); transition-duration: 1.1s; transition-delay: 0.2s; }
 .js .hero-shot.reveal.in { transform: none; }
 
+/* ------------------------------------------------------------ the other pages (iPhone, Privacy, Support): html.sub
+   They follow the system's light or dark appearance; the home page stays dark. */
+.sub { color-scheme: light dark; }
+@media (prefers-color-scheme: light) {
+  .sub {
+    --bg: #f7f6f3; --bg-2: #efede8; --card: #ffffff; --line: rgba(20, 23, 28, 0.09); --line-2: rgba(20, 23, 28, 0.16);
+    --fg: #15171b; --muted: #4f5661; --dim: #626a75; --blue: #0a66c8; --green: #1f8a4c; --amber: #a86b00;
+  }
+  .sub .nav.scrolled { background: rgba(247, 246, 243, 0.8); }
+  .sub .btn { background: rgba(20, 23, 28, 0.03); }
+  .sub .btn:hover { background: rgba(20, 23, 28, 0.07); border-color: rgba(20, 23, 28, 0.28); }
+  .sub .btn-primary, .sub .btn-primary:hover { background: var(--fg); color: #fff; border-color: transparent; box-shadow: none; }
+  .sub .btn-soon:hover { background: rgba(20, 23, 28, 0.03); border-color: var(--line-2); }
+  .sub .lang-switch .on { background: rgba(20, 23, 28, 0.09); }
+  .sub .to-top { background: rgba(255, 255, 255, 0.85); }
+  .sub .to-top:hover { background: #fff; }
+  .sub .consent { background: rgba(255, 255, 255, 0.94); box-shadow: 0 18px 50px rgba(20, 23, 28, 0.16); }
+  .sub .foot-btn { text-decoration-color: rgba(20, 23, 28, 0.3); }
+  .sub .iphone { background: linear-gradient(145deg, #3a3d44, #1d1f24); box-shadow: 0 0 0 1px rgba(20, 23, 28, 0.2), 0 30px 70px -24px rgba(20, 23, 28, 0.45); }
+  .sub .ip-mac img { box-shadow: 0 0 0 1px rgba(20, 23, 28, 0.15), 0 24px 50px -16px rgba(20, 23, 28, 0.4); }
+}
+.foot-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.foot-nav a { color: var(--muted); }
+.foot-nav a:hover, .nav-links a[aria-current] { color: var(--fg); }
+.store-badge { display: inline-block; height: 48px; }
+.store-badge img { height: 48px; width: auto; }
+
+/* the iPhone page: one step of the app per section, the screen beside one sentence */
+.ip-wrap { width: min(1080px, 100% - 40px); margin-inline: auto; }
+.ip-hero { padding: 132px 0 40px; }
+.ip-hero-in { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: 56px; align-items: center; }
+.ip-hero h1 { font-size: clamp(38px, 5.6vw, 66px); line-height: 1.04; letter-spacing: -0.034em; }
+.ip-lede { margin-top: 22px; color: var(--muted); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.55; max-width: 34em; }
+.ip-ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; }
+.ip-facts { margin-top: 16px; font-size: 13.5px; color: var(--dim); }
+.ip-vis { display: flex; justify-content: center; gap: 24px; }
+.ip-vis .iphone { width: min(300px, 100%); flex: none; }
+.ip-two .iphone { width: min(270px, 46%); }
+.ip-two .iphone + .iphone { margin-top: 56px; }
+.ip-step { padding: 96px 0; border-top: 1px solid var(--line); }
+.ip-step-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: center; }
+.ip-step.flip .ip-text { order: 2; }
+.ip-k { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--blue); letter-spacing: 0.02em; margin-bottom: 16px; }
+.ip-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; border: 1.5px solid currentColor; }
+.ip-text h2 { font-size: clamp(28px, 3.4vw, 42px); line-height: 1.1; letter-spacing: -0.028em; }
+.ip-text > p:not(.ip-k):not(.ip-more) { margin-top: 16px; color: var(--muted); font-size: 18px; max-width: 30em; }
+.ip-more { margin-top: 14px; font-size: 16px; }
+.ip-more a { color: var(--blue); font-weight: 600; }
+.ip-text code, .doc code { font: 0.86em/1.4 var(--mono); padding: 0.1em 0.35em; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.ip-pair { align-items: center; }
+.ip-mac { margin: 0; width: min(250px, 44%); }
+.ip-mac img { border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), 0 24px 50px -16px rgba(0, 0, 0, 0.7); }
+.ip-mac figcaption { margin-top: 10px; font-size: 13px; color: var(--dim); text-align: center; }
+.ip-pair .iphone { width: min(260px, 50%); }
+
+/* who sees what: three columns, the encrypted session drawn under them from the iPhone to the Mac */
+.ip-text-wide { max-width: 760px; }
+.pv { margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.pv-col { border: 1px solid var(--line-2); border-radius: 16px; padding: 20px 20px 18px; background: var(--card); display: flex; flex-direction: column; }
+.pv-relay { border-style: dashed; background: transparent; }
+.pv-col h3 { font-size: 19px; }
+.pv-col dl { margin: 12px 0 0; }
+.pv-col dt { margin-top: 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.pv-col dd { margin: 3px 0 0; font-size: 15.5px; }
+.pv-code { margin-top: auto !important; padding-top: 16px; font-size: 13.5px; color: var(--dim); }
+.pv-code a, .pv-foot a, .doc a { color: var(--blue); }
+.pv-code a:hover, .pv-foot a:hover, .doc a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pv-tunnel { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 0 calc(100% / 6 - 8px); font: 12.5px/1.3 var(--mono); color: var(--blue); }
+.pv-tunnel i { flex: 1; height: 2px; background: currentColor; position: relative; }
+.pv-tunnel i:first-child::before, .pv-tunnel i:last-child::after { content: ''; position: absolute; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.pv-tunnel i:first-child::before { left: -5px; }
+.pv-tunnel i:last-child::after { right: -5px; }
+.pv-tunnel span { white-space: nowrap; }
+.pv-tunnel-x { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 15px; margin-top: -6px !important; }
+.pv-foot { margin-top: 36px; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 32px; color: var(--muted); font-size: 15.5px; }
+.pv-label { display: grid; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line-2); font-size: 13px; color: var(--dim); }
+.pv-label b { font-size: 18px; color: var(--fg); margin: 2px 0; }
+.pv-foot p { flex: 1; min-width: 260px; }
+.ip-end { padding: 110px 0 120px; border-top: 1px solid var(--line); text-align: center; }
+.ip-end img { margin: 0 auto; border-radius: 22px; }
+.ip-end h2 { margin-top: 26px; font-size: clamp(30px, 4vw, 48px); letter-spacing: -0.03em; }
+.ip-end p { margin-top: 12px; color: var(--muted); font-size: 18px; }
+.ip-end .ip-ctas { justify-content: center; }
+
+/* Privacy and Support: a readable column of text */
+.doc { width: min(760px, 100% - 40px); margin: 0 auto; padding: 130px 0 110px; font-size: 17px; line-height: 1.65; }
+.doc h1 { font-size: clamp(36px, 5vw, 54px); line-height: 1.08; letter-spacing: -0.032em; }
+.doc-date { margin-top: 10px !important; color: var(--dim); font-size: 14.5px; }
+.doc-lede { margin-top: 26px !important; font-size: 19.5px; line-height: 1.55; }
+.doc h2 { margin-top: 52px; font-size: 25px; letter-spacing: -0.02em; scroll-margin-top: 80px; }
+.doc p, .doc ul, .doc ol, .doc dl { margin: 14px 0 0; color: var(--muted); }
+.doc b, .doc dt { color: var(--fg); font-weight: 600; }
+.doc ul, .doc ol { padding-left: 1.3em; }
+.doc li + li { margin-top: 8px; }
+.doc-qa dt { margin-top: 20px; }
+.doc-qa dd { margin: 4px 0 0; }
+.doc-cards { margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.doc .doc-card { display: grid; gap: 4px; padding: 18px 20px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font-size: 15px; line-height: 1.45; transition: border-color 0.2s; }
+.doc .doc-card:hover { text-decoration: none; border-color: var(--blue); }
+.doc-card b { color: var(--blue); font-size: 17px; overflow-wrap: anywhere; }
+
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1000px) {
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 32px; text-align: center; }
@@ -459,6 +541,15 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
   .remote-text > * { order: 1; max-width: 36em; }
   .remote-vis { order: 2; margin-top: 40px; }
   .steps, .chips { order: 3; }
+  .ip-hero-in, .ip-step-in { grid-template-columns: 1fr; gap: 40px; }
+  .ip-step.flip .ip-text { order: 0; }
+  .ip-hero { text-align: center; }
+  .ip-lede { margin-inline: auto; }
+  .ip-hero .ip-ctas { justify-content: center; }
+  .ip-hero-vis .iphone { width: min(260px, 66vw); }
+  .ip-step { padding: 72px 0; }
+  .pv { grid-template-columns: 1fr; }
+  .pv-tunnel { padding: 0; }
   .steps { text-align: left; width: min(460px, 100%); margin-top: 28px; }
   .chips { justify-content: center; }
 }
@@ -485,9 +576,17 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
   .m-num { margin: 0 auto 8px; }
   .m-panel, .m-panel.m-c1 { min-height: 0; border: 1px solid var(--line-2); border-radius: 16px; background: #121419; }
   .m-panel.m-c2, .m-panel.m-c3 { min-height: 168px; }
-  .hero-phone { width: 27%; right: -1%; bottom: -14%; }
   .legend { margin-top: 56px; }
   .remote { padding-top: 110px; }
+  .doc-cards { grid-template-columns: 1fr; }
+  .doc { padding-top: 104px; }
+  .ip-hero { padding-top: 104px; }
+  .ip-vis .iphone, .ip-hero-vis .iphone { width: min(230px, 62vw); }
+  .ip-two .iphone { width: 46%; }
+  .ip-two .iphone + .iphone { margin-top: 36px; }
+  .ip-vis { gap: 14px; }
+  .ip-mac { width: 46%; }
+  .ip-pair .iphone { width: 46%; }
   .mac-card { display: none; }
   .iphone.big { width: min(300px, 78vw); margin: 0 auto; }
   .cmp-row { grid-template-columns: 1fr; }

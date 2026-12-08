@@ -1,0 +1,58 @@
+<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, site/build.mjs). -->
+<article class="doc">
+  <h1>Privacy Policy</h1>
+  <p class="doc-date">{{updated}}: {{updatedOn}}</p>
+
+  <p class="doc-lede">Real has no accounts, no analytics in its apps, no ads and no tracking. The author does not collect, see or sell your data. This page says what each part of Real does with data, and links to the code that does it.</p>
+
+  <p>It covers Real for Mac, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
+
+  <h2 id="mac">Real for Mac</h2>
+  <ul>
+    <li><b>Runs on your Mac.</b> Real keeps its settings, Spaces, AJournal notes and the list of paired phones in <code>~/.config/orbit</code> on your Mac. They are not sent anywhere.</li>
+    <li><b>Your coding agents.</b> The chats are Claude Code or Codex sessions on your Mac. They talk to their provider (Anthropic, OpenAI) as they do from your terminal, under that provider’s terms and privacy policy. Each Space can use its own Claude or Codex account: the sign-in is the agent’s own, stays on your Mac, and Real sends it nowhere.</li>
+    <li><b>Update checks.</b> Every 6 hours, and when you choose Check for Updates, Real asks GitHub (<code>api.github.com</code>) for its latest release. The request carries no identifier of you. GitHub sees your IP address, as with any request (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub’s privacy statement</a>). An update is downloaded only when you say so. Code: <a href="{{repo}}/blob/main/app/Sources/Updater.swift" rel="noopener">Updater.swift</a>.</li>
+    <li><b>Use from anywhere</b> (off until you turn it on) connects the Mac to the Real relay, below.</li>
+    <li><b>Local network and Tailscale</b> (off until you turn it on) lets phones on your Wi‑Fi or tailnet open Real in the browser, with a token. Nothing goes through the author’s servers.</li>
+    <li><b>Notifications on a phone’s browser</b> (only if you allow them there) are sent through that browser’s push service (Apple, Google or Mozilla). Their content is encrypted for your phone, so the push service cannot read it. Code: <a href="{{repo}}/blob/main/server/lib/push.js" rel="noopener">push.js</a>.</li>
+  </ul>
+
+  <h2 id="iphone">Real for iPhone</h2>
+  <ul>
+    <li><b>No account, no analytics, no ads, no tracking.</b> The app has no analytics or advertising code. Its App Store privacy label is “Data Not Collected”.</li>
+    <li><b>It talks only to your Mac</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>, on Apple’s CryptoKit).</li>
+    <li><b>On the iPhone it keeps</b> the pairing (the relay address, the Mac’s public key, and the iPhone’s token, in the Keychain) and AJournal notes written while the Mac was away, with their photos and voice memos, until the Mac takes them, and your view settings (Chat or Terminal, the Map’s range). Chats and notes from the Mac are shown, not stored.</li>
+    <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. If you don’t allow it, paste the pairing link instead.</li>
+    <li><b>Microphone:</b> only while you record a voice memo for a note. The recording goes to your Mac with the note.</li>
+    <li><b>Photos:</b> only the photos you pick for a note. They go to your Mac with the note.</li>
+    <li><b>Removing it:</b> Remove the iPhone in Real → Remote on the Mac, or forget the Mac in the app’s Mac menu. Deleting the app deletes everything it keeps.</li>
+  </ul>
+  <p>Code: <a href="{{repo}}/tree/main/ios" rel="noopener">ios/</a>, the privacy manifest <a href="{{repo}}/blob/main/ios/Real/PrivacyInfo.xcprivacy" rel="noopener">PrivacyInfo.xcprivacy</a>.</p>
+
+  <h2 id="relay">The Real relay</h2>
+  <p>The relay lets your iPhone reach your Mac from any network without opening ports. It runs on Cloudflare Workers at <code>real-relay.real-agents.workers.dev</code> and is used only when Use from anywhere is on.</p>
+  <ul>
+    <li><b>What passes through:</b> encrypted frames between your Mac and its phones. The keys are on your Mac and in the QR code, never on the relay, so it cannot read or change what passes.</li>
+    <li><b>What it can see:</b> that a connection exists, the size and timing of the frames, IP addresses, and your Mac’s relay id (a hash of a secret only your Mac has).</li>
+    <li><b>What it stores:</b> nothing. It holds open connections in memory while they last, keeps no data after they close, and its request logs are turned off.</li>
+    <li><b>Cloudflare</b> runs the servers and processes connection data as described in <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">Cloudflare’s privacy policy</a>.</li>
+    <li><b>Your own relay:</b> you can deploy the same code (<code>relay/</code>) to your own Cloudflare account and point Real at it (<code>ORBIT_RELAY_URL</code>, see <a href="{{repo}}/blob/main/relay/README.md" rel="noopener">relay/README.md</a>).</li>
+  </ul>
+  <p>Code: <a href="{{repo}}/blob/main/relay/src/worker.js" rel="noopener">relay/src/worker.js</a>, <a href="{{repo}}/blob/main/relay/wrangler.jsonc" rel="noopener">wrangler.jsonc</a>, the Mac side <a href="{{repo}}/blob/main/server/lib/relay.js" rel="noopener">server/lib/relay.js</a>.</p>
+
+  <h2 id="site">This website</h2>
+  <ul>
+    <li>It is hosted on GitHub Pages. GitHub may log visitors’ IP addresses (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub’s privacy statement</a>).</li>
+    <li><b>Google Analytics</b> counts visits only if you click Allow in the banner. Until then it is not even loaded. Google signals and ad personalisation are off. Your choice is kept in your browser’s local storage, and {{consentSettingsLabel}} in the footer changes it. See <a href="https://policies.google.com/privacy" rel="noopener">Google’s privacy policy</a>.</li>
+    <li>No other cookies, trackers or third-party fonts.</li>
+  </ul>
+
+  <h2 id="children">Children</h2>
+  <p>Real is a tool for developers and is not directed to children. It collects no data from anyone.</p>
+
+  <h2 id="changes">Changes</h2>
+  <p>When what Real does with data changes, this page changes in the same commit as the code, and the date above moves. The history is public in the repository.</p>
+
+  <h2 id="contact">Contact</h2>
+  <p>Questions about privacy: <a href="mailto:{{supportEmail}}">{{supportEmail}}</a>. Real is made by {{authorName}}.</p>
+</article>

@@ -97,7 +97,15 @@ jobs:
     needs: [server, web, relay]
     runs-on: ubuntu-latest
     steps:
+      # A failed, timed-out or skipped job fails the pull request. A job GitHub never gave a macOS runner to
+      # ("abandoned": no capacity) does not: it is a warning, and the same check runs on the developer's Mac instead,
+      # with its count in the pull request (AGENTS.md).
       - name: all checks passed
         run: |
-          echo '${{ toJSON(needs) }}'
-          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = false
+          echo '${{ toJSON(needs) }}' | jq -r 'to_entries[] | "\(.key) \(.value.result)"' | while read -r job result; do
+            case "$result" in
+              success) echo "$job: passed" ;;
+              abandoned) echo "::warning title=$job did not run::GitHub had no macOS runner for it. Run it on your Mac (AGENTS.md, Checks) and write the count in the pull request." ;;
+              *) echo "::error title=$job::$result"; exit 1 ;;
+            esac
+          done

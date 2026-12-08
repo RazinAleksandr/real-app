@@ -61,6 +61,9 @@ public final class RelayClient {
   public private(set) var state: State = .idle
   public private(set) var error: String?
   public private(set) var mac: String?
+  /// Connection attempts in a row that failed to reach the relay (0 once the Mac answers): the app tells a network or
+  /// relay problem apart from a Mac that is away.
+  public private(set) var retries = 0
   @ObservationIgnored public var onPaired: ((Pairing) -> Void)?
   /// Every state change (after `state` and `error` are set).
   @ObservationIgnored public var onStateChange: ((State) -> Void)?
@@ -257,6 +260,7 @@ public final class RelayClient {
     drop()
     if stopped || state == .failed { return }
     attempt += 1
+    retries = attempt
     let wait = min(15, 0.4 * pow(2, Double(min(attempt - 1, 5)))) + Double.random(in: 0..<0.3)
     setState(.connecting)
     retry?.cancel()
@@ -360,6 +364,7 @@ public final class RelayClient {
     switch m.t {
     case "auth-ok":
       attempt = 0
+      retries = 0
       if let name = m.mac { mac = name }
       if let token = m.token {
         auth = .token(token)

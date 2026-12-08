@@ -44,7 +44,7 @@ struct MainView: View {
     TabView(selection: $model.tab) {
       Tab("Spaces", systemImage: "square.stack.3d.up.fill", value: AppTab.spaces) { SpacesTab() }
         .badge(model.live.filter { $0.status == "needs_input" }.count)
-      Tab("Journal", systemImage: "book.pages.fill", value: AppTab.journal) { JournalTab() }
+      Tab("AJournal", systemImage: "book.pages.fill", value: AppTab.journal) { JournalTab() }
       Tab("Map", systemImage: "map.fill", value: AppTab.map) { MapTab() }
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }

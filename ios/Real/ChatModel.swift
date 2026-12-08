@@ -26,6 +26,8 @@ final class ChatModel {
   }
 
   let agentId: String
+  /// A fixture chat of the demo: messages stay on this iPhone.
+  private(set) var demo = false
   private(set) var messages: [ChatMessage] = []
   private(set) var hasMore = false
   private(set) var loaded = false
@@ -71,12 +73,10 @@ final class ChatModel {
   var keysAllowed: Bool { sendVia == "attach" || sendVia == "vscode" }
 
   func run(_ app: AppModel) async {
-    #if DEBUG
-      if app.isFixtures {
-        (messages, sendVia, loaded) = (Fixtures.messages(agentId), "attach", true)
-        return
-      }
-    #endif
+    if app.isDemo {
+      (messages, sendVia, loaded, demo) = (Fixtures.messages(agentId), "attach", true, true)
+      return
+    }
     while !Task.isCancelled {
       if app.isReady, let api = app.api { await poll(api) }
       // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
@@ -129,6 +129,10 @@ final class ChatModel {
 
   func send(_ text: String, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if demo, !t.isEmpty {
+      messages += [.demo("user", t), .demo("assistant", Fixtures.reply)]
+      return true
+    }
     guard let api, !t.isEmpty else { return false }
     let p = Pending(text: t)
     pending.append(p)
@@ -145,6 +149,10 @@ final class ChatModel {
 
   /// An option of a question card: "↓ × n, Enter", as the terminal UI expects.
   func pick(_ question: ChatMessage, option n: Int, api: RealAPI?) async {
+    if demo, chosen[question.id] == nil {
+      chosen[question.id] = n
+      return
+    }
     guard let api, chosen[question.id] == nil else { return }
     chosen[question.id] = n
     do {

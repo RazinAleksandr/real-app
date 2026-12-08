@@ -76,6 +76,12 @@ struct NoteEditor: View {
       } message: {
         Text(error ?? "")
       }
+      .alert("Microphone access is off", isPresented: $recorder.micOff) {
+        Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("Allow the microphone in Settings → Real to record voice memos. You can still write the note and add photos.")
+      }
       .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
         Button("Delete", role: .destructive) {
           if let note { Task { await model.journal.delete(note, api: model.api) } }
@@ -241,7 +247,7 @@ struct NoteEditor: View {
         }
       }
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty {
-      if let e = await model.journal.create(title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady && !model.isFixtures) {
+      if let e = await model.journal.create(title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady) {
         error = e
         return
       }
@@ -310,12 +316,17 @@ struct PlaceMenu: View {
 final class VoiceRecorder {
   private(set) var isRecording = false
   private(set) var elapsed: Double = 0
+  /// The microphone is off for Real (Settings): the editor says where to turn it on.
+  var micOff = false
   @ObservationIgnored private var recorder: AVAudioRecorder?
   @ObservationIgnored private var timer: Timer?
   @ObservationIgnored private var url: URL?
 
   func start() async {
-    guard await AVAudioApplication.requestRecordPermission() else { return }
+    guard await AVAudioApplication.requestRecordPermission() else {
+      micOff = true
+      return
+    }
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
     try? session.setActive(true)

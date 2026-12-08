@@ -1,8 +1,14 @@
 // Builds the static website into site/dist/: node site/build.mjs (no dependencies, Node 18+).
-//   /index.html (EN), /ru/index.html (RU), 404.html, sitemap.xml, llms.txt, and site/static/* copied as is.
+//   /index.html (EN), /ru/index.html (RU), and in both languages /iphone/ (src/iphone.html), /privacy/ and /support/
+//   (src/pages/<page>.<lang>.html) in src/layout.html; 404.html, sitemap.xml, llms.txt, and site/static/* as is.
+// Templates: {{key}} is a string of i18n.mjs (or a value below), {{>name}} the partial src/name.html, and on the
+// iPhone page {{phone <screen> <alt key>}} a phone with media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
-// downloadUrl (empty = "Coming soon"), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
+// downloadUrl (empty = "Coming soon"), iosAppUrl (the App Store page: the official badge, from
+// site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight public link), neither = "Coming soon to the App
+// Store"; supportEmail (empty = the author's), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
 import { readFile, writeFile, mkdir, cp, rm, copyFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,14 +19,16 @@ const dist = path.join(here, 'dist');
 const cfg = JSON.parse(await readFile(path.join(here, 'site.config.json'), 'utf8'));
 const siteUrl = (process.env.SITE_URL || cfg.siteUrl).replace(/\/?$/, '/');
 const basePath = new URL(siteUrl).pathname; // e.g. /real-app/
-const template = await readFile(path.join(here, 'src', 'page.html'), 'utf8');
+const src = (name) => readFileSync(path.join(here, 'src', name), 'utf8');
+// {{>name}} → src/name.html; HTML comments in the templates are notes for whoever edits them, not for the page
+const partials = (html) => html.replace(/\{\{>(\w+)\}\}/g, (m, n) => src(`${n}.html`)).replace(/<!--[\s\S]*?-->\n?/g, '');
 const hero = JSON.parse(await readFile(path.join(here, 'static', 'media', 'hero.json'), 'utf8'));
-const phone = JSON.parse(await readFile(path.join(here, 'static', 'media', 'phone.json'), 'utf8'));
-const tapAt = (p) => `left:${(p.x * 100).toFixed(2)}%;top:calc(12.5cqw + ${(p.y * 216.41).toFixed(2)}cqw)`;
 const css = await readFile(path.join(here, 'static', 'css', 'site.css'));
 const js = await readFile(path.join(here, 'static', 'js', 'site.js'));
 const v = createHash('sha1').update(css).update(js).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
+// The date the Privacy Policy last changed: bump it with the policy (both languages).
+const POLICY_DATE = '2026-12-08';
 
 // The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
 const AUTHOR = {
@@ -34,6 +42,13 @@ const AUTHOR = {
 const AGENTS = ['Claude Code', 'Codex'];
 // Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
 const REPO = cfg.repoUrl;
+const SUPPORT_EMAIL = cfg.supportEmail || AUTHOR.email;
+// The pages besides the home page: their path under the language's root, and their template
+const PAGES = [
+  { id: 'iphone', path: 'iphone/', title: 'ipTitle', description: 'ipDescription' },
+  { id: 'privacy', path: 'privacy/', title: 'privacyTitle', description: 'privacyDescription' },
+  { id: 'support', path: 'support/', title: 'supportTitle', description: 'supportDescription' },
+];
 const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
 // Downloads of Real.dmg, summed over all GitHub releases: real numbers only, never made up. Off unless
 // site.config.json downloadCounter is true. Then it is the first item of the grey facts line under the hero (plain text,
@@ -123,13 +138,39 @@ function modelVis(t) {
     `<div class="m-col">${cap(3)}<div class="m-panel m-c3">${chats}</div></div></div>`;
 }
 
-function render(lang) {
+// A phone frame around one of the iPhone app's screens (media/iphone-<screen>-*.webp, 1320×2868 screens at 390 and 780 px)
+function phoneFrame(base, t, screen, altKey, eager) {
+  if (!existsSync(path.join(here, 'static', 'media', `iphone-${screen}-780.webp`))) throw new Error(`site/static/media/iphone-${screen}-780.webp is missing (site/tools/make-media.mjs --only iphone)`);
+  if (!(altKey in t)) throw new Error(`site/src/iphone.html: unknown alt text ${altKey}`);
+  const m = `${base}media/iphone-${screen}`;
+  return `<div class="iphone native"><div class="iphone-screen"><img src="${m}-780.webp" srcset="${m}-390.webp 390w, ${m}-780.webp 780w"` +
+    ` sizes="(max-width: 720px) 62vw, 300px" width="780" height="1695" alt="${esc(t[altKey])}"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></div></div>`;
+}
+
+// The App Store button of the iPhone page: Apple's badge once the app is in the Store, the TestFlight beta before that,
+// or a plain "Coming soon".
+function storeButton(lang, base, t, cls = 'btn btn-primary') {
+  if (cfg.iosAppUrl) {
+    const badge = `badges/app-store-${lang}.svg`;
+    if (!existsSync(path.join(here, 'static', badge))) throw new Error(`site/static/${badge} is missing: download Apple's badge (see site/README.md)`);
+    return `<a class="store-badge" href="${esc(cfg.iosAppUrl)}"><img src="${base}${badge}" height="48" alt="${esc(t.storeBadgeAlt)}"></a>`;
+  }
+  if (cfg.iosBetaUrl) return `<a class="${cls}" href="${esc(cfg.iosBetaUrl)}">${esc(t.storeBeta)}</a>`;
+  return `<span class="btn btn-soon" aria-disabled="true">${esc(t.storeSoon)}</span>`;
+}
+
+// One page in one language: the home page (page = null, src/page.html) or one of PAGES in src/layout.html.
+function render(lang, page = null) {
   const t = T[lang];
   const other = lang === 'en' ? 'ru' : 'en';
-  const url = siteUrl + t.path;
-  const base = lang === 'en' ? '' : '../';
+  const pagePath = page ? page.path : '';
+  const url = siteUrl + t.path + pagePath;
+  // relative paths up to the site's root and to this language's root
+  const base = '../'.repeat((lang === 'en' ? 0 : 1) + (page ? 1 : 0));
+  const root = base + t.path;
+  const href = (p) => root + p || './';
   const cta = cfg.downloadUrl
-    ? `<a class="btn" href="${esc(cfg.downloadUrl)}">${esc(t.download)}</a>`
+    ? `<a class="btn btn-primary" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>`
     : `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`;
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
@@ -169,14 +210,29 @@ function render(lang) {
     base,
     url,
     siteUrl,
-    enUrl: siteUrl,
-    ruUrl: `${siteUrl}ru/`,
+    enUrl: siteUrl + pagePath,
+    ruUrl: `${siteUrl}ru/${pagePath}`,
+    homeHref: href(''),
+    iphoneHref: href('iphone/'),
+    privacyHref: href('privacy/'),
+    supportHref: href('support/'),
+    ...Object.fromEntries(PAGES.map((p) => [`cur${p.id[0].toUpperCase()}${p.id.slice(1)}`, page?.id === p.id ? ' aria-current="page"' : ''])),
+    pageTitle: page ? `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}` : '',
+    pageDescription: page ? t[page.description] : '',
+    storeBtn: storeButton(lang, base, t),
+    // on the home page the Mac download leads; the iPhone app is the lighter second button
+    storeBtnLite: storeButton(lang, base, t, 'btn'),
+    pvMoreHtml: t.pvMore.replace('{privacy}', esc(href('privacy/'))),
+    supportEmail: SUPPORT_EMAIL,
+    consentSettingsLabel: t.consentSettings,
+    updatedOn: new Intl.DateTimeFormat(t.locale.replace('_', '-'), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(POLICY_DATE)),
+    ldTag: page?.id === 'iphone' ? `<script type="application/ld+json">${JSON.stringify(iphoneLd(t, url)).replace(/</g, '\\u003c')}</script>\n` : '',
     otherLocale: T[other].locale,
     // EN | RU with the current page's language lit
     langSwitch: `<div class="lang-switch" role="group" aria-label="${esc(t.langLabel)}">` +
       ['en', 'ru'].map((l) => (l === lang
         ? `<span class="on" aria-current="page" lang="${l}">${l.toUpperCase()}</span>`
-        : `<a href="${lang === 'en' ? 'ru/' : '../'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') +
+        : `<a href="${base + T[l].path + pagePath || './'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') +
       '</div>',
     modelVis: modelVis(t),
     authorName: AUTHOR.name[lang],
@@ -193,9 +249,6 @@ function render(lang) {
     licenseUrl: LICENSE_URL,
     cta,
     heroDots,
-    // a point on the 390×844 phone screen → the tap's place in the frame (the screen starts under the 12.5cqw status bar)
-    tapStyle: tapAt(phone.tap),
-    termStyle: tapAt(phone.term),
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
     ga: gaHead,
     consent: GA
@@ -207,12 +260,36 @@ function render(lang) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'verify', 'tapStyle', 'termStyle', 'langSwitch', 'modelVis', 'agents']);
-  const html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => {
-    if (!(k in vars)) throw new Error(`site/src/page.html: unknown placeholder ${m} (${lang})`);
-    return RAW.has(k) ? vars[k] : val(vars[k]);
-  });
-  return html;
+  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport']);
+  const file = !page ? 'page.html' : page.id === 'iphone' ? 'iphone.html' : `pages/${page.id}.${lang}.html`;
+  const template = page ? partials(src('layout.html')).replace('{{content}}', () => partials(src(file))) : partials(src(file));
+  return template
+    .replace(/\{\{phone (\w+) (\w+)( eager)?\}\}/g, (m, screen, alt, eager) => phoneFrame(base, t, screen, alt, eager))
+    .replace(/\{\{(\w+)\}\}/g, (m, k) => {
+      if (!(k in vars)) throw new Error(`site/src/${file}: unknown placeholder ${m} (${lang})`);
+      return RAW.has(k) ? vars[k] : val(vars[k]);
+    });
+}
+
+// Real for iPhone in search results: a free MobileApplication that needs Real for Mac
+function iphoneLd(t, url) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'MobileApplication',
+    name: 'Real for iPhone',
+    description: t.ipDescription,
+    url,
+    inLanguage: t.lang,
+    operatingSystem: 'iOS 26',
+    applicationCategory: 'DeveloperApplication',
+    author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site },
+    softwareRequirements: 'Real for Mac on a Mac with Apple silicon',
+    license: 'https://opensource.org/licenses/MIT',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    sameAs: [REPO, ...(cfg.iosAppUrl ? [cfg.iosAppUrl] : [])],
+    screenshot: `${siteUrl}media/iphone-chat-780.webp`,
+  };
 }
 
 function notFound() {
@@ -222,24 +299,24 @@ function notFound() {
 <title>${esc(t.notFoundTitle)} · Real</title><meta name="robots" content="noindex">
 <link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${basePath}css/site.css?v=${v}"></head>
-<body><main class="end" style="min-height:100vh;display:grid;place-items:center"><div class="hero-bg" aria-hidden="true"><i class="orb o3"></i></div>
+<body><main class="end" style="min-height:100vh;display:grid;place-items:center">
 <div class="end-in"><img src="${basePath}icon.svg" width="72" height="72" alt="Real">
 <h2>${esc(t.notFoundTitle)}</h2><p style="color:var(--muted);margin-top:12px">${esc(t.notFoundText)} · ${esc(T.ru.notFoundText)}</p>
 <div class="ctas"><a class="btn btn-primary" href="${basePath}">${esc(t.notFoundBack)}</a><a class="btn" href="${basePath}ru/">${esc(T.ru.notFoundBack)}</a></div></div></main></body></html>
 `;
 }
 
-const alternates = `
-    <xhtml:link rel="alternate" hreflang="en" href="${siteUrl}"/>
-    <xhtml:link rel="alternate" hreflang="ru" href="${siteUrl}ru/"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="${siteUrl}"/>`;
+// every page in both languages, each with its alternates
+const urlEntry = (p) => {
+  const alt = `
+    <xhtml:link rel="alternate" hreflang="en" href="${siteUrl}${p}"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="${siteUrl}ru/${p}"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="${siteUrl}${p}"/>`;
+  return ['', 'ru/'].map((l) => `  <url><loc>${siteUrl}${l}${p}</loc><lastmod>${today}</lastmod>${alt}\n  </url>\n`).join('');
+};
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <url><loc>${siteUrl}</loc><lastmod>${today}</lastmod>${alternates}
-  </url>
-  <url><loc>${siteUrl}ru/</loc><lastmod>${today}</lastmod>${alternates}
-  </url>
-</urlset>
+${['', ...PAGES.map((p) => p.path)].map(urlEntry).join('')}</urlset>
 `;
 const e = T.en;
 const strip = (s) => String(s).replace(/<[^>]+>/g, '');
@@ -272,9 +349,22 @@ ${e.a2} ${e.a3} ${e.a4}
 - ${e.f3Title} ${e.f3Text}
 - ${e.f4Title} ${e.f4Text}
 - ${e.b1Title}: ${e.b1Text}
-- ${e.phoneTitle} ${e.phoneText}
+- ${e.phoneTitle} ${e.phoneText} More: ${siteUrl}iphone/
 - ${e.b3Title}: ${e.b3Text}
 - ${e.b5Title}: ${e.b5Text}
+
+## Real for iPhone
+
+${strip(e.ipLede)} ${e.ipFacts}.
+
+- ${e.ip1T} ${e.ip1X}
+- ${e.ip2T} ${e.ip2X}
+- ${e.ip3T} ${e.ip3X}
+- ${e.ip4T} ${e.ip4X}
+- ${e.ip5T} ${e.ip5X}
+- ${e.ip6T} ${e.ip6X}
+- ${e.ip7T} ${strip(e.ip7X)} iPhone keeps: ${e.pvPhoneKeeps} Relay sees: ${e.pvRelaySees} Relay keeps: ${e.pvRelayKeeps}
+- App Store privacy label: ${e.pvLabelT}. ${e.pvLabelX}
 
 ## How Real differs
 
@@ -286,13 +376,22 @@ ${e.a2} ${e.a3} ${e.a4}
 
 - [Real (English)](${siteUrl}): ${e.description}
 - [Real (Русский)](${siteUrl}ru/): ${T.ru.description}
+- [Real for iPhone](${siteUrl}iphone/): ${e.ipDescription}
+- [Privacy Policy](${siteUrl}privacy/): ${e.privacyDescription}
+- [Support](${siteUrl}support/): ${e.supportDescription} Issues: ${REPO}/issues · ${SUPPORT_EMAIL}
 `;
 
 await rm(dist, { recursive: true, force: true });
-await cp(path.join(here, 'static'), dist, { recursive: true, filter: (src) => !/(hero|phone)\.json$/.test(src) && !src.endsWith('.DS_Store') });
-await mkdir(path.join(dist, 'ru'), { recursive: true });
-await writeFile(path.join(dist, 'index.html'), render('en'));
-await writeFile(path.join(dist, 'ru', 'index.html'), render('ru'));
+await cp(path.join(here, 'static'), dist, { recursive: true, filter: (f) => !/hero\.json$/.test(f) && !f.endsWith('.DS_Store') });
+for (const lang of ['en', 'ru']) {
+  const dir = path.join(dist, T[lang].path);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'index.html'), render(lang));
+  for (const page of PAGES) {
+    await mkdir(path.join(dir, page.path), { recursive: true });
+    await writeFile(path.join(dir, page.path, 'index.html'), render(lang, page));
+  }
+}
 await writeFile(path.join(dist, '404.html'), notFound());
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap);
 await writeFile(path.join(dist, 'llms.txt'), llms);

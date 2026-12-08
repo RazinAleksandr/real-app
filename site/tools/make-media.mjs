@@ -1,6 +1,8 @@
 // Regenerates the pictures and clips of the website from the real UI in fixtures mode (fake data only):
 //   node site/tools/make-media.mjs                       → everything
-//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, phone, icons, readme
+//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, ajournal, phone, icons, readme, iphone
+//   node site/tools/make-media.mjs --only iphone --shots <dir>   → the iPhone app's screens for /iphone/, from the plain
+//     screens of ios/AppStore/screenshots.mjs (<its out>/raw, default ~/.config/real/appstore/screenshots/raw)
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
 //   node site/tools/make-media.mjs --record              → re-render the captionless guide first
 // Needs a built web (cd web && npm run build), its node_modules (Playwright, Vite), ffmpeg and python3 with Pillow.
@@ -11,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile, copyFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,7 +58,7 @@ for w in ws:
 
 await mkdir(media, { recursive: true });
 await mkdir(tmp, { recursive: true });
-if (!existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
+if (['clips', 'shots', 'phone', 'ajournal', 'icons', 'readme'].some(part) && !existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
 
 // ------------------------------------------------------------------ clips from the captionless video guide
 if (part('clips')) {
@@ -92,7 +95,7 @@ if (part('clips')) {
 }
 
 // ------------------------------------------------------------------ screenshots of the real UI (fixtures, demo world)
-if (part('shots') || part('phone')) {
+if (part('shots') || part('phone') || part('ajournal')) {
   const server = await preview({ root: web, preview: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
   const port = server.httpServer.address().port;
   const APP = `http://127.0.0.1:${port}/?fixtures=1&demo=simple`;
@@ -150,24 +153,43 @@ if (part('shots') || part('phone')) {
       await writeFile(path.join(media, 'hero.json'), JSON.stringify(hero, null, 1) + '\n');
       log('screenshots: hero, account');
     }
+    if (part('ajournal')) {
+      // AJournal on the Mac: All Entries (notes with a photo and a voice memo) beside the chats, in the fixture world that has
+      // notes (Northwind, Research, Personal; the demo world has none)
+      const c = await context(DESK);
+      const page = await c.newPage();
+      await page.goto(APP.replace('&demo=simple', ''));
+      await page.addStyleTag({ content: `${HIDE} .acct-chip.signed-out { display: none !important; }` });
+      await wait(1500);
+      await page.click('.ab-journal');
+      await page.click('.jn-row[data-journal="all"]');
+      await wait(1500);
+      await scrub(page);
+      // the right part of the window, 16:10: the Map's edge and the AJournal panel, large enough to read
+      await page.screenshot({ path: path.join(tmp, 'ajournal.png'), clip: { x: 544, y: 0, width: 896, height: 560 } });
+      await c.close();
+      webp(path.join(tmp, 'ajournal.png'), path.join(media, 'ajournal'), [896, 1792], 84);
+      log('screenshots: ajournal');
+    }
     if (part('phone')) {
-      // Mac: the Remote panel switched on, down to its QR code (the pairing code is read for the phone below)
-      let code = '246810';
+      // Mac: the Remote panel with Use from anywhere switched on, down to the QR code the iPhone scans
       {
         const c = await context(DESK);
         const page = await c.newPage();
         await page.goto(APP);
-        await page.addStyleTag({ content: HIDE });
+        await page.addStyleTag({ content: `${HIDE} .local-access, .relay-devices { display: none !important; }` });
         await wait(1500);
         await page.click('.ab-item[title^="Remote"]');
-        await page.click('.remote-view .switch');
-        await page.waitForSelector('.remote-view .pair-digits');
+        await page.click('.relay-section .switch');
+        await page.waitForSelector('.relay-section .relay-qr');
         await scrub(page);
+        await page.evaluate(() => {
+          for (const el of document.querySelectorAll('.relay-code-line .muted')) el.textContent = el.textContent.replace('Fixtures: a placeholder · ', '');
+        });
         await wait(600);
-        code = (await page.locator('.pair-digits').innerText()).replace(/\D/g, '') || code;
         const view = await page.locator('.remote-view').boundingBox();
-        const qr = await page.locator('.remote-view .qr').boundingBox();
-        await page.screenshot({ path: path.join(tmp, 'mac-remote.png'), clip: { x: view.x, y: view.y, width: view.width, height: qr.y + qr.height + 18 - view.y } });
+        const end = await page.locator('.relay-code').boundingBox();
+        await page.screenshot({ path: path.join(tmp, 'mac-remote.png'), clip: { x: view.x, y: view.y, width: view.width, height: end.y + end.height + 18 - view.y } });
         await c.close();
       }
       // phone: the chat that needs input, the same chat right after tapping the first answer, then its terminal
@@ -183,12 +205,7 @@ if (part('shots') || part('phone')) {
         await page.waitForSelector('.c-question');
         await wait(900);
         await page.screenshot({ path: path.join(tmp, 'phone-chat.png') });
-        // where the first answer is, so the page can show a tap on it (fractions of the 390×844 screen)
-        const at = (b, dx) => ({ x: +((b.x + (dx ?? b.width / 2)) / 390).toFixed(4), y: +((b.y + b.height / 2) / 844).toFixed(4) });
-        const opt = await page.locator('.c-question button').first().boundingBox();
         const termTab = page.locator('.m-seg-btn', { hasText: 'Terminal' });
-        const tab = await termTab.boundingBox();
-        await writeFile(path.join(media, 'phone.json'), JSON.stringify({ tap: at(opt, 34), term: at(tab) }) + '\n');
         await page.locator('.c-question button').first().click();
         await page.waitForSelector('.c-question.answered');
         await wait(1200);
@@ -201,27 +218,9 @@ if (part('shots') || part('phone')) {
         await page.screenshot({ path: path.join(tmp, 'phone-terminal.png') });
         await c.close();
       }
-      // phone, not paired yet: the pairing screen with the Mac's code half typed (every API answers token_required)
-      {
-        const c = await browser.newContext({ colorScheme: 'dark', locale: 'en-US', ...PHONE });
-        await c.routeWebSocket(/\/ws\//, () => {});
-        await c.route('**/api/**', (r) => {
-          const p = new URL(r.request().url()).pathname;
-          const body = p === '/api/health' ? { ok: true, version: 'site', authed: false } : { error: 'token_required' };
-          return r.fulfill({ status: p === '/api/health' ? 200 : 401, contentType: 'application/json', body: JSON.stringify(body) });
-        });
-        const page = await c.newPage();
-        await page.goto(`http://127.0.0.1:${port}/`);
-        await page.waitForSelector('.pair-screen');
-        await page.locator('.pair-input').pressSequentially(code.slice(0, 4));
-        await wait(400);
-        await page.screenshot({ path: path.join(tmp, 'phone-pair.png') });
-        await c.close();
-      }
       webp(path.join(tmp, 'mac-remote.png'), path.join(media, 'mac-remote'), [], 86);
-      for (const n of ['phone-chat', 'phone-answered', 'phone-terminal', 'phone-pair']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [], 84, 780);
-      for (const n of ['phone-chat', 'phone-terminal']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [390], 82); // the small phone in the hero
-      log(`phone: chat, answered, terminal, pair (code ${code.slice(0, 4)}…), mac-remote`);
+      for (const n of ['phone-chat', 'phone-answered', 'phone-terminal']) webp(path.join(tmp, `${n}.png`), path.join(media, n), [], 84, 780);
+      log('phone: chat, answered, terminal (the web app, for the READMEs), mac-remote');
     }
   } finally {
     await browser.close();
@@ -306,6 +305,19 @@ if (part('readme')) {
   }
   await b.close();
   log('readme: demo-en, demo-ru, demo-zh-CN');
+}
+
+// ------------------------------------------------------------------ the native iPhone app (the /iphone/ page, Remote)
+// Its screens come from the iOS simulator with the fixture world (ios/AppStore/screenshots.mjs), status bar included.
+if (part('iphone')) {
+  const shots = path.resolve(argOf('shots') || path.join(os.homedir(), '.config/real/appstore/screenshots/raw'));
+  const NAMES = ['pair', 'home', 'space', 'chat', 'terminal', 'map', 'journal', 'notes'];
+  NAMES.forEach((name, i) => {
+    const src = path.join(shots, `${String(i + 1).padStart(2, '0')}-${name}.png`);
+    if (!existsSync(src)) throw new Error(`${src} is missing: run node ios/AppStore/screenshots.mjs first`);
+    webp(src, path.join(media, `iphone-${name}`), [390, 780], 84);
+  });
+  log(`iphone: ${NAMES.join(', ')} at 390 and 780 px`);
 }
 
 await rm(tmp, { recursive: true, force: true });

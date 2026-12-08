@@ -10,7 +10,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Spaces: enter and close](#spaces-enter-and-close)
 - [An account per Space](#an-account-per-space)
 - [VS Code](#vs-code)
-- [Phone (Remote)](#phone-remote)
+- [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [CLI](#cli)
 - [Limits](#limits)
@@ -177,17 +177,46 @@ the right, laid out like Apple's Journal.
 
 ## Phone (Remote)
 
-- The Remote panel turns on LAN access with a token and shows a QR code and a 6-digit pairing code. Type the code in
-  Real on the phone (an iPhone Home Screen app does not see Safari's storage).
-- Each chat has two views: **Chat** (messages, steps and questions you answer with a tap) and **Terminal** (the real
-  session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
-- From anywhere: put the Mac and the phone on the same Tailscale network.
-- The iPhone app (`ios/`) opens a chat in its **Terminal**, as the Mac does; the switch under the title flips to
+### Real for iPhone
+
+- A native app for iOS 26 (`ios/`): free, no account. It comes from the App Store (once it is there), the TestFlight
+  beta, or a build from source ([ios/README.md](../ios/README.md)).
+- **Pair**: on the Mac, Real → Remote → turn on **Use from anywhere**, and a QR code appears. On the iPhone,
+  **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
+  Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
+  only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
+- **Home**: *Needs you* (chats waiting for an answer) on top, then the Spaces with their newest chats. The Mac menu
+  at the top right has Pair with Another Mac, Forget, and About Real.
+- **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
+- A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. Above the message field, a row of keys
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
   shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
   `/model`…), yours and the project's, and the ones of your enabled plugins.
+- Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
+  can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
+  The same menu has **About Real**: the version, the privacy policy, support and the source code.
+- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+  the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
+  removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
+  link copied on the Mac; with the microphone off, notes still take text and photos.
+- **Map**: the Spaces as regions, projects as blocks and chats as chips in their status colour. Tap a region to zoom
+  in, a chat for its card; **All** and the range at the top filter it.
+- **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
+  away waits on the iPhone and goes over when the Mac is back. In a chat, the book icon at the top lists the notes of
+  its project and its Space's General; a tap adds one to the message.
+- The iPhone app has no push notifications yet. The phone web app (below) does.
+
+### In a phone's browser
+
+- The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
+  chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
+- On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
+  listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
+  (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same
+  Tailscale network.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 
@@ -243,4 +272,5 @@ Settings → About check now. Real only updates a copy in an Applications folder
   it.
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
   open or send.
-- Remote access over the internet needs Tailscale or similar. Real only listens on the LAN when Remote is on.
+- Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
+  only when Allow on this network is on.

@@ -1,0 +1,97 @@
+<!-- /iphone/: Real for iPhone, in the order of the app: Spaces → projects → a chat → Map → AJournal → pairing → privacy.
+     {{phone <screen> <alt key>}} is a phone frame with media/iphone-<screen>-{390,780}.webp (site/tools/make-media.mjs). -->
+<section class="ip-hero">
+  <div class="ip-wrap ip-hero-in">
+    <div class="ip-hero-text reveal">
+      <p class="kicker">{{ipKicker}}</p>
+      <h1>{{ipH1}}</h1>
+      <p class="ip-lede">{{ipLede}}</p>
+      <div class="ip-ctas">{{storeBtn}}<a class="btn" href="{{homeHref}}">{{getMac}}</a></div>
+      <p class="ip-facts">{{ipFacts}}</p>
+    </div>
+    <div class="ip-vis ip-hero-vis reveal">{{phone chat ip3Alt eager}}</div>
+  </div>
+</section>
+
+<section class="ip-step" id="spaces">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">1</span>{{ip1K}}</p><h2>{{ip1T}}</h2><p>{{ip1X}}</p></div>
+    <div class="ip-vis reveal">{{phone home ip1Alt}}</div>
+  </div>
+</section>
+
+<section class="ip-step flip" id="projects">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">2</span>{{ip2K}}</p><h2>{{ip2T}}</h2><p>{{ip2X}}</p></div>
+    <div class="ip-vis reveal">{{phone space ip2Alt}}</div>
+  </div>
+</section>
+
+<section class="ip-step" id="chats">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">3</span>{{ip3K}}</p><h2>{{ip3T}}</h2><p>{{ip3X}}</p></div>
+    <div class="ip-vis ip-two reveal">{{phone chat ip3Alt}}{{phone terminal ip3Alt2}}</div>
+  </div>
+</section>
+
+<section class="ip-step flip" id="map">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">4</span>{{ip4K}}</p><h2>{{ip4T}}</h2><p>{{ip4X}}</p></div>
+    <div class="ip-vis reveal">{{phone map ip4Alt}}</div>
+  </div>
+</section>
+
+<section class="ip-step" id="journal">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">5</span>{{ip5K}}</p><h2>{{ip5T}}</h2><p>{{ip5X}}</p></div>
+    <div class="ip-vis ip-two reveal">{{phone journal ip5Alt}}{{phone notes ip5Alt2}}</div>
+  </div>
+</section>
+
+<section class="ip-step flip" id="pairing">
+  <div class="ip-wrap ip-step-in">
+    <div class="ip-text reveal"><p class="ip-k"><span class="ip-n">6</span>{{ip6K}}</p><h2>{{ip6T}}</h2><p>{{ip6X}}</p><p class="ip-more"><a href="{{base}}media/iphone-pairing.mp4">{{ip6Video}} →</a></p></div>
+    <div class="ip-vis ip-pair reveal">
+      <figure class="ip-mac"><img src="{{base}}media/mac-remote.webp" width="578" height="698" alt="{{macRemoteAlt}}" loading="lazy" decoding="async"><figcaption>{{macRemoteCap}}</figcaption></figure>
+      {{phone pair ip6Alt}}
+    </div>
+  </div>
+</section>
+
+<section class="ip-step ip-privacy" id="privacy">
+  <div class="ip-wrap">
+    <div class="ip-text ip-text-wide reveal"><p class="ip-k"><span class="ip-n">7</span>{{ip7K}}</p><h2>{{ip7T}}</h2><p>{{ip7X}}</p></div>
+    <div class="pv reveal">
+      <div class="pv-col">
+        <h3>{{pvPhone}}</h3>
+        <dl><dt>{{pvSees}}</dt><dd>{{pvPhoneSees}}</dd><dt>{{pvKeeps}}</dt><dd>{{pvPhoneKeeps}}</dd></dl>
+        <p class="pv-code">{{pvCode}}: <a href="{{repo}}/blob/main/ios/RealKit/Sources/RealKit/Noise.swift" rel="noopener">Noise.swift</a>, <a href="{{repo}}/blob/main/ios/RealKit/Sources/RealKit/RelayClient.swift" rel="noopener">RelayClient.swift</a></p>
+      </div>
+      <div class="pv-col pv-relay">
+        <h3>{{pvRelay}}</h3>
+        <dl><dt>{{pvSees}}</dt><dd>{{pvRelaySees}}</dd><dt>{{pvKeeps}}</dt><dd>{{pvRelayKeeps}}</dd></dl>
+        <p class="pv-code">{{pvCode}}: <a href="{{repo}}/blob/main/relay/src/worker.js" rel="noopener">relay/src/worker.js</a>, <a href="{{repo}}/blob/main/relay/wrangler.jsonc" rel="noopener">wrangler.jsonc</a></p>
+      </div>
+      <div class="pv-col">
+        <h3>{{pvMac}}</h3>
+        <dl><dt>{{pvSees}}</dt><dd>{{pvMacSees}}</dd><dt>{{pvKeeps}}</dt><dd>{{pvMacKeeps}}</dd></dl>
+        <p class="pv-code">{{pvCode}}: <a href="{{repo}}/blob/main/server/lib/noise.js" rel="noopener">noise.js</a>, <a href="{{repo}}/blob/main/server/lib/relay.js" rel="noopener">relay.js</a></p>
+      </div>
+      <div class="pv-tunnel" aria-hidden="true"><i></i><span>Noise_NK_25519_ChaChaPoly_SHA256</span><i></i></div>
+      <p class="pv-tunnel-x">{{pvTunnel}}</p>
+    </div>
+    <div class="pv-foot reveal">
+      <div class="pv-label"><span>{{pvLabel}}</span><b>{{pvLabelT}}</b><span>{{pvLabelX}}</span></div>
+      <p>{{pvMoreHtml}}</p>
+    </div>
+  </div>
+</section>
+
+<section class="ip-end">
+  <div class="ip-wrap reveal">
+    <img src="{{base}}media/app-icon-512.png" width="96" height="96" alt="" loading="lazy">
+    <h2>{{ipEndT}}</h2>
+    <p>{{ipEndX}}</p>
+    <div class="ip-ctas">{{storeBtn}}<a class="btn" href="{{homeHref}}">{{getMac}}</a>{{sourceBtn}}</div>
+  </div>
+</section>
