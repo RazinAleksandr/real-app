@@ -172,6 +172,16 @@ func e2e(_ link: String) async {
   } catch {
     check("Journal through the session", false, "\(error)")
   }
+  // A photo for a chat's message: kept on the Mac, its path back (what the phone pastes into the chat).
+  do {
+    let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
+    let path = try await api.upload(name: "photo-chat.jpg", data: photo, mime: "image/jpeg")
+    check(
+      "a chat's photo goes to the Mac (/api/uploads) and its path comes back",
+      path.hasSuffix("/photo-chat.jpg") && path.contains("uploads") && FileManager.default.contents(atPath: path) == photo, path)
+  } catch {
+    check("a chat's photo goes to the Mac", false, "\(error)")
+  }
   do {
     try await api.call("GET", "/api/nope")
     check("errors come back with their status", false)

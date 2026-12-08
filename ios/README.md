@@ -13,7 +13,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
-  and skills, and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
+  and skills, photos (each goes to the Mac as it is picked; send pastes their paths, which Claude Code and Codex
+  attach), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
 - **AJournal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
@@ -102,7 +103,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
-  with that text in its composer, focused (the "/" list).
+  with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it.
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.

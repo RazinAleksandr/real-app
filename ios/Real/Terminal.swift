@@ -134,17 +134,23 @@ final class TerminalSession: NSObject {
   // MARK: input
 
   /// A message from the composer, as web Session.submitText: a paste (bracketed when it has lines), then Enter.
+  /// `images`: paths on the Mac, each its own bracketed paste a moment apart first, as web pastePaths does with a
+  /// dropped file: Claude Code and Codex turn it into `[Image #1]`.
   /// False: not open here (the caller sends it through the Mac's /send instead).
-  func submit(_ text: String) -> Bool {
+  func submit(_ text: String, images: [String] = []) -> Bool {
     guard phase == .open, !waking, socket != nil || fixture else { return false }
     if fixture {
       // the demo: the message shows as typed, and what would happen with a Mac
-      let typed = text.replacingOccurrences(of: "\n", with: "\r\n  ")
+      let typed = ChatPhoto.label(text, count: images.count).replacingOccurrences(of: "\n", with: "\r\n  ")
       feed(Data("\r\n\r\n\u{1B}[90m> \(typed)\u{1B}[0m\r\n\r\n\u{1B}[1m⏺\u{1B}[0m \(Fixtures.reply)\r\n".utf8))
       return true
     }
-    if !text.isEmpty { send(text.contains("\n") ? "\u{1B}[200~\(text)\u{1B}[201~" : text) }
     Task { @MainActor [weak self] in
+      for path in images {
+        self?.send("\u{1B}[200~\(ChatPhoto.quoted(path))\u{1B}[201~")
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+      if !text.isEmpty { self?.send(text.contains("\n") ? "\u{1B}[200~\(text)\u{1B}[201~" : text) }
       try? await Task.sleep(for: .milliseconds(60))
       self?.send("\r")
     }

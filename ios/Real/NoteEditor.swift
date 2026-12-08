@@ -28,21 +28,33 @@ struct NoteEditor: View {
 
   var body: some View {
     NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          TextField("Title", text: $title, axis: .vertical)
-            .font(.title2.weight(.bold))
-            .focused($focus, equals: .title)
-          TextField("Start writing…", text: $text, axis: .vertical)
-            .font(.body)
-            .lineSpacing(3)
-            .focused($focus, equals: .text)
-            .frame(minHeight: 160, alignment: .top)
-          attachments
+      // The words first, the photos and voice memos at the foot of the page (over the bar that adds them), however
+      // short the note: as an e-mail's attachments, not in the middle of what is being written.
+      GeometryReader { page in
+        ScrollViewReader { scroll in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+              TextField("Title", text: $title, axis: .vertical)
+                .font(.title2.weight(.bold))
+                .focused($focus, equals: .title)
+              TextField("Start writing…", text: $text, axis: .vertical)
+                .font(.body)
+                .lineSpacing(3)
+                .focused($focus, equals: .text)
+                .frame(minHeight: 120, alignment: .top)
+              Spacer(minLength: 0)
+              VStack(alignment: .leading, spacing: 14) { attachments }.id("attachments")
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(minHeight: page.size.height, alignment: .top)
+          }
+          // a new photo or memo comes into view where it lands
+          .onChange(of: added.count) { old, new in
+            if new > old { withAnimation(.snappy) { scroll.scrollTo("attachments", anchor: .bottom) } }
+          }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 8)
-        .padding(.bottom, 24)
       }
       .scrollDismissesKeyboard(.interactively)
       .safeAreaInset(edge: .bottom, spacing: 0) { bar }

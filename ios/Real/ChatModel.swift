@@ -127,17 +127,24 @@ final class ChatModel {
     hasMore = page.hasMore ?? false
   }
 
-  func send(_ text: String, api: RealAPI?) async -> Bool {
+  /// `images`: paths on the Mac (`/api/uploads`), each pasted on its own before the text, as a file dropped on the
+  /// Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's is typed.
+  func send(_ text: String, images: [String] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if demo, !t.isEmpty {
-      messages += [.demo("user", t), .demo("assistant", Fixtures.reply)]
+    let shown = ChatPhoto.label(t, count: images.count)
+    if demo, !shown.isEmpty {
+      messages += [.demo("user", shown), .demo("assistant", Fixtures.reply)]
       return true
     }
-    guard let api, !t.isEmpty else { return false }
-    let p = Pending(text: t)
+    guard let api, !shown.isEmpty else { return false }
+    let p = Pending(text: shown)
     pending.append(p)
     error = nil
     do {
+      for path in images {
+        let word = ChatPhoto.quoted(path)
+        try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
+      }
       try await api.send(agentId, text: t, submit: true)
       return true
     } catch {
