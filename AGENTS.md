@@ -66,9 +66,9 @@ or `git stash pop`.
 
 - **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
   pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
-  `checks`, and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude, macOS or the
-  private `ctx`, so it runs on your Mac and its counts go in the pull request (the template asks): the server smoke
-  test, `deliver.mjs`, the app build and its self-test.
+  `checks`, and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude,
+  the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
+  asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
