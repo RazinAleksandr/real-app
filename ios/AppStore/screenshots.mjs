@@ -90,6 +90,8 @@ run('xcrun', ['simctl', 'bootstatus', udid, '-b'], { stdio: 'ignore' });
 simctl('ui', udid, 'appearance', 'dark');
 simctl('status_bar', udid, 'override', '--time', '9:41', '--dataNetwork', 'wifi', '--wifiMode', 'active', '--wifiBars', '3',
   '--cellularMode', 'active', '--cellularBars', '4', '--batteryState', 'charged', '--batteryLevel', '100');
+// a pairing kept from another run (pairing-video.mjs) would skip the pairing screen
+simctl('keychain', udid, 'reset');
 simctl('install', udid, app);
 
 // 3. the plain screens
