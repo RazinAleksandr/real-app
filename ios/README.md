@@ -104,6 +104,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it.
+- `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
+  `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.

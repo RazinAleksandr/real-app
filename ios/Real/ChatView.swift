@@ -100,6 +100,19 @@ struct ChatView: View {
         photos = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
           .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatPhoto(thumb: $0, path: n) } }
       }
+      // the app preview (ios/AppStore/preview.mjs): a tap on the open question's option, or the draft sent
+      .task {
+        guard let after = Fixtures.autoAfter else { return }
+        try? await Task.sleep(for: .seconds(after))
+        if Fixtures.autoAnswer > 0, let m = chat.items.reversed().compactMap({ i -> ChatMessage? in
+          if case .question(let m, false) = i { return m } else { return nil }
+        }).first {
+          sent += 1
+          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: model.api) } }
+        } else if !draft.isEmpty || !photos.isEmpty {
+          send()
+        }
+      }
     #endif
     .onChange(of: showsTerminal) { _, on in
       if on { term.start(model.api, fixture: model.isDemo) }
@@ -255,25 +268,28 @@ struct ChatView: View {
         text: $draft, focused: $focused, picked: $picked, enabled: termOpen || chat.canSend,
         photos: photos.count, photosReady: photos.allSatisfy { $0.path != nil },
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
-      ) {
-        let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
-        let sending = photos
-        let images = sending.compactMap(\.path)
-        draft = ""
-        withAnimation(.snappy) { photos = [] }
-        sent += 1
-        if termOpen, term.submit(text, images: images) { return }
-        Task {
-          if !(await chat.send(text, images: images, codex: agent?.isCodex == true, api: model.api)) {
-            draft = text
-            photos = sending
-          }
-        }
-      }
+      ) { send() }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil)
     .animation(.snappy(duration: 0.2), value: photos.isEmpty)
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
+  }
+
+  /// The composer's text and photos into the session: its open terminal here, or through the Mac.
+  private func send() {
+    let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
+    let sending = photos
+    let images = sending.compactMap(\.path)
+    draft = ""
+    withAnimation(.snappy) { photos = [] }
+    sent += 1
+    if termOpen, term.submit(text, images: images) { return }
+    Task {
+      if !(await chat.send(text, images: images, codex: agent?.isCodex == true, api: model.api)) {
+        draft = text
+        photos = sending
+      }
+    }
   }
 
   /// Each picked photo goes to the Mac now, so Send only pastes its path. In the demo there is no Mac to send it to.

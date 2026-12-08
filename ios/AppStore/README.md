@@ -22,6 +22,9 @@ The name in the App Store is **Real: Agent Spaces**: App Store Connect had "Real
 version. The journal is called AJournal everywhere (the agents'
 journal), as in the Mac app.
 
+The texts say "AI agents" and "your computer": agents do research, documents and specs as well as code, and the
+phone app is not tied to the Mac (only "What you need" names it, as it is today). Plain words, no slogans.
+
 Names, keywords and the subtitle carry no other company's trademark (Guideline 2.3.7 and 5.2.1): Claude Code and
 Codex are named only in the description, as what Real works with.
 
@@ -83,12 +86,20 @@ down for the smaller iPhones.
 
 The nine screens go in the order the best product pages use (research of 2026-12-08: ChatGPT, Claude, Linear and
 the agent apps on the phone): what Real does for you first, then acting on it, the details, and setting up last. The
-Spaces home ("Every agent on your Mac, in your pocket"), a question answered with one tap, the terminal, a photo for a
+Spaces home ("The chats waiting for you come first"), a question answered with one tap, the terminal, a photo for a
 chat, the Map, a Space, AJournal, a note with photos, and pairing. The first three show in search results, so they
 carry the app on their own. Each caption is a headline of a few words and one plain line; neither names another
 company. The page is the website's dark (`#0a0b0e`, text `#f2f4f7`, the line `#9aa3ae`), the captions left-aligned
 like the site's headings, the screen in dark appearance, large, in a thin outline that runs off the bottom. Debug-only
 launch arguments drive each screen (`ios/README.md`); the status bar reads 9:41 with full signal and battery.
+
+## App preview
+
+`node ios/AppStore/preview.mjs` records the app preview (about 21 s, 886 × 1920, H.264 at 30 fps, a silent stereo
+track): the demo in the simulator playing five scenes by itself through debug launch arguments (`-RealAuto`,
+`-RealAutoAnswer`, `-RealMapAfter`; `ios/README.md`), joined with short cross-fades. The Spaces home, a question
+answered with a tap, two photos and a message sent to a chat's terminal, the Map zooming into a Space, and AJournal's
+entries. Only the app's own screen, as Apple asks. `node ios/AppStore/asc.mjs preview` uploads it for both languages.
 
 ## Header artwork
 
