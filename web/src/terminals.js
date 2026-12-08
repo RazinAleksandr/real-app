@@ -206,6 +206,9 @@ class TermSession {
       allowProposedApi: false,
       drawBoldTextInBrightColors: false,
       macOptionClickForcesSelection: true,
+      // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
+      // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
+      linkHandler: { activate: (_e, uri) => window.open(uri, '_blank', 'noopener') },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
     });
     this.fit = new FitAddon();

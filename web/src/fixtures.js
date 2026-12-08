@@ -1416,6 +1416,9 @@ function box(lines, width, color) {
   return out;
 }
 
+// A link as Claude Code prints one (OSC 8): the terminal shows the text and opens the address on click.
+const osc8 = (url, text) => `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
+
 function banner(agent, cols) {
   const w = Math.max(24, Math.min(cols - 1, 60));
   const cwd = agent.cwd.replace(HOME, '~');
@@ -1432,7 +1435,9 @@ function banner(agent, cols) {
       ORANGE,
     ),
     '',
-    ...(DEMO ? [] : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`, '']),
+    ...(DEMO
+      ? []
+      : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session. ${osc8('https://docs.example/', 'Docs')}${RESET}`, '']),
   ].join('\r\n');
 }
 

@@ -247,6 +247,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Path. A browser or the phone opens `GET /api/files` in a new tab; through the relay the page fetches the bytes and
   shows them as an inert type (text, an image, a PDF). Real never shows, edits or diffs a file itself.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
+  A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm.
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
   Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
