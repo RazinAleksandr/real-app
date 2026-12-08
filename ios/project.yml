@@ -26,6 +26,7 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         NSCameraUsageDescription: Real scans the QR code on your Mac to pair with it.
+        NSMicrophoneUsageDescription: Real records voice memos for your Journal.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSupportsIndirectInputEvents: true

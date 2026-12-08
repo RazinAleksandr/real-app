@@ -5,20 +5,28 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
   device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
-- **Chats**: the ones waiting for you first, then the ones at work, then the rest by Space. Live through the Mac's
-  events stream.
+- **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its pinned
+  chats and each project with its newest chats; swipe a chat to pin or archive it. Live through the Mac's events stream.
 - **A chat**: the transcript (Markdown, tool steps folded), a question's options as one-tap answers, a composer that
-  types into the session on the Mac, and the keys a phone keyboard lacks (Esc, arrows, Tab, Ctrl-C).
+  types into the session on the Mac, the keys a phone keyboard lacks (Esc, arrows, Tab, Ctrl-C), and Notes: a Journal
+  note of the chat's project added to the message (nothing is sent until you tap send).
+- **Journal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
+  hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
+  time it was written, when the Mac is back.
+- **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
+  card.
+- **Search**: every chat by name, prompt or reply.
 
-Not yet: notifications (they need APNs, so a paid Apple Developer account), the terminal, the journal.
+Not yet: notifications (they need APNs, so a paid Apple Developer account) and the terminal.
 
 ## Layout
 
 - `RealKit/` is a Swift package with the relay client: Noise NK on CryptoKit (`Noise.swift`, the same handshake as
   `server/lib/noise.js`), the chunked wire format (`Wire.swift`, as `server/lib/relay-wire.js`), the session
   (`RelayClient.swift`, as `web/src/relay.js`) and the Mac's API types (`API.swift`).
-- `Real/` is the app: `AppModel` (pairing, session, chats), `PairView`, `HomeView`, `ChatView` + `ChatModel`,
-  `MessageViews`.
+- `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, a project, search),
+  `ChatView` + `ChatModel` + `MessageViews`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
 ## Build and run on your iPhone
@@ -48,4 +56,6 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 
 - `-RealFixtures YES` shows the fixture world (Northwind, Research, Personal) with no Mac; screenshots in the repo come
   from it only.
-- `-RealOpen <chat id>` starts in that chat; `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
+  `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
+- `-RealPair <link>` pairs on launch, as if the link was pasted.

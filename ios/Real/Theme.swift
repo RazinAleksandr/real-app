@@ -1,3 +1,4 @@
+import RealKit
 import SwiftUI
 
 /// Real's colors (web/src/styles.css) and the status vocabulary shared with the Mac app.
@@ -13,9 +14,33 @@ enum Theme {
     case "working": working
     case "needs_input": needs
     case "failed": failed
-    case "live_elsewhere": open
-    default: .secondary.opacity(0.6)
+    case "idle", "live_elsewhere": open
+    default: .secondary.opacity(0.5)
     }
+  }
+
+  /// One accent per Space, by its place in the list (web/src/lib.js spaceAccent): soft regions on the Map, the badge
+  /// on a Space card. Clear of the status colors.
+  private static let accents: [(dark: UInt32, light: UInt32)] = [
+    (0x35C4A8, 0x2AA198), (0xA990FF, 0x6C71C4), (0xF2789F, 0xD33682), (0x9CCC58, 0x859900), (0xF0A35E, 0xCB4B16),
+    (0x62C3E8, 0x2C8FBF),
+  ]
+
+  static func accent(_ spaceId: String?, in spaces: [Space]) -> Color {
+    let pair: (dark: UInt32, light: UInt32) =
+      spaceId == "other" || spaceId == nil
+      ? (0xA0A0A0, 0x839496) : accents[max(0, spaces.firstIndex { $0.id == spaceId } ?? 0) % accents.count]
+    return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: pair.dark)) : UIColor(Color(hex: pair.light)) })
+  }
+
+  /// "Northwind" → "NO", "Side project" → "SP" (web/src/lib.js initials)
+  static func initials(_ title: String) -> String {
+    let words = title.split { $0 == " " || $0 == "-" }.map(String.init).filter { !$0.isEmpty }
+    if words.count >= 2 { return (String(words[0].prefix(1)) + String(words[1].prefix(1))).uppercased() }
+    let w = words.first ?? "?"
+    let caps = w.filter(\.isUppercase)
+    if caps.count >= 2 && caps.count < w.count { return String(caps.prefix(2)) }
+    return String(w.prefix(2)).uppercased()
   }
 
   static func label(_ status: String) -> String {
@@ -24,8 +49,8 @@ enum Theme {
     case "needs_input": "Needs you"
     case "failed": "Failed"
     case "live_elsewhere": "Open on the Mac"
-    case "dormant": "Asleep"
-    default: "Idle"
+    case "dormant": "Not running"
+    default: "Open"
     }
   }
 

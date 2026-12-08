@@ -15,6 +15,13 @@ final class AppModel {
   private(set) var isFixtures = false
   /// Why the last pairing failed, or why the phone was signed out.
   var pairError: String?
+  /// The tab on screen, and the Space the Map should open on (Space → Show on Map).
+  var tab: AppTab = .spaces
+  var mapFocus: String?
+  /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
+  private(set) var done: [String: Date] = [:]
+  /// The Journal's notes, and the ones written here while the Mac was away.
+  let journal = JournalStore()
 
   @ObservationIgnored private var events: RelaySocket?
   @ObservationIgnored private var eventsRetry: Task<Void, Never>?
@@ -23,6 +30,7 @@ final class AppModel {
     #if DEBUG
       if Fixtures.enabled {
         (pairing, agents, spaces, isFixtures) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, true)
+        journal.set(Fixtures.notes)
         return
       }
       // `-RealPair <link>`: pair on launch, as if the link was pasted (simulator checks against a scratch Mac).
@@ -42,6 +50,49 @@ final class AppModel {
 
   func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
+  func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
+
+  var live: [Agent] { agents.filter { $0.archived != true } }
+
+  /// Needs you, then the ones that just finished: newest first (web inboxItems).
+  var inbox: [Agent] {
+    func when(_ a: Agent) -> Double {
+      if let d = done[a.id] { return d.timeIntervalSince1970 * 1000 }
+      return a.lastActive ?? 0
+    }
+    return live.filter { $0.status == "needs_input" || done[$0.id] != nil }.sorted { when($0) > when($1) }
+  }
+
+  /// Spaces on the home screen: "Other" only when it has chats.
+  var visibleSpaces: [Space] {
+    spaces.filter { sp in !sp.isOther || live.contains { $0.spaceId == sp.id } }
+  }
+
+  func chats(in spaceId: String) -> [Agent] {
+    live.filter { $0.spaceId == spaceId }.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }
+  }
+
+  func projectTitle(_ space: Space?, _ projectId: String?) -> String {
+    guard let projectId else { return "General" }
+    return space?.projects?.first { $0.id == projectId }?.title ?? projectId
+  }
+
+  func seen(_ id: String) { done[id] = nil }
+
+  private func setAgents(_ list: [Agent]) {
+    let before = Dictionary(agents.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
+    for a in list where before[a.id] == "working" && a.status != "working" && a.status != "needs_input" { done[a.id] = .now }
+    agents = list
+  }
+
+  /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
+  func patch(_ id: String, _ body: [String: Any]) async {
+    guard let api else { return }
+    do {
+      try await api.patch(id, body)
+      if let list = try? await api.agents() { withAnimation(.snappy) { setAgents(list) } }
+    } catch {}
+  }
 
   // MARK: pairing
 
@@ -72,6 +123,7 @@ final class AppModel {
     pairing = nil
     agents = []
     spaces = []
+    journal.set([])
   }
 
   static func explain(_ error: String?, waiting: Bool = false) -> String {
@@ -96,7 +148,10 @@ final class AppModel {
       switch state {
       case .ready:
         self.openEvents()
-        Task { await self.refresh() }
+        Task {
+          await self.refresh()
+          await self.journal.flush(self.api)
+        }
       case .failed:
         // Removed on the Mac (or never paired): back to the pairing screen, with the reason.
         if self.pairing != nil, c.error == "unknown_device" {
@@ -120,28 +175,45 @@ final class AppModel {
 
   func foreground() {
     relay?.kick()
-    if isReady { Task { await refresh() } }
+    if isReady {
+      Task {
+        await refresh()
+        await journal.flush(api)
+      }
+    }
   }
 
   func refresh() async {
     guard let api else { return }
     async let a = api.agents()
     async let s = api.spaces()
-    if let a = try? await a { agents = a }
-    if let s = try? await s { spaces = s }
+    if let a = try? await a { setAgents(a) }
+    await journal.load(api)
+    if let s = try? await s {
+      spaces = s
+    } else if let s = try? await api.spaces() {
+      spaces = s
+    }
   }
 
   private struct Event: Decodable {
     let type: String
     let agents: [Agent]?
+    let note: Note?
+    let id: String?
+    let deleted: Bool?
   }
 
   private func openEvents() {
     guard let relay, events == nil || events?.isClosed == true else { return }
     let s = relay.socket("/ws/events")
     s.onText = { [weak self] text in
-      guard let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)), e.type == "agents", let list = e.agents else { return }
-      withAnimation(.snappy) { self?.agents = list }
+      guard let self, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
+      switch e.type {
+      case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
+      case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      default: break
+      }
     }
     s.onClose = { [weak self] _ in
       guard let self else { return }
@@ -155,3 +227,5 @@ final class AppModel {
     events = s
   }
 }
+
+enum AppTab: Hashable { case spaces, journal, map, search }

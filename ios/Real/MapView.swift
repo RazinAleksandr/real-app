@@ -1,0 +1,740 @@
+import RealKit
+import SwiftUI
+
+/// The Map (web MapView.jsx, phone mode): every Space as a region, its projects as blocks, the newest chats as chips and
+/// the older ones as dots. Tap a region to zoom into it, a chat for its card.
+struct MapTab: View {
+  @State private var path: [Route] = []
+
+  var body: some View {
+    NavigationStack(path: $path) {
+      MapScreen(path: $path)
+        .routes()
+    }
+  }
+}
+
+/// Which chats the Map shows; pinned, working and waiting chats always show.
+enum MapRange: String, CaseIterable, Identifiable {
+  case today, week, month, all
+
+  var id: String { rawValue }
+  var title: String {
+    switch self {
+    case .today: "Today"
+    case .week: "7 days"
+    case .month: "30 days"
+    case .all: "All time"
+    }
+  }
+
+  func includes(_ a: Agent, now: Date) -> Bool {
+    if self == .all || a.pinned == true || a.status == "working" || a.status == "needs_input" { return true }
+    let t = Date(timeIntervalSince1970: (a.lastActive ?? 0) / 1000)
+    switch self {
+    case .today: return t >= Calendar.current.startOfDay(for: now)
+    case .week: return now.timeIntervalSince(t) <= 7 * 86400
+    default: return now.timeIntervalSince(t) <= 30 * 86400
+    }
+  }
+}
+
+/// world → screen: `p * scale + (x, y)`
+private struct Camera: Equatable {
+  var scale: CGFloat = 1
+  var x: CGFloat = 0
+  var y: CGFloat = 0
+
+  func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * scale + x, y: p.y * scale + y) }
+  func screen(_ r: CGRect) -> CGRect { CGRect(x: r.minX * scale + x, y: r.minY * scale + y, width: r.width * scale, height: r.height * scale) }
+  func world(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - x) / scale, y: (p.y - y) / scale) }
+
+  static func mix(_ a: Camera, _ b: Camera, _ t: CGFloat) -> Camera {
+    Camera(scale: a.scale + (b.scale - a.scale) * t, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+  }
+}
+
+private func ease(_ t: Double) -> CGFloat {
+  let c = min(1, max(0, t))
+  return CGFloat(c < 0.5 ? 4 * c * c * c : 1 - pow(-2 * c + 2, 3) / 2)
+}
+
+/// A chat's state on the Map (web lib.js stateOf): an idle background session is open, a stopped one is off.
+private func mapState(_ a: Agent) -> String {
+  switch a.status {
+  case "working", "needs_input", "failed": a.status
+  case "live_elsewhere": "elsewhere"
+  case "idle": a.attachable == false ? "off" : "open"
+  default: "off"
+  }
+}
+
+/// "now", "5m", "3h", "2d", "3w", "2mo"
+private func mapAge(_ ms: Double?, now: Date) -> String {
+  guard let ms else { return "" }
+  let s = max(0, now.timeIntervalSince1970 - ms / 1000)
+  if s < 60 { return "now" }
+  if s < 3600 { return "\(Int(s / 60))m" }
+  if s < 86400 { return "\(Int(s / 3600))h" }
+  if s < 14 * 86400 { return "\(Int(s / 86400))d" }
+  if s < 60 * 86400 { return "\(Int(s / (7 * 86400)))w" }
+  return "\(Int(s / (30 * 86400)))mo"
+}
+
+/// The Map's status colors (web styles.css), dark and light.
+private struct MapColors {
+  let dark: Bool
+
+  func of(_ state: String) -> Color {
+    switch state {
+    case "working": Color(hex: dark ? 0x3794FF : 0x268BD2)
+    case "needs_input": Color(hex: dark ? 0xCCA700 : 0xB58900)
+    case "failed": Color(hex: dark ? 0xF14C4C : 0xDC322F)
+    case "open", "elsewhere": Color(hex: dark ? 0x3FB950 : 0x6C9A00)
+    default: Color(hex: dark ? 0x737373 : 0x93A1A1)
+    }
+  }
+
+  func halo(_ state: String) -> Double {
+    switch state {
+    case "open", "elsewhere": dark ? 0.24 : 0.2
+    case "working": 0.26
+    case "needs_input": 0.36
+    default: 0
+    }
+  }
+}
+
+private struct Selection: Identifiable {
+  let id: String
+}
+
+private struct MapScreen: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Binding var path: [Route]
+  @AppStorage("mapRange") private var range: MapRange = .all
+
+  @State private var layout = MapLayout.Model()
+  @State private var camera = Camera()
+  /// A camera move in flight (tap to zoom, fit): drawn between `from` and `camera`.
+  @State private var flight: (from: Camera, start: Date)?
+  /// Chats gliding to their new places after a relayout.
+  @State private var glide: (from: [String: CGPoint], start: Date)?
+  @State private var gestureBase: Camera?
+  @State private var pinch: (scale: CGFloat, anchor: CGPoint)?
+  @State private var drag: CGSize = .zero
+  /// The region zoomed into (S:…, P:…, G:…); the rest fades.
+  @State private var focus: String?
+  @State private var selection: Selection?
+  /// The card's content height: its sheet opens just that tall.
+  @State private var cardHeight: CGFloat = 300
+  /// The user moved the Map: a relayout no longer re-fits it.
+  @State private var touched = false
+  @State private var area: CGRect = .zero
+
+  private static let flightTime = 0.48
+  private static let glideTime = 0.52
+  private static let readZoom: CGFloat = 1.3
+  private static let maxZoom: CGFloat = 3
+
+  var body: some View {
+    let now = Date()
+    let spaces = model.visibleSpaces
+    let chats = model.live.filter { a in spaces.contains { $0.id == a.spaceId } && range.includes(a, now: now) }
+    let groups = MapLayout.groups(spaces: spaces, chats: chats) { model.projectTitle($0, $1) }
+    let byId = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+    GeometryReader { geo in
+      let insets = geo.safeAreaInsets
+      let full = CGSize(width: geo.size.width + insets.leading + insets.trailing, height: geo.size.height + insets.top + insets.bottom)
+      let visible = CGRect(x: insets.leading, y: insets.top, width: geo.size.width, height: geo.size.height)
+      let aspect = max(0.6, min(3, (visible.width - 56) / max(1, visible.height - 120)))
+      let key = LayoutKey(groups: groups.map { "\($0.id):\($0.ids.joined(separator: ","))" }, spaces: spaces.map(\.id), aspect: Int(aspect * 100))
+      let blinking = !reduceMotion && chats.contains { $0.status == "working" || $0.status == "needs_input" }
+
+      TimelineView(.animation(minimumInterval: 1.0 / 60, paused: flight == nil && glide == nil && !blinking)) { tl in
+        let cam = currentCamera(tl.date)
+        ZStack(alignment: .topLeading) {
+          Canvas { ctx, size in
+            draw(&ctx, size: size, cam: cam, byId: byId, spaces: spaces, now: tl.date)
+          }
+          labels(cam: cam, full: full, byId: byId)
+        }
+      }
+      .frame(width: full.width, height: full.height)
+      .contentShape(.rect)
+      .gesture(SimultaneousGesture(magnify, pan))
+      .onTapGesture(coordinateSpace: .local) { tap($0, byId: byId) }
+      .ignoresSafeArea()
+      .onChange(of: key, initial: true) { old, _ in
+        area = visible
+        relayout(spaces: spaces, groups: groups, aspect: aspect, animate: old != key)
+      }
+      .onChange(of: visible) { _, v in
+        // the first layout pass can be smaller than the screen: fit again until the user moves the Map
+        area = v
+        if !touched { camera = fit(layout.bounds) }
+      }
+    }
+    .background(Color(.systemBackground))
+    .overlay(alignment: .top) { controls }
+    .overlay {
+      if layout.regions.isEmpty && !model.spaces.isEmpty {
+        ContentUnavailableView("Nothing here", systemImage: "map", description: Text("No chats in this time window."))
+      } else if model.spaces.isEmpty {
+        ProgressView()
+      }
+    }
+    .navigationTitle("Map")
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationSubtitle("\(chats.count) chats · \(spaces.count) Spaces")
+    .onChange(of: model.mapFocus) { _, _ in applyMapFocus() }
+    .sheet(item: $selection) { sel in
+      ChatCard(agentId: sel.id, height: $cardHeight) {
+        selection = nil
+        path.append(.chat(sel.id))
+      }
+      .presentationDetents([.height(cardHeight), .large])
+      .presentationBackgroundInteraction(.enabled(upThrough: .height(cardHeight)))
+    }
+    .task(id: flight?.start) {
+      guard flight != nil else { return }
+      try? await Task.sleep(for: .seconds(Self.flightTime))
+      flight = nil
+    }
+    .task(id: glide?.start) {
+      guard glide != nil else { return }
+      try? await Task.sleep(for: .seconds(Self.glideTime))
+      glide = nil
+    }
+    #if DEBUG
+      .task {
+        // `-RealMapFocus <space id>` and `-RealMapChat <chat id>`: screenshots of a zoomed Space and of a chat's card.
+        try? await Task.sleep(for: .seconds(0.6))
+        if let sid = UserDefaults.standard.string(forKey: "RealMapFocus") { model.mapFocus = sid }
+        if let id = UserDefaults.standard.string(forKey: "RealMapChat") { selection = Selection(id: id) }
+      }
+    #endif
+  }
+
+  private struct LayoutKey: Equatable {
+    let groups: [String]
+    let spaces: [String]
+    let aspect: Int
+  }
+
+  // MARK: camera
+
+  private func currentCamera(_ now: Date) -> Camera {
+    guard let flight else { return camera }
+    return Camera.mix(flight.from, camera, ease(now.timeIntervalSince(flight.start) / Self.flightTime))
+  }
+
+  private func move(to target: Camera) {
+    if reduceMotion {
+      camera = target
+    } else {
+      flight = (currentCamera(.now), .now)
+      camera = target
+    }
+  }
+
+  private func fit(_ rect: CGRect, bottom: CGFloat = 12) -> Camera {
+    // top: the controls, and a Space's name above it when the zoom is too small for its header
+    let a = area.inset(by: UIEdgeInsets(top: 72, left: 10, bottom: bottom, right: 10))
+    guard rect.width > 0, rect.height > 0, a.width > 0, a.height > 0 else { return camera }
+    let s = min(a.width / rect.width, a.height / rect.height, Self.readZoom)
+    return Camera(scale: s, x: a.midX - rect.midX * s, y: a.midY - rect.midY * s)
+  }
+
+  private var minZoom: CGFloat { max(0.02, min(0.25, fit(layout.bounds).scale * 0.5)) }
+
+  private func fitAll() {
+    focus = nil
+    move(to: fit(layout.bounds))
+  }
+
+  private func zoom(to region: MapLayout.Region) {
+    focus = region.id
+    touched = true
+    move(to: fit(region.rect))
+  }
+
+  private func applyMapFocus() {
+    guard let sid = model.mapFocus, let r = layout.region("S:\(sid)") else { return }
+    model.mapFocus = nil
+    zoom(to: r)
+  }
+
+  private func relayout(spaces: [Space], groups: [MapLayout.Group], aspect: CGFloat, animate: Bool) {
+    let next = MapLayout.build(spaces: spaces, groups: groups, aspect: aspect)
+    let reshaped = next.regions.map(\.rect) != layout.regions.map(\.rect)
+    if animate && !reduceMotion && !layout.chats.isEmpty {
+      glide = (layout.chats.mapValues(\.center), .now)
+    }
+    layout = next
+    if let f = focus, layout.region(f) == nil { focus = nil }
+    if model.mapFocus != nil {
+      applyMapFocus()
+    } else if reshaped && !touched {
+      camera = fit(layout.bounds)
+    }
+  }
+
+  // MARK: gestures
+
+  private var magnify: some Gesture {
+    MagnifyGesture(minimumScaleDelta: 0)
+      .onChanged { v in
+        if gestureBase == nil { gestureBase = camera }
+        pinch = (v.magnification, v.startLocation)
+        applyGesture()
+      }
+      .onEnded { _ in
+        pinch = nil
+        endGesture()
+      }
+  }
+
+  private var pan: some Gesture {
+    DragGesture(minimumDistance: 4)
+      .onChanged { v in
+        if gestureBase == nil { gestureBase = camera }
+        drag = v.translation
+        applyGesture()
+      }
+      .onEnded { _ in
+        drag = .zero
+        endGesture()
+      }
+  }
+
+  private func applyGesture() {
+    guard let base = gestureBase else { return }
+    flight = nil
+    touched = true
+    var cam = base
+    if let pinch {
+      let s = min(Self.maxZoom, max(minZoom, base.scale * pinch.scale))
+      let k = s / base.scale
+      cam = Camera(scale: s, x: pinch.anchor.x - (pinch.anchor.x - base.x) * k, y: pinch.anchor.y - (pinch.anchor.y - base.y) * k)
+    }
+    cam.x += drag.width
+    cam.y += drag.height
+    camera = cam
+  }
+
+  private func endGesture() {
+    if pinch == nil && drag == .zero { gestureBase = nil } else { gestureBase = camera }
+    if pinch != nil || drag != .zero { drag = .zero }
+  }
+
+  /// A chat opens its card; a project or General zooms to it; a Space's margin zooms to the Space; the background closes
+  /// the card.
+  private func tap(_ p: CGPoint, byId: [String: Agent]) {
+    let cam = camera
+    let w = cam.world(p)
+    let slack = 6 / cam.scale
+    if let hit = layout.chats.values.first(where: { c in
+      c.chip
+        ? CGRect(x: c.center.x - MapLayout.chipW / 2, y: c.center.y - MapLayout.chipH / 2, width: MapLayout.chipW, height: MapLayout.chipH)
+          .insetBy(dx: -slack, dy: -slack).contains(w)
+        : hypot(c.center.x - w.x, c.center.y - w.y) <= max(12 / cam.scale, 9)
+    }), byId[hit.id] != nil {
+      selection = Selection(id: hit.id)
+      return
+    }
+    if let block = layout.regions.first(where: { $0.kind != .space && $0.rect.contains(w) }) {
+      zoom(to: block)
+    } else if let space = layout.regions.first(where: { $0.kind == .space && $0.rect.contains(w) }) {
+      zoom(to: space)
+    } else {
+      selection = nil
+    }
+  }
+
+  // MARK: drawing
+
+  /// Whether a region or chat is outside the zoomed-in region.
+  private func faded(regionId: String, spaceId: String) -> Bool {
+    guard let focus else { return false }
+    if focus.hasPrefix("S:") { return focus != "S:\(spaceId)" }
+    return regionId != focus && regionId != "S:\(spaceId)"
+  }
+
+  private func chatFaded(_ c: MapLayout.Chat, spaceId: String?) -> Bool {
+    guard let focus else { return false }
+    if focus.hasPrefix("S:") { return focus != "S:\(spaceId ?? "")" }
+    return c.regionId != focus
+  }
+
+  private func draw(
+    _ ctx: inout GraphicsContext, size: CGSize, cam: Camera, byId: [String: Agent], spaces: [Space], now: Date
+  ) {
+    let dark = scheme == .dark
+    let colors = MapColors(dark: dark)
+    let s = cam.scale
+    let screen = CGRect(origin: .zero, size: size)
+    let ink = Color.primary
+
+    // the dot grid, fixed to the screen
+    let step: CGFloat = 22
+    let grid = ink.opacity(0.07)
+    var gy = step / 2
+    while gy < size.height {
+      var gx = step / 2
+      while gx < size.width {
+        ctx.fill(Path(CGRect(x: gx, y: gy, width: 1.2, height: 1.2)), with: .color(grid))
+        gx += step
+      }
+      gy += step
+    }
+
+    // regions: Spaces under their blocks
+    for r in layout.regions {
+      let rect = cam.screen(r.rect)
+      guard rect.intersects(screen) else { continue }
+      let accent = model.accent(r.spaceId)
+      let fade = faded(regionId: r.id, spaceId: r.spaceId) ? 0.35 : 1
+      let (radius, fill, border): (CGFloat, Double, Double) =
+        switch r.kind {
+        case .space: (18, dark ? 0.045 : 0.06, dark ? 0.26 : 0.34)
+        case .project: (10, dark ? 0.085 : 0.1, dark ? 0.18 : 0.24)
+        case .general: (10, dark ? 0.025 : 0.035, dark ? 0.38 : 0.45)
+        }
+      let path = Path(roundedRect: rect, cornerRadius: radius * s, style: .continuous)
+      ctx.fill(path, with: .color(accent.opacity(fill * fade)))
+      ctx.stroke(
+        path, with: .color(accent.opacity(border * fade)),
+        style: StrokeStyle(lineWidth: 1, dash: r.kind == .general ? [4, 3] : []))
+    }
+    // the Space root's anchor in each General header
+    for (sid, hub) in layout.hubs {
+      let c = cam.screen(hub)
+      let fade = focus != nil && focus != "S:\(sid)" && !(focus ?? "").hasPrefix("G:\(sid)") ? 0.35 : 1
+      ctx.fill(
+        Path(roundedRect: CGRect(x: c.x - 5 * s, y: c.y - 5 * s, width: 10 * s, height: 10 * s), cornerRadius: 3 * s),
+        with: .color(model.accent(sid).opacity(0.9 * fade)))
+    }
+
+    // chats
+    let glideT = glide.map { ease(now.timeIntervalSince($0.start) / Self.glideTime) } ?? 1
+    for c in layout.chats.values {
+      guard let a = byId[c.id] else { continue }
+      var center = c.center
+      if let from = glide?.from[c.id], glideT < 1 {
+        center = CGPoint(x: from.x + (c.center.x - from.x) * glideT, y: from.y + (c.center.y - from.y) * glideT)
+      }
+      let p = cam.screen(center)
+      let half = c.chip ? CGSize(width: MapLayout.chipW / 2 * s, height: MapLayout.chipH / 2 * s) : CGSize(width: 10 * s, height: 10 * s)
+      guard screen.insetBy(dx: -half.width, dy: -half.height).contains(p) else { continue }
+      let state = mapState(a)
+      let color = colors.of(state)
+      var opacity = chatFaded(c, spaceId: a.spaceId) ? 0.22 : 1.0
+      if glide != nil, glide?.from[c.id] == nil { opacity *= Double(glideT) }
+      let pulse = blink(state, now: now)
+      let selected = selection?.id == c.id
+
+      if c.chip {
+        let rect = CGRect(x: p.x - half.width, y: p.y - half.height, width: half.width * 2, height: half.height * 2)
+        let chip = Path(roundedRect: rect, cornerRadius: 6 * s, style: .continuous)
+        let (fill, border): (Color, Color) =
+          switch state {
+          case "needs_input": (color.opacity(dark ? 0.1 : 0.12), color.opacity(0.75))
+          case "working", "failed": (ink.opacity(dark ? 0.06 : 0.055), color.opacity(0.5))
+          default: (ink.opacity(dark ? 0.06 : 0.055), ink.opacity(dark ? 0.1 : 0.13))
+          }
+        ctx.fill(chip, with: .color(fill.opacity(opacity)))
+        ctx.stroke(chip, with: .color(border.opacity(opacity)), lineWidth: 1)
+        if selected {
+          ctx.stroke(
+            Path(roundedRect: rect.insetBy(dx: -2.5, dy: -2.5), cornerRadius: 6 * s + 2.5, style: .continuous),
+            with: .color(ink.opacity(0.85)), lineWidth: 2)
+        }
+        dot(&ctx, at: CGPoint(x: rect.minX + 11 * s, y: p.y), size: 8 * s, state: state, colors: colors, opacity: opacity, pulse: pulse)
+        if s >= 0.5 {
+          let name = a.title.count > 16 ? a.title.prefix(15) + "…" : a.title
+          ctx.draw(
+            Text(name).font(.system(size: 11 * s, weight: .medium)).foregroundStyle(ink.opacity((state == "off" ? 0.75 : 1) * opacity)),
+            at: CGPoint(x: rect.minX + 22 * s, y: p.y), anchor: .leading)
+          let root = a.runsIn == "root" && a.projectId != nil
+          ctx.draw(
+            Text(mapAge(a.lastActive, now: now)).font(.system(size: 10 * s)).monospacedDigit().foregroundStyle(.secondary.opacity(opacity)),
+            at: CGPoint(x: rect.maxX - (root ? 21 : 8) * s, y: p.y), anchor: .trailing)
+          if root {
+            ctx.draw(
+              Text(Image(systemName: "house")).font(.system(size: 8 * s)).foregroundStyle(.secondary.opacity(opacity)),
+              at: CGPoint(x: rect.maxX - 10 * s, y: p.y))
+          }
+        }
+      } else {
+        let size: CGFloat = 9 * s
+        let fade = state == "off" ? recency(a, now: now) : 1
+        if selected {
+          ctx.stroke(
+            Path(ellipseIn: CGRect(x: p.x - size / 2 - 4, y: p.y - size / 2 - 4, width: size + 8, height: size + 8)),
+            with: .color(ink.opacity(0.85)), lineWidth: 2)
+        }
+        dot(&ctx, at: p, size: size, state: state, colors: colors, opacity: opacity * fade, pulse: pulse)
+        if s >= 1.8 {
+          let name = a.title.count > 18 ? a.title.prefix(17) + "…" : a.title
+          ctx.draw(
+            Text(name).font(.system(size: 5.5 * s)).foregroundStyle(.secondary.opacity(opacity)),
+            at: CGPoint(x: p.x, y: p.y + size / 2 + 2 * s), anchor: .top)
+        }
+      }
+    }
+  }
+
+  /// A status dot with its halo; "off" is a hollow ring.
+  private func dot(
+    _ ctx: inout GraphicsContext, at p: CGPoint, size: CGFloat, state: String, colors: MapColors, opacity: Double, pulse: Double
+  ) {
+    let color = colors.of(state)
+    let rect = CGRect(x: p.x - size / 2, y: p.y - size / 2, width: size, height: size)
+    if state == "off" {
+      ctx.stroke(Path(ellipseIn: rect.insetBy(dx: 0.65, dy: 0.65)), with: .color(color.opacity(opacity)), lineWidth: size >= 10 ? 1.6 : 1.3)
+      return
+    }
+    let halo = colors.halo(state)
+    if halo > 0 {
+      let h = max(2, size * 0.32)
+      ctx.fill(Path(ellipseIn: rect.insetBy(dx: -h, dy: -h)), with: .color(color.opacity(halo * opacity * (0.15 + 0.85 * pulse))))
+    }
+    ctx.fill(Path(ellipseIn: rect), with: .color(color.opacity(opacity * (0.22 + 0.78 * pulse))))
+    if state == "elsewhere" {
+      ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -1.8, dy: -1.8)), with: .color(color.opacity(0.8 * opacity)), lineWidth: 1.2)
+    }
+  }
+
+  /// 1 = bright, 0 = the dim half of a blink: working every 1.2 s, needs input every 0.8 s.
+  private func blink(_ state: String, now: Date) -> Double {
+    guard !reduceMotion else { return 1 }
+    let period = state == "working" ? 1.2 : state == "needs_input" ? 0.8 : 0
+    guard period > 0 else { return 1 }
+    let phase = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+    return 0.5 + 0.5 * cos(2 * .pi * phase)
+  }
+
+  /// Older chats that are not running fade with age.
+  private func recency(_ a: Agent, now: Date) -> Double {
+    let age = now.timeIntervalSince1970 - (a.lastActive ?? 0) / 1000
+    let day = 86400.0
+    return age < day ? 1 : age < 3 * day ? 0.9 : age < 7 * day ? 0.8 : age < 14 * day ? 0.7 : age < 30 * day ? 0.6 : 0.5
+  }
+
+  // MARK: labels
+
+  /// Space and block names, in screen space: inside the header when there is room, otherwise just above the region.
+  @ViewBuilder
+  private func labels(cam: Camera, full: CGSize, byId: [String: Agent]) -> some View {
+    let screen = CGRect(origin: .zero, size: full)
+    ForEach(layout.regions) { r in
+      let rect = cam.screen(r.rect)
+      if rect.intersects(screen) {
+        let fade = faded(regionId: r.id, spaceId: r.spaceId) ? 0.35 : 1
+        Group {
+          if r.kind == .space {
+            spaceLabel(r, rect: rect, scale: cam.scale, byId: byId)
+          } else {
+            blockLabel(r, rect: rect, scale: cam.scale)
+          }
+        }
+        .opacity(fade)
+      }
+    }
+    .allowsHitTesting(false)
+  }
+
+  @ViewBuilder
+  private func spaceLabel(_ r: MapLayout.Region, rect: CGRect, scale s: CGFloat, byId: [String: Agent]) -> some View {
+    if rect.width >= 60 {
+      let inside = MapLayout.spaceHead * s >= 30
+      let needs = byId.values.filter { $0.spaceId == r.spaceId && $0.status == "needs_input" }.count
+      HStack(spacing: 6) {
+        RoundedRectangle(cornerRadius: 3).fill(model.accent(r.spaceId)).frame(width: 9, height: 9)
+        Text(r.title).font(rect.width < 360 ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+        if rect.width >= 200 {
+          Text("\(r.count)").font(.caption).foregroundStyle(.secondary)
+        }
+        if needs > 0 {
+          Text("\(needs)")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Color(hex: 0x1F1F1F))
+            .padding(.horizontal, 5)
+            .frame(height: 15)
+            .background(MapColors(dark: scheme == .dark).of("needs_input"), in: .capsule)
+        }
+      }
+      .lineLimit(1)
+      .frame(width: max(0, rect.width - 28), height: inside ? MapLayout.spaceHead * s : 22, alignment: .leading)
+      .offset(x: rect.minX + 14, y: inside ? rect.minY : rect.minY - 25)
+    }
+  }
+
+  @ViewBuilder
+  private func blockLabel(_ r: MapLayout.Region, rect: CGRect, scale s: CGFloat) -> some View {
+    let accent = model.accent(r.spaceId)
+    let general = r.kind == .general
+    if MapLayout.head * s >= 19 && rect.width >= 58 && rect.height >= 28 {
+      HStack(spacing: 5) {
+        if !general {
+          RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 7, height: 7)
+        }
+        Text(r.title).font(.system(size: 12, weight: .semibold))
+        Text("\(r.count)").font(.system(size: 11)).foregroundStyle(.secondary)
+      }
+      .lineLimit(1)
+      .frame(width: max(0, rect.width - (general ? 34 : 18) * min(s, 1.4)), height: MapLayout.head * s, alignment: .leading)
+      .offset(x: rect.minX + (general ? 26 * s : 10 * s), y: rect.minY)
+    } else if rect.width >= 30 {
+      Text(r.title)
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(accent)
+        .lineLimit(1)
+        .padding(.horizontal, 4)
+        .frame(height: 13)
+        .background(Color(.systemBackground).opacity(0.9), in: .capsule)
+        .frame(maxWidth: rect.width - 8, alignment: .leading)
+        .offset(x: rect.minX + 6, y: rect.minY - 7)
+    }
+  }
+
+  // MARK: controls
+
+  /// All › Space › Project, and the time window.
+  private var controls: some View {
+    HStack(spacing: 8) {
+      HStack(spacing: 6) {
+        Button {
+          touched = true
+          fitAll()
+        } label: {
+          Label("All", systemImage: "square.grid.2x2").labelStyle(.titleAndIcon)
+        }
+        if let focus, let r = layout.region(focus) {
+          let space = layout.region("S:\(r.spaceId)")
+          if let space {
+            Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+            Button(space.title) { zoom(to: space) }
+              .foregroundStyle(r.kind == .space ? .primary : .secondary)
+          }
+          if r.kind != .space {
+            Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+            Text(r.title)
+          }
+        }
+      }
+      .font(.subheadline.weight(.medium))
+      .lineLimit(1)
+      .buttonStyle(.plain)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 9)
+      .glassEffect(.regular.interactive(), in: .capsule)
+
+      Spacer(minLength: 0)
+
+      Menu {
+        Picker("Show", selection: $range) {
+          ForEach(MapRange.allCases) { Text($0.title).tag($0) }
+        }
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "clock")
+          Text(range.title)
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .glassEffect(.regular.interactive(), in: .capsule)
+      }
+      .buttonStyle(.plain)
+    }
+    .padding(.horizontal, 12)
+    .padding(.top, 6)
+  }
+}
+
+/// A chat's card on the Map: what it is doing, where it lives, its last exchange; Open and Pin.
+private struct ChatCard: View {
+  @Environment(AppModel.self) private var model
+  let agentId: String
+  @Binding var height: CGFloat
+  let open: () -> Void
+
+  var body: some View {
+    if let a = model.agent(agentId) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+              StatusDot(status: a.status, size: 10)
+              Text(a.title).font(.title3.weight(.semibold)).lineLimit(1)
+            }
+            TimelineView(.everyMinute) { ctx in
+              let ago = Theme.ago(a.lastActiveDate, now: ctx.date)
+              Text("\(Theme.label(a.status)) · \(ago == "now" ? "just now" : "\(ago) ago")")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            if let space = model.space(a.spaceId) {
+              HStack(spacing: 6) {
+                Circle().fill(model.accent(space.id)).frame(width: 7, height: 7)
+                Text("\(space.title) · \(model.projectTitle(space, a.projectId))")
+              }
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+            }
+          }
+          if let p = a.lastPrompt, !p.isEmpty { excerpt("Last prompt", p) }
+          if let r = a.lastReply, !r.isEmpty { excerpt("Last reply", r) }
+          HStack(spacing: 10) {
+            Button(action: open) {
+              Label("Open", systemImage: "bubble.left.and.text.bubble.right").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            Button {
+              Task { await model.patch(a.id, ["pinned": a.pinned != true]) }
+            } label: {
+              Label(a.pinned == true ? "Unpin" : "Pin", systemImage: a.pinned == true ? "pin.slash" : "pin")
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+          }
+          .buttonBorderShape(.capsule)
+          .controlSize(.large)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .padding(.bottom, 16)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+      }
+    } else {
+      ContentUnavailableView("Chat not found", systemImage: "bubble.left")
+    }
+  }
+
+  private func excerpt(_ title: String, _ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+      Text(text).font(.callout).lineLimit(5)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+#if DEBUG
+  extension AppTab {
+    /// `-RealTab map|journal|search`: start on that tab (screenshots).
+    static var launch: AppTab? {
+      switch UserDefaults.standard.string(forKey: "RealTab") {
+      case "map": .map
+      case "journal": .journal
+      case "search": .search
+      default: nil
+      }
+    }
+  }
+#endif

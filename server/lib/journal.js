@@ -175,7 +175,8 @@ export class Journal extends EventEmitter {
   // title and text, a place (or none: placed automatically when it has words), context = where the user was
   // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
-  create({ title = '', text = '', spaceId, projectId, agentId, within, context } = {}) {
+  // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
+  create({ title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
     text = String(text || '');
     title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
@@ -184,9 +185,10 @@ export class Journal extends EventEmitter {
     const inSpace = !place.spaceId && within ? getSpace(within) : null;
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
+    const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
     const auto = !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
     const n = {
-      id: newId(), title, text, createdAt: now, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: newId(), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.

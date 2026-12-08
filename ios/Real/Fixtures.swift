@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import RealKit
+  import UIKit
 
   /// The `?fixtures=1` world of the web app (Northwind, Research, Personal) for screenshots and design work: launch with
   /// `-RealFixtures YES`. Debug builds only; nothing talks to a Mac.
@@ -8,6 +9,8 @@
     static var enabled: Bool { UserDefaults.standard.bool(forKey: "RealFixtures") }
     /// `-RealOpen <chat id>`: start in that chat.
     static var open: String? { UserDefaults.standard.string(forKey: "RealOpen") }
+    /// `-RealRoute space:<id> | journal:all | journal:<space id> | note:<id> | note:new`: start on that screen.
+    static var route: String? { UserDefaults.standard.string(forKey: "RealRoute") }
 
     static let pairing = Pairing(
       base: URL(string: "https://real-relay.example")!, hostId: "F1xtur3sH0st1d00000000", key: Data(count: 32), token: "fixture",
@@ -65,6 +68,47 @@
                       {"label":"Email a one-time link","description":"Recovery link valid for 15 minutes"},
                       {"label":"Ask an admin","description":"An admin resets the account by hand"}]}}]
         """)
+    }
+
+    private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }
+
+    static var notes: [Note] {
+      let page: NotesPage = decode(
+        """
+        {"notes":[
+         {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto"},
+         {"id":"n2","title":"Whiteboard after the design review","text":"Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.","createdAt":\(day(1)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
+          "attachments":[{"name":"board-1.jpg","kind":"image"},{"name":"board-2.jpg","kind":"image"},{"name":"board-3.jpg","kind":"image"}]},
+         {"id":"n3","title":"","text":"Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.","createdAt":\(day(2)),"spaceId":"northwind","projectId":"billing","placedBy":"user",
+          "attachments":[{"name":"voice-billing.m4a","kind":"audio"}]},
+         {"id":"n4","title":"Eval idea","text":"Score answers by whether they cite the passage, not only by the final answer.","createdAt":\(day(3)),"spaceId":"research","projectId":"evals","placedBy":"auto"},
+         {"id":"n5","title":"Reading list","text":"1. Long-context evaluation survey\\n2. Retrieval with small models","createdAt":\(day(9)),"spaceId":"research","projectId":null,"placedBy":"user"},
+         {"id":"n6","title":"Landing page","text":"Lighter hero, one screenshot, the install command right under it.","createdAt":\(day(16)),"spaceId":"personal","projectId":"site","placedBy":"user",
+          "attachments":[{"name":"sketch.jpg","kind":"image"}]},
+         {"id":"n7","title":"","text":"Ask about the offsite dates","createdAt":\(day(40)),"spaceId":null,"projectId":null},
+         {"id":"n8","title":"Retro notes","text":"What went well: fewer flaky tests. What to change: smaller pull requests.","createdAt":\(day(75)),"spaceId":"northwind","projectId":null,"placedBy":"user"}
+        ],"total":8}
+        """)
+      return page.notes
+    }
+
+    /// A soft gradient picture for a fixture photo.
+    static func image(_ name: String) -> Data? {
+      guard name.hasSuffix(".jpg") else { return nil }
+      let palettes: [[UIColor]] = [[.systemTeal, .systemIndigo], [.systemOrange, .systemPink], [.systemMint, .systemBlue], [.systemPurple, .systemTeal]]
+      let colors = palettes[name.utf8.reduce(0) { $0 + Int($1) } % palettes.count]
+      let size = CGSize(width: 600, height: 450)
+      let image = UIGraphicsImageRenderer(size: size).image { ctx in
+        let g = CGGradient(colorsSpace: nil, colors: colors.map(\.cgColor) as CFArray, locations: [0, 1])!
+        ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+        UIColor.white.withAlphaComponent(0.85).setStroke()
+        for i in 0..<4 {
+          let path = UIBezierPath(roundedRect: CGRect(x: 60 + i * 130, y: 150 + (i % 2) * 60, width: 100, height: 70), cornerRadius: 12)
+          path.lineWidth = 4
+          path.stroke()
+        }
+      }
+      return image.jpegData(compressionQuality: 0.8)
     }
   }
 #endif

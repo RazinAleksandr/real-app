@@ -133,13 +133,30 @@ func e2e(_ link: String) async {
   let api = RealAPI(relay: c)
   do {
     let health = try await api.call("GET", "/api/health")
-    let agents = try await api.agents()
-    let spaces = try await api.spaces()
+    // At the same time, as the app asks on every start.
+    async let agentsCall = api.agents()
+    async let spacesCall = api.spaces()
+    let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
       String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
+  }
+  // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
+  do {
+    let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
+    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
+    let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
+    let back = try await api.file(note.id, "photo-1.jpg")
+    check(
+      "Journal through the session: a kept note keeps its time; a photo goes up as bytes and comes back the same",
+      abs(note.createdAt - written) < 1 && withFile.images.first?.name == "photo-1.jpg" && back == photo,
+      "\(withFile.attachments?.map(\.name) ?? []) \(back.count) bytes")
+    try await api.deleteNote(note.id)
+  } catch {
+    check("Journal through the session", false, "\(error)")
   }
   do {
     try await api.call("GET", "/api/nope")

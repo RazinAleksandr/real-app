@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Real scans the QR code on your Mac to pair with it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Real records voice memos for your Journal.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>
