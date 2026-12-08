@@ -2,7 +2,9 @@
 //   claude: its built-in commands, custom commands (<config>/commands, <project>/.claude/commands), skills
 //           (<config>/skills, <project>/.claude/skills, the ones synced from claude.ai), and the commands and skills of
 //           the plugins enabled in settings.json (<plugin>:<name>). <config> is the chat's account (CLAUDE_CONFIG_DIR).
-//   codex:  its built-in commands and custom prompts (<CODEX_HOME>/prompts → prompts:<name>).
+//   codex:  its skills, which a message names as $<name> (<repo>/.agents/skills up to the git root, ~/.agents/skills,
+//           <CODEX_HOME>/skills and its .system folder), custom prompts (<CODEX_HOME>/prompts → prompts:<name>) and its
+//           built-in commands. A Codex skill carries trigger "$": the phone puts "$name" in the message, not "/name".
 // Names only, with the description and argument hint from each file's front matter; nothing is run. Read-only, cached
 // for a few seconds per account and folder.
 import fs from 'node:fs';
@@ -52,12 +54,13 @@ const MAX = 400;
 const TTL_MS = 5000;
 const cache = new Map();
 
-export function listCommands(agent) {
+// `home`: the user's home folder (~/.agents/skills); the tests give their sandbox.
+export function listCommands(agent, { home = HOME } = {}) {
   const kind = agent.agentKind === 'codex' ? 'codex' : 'claude';
-  const key = `${kind}\0${agent.configDir || ''}\0${agent.cwd || ''}`;
+  const key = `${kind}\0${agent.configDir || ''}\0${agent.cwd || ''}\0${home}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return { commands: hit.commands };
-  const commands = kind === 'codex' ? codexCommands(agent) : claudeCommands(agent);
+  const commands = kind === 'codex' ? codexCommands(agent, home) : claudeCommands(agent);
   cache.set(key, { at: Date.now(), commands });
   if (cache.size > 50) cache.delete(cache.keys().next().value);
   return { commands };
@@ -81,14 +84,21 @@ function claudeCommands(agent) {
   return [...out.values()];
 }
 
-function codexCommands(agent) {
+function codexCommands(agent, userHome) {
   const home = agent.configDir || CODEX_DIR;
-  const out = [];
-  for (const c of commandFiles(path.join(home, 'prompts'), 'user', false)) {
-    out.push({ ...c, name: `prompts:${c.name}`, kind: 'prompt' });
-  }
-  for (const [name, description, args] of CODEX_BUILTINS) out.push({ name, description, kind: 'builtin', source: 'builtin', args: args || null });
-  return out.slice(0, MAX);
+  const out = new Map();
+  const add = (c) => {
+    if (c && c.name && !out.has(c.name) && out.size < MAX) out.set(c.name, c);
+  };
+  // skills: the repo's first (they win over yours of the same name), then yours, then the ones Codex ships
+  const skill = (c) => add({ ...c, trigger: '$' });
+  for (const dir of projectDirs(agent.cwd)) for (const c of skillDirs(path.join(dir, '.agents', 'skills'), 'project')) skill(c);
+  for (const c of skillDirs(path.join(userHome, '.agents', 'skills'), 'user')) skill(c);
+  for (const c of skillDirs(path.join(home, 'skills'), 'user')) skill(c);
+  for (const c of skillDirs(path.join(home, 'skills', '.system'), 'system')) skill(c);
+  for (const c of commandFiles(path.join(home, 'prompts'), 'user', false)) add({ ...c, name: `prompts:${c.name}`, kind: 'prompt' });
+  for (const [name, description, args] of CODEX_BUILTINS) add({ name, description, kind: 'builtin', source: 'builtin', args: args || null });
+  return [...out.values()];
 }
 
 // The chat's folder and the ones above it, up to its git root (never above the home folder).

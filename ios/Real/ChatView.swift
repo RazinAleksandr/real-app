@@ -18,6 +18,8 @@ struct ChatView: View {
   /// "Resume" was tapped: show the terminal, which wakes the chat on the Mac.
   @State private var resumed = false
   @State private var commands: [SlashCommand]?
+  /// "+" → Skills over a message already written: the whole list; a pick goes in front of the text.
+  @State private var browsing = false
   @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
@@ -28,7 +30,9 @@ struct ChatView: View {
   @State private var sent = 0
   /// The transcript's place: back at the newest message after you send, or open the keyboard, as chat apps do.
   @State private var scroll = ScrollPosition(edge: .bottom)
-  @FocusState private var focused: Bool
+  /// The message field has the keyboard. A plain state the Composer keeps in step with its own FocusState: a
+  /// FocusState read across the bottom bar (a safe area bar is hosted on its own) stays false.
+  @State private var focused = false
 
   init(agentId: String) {
     self.agentId = agentId
@@ -125,7 +129,7 @@ struct ChatView: View {
     }
     .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
     .onChange(of: model.isReady) { _, ready in if ready { term.reconnect(model.api) } }
-    .onChange(of: draft) { _, d in if d.hasPrefix("/"), commands == nil { loadCommands() } }
+    .onChange(of: draft) { _, d in draftChanged(d) }
     .onDisappear { term.stop() }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
   }
@@ -219,7 +223,9 @@ struct ChatView: View {
     .scrollEdgeEffectStyle(.hard, for: .all)
     .onChange(of: sent) { toBottom() }
     .onChange(of: chat.pending.count) { toBottom() }
-    .onChange(of: focused) { _, on in if on { toBottom() } }
+    .onChange(of: focused) { _, on in
+      if on { toBottom() } else { browsing = false }
+    }
     .scrollDismissesKeyboard(.interactively)
     .overlay {
       if !chat.loaded {
@@ -244,10 +250,33 @@ struct ChatView: View {
 
   // MARK: composer
 
-  /// The text after "/" while the draft is still a bare command name.
+  /// The text after "/" (or a Codex skill's "$") while the draft is still a bare name.
   private var slashQuery: String? {
-    guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return nil }
+    guard draft.hasPrefix("/") || draft.hasPrefix("$"), !draft.contains(where: \.isWhitespace) else { return nil }
     return String(draft.dropFirst())
+  }
+
+  /// What the list offers: after "$" only the skills named that way.
+  private var listed: [SlashCommand]? {
+    guard let commands else { return nil }
+    return draft.hasPrefix("$") ? commands.filter { $0.trigger == "$" } : commands
+  }
+
+  private func draftChanged(_ d: String) {
+    if d.hasPrefix("/") || d.hasPrefix("$"), commands == nil { loadCommands() }
+    // typing a name of your own: the narrowing list takes over
+    if browsing, d.hasPrefix("/") || d.hasPrefix("$") { browsing = false }
+  }
+
+  /// "+" → Skills: an empty message starts with "/" and narrows as you type; over a written one, the whole list.
+  private func pickSkill() {
+    if commands == nil { loadCommands() }
+    if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      draft = "/"
+    } else {
+      browsing = true
+    }
+    focused = true
   }
 
   /// The terminal is open here: the composer types into it, as the Mac's terminal does.
@@ -258,9 +287,12 @@ struct ChatView: View {
 
   private var bottomBar: some View {
     VStack(spacing: 6) {
-      if let q = slashQuery, focused, let commands {
-        SlashList(commands: commands, query: q) { c in
-          draft = "/\(c.name) "
+      if let q = browsing ? "" : slashQuery, focused, let listed {
+        SlashList(commands: listed, query: q) { c in
+          // a skill runs from the start of the message: in front of what is written
+          let rest = browsing ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+          draft = c.token + " " + rest
+          browsing = false
           sent += 1
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -287,11 +319,11 @@ struct ChatView: View {
       Composer(
         text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
         attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
-        pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true },
+        pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true }, pickSkill: pickSkill,
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
       ) { send() }
     }
-    .animation(.snappy(duration: 0.2), value: slashQuery == nil)
+    .animation(.snappy(duration: 0.2), value: slashQuery == nil && !browsing)
     .animation(.snappy(duration: 0.2), value: attached.isEmpty)
     .photosPicker(isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: max(1, ChatAttachment.most - attached.count), matching: .images)
     .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -472,50 +504,62 @@ private struct KeyRow: View {
 /// the finger, which is for buttons, and a field needs touch and hold on its text to place the caret.
 private struct Composer: View {
   @Binding var text: String
-  var focused: FocusState<Bool>.Binding
+  @Binding var focused: Bool
+  @FocusState private var field: Bool
   let enabled: Bool
   /// Photos and files above the field, and whether each is on the Mac yet (Send waits for them).
   let attached: Int
   let attachedReady: Bool
   let pickPhotos: () -> Void
   let pickFiles: () -> Void
+  let pickSkill: () -> Void
   let placeholder: String
   let onSend: () -> Void
+
+  /// One line of text with its padding: the height of the empty field.
+  private static let row: CGFloat = 46
 
   private var canSend: Bool {
     enabled && attachedReady && (attached > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
   var body: some View {
-    HStack(alignment: .bottom, spacing: 2) {
+    // "+" and send sit in boxes as tall as one line of text and hug the bottom, so their centres line up with each
+    // other and with the first line, and stay at the last line as the text grows (as in Messages and ChatGPT)
+    HStack(alignment: .bottom, spacing: 0) {
       Menu {
         Button("Photos", systemImage: "photo.on.rectangle", action: pickPhotos)
         Button("Files", systemImage: "folder", action: pickFiles)
+        // "/" is on the keyboard's second page: skills one tap away, as in the agent's own "/" menu
+        Button("Skills and commands", systemImage: "command", action: pickSkill)
       } label: {
         Image(systemName: "plus")
-          .font(.system(size: 18, weight: .medium))
-          .frame(width: 36, height: 36)
+          .font(.system(size: 19, weight: .medium))
+          .frame(width: 44, height: Self.row)
+          .contentShape(.rect)
       }
       .disabled(!enabled || attached >= ChatAttachment.most)
-      .padding(.leading, 6)
-      .padding(.bottom, 3)
       .accessibilityLabel("Attach")
       TextField(placeholder, text: $text, axis: .vertical)
         .lineLimit(1...6)
-        .focused(focused)
+        .focused($field)
+        .onChange(of: field) { _, on in if focused != on { focused = on } }
+        .onChange(of: focused, initial: true) { _, on in if field != on { field = on } }
         .disabled(!enabled)
         .padding(.vertical, 12)
-        .padding(.leading, 4)
+        .frame(minHeight: Self.row)
       Button(action: onSend) {
         Image(systemName: "arrow.up")
           .font(.system(size: 15, weight: .bold))
-          .frame(width: 30, height: 30)
+          .foregroundStyle(canSend ? Color.white : Color(.tertiaryLabel))
+          .frame(width: 32, height: 32)
+          .background(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
+          .frame(width: 46, height: Self.row)
+          .contentShape(.rect)
       }
-      .buttonStyle(.glassProminent)
-      .buttonBorderShape(.circle)
+      .buttonStyle(.plain)
       .disabled(!canSend)
-      .padding(.trailing, 6)
-      .padding(.bottom, 6)
+      .accessibilityLabel("Send")
     }
     .glassEffect(.regular, in: .rect(cornerRadius: 23))
     .padding(.horizontal, 12)
