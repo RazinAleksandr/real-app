@@ -24,6 +24,7 @@ import {
 import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
+import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
@@ -321,6 +322,9 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return agents.require(id);
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
   }
+  if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/commands$/))) {
+    return listCommands(agents.require(decodeURIComponent(mm[1])));
+  }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
     return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
@@ -342,7 +346,7 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context });
+      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {

@@ -87,7 +87,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
 ```
 
 Status mapping:
-- Background session: `status:"busy"` gives `working`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
+- Background session: `status:"busy"` gives `working`, unless its session file (`~/.claude/sessions/<pid>.json`) says
+  `status:"shell"` (the turn is over; only a shell it left, a dev server or a watcher, still runs): then `idle`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
   `state:"failed"` gives `failed`. Anything else gives `idle`. `attachable:true` for all of these.
 - Interactive session running in some terminal (kind interactive) gives `live_elsewhere`, `attachable:false`.
 - A session listed by two accounts' services counts where it runs: the live entry, then the one at work (busy, then
@@ -128,12 +129,13 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only on the user's confirmation. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches. Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
+| GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path}]}` |
-| POST | `/api/notes` | `{title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}}` | `Note`. No place and some text: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
+| POST | `/api/notes` | `{title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?}` | `Note`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some text: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
 | GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place` |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/files?name=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`) |
@@ -161,7 +163,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background) |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
-| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account |
+| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
@@ -204,7 +206,7 @@ These are thin HTTP clients of the server. Any chat can use them when asked ("st
 
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
 
-- **Activity bar** (left, 48px): one badge per Space (initials, plus a counter of agents needing input), a dashed **+** (New Space),
+- **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
   then Map, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
@@ -227,6 +229,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run.
+- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
+  **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
+  reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its
+  colour, chats · projects, counts of need input / working / open, and its latest chat; the card selects the Space, the
+  chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
+  the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
+  start keys and the guide.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
@@ -277,6 +286,23 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   6-digit code and its countdown (re-fetched when it expires), the addresses (https first, token masked, copy) and one
   hint line (use https / run `tailscale serve` / plain HTTP is readable on the Wi‑Fi). Last, once a phone gets
   notifications, one line with "Send a test".
+- **iPhone app chat** (`ios/Real/ChatView.swift`): a **Terminal | Chat** switch under the title; Terminal is the default,
+  as chats open on the Mac, and the choice is remembered. Terminal is SwiftTerm over `/ws/term` through the relay (the web
+  terminal's colours, 12 pt monospaced, resize messages as the view changes; ⏺ drawn as ●, which iOS fonts have). Tapping
+  it types straight into the session with SwiftTerm's key bar, whose keyboard key puts the keyboard away (SwiftTerm
+  would swap it for a panel of function keys); meanwhile the composer steps aside. It reconnects when the relay comes back. A finger
+  scrolls it: when the app in the terminal asks for the mouse (Claude Code's full-screen mode draws on the alternate
+  screen, which has no scrollback), a vertical swipe goes to it as mouse-wheel ticks at the finger's cell, one per row
+  of travel plus a short coast after a flick (`RealKit/TerminalWheel`), as a trackpad sends them on the Mac; otherwise
+  the view scrolls its own scrollback. A chat that isn't
+  running shows **Resume** (opening `/ws/term` wakes it); one running interactively in another terminal shows why it
+  can't be shown and **Show Chat**. The composer stays under both views, with the key row above it while raw keys reach the session (the open
+  terminal, else `/send` with `submit:false` to a live one): Esc, ↑, ↓, Enter, Tab, ⇧Tab, ^C, one tap each, and while
+  the keyboard is up a last key that puts it away. The field's glass is not interactive, so touch and hold places the
+  caret. While the terminal is open the composer types into it
+  (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
+  `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
+  start with the text first; a tap fills in "/name ", nothing is sent until Send.
 
 ## Non-goals for v1
 

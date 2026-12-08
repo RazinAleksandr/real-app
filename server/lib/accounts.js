@@ -270,6 +270,9 @@ function loginView(l) {
   };
 }
 
+// Who a saved login is, to tell a new login from the one that was there.
+const loginOf = (st) => (st?.loggedIn ? [st.email, st.orgName, st.authMethod].join('|') : null);
+
 export function startLogin(accountIdArg, { email, sso } = {}) {
   const acc = getAccount(accountIdArg);
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
@@ -312,18 +315,22 @@ export function startLogin(accountIdArg, { email, sso } = {}) {
     if (l.state === 'done' || l.state === 'cancelled' || l.state === 'failed') return;
     if (kind === 'codex' && exitCode === 0) expired.delete(key(l.configDir, 'codex'));
     const st = await refreshStatus(l.configDir, kind);
-    finish(l, st?.loggedIn ? 'done' : 'failed');
+    // Signing in again over a working login: the old login still answers "signed in", so only a clean exit counts.
+    finish(l, st?.loggedIn && (!l.wasLoggedIn || exitCode === 0) ? 'done' : 'failed');
   });
   // The CLI saves the login before it exits; poll too, in case it keeps waiting after the browser step.
   l.poll = setInterval(async () => {
     if (Date.now() - l.startedAt > LOGIN_TIMEOUT_MS) return finish(l, 'failed');
     const st = await refreshStatus(l.configDir, kind);
     if (st?.loggedIn && l.state !== 'done' && Date.now() - l.startedAt > 3000 && st.checkedAt > l.startedAt) {
-      // Only a change counts: a dir that was already signed in would look "done" at once.
-      if (l.wasLoggedIn === false) finish(l, 'done');
+      // Only a change counts: a dir that was already signed in would look "done" at once, until another login replaces it.
+      if (l.wasLoggedIn === false || (l.wasLoggedIn && loginOf(st) !== l.before)) finish(l, 'done');
     }
   }, 2000);
-  refreshStatus(acc.configDir, kind).then((st) => { l.wasLoggedIn = !!st?.loggedIn; });
+  refreshStatus(acc.configDir, kind).then((st) => {
+    l.wasLoggedIn = !!st?.loggedIn;
+    l.before = loginOf(st);
+  });
   logins.set(id, l);
   setTimeout(() => logins.delete(id), LOGIN_TIMEOUT_MS * 2).unref?.();
   return { loginId: id };

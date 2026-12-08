@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// The Swift phone client (realkit-check e2e) against a real Real server: a scratch ORBIT_HOME, the local stand-in
+// relay (server/test/dev-relay.mjs), relay turned on, its QR link handed to Swift. The server runs with a scratch HOME
+// and a stand-in `claude`, so nothing touches the user's own server, chats or sessions. RELAY_TEST_URL=https://… runs it against a deployed relay instead.
+// Run from ios/RealKit: node scripts/e2e.mjs
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repo = path.resolve(pkg, '..', '..');
+const PORT = Number(process.env.E2E_PORT) || 47813;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const api = async (method, p, body) =>
+  (await fetch(`http://127.0.0.1:${PORT}${p}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
+
+execFileSync('swift', ['build'], { cwd: pkg, stdio: 'ignore' });
+const { startDevRelay } = await import(path.join(repo, 'server', 'test', 'dev-relay.mjs'));
+const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), close: async () => {} } : await startDevRelay({});
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
+const home = path.join(TMP, 'orbit');
+fs.mkdirSync(home);
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
+// A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
+// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize.
+const WORK = path.join(TMP, 'work');
+fs.mkdirSync(WORK);
+const FAKE = path.join(TMP, 'claude');
+fs.writeFileSync(
+  FAKE,
+  `#!/usr/bin/env node
+const [cmd] = process.argv.slice(2);
+if (cmd === 'agents') {
+  console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
+} else if (cmd === 'attach') {
+  const size = () => process.stdout.columns + 'x' + process.stdout.rows;
+  process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
+  process.on('SIGWINCH', () => process.stdout.write('\\r\\n\\u23fa resized ' + size() + '\\r\\n'));
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => process.stdout.write('\\r\\n\\u23fa got ' + JSON.stringify(String(d)) + '\\r\\n'));
+  process.on('SIGHUP', () => process.exit(0));
+  setInterval(() => {}, 1000);
+}
+`,
+);
+fs.chmodSync(FAKE, 0o755);
+// Not ORBIT_PARENT_PID: run from a terminal inside Real, the scratch server would stop with that Real.app.
+const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
+const server = spawn(process.execPath, ['index.js'], {
+  cwd: path.join(repo, 'server'),
+  stdio: 'ignore',
+  env: {
+    ...env, HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+  },
+});
+
+let code = 1;
+try {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await api('GET', '/api/health')).ok) break;
+    } catch {}
+    await sleep(250);
+  }
+  await api('POST', '/api/relay', { enabled: true });
+  let link = null;
+  for (let i = 0; i < 80 && !link; i++) {
+    const r = await api('GET', '/api/relay');
+    if (r.status === 'online') link = r.pair?.link;
+    else await sleep(150);
+  }
+  if (!link) throw new Error('the scratch Mac did not get online at the relay');
+  const swift = spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link], { stdio: 'inherit' });
+  code = await new Promise((r) => swift.on('exit', r));
+  const devices = (await api('GET', '/api/relay')).devices || [];
+  const ok = devices.length === 1 && devices[0].label === 'iPhone';
+  console.log(`${ok ? 'PASS' : 'FAIL'}  the Mac lists the Swift phone as a paired device  — ${devices.map((d) => d.label).join(', ')}`);
+  if (!ok) code = 1;
+} catch (e) {
+  console.log(`FAIL  ${e.message}`);
+  code = 1;
+} finally {
+  server.kill('SIGTERM');
+  await new Promise((r) => (server.exitCode !== null ? r() : server.on('exit', r)));
+  await relay.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+}
+process.exit(code);

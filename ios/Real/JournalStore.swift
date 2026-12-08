@@ -1,0 +1,274 @@
+import Foundation
+import RealKit
+import SwiftUI
+import UIKit
+
+/// Where a note goes (web Journal.jsx place menu): Auto, Auto inside one Space, a Space's General, or a project.
+enum NotePlace: Hashable {
+  case auto
+  case within(String)
+  case general(String)
+  case project(String, String)
+
+  init(spaceId: String?, projectId: String?) {
+    switch (spaceId, projectId) {
+    case (let s?, let p?): self = .project(s, p)
+    case (let s?, nil): self = .general(s)
+    default: self = .auto
+    }
+  }
+
+  var spaceId: String? {
+    switch self {
+    case .auto: nil
+    case .within(let s), .general(let s), .project(let s, _): s
+    }
+  }
+
+  /// The place fields of a new note (none: Auto).
+  var createBody: [String: Any] {
+    switch self {
+    case .auto: [:]
+    case .within(let s): ["within": s]
+    case .general(let s): ["spaceId": s, "projectId": NSNull()]
+    case .project(let s, let p): ["spaceId": s, "projectId": p]
+    }
+  }
+}
+
+/// A file picked or recorded in the note sheet, not on the Mac yet.
+struct NewFile: Identifiable, Hashable {
+  let id = UUID()
+  let name: String
+  let data: Data
+  let mime: String
+  var kind: String { mime.hasPrefix("image/") ? "image" : mime.hasPrefix("audio/") ? "audio" : "file" }
+}
+
+/// The Journal: every note of the Mac, kept fresh by its `note` events, and the notes written while the Mac was away
+/// (the outbox, sent when the session is back).
+@MainActor
+@Observable
+final class JournalStore {
+  private(set) var notes: [Note] = []
+  private(set) var loaded = false
+  /// Written on this iPhone while the Mac was away; sent, with their files, when it is back.
+  private(set) var outbox: [Kept] = []
+  private(set) var sending = false
+
+  struct Kept: Codable, Identifiable, Hashable {
+    let id: String
+    var title: String
+    var text: String
+    var spaceId: String?
+    var projectId: String?
+    var within: String?
+    let createdAt: Double
+    var files: [Note.Attachment]
+  }
+
+  private static let dir = URL.applicationSupportDirectory.appending(path: "outbox", directoryHint: .isDirectory)
+  private static let index = dir.appending(path: "outbox.json")
+
+  init() {
+    if let data = try? Data(contentsOf: Self.index), let list = try? JSONDecoder().decode([Kept].self, from: data) { outbox = list }
+  }
+
+  func set(_ list: [Note]) {
+    notes = list.sorted { $0.createdAt > $1.createdAt }
+    loaded = true
+  }
+
+  func load(_ api: RealAPI?) async {
+    guard let api, let list = try? await api.notes() else { return }
+    withAnimation(.snappy) { set(list) }
+  }
+
+  /// A `note` event from the Mac: a saved note, or the id of a deleted one.
+  func apply(note: Note?, deletedId: String?) {
+    withAnimation(.snappy) {
+      if let id = deletedId {
+        notes.removeAll { $0.id == id }
+      } else if let note {
+        if let i = notes.firstIndex(where: { $0.id == note.id }) { notes[i] = note } else { notes.insert(note, at: 0) }
+        notes.sort { $0.createdAt > $1.createdAt }
+      }
+    }
+  }
+
+  func note(_ id: String) -> Note? { notes.first { $0.id == id } }
+
+  // MARK: saving
+
+  /// A new note: to the Mac now, or kept here until it is reachable. Returns an error to show, or nil.
+  func create(title: String, text: String, place: NotePlace, files: [NewFile], api: RealAPI?, ready: Bool) async -> String? {
+    let createdAt = Date().timeIntervalSince1970 * 1000
+    if ready, let api {
+      var created: Note?
+      do {
+        var body = place.createBody
+        body["title"] = title
+        body["text"] = text
+        let n = try await api.createNote(body)
+        created = n
+        apply(note: n, deletedId: nil)
+        for f in files { apply(note: try await api.addFile(n.id, name: f.name, data: f.data, mime: f.mime), deletedId: nil) }
+        return nil
+      } catch let e as APIError {
+        return e.message ?? e.code ?? "The Mac could not save the note."
+      } catch {
+        // The session dropped on the way: keep the note here, unless the Mac has it already.
+        if created != nil { return "The note is saved, but a file did not reach your Mac. Add it again." }
+      }
+    }
+    keep(title: title, text: text, place: place, files: files, createdAt: createdAt)
+    return nil
+  }
+
+  /// Changes to a note on the Mac: words, place, files added and removed.
+  func update(_ note: Note, title: String, text: String, place: NotePlace?, add: [NewFile], remove: [String], api: RealAPI?) async
+    -> String?
+  {
+    guard let api else { return "Your Mac is not reachable. Try again when it is." }
+    do {
+      var body: [String: Any] = [:]
+      if title != (note.title ?? "") { body["title"] = title }
+      if text != (note.text ?? "") { body["text"] = text }
+      if let place, place != NotePlace(spaceId: note.spaceId, projectId: note.projectId) {
+        if case .auto = place {
+          apply(note: try await api.placeNote(note.id), deletedId: nil)
+        } else {
+          body.merge(place.createBody) { $1 }
+        }
+      }
+      if !body.isEmpty { apply(note: try await api.updateNote(note.id, body), deletedId: nil) }
+      for name in remove { apply(note: try await api.deleteFile(note.id, name), deletedId: nil) }
+      for f in add { apply(note: try await api.addFile(note.id, name: f.name, data: f.data, mime: f.mime), deletedId: nil) }
+      return nil
+    } catch {
+      return (error as? APIError)?.message ?? error.localizedDescription
+    }
+  }
+
+  func delete(_ note: Note, api: RealAPI?) async {
+    guard let api else { return }
+    if (try? await api.deleteNote(note.id)) != nil { apply(note: nil, deletedId: note.id) }
+  }
+
+  func placeAutomatically(_ note: Note, api: RealAPI?) async {
+    guard let api, let n = try? await api.placeNote(note.id) else { return }
+    apply(note: n, deletedId: nil)
+  }
+
+  // MARK: outbox
+
+  private func keep(title: String, text: String, place: NotePlace, files: [NewFile], createdAt: Double) {
+    let id = UUID().uuidString
+    let folder = Self.dir.appending(path: id, directoryHint: .isDirectory)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for f in files { try? f.data.write(to: folder.appending(path: f.name)) }
+    var k = Kept(
+      id: id, title: title, text: text, createdAt: createdAt,
+      files: files.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime, size: $0.data.count) })
+    switch place {
+    case .auto: break
+    case .within(let s): k.within = s
+    case .general(let s): k.spaceId = s
+    case .project(let s, let p): (k.spaceId, k.projectId) = (s, p)
+    }
+    withAnimation(.snappy) { outbox.insert(k, at: 0) }
+    saveOutbox()
+  }
+
+  func fileURL(_ kept: Kept, _ name: String) -> URL { Self.dir.appending(path: kept.id).appending(path: name) }
+
+  func discard(_ kept: Kept) {
+    try? FileManager.default.removeItem(at: Self.dir.appending(path: kept.id))
+    outbox.removeAll { $0.id == kept.id }
+    saveOutbox()
+  }
+
+  /// Sends the kept notes, oldest first, with the time they were written.
+  func flush(_ api: RealAPI?) async {
+    guard let api, !sending, !outbox.isEmpty else { return }
+    sending = true
+    defer { sending = false }
+    for k in outbox.reversed() {
+      do {
+        var body: [String: Any] = ["title": k.title, "text": k.text, "createdAt": k.createdAt]
+        if let s = k.spaceId { body["spaceId"] = s; body["projectId"] = k.projectId ?? NSNull() } else if let w = k.within { body["within"] = w }
+        let n = try await api.createNote(body)
+        apply(note: n, deletedId: nil)
+        for f in k.files {
+          if let data = try? Data(contentsOf: fileURL(k, f.name)) {
+            apply(note: try await api.addFile(n.id, name: f.name, data: data, mime: f.mime ?? "application/octet-stream"), deletedId: nil)
+          }
+        }
+        withAnimation(.snappy) { discard(k) }
+      } catch {
+        return
+      }
+    }
+  }
+
+  private func saveOutbox() {
+    try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
+    try? JSONEncoder().encode(outbox).write(to: Self.index)
+  }
+
+  // MARK: insights (web Journal.jsx)
+
+  /// Weeks in a row (Monday first) with a note, counting from this week, or from last week while this one is empty.
+  var streak: Int {
+    var cal = Calendar(identifier: .gregorian)
+    cal.firstWeekday = 2
+    let weeks = Set(allDates.compactMap { cal.dateInterval(of: .weekOfYear, for: $0)?.start })
+    guard var week = cal.dateInterval(of: .weekOfYear, for: .now)?.start else { return 0 }
+    if !weeks.contains(week) { week = cal.date(byAdding: .weekOfYear, value: -1, to: week) ?? week }
+    var n = 0
+    while weeks.contains(week) {
+      n += 1
+      week = cal.date(byAdding: .weekOfYear, value: -1, to: week) ?? week
+    }
+    return n
+  }
+
+  var entriesThisYear: Int { allDates.filter { Calendar.current.isDate($0, equalTo: .now, toGranularity: .year) }.count }
+
+  var daysThisYear: Int {
+    Set(allDates.filter { Calendar.current.isDate($0, equalTo: .now, toGranularity: .year) }.map { Calendar.current.startOfDay(for: $0) }).count
+  }
+
+  private var allDates: [Date] { notes.map(\.date) + outbox.map { Date(timeIntervalSince1970: $0.createdAt / 1000) } }
+
+  func count(space: String) -> Int { notes.filter { $0.spaceId == space }.count }
+}
+
+/// Note photos and voice memos, fetched through the session once and kept in Caches.
+@MainActor
+final class NoteFiles {
+  static let shared = NoteFiles()
+  private let memory = NSCache<NSString, UIImage>()
+  private let dir = URL.cachesDirectory.appending(path: "notes", directoryHint: .isDirectory)
+
+  func data(_ noteId: String, _ name: String, api: RealAPI?) async -> Data? {
+    let url = dir.appending(path: noteId).appending(path: name)
+    if let d = try? Data(contentsOf: url) { return d }
+    #if DEBUG
+      if Fixtures.enabled { return Fixtures.image(name) }
+    #endif
+    guard let api, let d = try? await api.file(noteId, name) else { return nil }
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? d.write(to: url)
+    return d
+  }
+
+  func image(_ noteId: String, _ name: String, api: RealAPI?) async -> UIImage? {
+    let key = "\(noteId)/\(name)" as NSString
+    if let i = memory.object(forKey: key) { return i }
+    guard let d = await data(noteId, name, api: api), let full = UIImage(data: d) else { return nil }
+    let i = await full.byPreparingThumbnail(ofSize: CGSize(width: 900, height: 900)) ?? full
+    memory.setObject(i, forKey: key)
+    return i
+  }
+}

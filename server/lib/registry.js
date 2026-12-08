@@ -165,7 +165,11 @@ export class Registry extends EventEmitter {
         if (!alive) continue; // falls through to the transcript pass
         add(e.sessionId, { ...e, status: 'live_elsewhere', attachable: false, kind: 'interactive', inAgentList: true });
       } else {
-        const status = alive ? bgStatus(e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
+        // `claude agents` says busy while a shell the chat left (a dev server, a watcher) still runs after its turn; the
+        // session file tells them apart: "shell". (`state` lags a turn behind, so it can't.)
+        const file = sessByld.get(e.sessionId);
+        const own = file && file.pid === e.pid ? file.status : null;
+        const status = alive ? bgStatus(own === 'shell' ? 'shell' : e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
         add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
       }
     }

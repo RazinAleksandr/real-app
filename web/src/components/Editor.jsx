@@ -1,18 +1,18 @@
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
 import Icon from '../icons.jsx';
-import { GuideCard } from './Guide.jsx';
+import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
 import {
   useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
-  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, newAgentHere, openMapAt, showSidebarView, openSignIn, realSpaces, openNewSpace,
+  openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
-import { StatusDot, Spinner, IconButton, Kbd } from './common.jsx';
+import { StatusDot, Spinner, IconButton } from './common.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -207,10 +207,10 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
-            {group.active === 'home' && <EmptyEditor />}
+            {group.active === 'home' && <Home />}
           </div>
         )}
-        {!group.active && <EmptyEditor />}
+        {!group.active && <Home />}
         {zone && <div className={cx('drop-zone', zone)} />}
       </div>
     </section>
@@ -433,38 +433,6 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
         )}
       </div>
       {foldedPeer?.gi === 1 && <FoldedSpace peer={foldedPeer} />}
-    </div>
-  );
-}
-
-// The main screen: an empty group shows it, and so does the Home tab (the Real mark in the title bar opens it).
-function EmptyEditor() {
-  const showGuide = useApp((s) => s.settings.showGuide !== false);
-  const noSpaces = useApp((s) => !realSpaces(s).length);
-  return (
-    <div className="watermark">
-      <div className="welcome">
-        <div className="welcome-start">
-          <div className="watermark-logo">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="watermark-mark" />
-            Real
-          </div>
-          <div className="watermark-keys">
-            {[
-              [['Mod', 'K'], 'Command palette', () => openPalette()],
-              noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
-              [['Mod', 'G'], 'Map', () => openMapAt()],
-              [['Mod', 'I'], 'Inbox', () => showSidebarView('inbox', { toggle: false })],
-            ].map(([k, label, run]) => (
-              <button type="button" key={label} className={cx('watermark-row', !k && 'primary')} onClick={run}>
-                <span>{label}</span>
-                {k && <Kbd>{k}</Kbd>}
-              </button>
-            ))}
-          </div>
-        </div>
-        {showGuide && <GuideCard className="welcome-guide" />}
-      </div>
     </div>
   );
 }

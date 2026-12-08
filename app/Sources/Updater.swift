@@ -39,6 +39,8 @@ struct Release: Equatable, Sendable {
     let version: String
     let pageURL: URL
     let dmgURL: URL
+    /// The release text (markdown, from CHANGELOG.md): the page shows its New / Improved / Fixed in What's New.
+    var notes = ""
 
     /// `GET /repos/<owner>/<repo>/releases/latest` → the release, if it is final and has an https Real.dmg.
     static func parse(_ data: Data) -> Release? {
@@ -49,7 +51,7 @@ struct Release: Equatable, Sendable {
               let assets = o["assets"] as? [[String: Any]],
               let link = assets.first(where: { ($0["name"] as? String) == "Real.dmg" })?["browser_download_url"] as? String,
               let dmg = URL(string: link), dmg.scheme == "https" else { return nil }
-        return Release(version: version.description, pageURL: page, dmgURL: dmg)
+        return Release(version: version.description, pageURL: page, dmgURL: dmg, notes: String((o["body"] as? String ?? "").prefix(20_000)))
     }
 }
 
@@ -328,6 +330,7 @@ struct UpdateState: Encodable, Equatable, Sendable {
     let current: String
     let version: String?
     let notesUrl: String?
+    let notes: String?
     let message: String?
     let canInstall: Bool
     let announce: Bool
@@ -337,6 +340,7 @@ struct UpdateState: Encodable, Equatable, Sendable {
         self.current = current
         version = phase.release?.version
         notesUrl = phase.release?.pageURL.absoluteString
+        notes = phase.release.map(\.notes).flatMap { $0.isEmpty ? nil : $0 }
         if case .failed(let text) = phase { message = text } else { message = nil }
         self.canInstall = canInstall
         self.announce = announce

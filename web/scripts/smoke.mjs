@@ -45,9 +45,9 @@ try {
   };
   const crumbs = () => page.locator('.map-crumbs').innerText();
 
-  await check('main screen at launch (no saved tabs): the guide is open beside the start keys', async () => {
-    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
-    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+  await check('main screen at launch (no saved tabs): Home, the guide open beside it', async () => {
+    await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
     expect((await page.locator('.welcome-guide .guide-steps li').count()) === 5, 'the guide should have five steps');
     await page.waitForSelector('.welcome-guide .guide-demo');
     expect((await page.locator('.tab').count()) === 0, 'no tab should be open at launch');
@@ -85,17 +85,43 @@ try {
     await page.waitForSelector('.guide-modal', { state: 'detached' });
   });
 
+  await check('Home: what needs you as cards, one card per Space in its colour; a card opens its chat or its Space', async () => {
+    await page.waitForSelector('.home .hc-inbox');
+    const badge = Number(await page.locator('.ab-item[title^="Inbox"] .ab-badge').innerText());
+    expect((await page.locator('.home .home-count').innerText()) === String(badge), 'the Needs you count differs from the Inbox badge');
+    expect((await page.locator('.home .hc-inbox').count()) === Math.min(badge, 6), 'not one card per chat in the Inbox (up to six)');
+    const marks = await page.locator('.ab-space').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
+    const cards = await page.locator('.home .hs-card').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
+    expect(JSON.stringify(cards) === JSON.stringify(marks), `Space cards ${JSON.stringify(cards)}, left bar ${JSON.stringify(marks)}`);
+    const sel = await page.locator('.ab-space.selected').getAttribute('data-space');
+    await page.waitForSelector(`.home .hs-card.selected[data-space="${sel}"]`);
+    const other = marks.find(([id]) => id !== sel)[0];
+    await page.click(`.home .hs-card[data-space="${other}"] .hs-head`);
+    await page.waitForSelector(`.ab-space.selected[data-space="${other}"]`);
+    await page.waitForSelector(`.home .hs-card.selected[data-space="${other}"]`);
+    await page.click(`.home .hs-card[data-space="${sel}"] .hs-head`);
+    await page.waitForSelector(`.ab-space.selected[data-space="${sel}"]`);
+    for (const card of [`.home .hc-inbox[data-space="${sel}"]`, `.home .hs-card[data-space="${sel}"] .hs-latest`]) {
+      const name = (await page.locator(card).first().locator('.hc-name, .hs-latest-name').innerText()).trim();
+      await page.locator(card).first().click();
+      await page.waitForSelector(`.tab.active:has-text("${name}")`);
+      await page.keyboard.press('Meta+w');
+      await page.waitForSelector('.home .hs-card');
+    }
+    expect((await page.locator('.tab').count()) === 0, 'a tab stayed open');
+  });
+
   await check('the Map button on the main screen opens the Map tab', async () => {
-    await page.click('.welcome .watermark-row:has-text("Map")');
+    await page.click('.home .watermark-row:has-text("Map")');
     await page.waitForSelector('.tab.active:has-text("Map")');
-    await page.waitForSelector('.welcome', { state: 'detached' });
+    await page.waitForSelector('.home', { state: 'detached' });
   });
 
   await check('the Real mark in the title bar opens Home (start keys and the guide) as one tab', async () => {
     await page.click('.titlebar .brand');
     await page.waitForSelector('.tab.active:has-text("Home")');
-    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
-    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+    await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
     await page.click('.tab:has-text("Map")');
     await page.click('.titlebar .brand');
     await page.waitForSelector('.tab.active:has-text("Home")');
@@ -294,6 +320,36 @@ try {
     put = await lastReq('PUT', /^\/api\/spaces\/research\/account$/);
     expect(put && JSON.stringify(put.body) === '{"account":"default","agent":"claude"}', `PUT body: ${JSON.stringify(put?.body)}`);
     await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('user@fabrikam.example'), chip);
+  });
+
+  await check('account: a Space with its own signed-in account signs it in again to another login (no "+ Separate")', async () => {
+    await showSpace('northwind', 'Northwind');
+    const signInAgain = async (email, code) => {
+      await accountDialog();
+      expect((await page.locator('.acct-new').count()) === 0, '"+ Separate account" offered for a Space that has its own');
+      const btn = page.locator('.acct-apply');
+      expect((await btn.innerText()).trim() === 'Sign In Again…' && !(await btn.isDisabled()), `button: ${await btn.innerText()}`);
+      await btn.click();
+      await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+      await page.fill('.si-email', email);
+      await page.click('.si-start');
+      await page.waitForSelector('.si-code input', { timeout: 4000 });
+      await page.fill('.si-code input', code);
+      await page.click('.si-code button[type="submit"]');
+      await page.waitForSelector(`.si-done:has-text("${email}")`, { timeout: 4000 });
+      await page.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+      await page.waitForFunction(([sel, e]) => document.querySelector(sel)?.innerText.includes(e), [chip, email]);
+      const login = await lastReq('POST', /^\/api\/accounts\/northwind\/login$/);
+      expect(login && login.body.email === email, `login body: ${JSON.stringify(login?.body)}`);
+    };
+    await signInAgain('other@lab.example', 'fixture-code-456');
+    await signInAgain('me@northwind.example', 'fixture-code-789'); // and back, for the checks below
+    // the shared default keeps "+ Separate account" and nothing to apply
+    await showSpace('research', 'Research');
+    await accountDialog();
+    expect((await page.locator('.acct-new').count()) === 1 && (await page.locator('.acct-apply').isDisabled()), 'default account dialog changed');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
   });
 
   await check('account: "+ Separate account for this Space" sends new and goes straight to sign-in', async () => {
@@ -964,7 +1020,7 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
-  await check('Real.app updates: a new version offers Update; a downloaded one Restart to update; Settings → About shows it', async () => {
+  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it', async () => {
     // Stand in for Real.app's bridge (Updater.swift sends updateState, the page posts {type:'update', action})
     await page.evaluate(() => {
       window.__posted = [];
@@ -972,21 +1028,41 @@ try {
     });
     const posted = () => page.evaluate(() => window.__posted.filter((m) => m.type === 'update').map((m) => m.action));
     const state = (st) => page.evaluate((x) => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, ...x }), st);
-    await state({ phase: 'available', version: '9.9.0', notesUrl: 'https://github.example/r/v9.9.0' });
-    await page.waitForSelector('.toast:has-text("Real 9.9.0 is available")');
-    await state({ phase: 'available', version: '9.9.0' }); // the next background check: no second toast
+    // The release's text (CHANGELOG.md): its New / Improved / Fixed lists, then the install steps of the release page.
+    const notes = ['### New', '- **Home.** What needs you, and the Spaces as cards.', '- **Journal** looks like the iPhone app.', '',
+      '### Fixed', '- A finished chat no longer shows as working (`busy` with', '  a shell left behind).', '', '---', '## Install',
+      '- Open Real.dmg and drag Real to Applications.'].join('\n');
+    const offer = { phase: 'available', version: '9.9.0', notesUrl: 'https://github.example/r/v9.9.0', notes };
+    await state(offer);
+    await page.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("2 new, 1 fixed.")');
+    await state(offer); // the next background check: no second toast
     expect((await page.locator('.toast:has-text("is available")').count()) === 1, 'the toast came twice');
-    await page.click('.toast:has-text("9.9.0") .btn:has-text("Update")');
+    // What's New: the lists only, bold leads; its Update downloads.
+    await page.click(`.toast:has-text("9.9.0") .btn:has-text("What's new")`);
+    await page.waitForSelector(`.whats-new h3:has-text("What's new in Real 9.9.0")`);
+    const heads = await page.locator('.whats-new .wn-section h4').allTextContents();
+    expect(heads.join() === 'New,Fixed', `sections: ${heads}`);
+    const items = await page.locator('.whats-new li').allTextContents();
+    expect(items.length === 3 && items[2] === 'A finished chat no longer shows as working (busy with a shell left behind).', `items: ${items.join(' | ')}`);
+    expect((await page.locator('.whats-new li strong').allTextContents()).join() === 'Home.,Journal', 'the bold leads');
+    expect(!(await page.locator('.whats-new').innerText()).includes('Real.dmg'), 'the install steps are shown');
+    await page.click('.whats-new .btn.primary:has-text("Update")');
+    await page.waitForSelector('.whats-new', { state: 'detached' });
     expect((await posted()).join() === 'download', `posted: ${await posted()}`);
-    await state({ phase: 'downloading', version: '9.9.0' });
+    await state({ phase: 'downloading', version: '9.9.0', notes });
     await page.waitForSelector('.toast:has-text("Downloading Real 9.9.0")');
-    await state({ phase: 'ready', version: '9.9.0' });
+    await state({ phase: 'ready', version: '9.9.0', notes });
     await page.waitForSelector('.toast:has-text("Real 9.9.0 is ready")');
     expect((await page.locator('.toast:has-text("Downloading")').count()) === 0, 'the download toast stayed');
     await page.keyboard.press('Meta+,');
     await page.waitForSelector('.settings-page');
     await page.click('.sp-nav button:has-text("About")');
     await page.waitForSelector('.sp-update:has-text("Real 9.9.0 is ready")');
+    await page.click(`.sp-update .btn:has-text("What's new")`);
+    await page.waitForSelector('.whats-new .btn.primary:has-text("Restart to update")');
+    await page.keyboard.press('Escape'); // closes What's New only: Settings stays, nothing is posted
+    await page.waitForSelector('.whats-new', { state: 'detached' });
+    await page.waitForSelector('.settings-page');
     await page.click('.sp-update .btn:has-text("Restart to update")');
     expect((await posted()).join() === 'download,install', `posted: ${await posted()}`);
     await state({ phase: 'failed', message: 'Could not check for updates: offline', announce: true });
@@ -1444,9 +1520,9 @@ try {
       await a.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
 
       await check('app: opens on the main screen with the guide (no browser-only key note)', async () => {
-        await a.waitForSelector('.welcome .welcome-guide .guide-demo');
+        await a.waitForSelector('.home .welcome-guide .guide-demo');
         expect(!(await a.locator('.welcome-guide .guide-note').count()), 'the browser key note shows in the app');
-        await a.click('.welcome .watermark-row:has-text("Map")');
+        await a.click('.home .watermark-row:has-text("Map")');
       });
       await a.waitForSelector('.map-canvas canvas');
       await a.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
@@ -1705,7 +1781,7 @@ try {
     watch(p);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForSelector('.tab.active:has-text("atlas-main")');
       await p.keyboard.press('Meta+g');
@@ -1747,7 +1823,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await open('query-helper');
       await p.keyboard.press('Meta+g');
@@ -1768,21 +1844,21 @@ try {
       await p.keyboard.press('Meta+Backslash');
       await p.waitForSelector('.group.split');
       await p.keyboard.press('Meta+Alt+KeyW');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       expect((await p.locator('.tab').count()) === 0, `⌥⌘W left tabs: ${await tabs()}`);
 
       await open('atlas-main');
       await open('query-helper');
       await p.click('.tabs-more');
       await p.click('.cm-item:has-text("Close All")');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
 
       await open('atlas-main');
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('>close all tabs'); // commands start with >, as in VS Code
       await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
       await p.keyboard.press('Enter');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
     } finally {
       await ctx.close();
     }
@@ -1806,12 +1882,12 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await onScreen('northwind', 'Northwind', '');
       await open('atlas-main');
       await space('research');
       await onScreen('research', 'Research', ''); // a new screen: the main page, not Northwind's tabs
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.waitForSelector('.ab-space[data-space="northwind"] .ab-screen'); // Northwind has tabs on its screen
       await open('voice-wakeword');
       await space('northwind');
@@ -1861,7 +1937,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
       await want('Northwind:atlas-main | Research:', 'after ⌥-click on Research');
@@ -1911,7 +1987,7 @@ try {
     const chip = (id) => p.click(`.space-chip[data-space="${id}"] .space-chip-main`);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await open('atlas-evals'); // needs input in the fixtures
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
@@ -1988,7 +2064,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForSelector('.tab.active:has-text("atlas-main")');
       await drag('research', 0.25, async () => {
@@ -2023,7 +2099,7 @@ try {
       .catch(async () => expect(false, `${what}: pastes ${JSON.stringify(await pastes())}`));
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
       const UP = '/Users/dev/.config/orbit/uploads/2026-12-07-fixture/';
@@ -2087,7 +2163,7 @@ try {
     watch(p);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       // Northwind's header: Claude (signed out) and Codex (signed in) chips
       await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out');
       const codexChip = p.locator('.space-meta .acct-chip[data-agent="codex"]');
@@ -2155,7 +2231,7 @@ try {
     const due = { turns: 40, firstAt: Date.now() - 2 * DAY, step: 20, next: 0, until: 0, done: false };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
 
       // A fresh install: the first finished reply only starts the count.
       await finish();
@@ -2255,7 +2331,7 @@ try {
     const row = (name) => `.space-view .row-agent:has-text("${name}")`;
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click(row('atlas-streaming'));
       await p.waitForSelector('.tab.active:has-text("atlas-streaming")');
 
@@ -2281,7 +2357,9 @@ try {
       await p.click('.qp-item:has-text("Back to Northwind")');
       await p.waitForSelector(row('atlas-streaming'), { state: 'detached' });
       await p.click('.ab-space[data-space="northwind"]');
-      await p.waitForSelector(row('atlas-streaming'));
+      // It shows up in General first (the move is shown before the server answers), then the answer puts it back in
+      // its project. Drag only then: a row that moves under the mouse is not picked up (slow CI runners).
+      await p.waitForSelector(`${row('atlas-streaming')}[title*=" · Atlas"]`);
 
       // Drag the row onto a Space in the left bar.
       await p.dragAndDrop(row('atlas-streaming'), '.ab-space[data-space="personal"]');
@@ -2309,7 +2387,7 @@ try {
     const sections = () => p.locator('.jn-sheet .jn-attach-sec').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')).join('|'));
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
@@ -2317,7 +2395,7 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-insights');
       expect((await title()) === 'AJournal', `title: ${await title()}`);
-      expect(Number(await p.locator('.jn-streak-n').textContent()) >= 1, 'a weeks streak');
+      expect(Number(await p.locator('.jn-stat-streak .jn-stat-n').textContent()) >= 1, 'a weeks streak');
       expect((await p.locator('.jn-places .jn-place-dot').count()) === 3, 'a circle for each Space with notes');
       const rows = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
       expect(rows.join('|') === 'all|space:northwind|space:research|space:personal|unsorted', `journals: ${rows}`);

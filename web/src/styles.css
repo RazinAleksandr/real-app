@@ -321,26 +321,28 @@ body.resizing-col * {
   width: 2px;
   background: var(--tab-top);
 }
+/* A Space's mark: its initials, tinted with its colour (the same mark as on Home and the iPhone). */
 .ab-initials {
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  border: 1px solid var(--border-strong);
-  color: var(--fg-muted);
-}
-.ab-space.selected .ab-initials {
-  color: var(--fg-strong);
-  border-color: var(--fg-faint);
-  background: var(--bg-active);
+  border: 1px solid color-mix(in srgb, var(--space, var(--fg-faint)) 30%, transparent);
+  background: color-mix(in srgb, var(--space, var(--fg-faint)) 7%, transparent);
+  color: color-mix(in srgb, var(--space, var(--fg-muted)) 70%, var(--fg-muted));
 }
 .ab-space:hover .ab-initials {
-  color: var(--fg-strong);
+  color: var(--space, var(--fg-strong));
+  border-color: color-mix(in srgb, var(--space, var(--fg-faint)) 55%, transparent);
+}
+.ab-space.selected .ab-initials {
+  color: var(--space, var(--fg-strong));
+  background: color-mix(in srgb, var(--space, var(--fg-faint)) 18%, transparent);
 }
 .ab-space.selected .ab-initials,
 .ab-space.paired .ab-initials {
@@ -1493,6 +1495,309 @@ body.mod-held .tab-index {
   .welcome { flex-direction: column; gap: 28px; }
 }
 
+/* Home: Needs you and the Spaces as cards, the guide beside them when there is room. */
+.home {
+  height: 100%;
+  overflow: auto;
+  container-type: inline-size;
+}
+.home-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+}
+@container (min-width: 1060px) {
+  .home-wrap.with-guide { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  .home-wrap.with-guide .home-guide { position: sticky; top: 0; }
+}
+.home-main {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+}
+/* Under the cards in a narrow window, beside them in a wide one (the grid column sets its width). */
+.home-wrap .home-guide {
+  width: auto;
+  max-width: 640px;
+}
+.home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  color: var(--fg-muted);
+}
+.home-brand img {
+  width: 26px;
+  height: 26px;
+}
+.home-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.home-keys .watermark-row {
+  gap: 8px;
+  font-size: 12px;
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-head h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.home-count {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--badge-fg);
+  background: var(--status-needs);
+  font-weight: 600;
+}
+.home-more {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.home-more:hover,
+.home-more-row:hover {
+  color: var(--fg-strong);
+}
+.home-more-row {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--fg-muted);
+  padding: 0 2px;
+}
+.home-quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+}
+.home-quiet svg { color: var(--status-open); }
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+  color: var(--fg);
+  background: var(--bg-widget);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+:root[data-theme='light'] .home-card { background: var(--bg-menu); }
+button.home-card:hover,
+.hs-card:hover {
+  border-color: var(--border-widget);
+  background: var(--bg-hover);
+}
+:root[data-theme='light'] button.home-card:hover,
+:root[data-theme='light'] .hs-card:hover { background: var(--bg-widget); }
+.hc-inbox {
+  gap: 4px;
+  padding: 10px 12px 11px;
+}
+.hc-inbox.needs { border-color: var(--warn-border); }
+.hc-inbox.needs:hover { border-color: var(--status-needs); }
+.hc-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.hc-check { color: var(--status-open); flex: none; }
+.hc-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.hc-kind {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--status-open);
+}
+.hc-inbox.needs .hc-kind { color: var(--status-needs); }
+.hc-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hc-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  min-width: 0;
+}
+.hc-where-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-space {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--space);
+}
+.hs-card { overflow: hidden; }
+.hs-card.selected,
+.hs-card.selected:hover {
+  border-color: color-mix(in srgb, var(--space) 70%, transparent);
+}
+.hs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  text-align: left;
+  color: inherit;
+  min-width: 0;
+}
+/* The Space's mark: its initials on its colour, as in the Journal and the iPhone's Space list. */
+.hs-mark {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-fg);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--space) 80%, var(--accent-fg)), var(--space));
+}
+.hs-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hs-name {
+  font-weight: 600;
+  color: var(--fg-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-sub {
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-tally {
+  display: flex;
+  gap: 10px;
+  flex: none;
+}
+.hs-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hs-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--fg);
+  min-width: 0;
+}
+button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoration: underline; }
+.hs-latest-name {
+  flex: 0 1 auto;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-latest-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-faint);
+}
+.hs-empty { color: var(--fg-faint); }
+.hs-new {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  background: transparent;
+  border-style: dashed;
+}
+:root[data-theme='light'] .hs-new { background: transparent; }
+.hs-new:hover { color: var(--fg-strong); }
+
 .guide {
   width: 420px;
   max-width: 100%;
@@ -1625,6 +1930,26 @@ body.mod-held .tab-index {
 .guide-modal { width: min(480px, calc(100vw - 32px)); padding: 18px 20px 12px; }
 .guide-modal .guide { width: auto; }
 .guide-modal-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+/* What's New (components/WhatsNew.jsx): the notes of the update on offer */
+.whats-new { width: min(540px, calc(100vw - 32px)); padding: 18px 20px 4px; }
+.whats-new .wn-body { max-height: 52vh; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
+.wn-section + .wn-section { margin-top: 12px; }
+.wn-section h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+.wn-section ul { margin: 0; padding-left: 16px; }
+.wn-section li { margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--fg); }
+.wn-section li::marker { color: var(--fg-faint); }
+.wn-section li strong { font-weight: 600; color: var(--fg-strong); }
+.wn-section li code { font-size: 11px; word-break: normal; }
+.wn-foot { align-items: center; justify-content: flex-end; margin-top: 14px; }
+.wn-foot .wn-page { margin-right: auto; }
 
 .demo-backdrop {
   position: fixed;
@@ -3970,65 +4295,6 @@ button.crumb:hover {
   display: none;
 }
 
-/* main window overview (Orbit.app): Spaces open in their own windows */
-.home-view {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-}
-.home-section {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fg);
-}
-.home-spaces {
-  display: grid;
-  padding: 0 6px;
-}
-.home-space {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  text-align: left;
-}
-.home-space:hover {
-  background: var(--bg-hover);
-}
-.home-space-main {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-}
-.home-space-title {
-  color: var(--fg-strong);
-  font-weight: 600;
-}
-.home-space-sub {
-  font-size: 11px;
-  color: var(--fg-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-space-open {
-  color: var(--fg-faint);
-  opacity: 0;
-}
-.home-space:hover .home-space-open {
-  opacity: 1;
-}
-.home-view .inbox-list {
-  overflow: auto;
-}
 .saved-ago {
   color: var(--fg-faint);
 }
@@ -4949,14 +5215,16 @@ html.palette-page #root {
   --jn-line: rgba(255, 255, 255, 0.07);
   --jn-soft: rgba(255, 255, 255, 0.055);
   --jn-text: #ececec;
-  --jn-accent: #a993ff;
-  --jn-accent-soft: rgba(169, 147, 255, 0.16);
+  --jn-accent: #3794ff;
+  --jn-accent-soft: rgba(55, 148, 255, 0.16);
   --jn-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.18);
   --jn-soft-strong: rgba(255, 255, 255, 0.1);
   --jn-map: #1c2420;
   --jn-map-line: rgba(255, 255, 255, 0.07);
   --jn-red: #ff453a;
   --jn-menu: #2c2c2e;
+  --jn-streak: #ff9f0a;
+  --jn-days: #32c75a;
 }
 :root[data-theme='light'] {
   --jn-bg: #f3ecd9;
@@ -4964,14 +5232,16 @@ html.palette-page #root {
   --jn-line: rgba(88, 72, 30, 0.13);
   --jn-soft: rgba(88, 72, 30, 0.065);
   --jn-text: #3b3a33;
-  --jn-accent: #7254d6;
-  --jn-accent-soft: rgba(114, 84, 214, 0.12);
+  --jn-accent: #268bd2;
+  --jn-accent-soft: rgba(38, 139, 210, 0.12);
   --jn-shadow: 0 1px 2px rgba(88, 72, 30, 0.1), 0 6px 16px rgba(88, 72, 30, 0.08);
   --jn-soft-strong: rgba(88, 72, 30, 0.09);
   --jn-map: #e5ead6;
   --jn-map-line: rgba(70, 90, 40, 0.14);
   --jn-red: #e0352b;
   --jn-menu: #fffdf7;
+  --jn-streak: #cb6d16;
+  --jn-days: #5f8f00;
 }
 
 .ab-note-dot {
@@ -5418,120 +5688,101 @@ button.jn-place:hover {
   flex: 1;
 }
 
-/* home */
-.jn-card-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--fg-strong);
-}
-.jn-insights {
-  padding: 14px 16px 16px;
-  border-radius: 18px;
-  color: #fff;
-  background: linear-gradient(135deg, #5b3fd0 0%, #9a4fd2 55%, #d465a4 100%);
+/* home, as on the iPhone: Insights, Places and Journals, each a heading over a plain card */
+.jn-insights-card {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 14px 0;
+  border-radius: 16px;
+  background: var(--jn-card);
   box-shadow: var(--jn-shadow);
 }
-.jn-insights .jn-card-title {
-  color: #fff;
-}
-.jn-insights-body {
+.jn-stat {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 22px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
 }
-.jn-streak {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+.jn-stat + .jn-stat {
+  border-left: 1px solid var(--jn-line);
 }
-.jn-streak-n {
-  font-size: 52px;
-  font-weight: 800;
-  line-height: 0.86;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
+.jn-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.jn-streak-label {
-  font-size: 15px;
+.jn-stat-streak .jn-stat-label { color: var(--jn-streak); }
+.jn-stat-year .jn-stat-label { color: var(--jn-accent); }
+.jn-stat-days .jn-stat-label { color: var(--jn-days); }
+.jn-stat-n {
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1.1;
-}
-.jn-streak-label span {
-  display: block;
-}
-.jn-stats {
-  display: grid;
-  gap: 8px;
-  text-align: right;
-}
-.jn-stats b {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  font-size: 17px;
-  font-weight: 700;
+  color: var(--fg-strong);
   font-variant-numeric: tabular-nums;
 }
-.jn-stats span {
-  display: block;
+.jn-stat-unit {
   font-size: 11.5px;
-  opacity: 0.85;
+  color: var(--fg-muted);
 }
-.jn-places {
-  position: relative;
-  height: 150px;
-  margin-top: 12px;
-  border-radius: 18px;
-  overflow: hidden;
-  background: var(--jn-map);
+.jn-places-card {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  min-height: 92px;
+  padding: 14px 12px 12px;
+  border-radius: 16px;
+  background: var(--jn-card);
   box-shadow: var(--jn-shadow);
 }
-.jn-places svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.jn-places .jn-card-title {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  pointer-events: none;
-}
-.jn-contours path {
-  fill: none;
-  stroke: var(--jn-map-line);
-  stroke-width: 1.2;
-}
 .jn-place-dot {
-  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-strong);
 }
-.jn-place-dot:hover circle:last-of-type {
-  opacity: 1;
-}
-.jn-place-n {
-  fill: #fff;
-  font-size: 15px;
-  font-weight: 700;
-}
-.jn-place-name {
-  fill: #fff;
-  font-size: 9px;
-  font-weight: 600;
-}
-.jn-places-empty {
-  position: absolute;
-  inset: 0;
+.jn-ball {
   display: grid;
   place-items: center;
+  border-radius: 50%;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--space) 78%, #fff), var(--space));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--space) 38%, transparent);
+  transition: transform 0.12s ease;
+}
+.jn-place-dot:hover .jn-ball {
+  transform: scale(1.05);
+}
+.jn-place-name {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-places-empty {
+  align-self: center;
+  margin: auto;
   font-size: 12.5px;
   color: var(--fg-muted);
 }
+.jn-insights > .jn-list-head {
+  margin-top: 4px;
+}
 .jn-list-head {
-  margin: 22px 4px 8px;
+  margin: 20px 4px 8px;
   font-size: 20px;
   font-weight: 700;
   color: var(--fg-strong);
@@ -5581,6 +5832,13 @@ button.jn-place:hover {
   font-size: 11px;
   font-weight: 700;
 }
+.jn-glyph-all,
+.jn-glyph-unsorted {
+  width: 28px;
+  height: 28px;
+}
+.jn-glyph-all { background: var(--jn-accent); }
+.jn-glyph-unsorted { background: var(--fg-faint); }
 .jn-row-label {
   flex: 1;
   min-width: 0;

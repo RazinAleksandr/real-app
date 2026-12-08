@@ -17,9 +17,12 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 ## Main screen and settings
 
-- **Main screen** (no tabs open, also at first launch): the start keys (⌘K, ⌘N, ⌘G, ⌘I) beside the guide
-  "How Real works", in English or Russian, with **Watch the demo** (the 40-second video, with a voice-over). The **?** in the title bar
-  opens the same guide from anywhere.
+- **Main screen**, or Home (no tabs open, or the Real mark in the title bar): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
+  **Needs you**: chats that wait for you or have finished, as cards; a click opens the chat. Below, **Spaces**: one card
+  per Space in its colour, with its counts and latest chat; click the card to switch to the Space, or the chat to open
+  it. Beside them, the guide "How Real works", in English or Russian, with **Watch the demo** (the 40-second video,
+  with a voice-over); Settings → Show the guide hides it. Before your first Space the screen is just the start keys
+  and the guide. The **?** in the title bar opens the same guide from anywhere.
 - **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
   live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
@@ -128,6 +131,9 @@ Space header → account chip, or "…" → *Claude account…*.
 - New chats start on the Space's account. Chats already running keep the account they started with; Real lists
   every account's sessions together.
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
+- To use another login in a Space that already has its own account, open the account dialog and press
+  **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
+  gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
 ## VS Code
@@ -141,9 +147,9 @@ Short notes with pictures and voice, each in a Space and one of its projects (or
 project, not to one chat: every chat of the project can use it. ⌘J or the book icon above the Map opens the panel on
 the right, laid out like Apple's Journal.
 
-- The home: **Insights** (weeks in a row with a note, entries and days this year), **Places** (a circle per Space, as
-  large as its share of notes; click one to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal
-  always opens on its home.
+- The home, the same as in the iPhone app: **Insights** (three numbers side by side: weeks in a row with a note,
+  entries and days this year), **Places** (a ball per Space in its colour, as large as its share of notes; click one
+  to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
 - A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
   entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
   as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
@@ -176,6 +182,12 @@ the right, laid out like Apple's Journal.
 - Each chat has two views: **Chat** (messages, steps and questions you answer with a tap) and **Terminal** (the real
   session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
 - From anywhere: put the Mac and the phone on the same Tailscale network.
+- The iPhone app (`ios/`) opens a chat in its **Terminal**, as the Mac does; the switch under the title flips to
+  **Chat** and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
+  the keyboard; the keyboard key at the end of that bar puts the keyboard away. Above the message field, a row of keys
+  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
+  shows **Resume**. Type **/** in the message field for the chat's commands and skills: its own (`/compact`,
+  `/model`…), yours and the project's, and the ones of your enabled plugins.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 
@@ -217,8 +229,9 @@ each is used and when it resets, and what the chats used today and in the last 7
 
 ## Updates
 
-Real checks for a new release every few hours. When there is one, a toast offers **Update**: Real downloads it, checks
-that it is signed like the copy you run, and then offers **Restart to update**. Real → Check for Updates… and
+Real checks for a new release every few hours. When there is one, a toast offers **Update** and **What's new**, the
+list of what the new version adds, improves and fixes. Update downloads it, checks that it is signed like the copy you
+run, and then offers **Restart to update**. Real → Check for Updates… and
 Settings → About check now. Real only updates a copy in an Applications folder.
 
 ## Limits

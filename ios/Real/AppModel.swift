@@ -1,0 +1,241 @@
+import RealKit
+import SwiftUI
+
+/// The app's state: the pairing (Keychain), the relay session to the Mac, and the Mac's chats and Spaces, kept fresh
+/// by the Mac's events stream (/ws/events) inside the session.
+@MainActor
+@Observable
+final class AppModel {
+  private(set) var pairing: Pairing? = Keychain.load()
+  private(set) var relay: RelayClient?
+  private(set) var agents: [Agent] = []
+  private(set) var spaces: [Space] = []
+  private(set) var isPairing = false
+  /// The Mac's chats or Spaces came in since pairing: until then the home shows a spinner, not "No chats yet".
+  private(set) var loaded = false
+  /// Debug builds launched with `-RealFixtures YES`: the fixture world, no Mac.
+  private(set) var isFixtures = false
+  /// Why the last pairing failed, or why the phone was signed out.
+  var pairError: String?
+  /// The tab on screen, and the Space the Map should open on (Space → Show on Map).
+  var tab: AppTab = .spaces
+  var mapFocus: String?
+  /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
+  private(set) var done: [String: Date] = [:]
+  /// The Journal's notes, and the ones written here while the Mac was away.
+  let journal = JournalStore()
+
+  @ObservationIgnored private var events: RelaySocket?
+  @ObservationIgnored private var eventsRetry: Task<Void, Never>?
+
+  init() {
+    #if DEBUG
+      if Fixtures.enabled {
+        (pairing, agents, spaces, isFixtures, loaded) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, true, true)
+        journal.set(Fixtures.notes)
+        return
+      }
+      // `-RealPair <link>`: pair on launch, as if the link was pasted (simulator checks against a scratch Mac).
+      if let link = UserDefaults.standard.string(forKey: "RealPair"), let offer = Offer.parse(link) {
+        Keychain.delete()
+        pairing = nil
+        pair(with: offer)
+        return
+      }
+    #endif
+    if let p = pairing { connect(RelayClient(pairing: p)) }
+  }
+
+  var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
+  var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
+  var isReady: Bool { isFixtures || relay?.state == .ready }
+
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
+  func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
+
+  var live: [Agent] { agents.filter { $0.archived != true } }
+
+  /// Needs you, then the ones that just finished: newest first (web inboxItems).
+  var inbox: [Agent] {
+    func when(_ a: Agent) -> Double {
+      if let d = done[a.id] { return d.timeIntervalSince1970 * 1000 }
+      return a.lastActive ?? 0
+    }
+    return live.filter { $0.status == "needs_input" || done[$0.id] != nil }.sorted { when($0) > when($1) }
+  }
+
+  /// Spaces on the home screen: "Other" only when it has chats.
+  var visibleSpaces: [Space] {
+    spaces.filter { sp in !sp.isOther || live.contains { $0.spaceId == sp.id } }
+  }
+
+  func chats(in spaceId: String) -> [Agent] {
+    live.filter { $0.spaceId == spaceId }.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }
+  }
+
+  func projectTitle(_ space: Space?, _ projectId: String?) -> String {
+    guard let projectId else { return "General" }
+    return space?.projects?.first { $0.id == projectId }?.title ?? projectId
+  }
+
+  func seen(_ id: String) { done[id] = nil }
+
+  private func setAgents(_ list: [Agent]) {
+    let before = Dictionary(agents.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
+    for a in list where before[a.id] == "working" && a.status != "working" && a.status != "needs_input" { done[a.id] = .now }
+    agents = list
+  }
+
+  /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
+  func patch(_ id: String, _ body: [String: Any]) async {
+    guard let api else { return }
+    do {
+      try await api.patch(id, body)
+      if let list = try? await api.agents() { withAnimation(.snappy) { setAgents(list) } }
+    } catch {}
+  }
+
+  // MARK: pairing
+
+  func pair(with offer: Offer) {
+    stop()
+    pairError = nil
+    isPairing = true
+    let c = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+    c.onPaired = { [weak self] p in
+      Keychain.save(p)
+      self?.pairing = p
+    }
+    connect(c)
+    Task {
+      await c.whenSettled(timeout: .seconds(20))
+      isPairing = false
+      guard c.state != .ready else { return }
+      pairError = Self.explain(c.error, waiting: c.state == .waiting)
+      c.stop()
+      if pairing == nil { relay = nil }
+    }
+  }
+
+  /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
+  func forget() {
+    stop()
+    Keychain.delete()
+    pairing = nil
+    agents = []
+    spaces = []
+    loaded = false
+    journal.set([])
+  }
+
+  static func explain(_ error: String?, waiting: Bool = false) -> String {
+    switch error {
+    case "offer_expired": "This code was already used or is more than 10 minutes old. Show a new one on your Mac."
+    case "bad_secret": "This code is no longer valid. Show a new one on your Mac."
+    case "unknown_device": "This iPhone was removed on your Mac. Scan the code again to pair."
+    case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in its Remote panel."
+    default:
+      waiting
+        ? "Your Mac is offline. Open Real on it, then scan again."
+        : "Couldn’t reach your Mac. Check that Real is running and try again."
+    }
+  }
+
+  // MARK: session
+
+  private func connect(_ c: RelayClient) {
+    relay = c
+    c.onStateChange = { [weak self, weak c] state in
+      guard let self, let c, self.relay === c else { return }
+      switch state {
+      case .ready:
+        self.openEvents()
+        Task {
+          await self.refresh()
+          await self.journal.flush(self.api)
+        }
+      case .failed:
+        // Removed on the Mac (or never paired): back to the pairing screen, with the reason.
+        if self.pairing != nil, c.error == "unknown_device" {
+          self.pairError = Self.explain(c.error)
+          self.forget()
+        }
+      default:
+        break
+      }
+    }
+    c.start()
+  }
+
+  private func stop() {
+    eventsRetry?.cancel()
+    events?.close()
+    events = nil
+    relay?.stop()
+    relay = nil
+  }
+
+  func foreground() {
+    relay?.kick()
+    if isReady {
+      Task {
+        await refresh()
+        await journal.flush(api)
+      }
+    }
+  }
+
+  func refresh() async {
+    guard let api else { return }
+    async let a = api.agents()
+    async let s = api.spaces()
+    var got = false
+    if let a = try? await a {
+      setAgents(a)
+      got = true
+    }
+    if let s = try? await s {
+      spaces = s
+      got = true
+    } else if let s = try? await api.spaces() {
+      spaces = s
+      got = true
+    }
+    if got { loaded = true }
+    await journal.load(api)
+  }
+
+  private struct Event: Decodable {
+    let type: String
+    let agents: [Agent]?
+    let note: Note?
+    let id: String?
+    let deleted: Bool?
+  }
+
+  private func openEvents() {
+    guard let relay, events == nil || events?.isClosed == true else { return }
+    let s = relay.socket("/ws/events")
+    s.onText = { [weak self] text in
+      guard let self, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
+      switch e.type {
+      case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
+      case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      default: break
+      }
+    }
+    s.onClose = { [weak self] _ in
+      guard let self else { return }
+      self.eventsRetry?.cancel()
+      self.eventsRetry = Task {
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, self.isReady else { return }
+        self.openEvents()
+      }
+    }
+    events = s
+  }
+}
+
+enum AppTab: Hashable { case spaces, journal, map, search }

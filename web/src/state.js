@@ -123,7 +123,8 @@ let state = {
   spaceDialog: null, // New Space: { root, title, nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
-  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, message, canInstall } (app.js)
+  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
+  whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
@@ -1531,6 +1532,13 @@ export function openAccountDialog(spaceId = state.selectedSpaceId, agent = 'clau
   if (!spaceId) return;
   setState({ accountDialog: { spaceId, agent, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
   loadAccounts();
+}
+// What's New: the release notes of the update on offer (state.appUpdate.notes).
+export function openWhatsNew() {
+  if (state.appUpdate?.notes) setState({ whatsNew: true, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeWhatsNew() {
+  if (state.whatsNew) setState({ whatsNew: false });
 }
 export function closeAccountDialog() {
   if (state.accountDialog) setState({ accountDialog: null });

@@ -23,18 +23,21 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
 
   If the change needs code that is only in `deploy` so far, branch from the branch that has it (or from `deploy`).
 - **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then the branch is
-  merged into `deploy` with a merge commit (a pull request into `deploy`, or `git merge --no-ff <branch>`), and both
-  are pushed. Never squash or rebase `deploy`, and never force-push `deploy` or `main`.
+  merged into `deploy` with a merge commit, and both are pushed: through a pull request into `deploy`, which CI must
+  pass (collaborators always go this way), or, for the owner, `git merge --no-ff <branch>`. Never squash or rebase
+  `deploy`, and never force-push `deploy` or `main`.
 - **Testing** happens in the test build from `deploy`. A problem found there is fixed on a new branch (or the same
   one) and merged into `deploy` again.
 - **To `main`**: when a batch in `deploy` is tested (usually 3–5 branches), a pull request `deploy` → `main` lists what
   is in it and the checks that passed. The owner approves and merges it (a merge commit, so `main` and `deploy` keep
   the same history).
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
-  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json` and both lockfiles) that goes
-  through `deploy` like any change; after `deploy` → `main`, `app/release.sh` runs from a clean `main` checkout on the
-  Mac that holds the signing identity (the app's auto-update accepts only builds signed with it). Deploying the
-  relay (`relay/`, Cloudflare) is the owner's too.
+  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json`, both lockfiles and the
+  version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's New
+  before an update) that goes through `deploy` like any change. After `deploy` → `main`, `app/release.sh` runs from a
+  clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
+  with it). Claude Code follows `.claude/skills/release`. Deploying the relay (`relay/`, Cloudflare) is the owner's
+  too.
 
 ### One folder per branch
 
@@ -58,11 +61,17 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `chat`, `codex`, `deliver`, `journal`, `registry`, `remote`, `topics`, `term-size` |
+| server units | the module changed | `node test/<name>.mjs`: `chat`, `codex`, `commands`, `deliver`, `journal`, `registry`, `remote`, `topics`, `term-size` |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
+| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 
+- **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
+  pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
+  `checks`, and the privacy `scan` must pass before a pull request can be merged. The rest needs a signed-in Claude,
+  the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
+  asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
@@ -124,6 +133,18 @@ or `git stash pop`.
   version. Never sign a build ad hoc.
 - Native behaviour gets a check in `SelfTest.swift` (`section` / `check`).
 
+### iPhone app (`ios/`)
+
+- SwiftUI for iOS 26. One dependency, SwiftTerm for the chat's terminal (the platform has no terminal emulator),
+  pinned to 1.11.x: later versions need Xcode's Metal Toolchain and a build plugin. Nothing else. `RealKit` (a Swift
+  package) is the relay client and the API types; it follows `server/lib/noise.js`, `relay-wire.js` and
+  `web/src/relay.js`, so a protocol change lands on both sides and in `realkit-check`.
+- A native chat keeps what the Mac has: Terminal and Chat views (Terminal first), the "/" list, the key row.
+- Liquid Glass only on navigation and controls (the composer, buttons); messages and lists stay plain.
+- `project.yml` is the source of the Xcode project: change it and run `xcodegen`, never edit `Real.xcodeproj` by hand.
+  The signing team goes in the ignored `ios/Local.xcconfig`.
+- Screenshots come from debug builds launched with `-RealFixtures YES` (see `ios/README.md`).
+
 ### Docs that change with the code
 
 | Change | Update |
@@ -158,4 +179,5 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
 - Commit with your GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
 - Notes about your own machine, Spaces or data go in an ignored local file (`CLAUDE.local.md`, `AGENTS.local.md`).
 - Real-data screenshots and logs stay outside the repository. New images and videos are accepted only in
-  `site/static`, `web/public`, `demo/assets` and `app/Resources`, and must come from the fixture worlds.
+  `site/static`, `web/public`, `demo/assets`, `app/Resources` and `ios/Real/Assets.xcassets`, and must come from the
+  fixture worlds.

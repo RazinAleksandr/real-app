@@ -1,0 +1,254 @@
+// Checks for RealKit that run with only the Command Line Tools (no Xcode, no XCTest):
+//   swift run realkit-check              the Noise NK test vector, tampering, the wire format, QR links, swipes
+//   swift run realkit-check e2e <link>   pair through a relay with the Mac's QR link, then talk to the Mac
+//                                        (scripts/e2e.mjs starts a scratch Mac server and a local relay for it)
+import Foundation
+import RealKit
+
+nonisolated(unsafe) var failures = 0
+func check(_ name: String, _ ok: Bool, _ evidence: String = "") {
+  if !ok { failures += 1 }
+  print("\(ok ? "PASS" : "FAIL")  \(name)\(evidence.isEmpty ? "" : "  — \(evidence)")")
+}
+func hex(_ s: String) -> Data {
+  var d = Data()
+  var i = s.startIndex
+  while i < s.endIndex {
+    let j = s.index(i, offsetBy: 2)
+    d.append(UInt8(s[i..<j], radix: 16)!)
+    i = j
+  }
+  return d
+}
+func toHex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+
+// Noise_NK_25519_ChaChaPoly_SHA256 from cacophony vectors/cacophony.txt (as in server/test/noise.mjs)
+let prologueV = hex("4a6f686e2047616c74")
+let initEphemeral = hex("893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a")
+let respStaticPub = hex("31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62")
+let respStatic = hex("4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893")
+let respEphemeral = hex("bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b")
+let handshakeHash = "2efa38a9c7c93ac98f3a097af25c2f58b9e7673787717bc27e98827118c2c1a5"
+let vectors: [(String, String)] = [
+  ("4c756477696720766f6e204d69736573", "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79448134d00711fdb390a0d178fa008f6d47d2891e5ea18ae136c3b4c23ac384efb0"),
+  ("4d757272617920526f746862617264", "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f1448088438ea16e3701bc0d77744f117bee22451c9afa7f4cdbbcff00c04a8ee0913c88"),
+  ("462e20412e20486179656b", "a62de29ce27cb80245d440d986ed816c156e9d757d7008df2198b0"),
+  ("4361726c204d656e676572", "174a35f11c689f4530d7208618e0564ae12f2f50ba8eb4df5382ff"),
+]
+
+func offline() throws {
+  var ini = try NoiseInitiator(remoteStatic: respStaticPub, prologue: prologueV, ephemeral: initEphemeral)
+  var res = try NoiseResponder(staticPriv: respStatic, prologue: prologueV, ephemeral: respEphemeral)
+  let m1 = try ini.writeMessage1(hex(vectors[0].0))
+  let p1 = try res.readMessage1(m1)
+  let (m2, rs) = try res.writeMessage2(hex(vectors[1].0))
+  var macSide = rs
+  var phone = try ini.readMessage2(m2)
+  let t1 = try phone.send.encrypt(hex(vectors[2].0))
+  let d1 = try macSide.recv.decrypt(t1)
+  let t2 = try macSide.send.encrypt(hex(vectors[3].0))
+  let d2 = try phone.recv.decrypt(t2)
+  check(
+    "Noise NK: the cacophony vector (both handshake messages, the hash, two transport messages)",
+    toHex(m1) == vectors[0].1 && toHex(p1) == vectors[0].0 && toHex(m2) == vectors[1].1 && toHex(phone.payload) == vectors[1].0
+      && toHex(phone.hash) == handshakeHash && toHex(macSide.hash) == handshakeHash && toHex(t1) == vectors[2].1
+      && toHex(d1) == vectors[2].0 && toHex(t2) == vectors[3].1 && toHex(d2) == vectors[3].0)
+
+  // tampering, replay, a wrong key
+  var a = try NoiseInitiator(remoteStatic: respStaticPub, prologue: prologueV)
+  var b = try NoiseResponder(staticPriv: respStatic, prologue: prologueV)
+  _ = try b.readMessage1(try a.writeMessage1())
+  let (m, bs) = try b.writeMessage2()
+  var s1 = try a.readMessage2(m)
+  var s2 = bs
+  var flipped = try s1.send.encrypt(Data("hello".utf8))
+  flipped[flipped.startIndex] ^= 1
+  check("a flipped bit is refused", (try? s2.recv.decrypt(flipped)) == nil)
+  var c1 = try NoiseInitiator(remoteStatic: respStaticPub, prologue: prologueV)
+  var c2 = try NoiseResponder(staticPriv: respStatic, prologue: prologueV)
+  _ = try c2.readMessage1(try c1.writeMessage1())
+  let (cm, cs) = try c2.writeMessage2()
+  var p = try c1.readMessage2(cm)
+  var q = cs
+  let first = try p.send.encrypt(Data("one".utf8))
+  _ = try q.recv.decrypt(first)
+  check("a replayed message is refused", (try? q.recv.decrypt(first)) == nil)
+  var wrong = try NoiseInitiator(remoteStatic: hex(String(repeating: "11", count: 32)), prologue: prologueV)
+  var mac = try NoiseResponder(staticPriv: respStatic, prologue: prologueV)
+  check("a phone with the wrong Mac key never gets through", (try? mac.readMessage1(try wrong.writeMessage1())) == nil)
+  var otherMac = try NoiseResponder(staticPriv: respStatic, prologue: Data("real-relay/1 another".utf8))
+  var phone2 = try NoiseInitiator(remoteStatic: respStaticPub, prologue: prologueV)
+  check("the prologue binds the session to one Mac", (try? otherMac.readMessage1(try phone2.writeMessage1())) == nil)
+  var low = try NoiseInitiator(remoteStatic: Data(count: 32), prologue: prologueV)
+  check("a low-order Mac key is refused", (try? low.writeMessage1()) == nil)
+
+  // the wire format: chunks, a big message, the same JSON shape as relay-wire.js
+  var big = WireMessage(t: "res")
+  big.id = 7
+  big.s = 200
+  big.b = String(repeating: "x", count: 150_000)
+  let chunks = try Wire.encode(big)
+  var r = Wire.Reassembler()
+  var got: WireMessage?
+  for c in chunks { got = try r.push(c) ?? got }
+  check(
+    "a 150 KB message goes in 3 chunks and comes back whole", chunks.count == 3 && chunks.map { $0.first! } == [1, 1, 0] && got == big,
+    "\(chunks.count) chunks")
+  var auth = WireMessage(t: "auth")
+  auth.token = "T"
+  let json = String(data: try Wire.encode(auth)[0].dropFirst(), encoding: .utf8)!
+  check("absent fields stay out of the JSON (as the Mac expects)", json == #"{"t":"auth","token":"T"}"#, json)
+
+  // QR links
+  let key = Base64URL.encode(respStaticPub)
+  let link = "https://real-relay.example/#pair=v1.F1xtur3sH0st1d00000000.\(key).abcdefghijklmnopqrstuv"
+  let o = Offer.parse(link)
+  check(
+    "the QR link: relay origin, Mac id, key, one-time secret",
+    o?.base.absoluteString == "https://real-relay.example" && o?.hostId == "F1xtur3sH0st1d00000000" && o?.key == respStaticPub
+      && o?.secret == "abcdefghijklmnopqrstuv")
+  let q2 = Offer.parse("https://real-relay.example/?pair=v1.F1xtur3sH0st1d00000000.\(key).abcdefghijklmnopqrstuv")
+  check("the same offer from ?pair= (the Home Screen web app's address)", q2 == o)
+  check(
+    "other QR codes are refused (plain http, a short key, no offer)",
+    Offer.parse("http://evil.example/#pair=v1.F1xtur3sH0st1d00000000.\(key).abcdefghijklmnopqrstuv") == nil
+      && Offer.parse("https://real-relay.example/#pair=v1.F1xtur3sH0st1d00000000.AAAA.abcdefghijklmnopqrstuv") == nil
+      && Offer.parse("https://example.com/") == nil)
+
+  // A swipe on a full-screen terminal app (Claude Code's full-screen mode) as mouse-wheel ticks
+  var w = TerminalWheel()
+  let ticks = [10.0, 10, 10, -40, 3].map { w.move($0, rowHeight: 14) }
+  check("a swipe: one wheel tick per row of travel, the rest carried; down is wheel up", ticks == [0, 1, 1, -2, 0], "\(ticks)")
+  let flick = TerminalWheel.coast(velocity: 2400, rowHeight: 14)
+  let half = flick.count / 2
+  let slowing = flick.prefix(half).reduce(0, +) > flick.suffix(flick.count - half).reduce(0, +)
+  check(
+    "a flick coasts: a few more ticks the same way, slowing down, at most 40",
+    !flick.isEmpty && flick.allSatisfy { $0 >= 0 } && slowing && (5...40).contains(flick.reduce(0, +)), "\(flick)")
+  check(
+    "a flick up coasts down; a slow lift does not coast",
+    TerminalWheel.coast(velocity: -2400, rowHeight: 14).reduce(0, +) < 0 && TerminalWheel.coast(velocity: 200, rowHeight: 14).isEmpty)
+}
+
+@MainActor
+func e2e(_ link: String) async {
+  guard let offer = Offer.parse(link) else {
+    check("the pairing link parses", false, link)
+    return
+  }
+  var paired: Pairing?
+  let c = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  c.onPaired = { paired = $0 }
+  c.start()
+  await c.whenSettled(timeout: .seconds(15))
+  check(
+    "Swift phone pairs with the Mac through the relay (Noise NK + one-time secret → device token)",
+    c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
+  let api = RealAPI(relay: c)
+  do {
+    let health = try await api.call("GET", "/api/health")
+    // At the same time, as the app asks on every start.
+    async let agentsCall = api.agents()
+    async let spacesCall = api.spaces()
+    let (agents, spaces) = try await (agentsCall, spacesCall)
+    check(
+      "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
+      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+  } catch {
+    check("HTTP through the encrypted session", false, "\(error)")
+  }
+  // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
+  do {
+    let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
+    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
+    let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
+    let back = try await api.file(note.id, "photo-1.jpg")
+    check(
+      "Journal through the session: a kept note keeps its time; a photo goes up as bytes and comes back the same",
+      abs(note.createdAt - written) < 1 && withFile.images.first?.name == "photo-1.jpg" && back == photo,
+      "\(withFile.attachments?.map(\.name) ?? []) \(back.count) bytes")
+    try await api.deleteNote(note.id)
+  } catch {
+    check("Journal through the session", false, "\(error)")
+  }
+  do {
+    try await api.call("GET", "/api/nope")
+    check("errors come back with their status", false)
+  } catch let e as APIError {
+    check("errors come back with their status", e.status == 404, "\(e.status)")
+  } catch {
+    check("errors come back with their status", false, "\(error)")
+  }
+  let sock = c.socket("/ws/events")
+  var first: String?
+  sock.onText = { if first == nil { first = $0 } }
+  for _ in 0..<60 where first == nil { try? await Task.sleep(for: .milliseconds(100)) }
+  check("WebSocket through the session: /ws/events streams the chats", first?.contains("\"type\":\"agents\"") == true)
+  sock.close()
+
+  // A chat's terminal (the stand-in `claude attach` of scripts/e2e.mjs): its screen as bytes at the phone's size,
+  // keys typed into it, a resize; then what "/" lists for that chat.
+  if let chat = (try? await api.agents())?.first(where: { $0.name == "e2e-term" }) {
+    let term = api.terminal(chat.id, cols: 48, rows: 20)
+    var screen = Data()
+    term.onData = { screen.append($0) }
+    func wait(for text: String) async -> Bool {
+      for _ in 0..<80 {
+        if String(decoding: screen, as: UTF8.self).contains(text) { return true }
+        try? await Task.sleep(for: .milliseconds(100))
+      }
+      return false
+    }
+    let attached = await wait(for: "attached 48x20")
+    term.send("hi\r")
+    let typed = await wait(for: #"got "hi\r""#)
+    term.send(#"{"type":"resize","cols":60,"rows":24}"#)
+    let resized = await wait(for: "resized 60x24")
+    let text = String(decoding: screen, as: UTF8.self)
+    check(
+      "a chat's terminal through the session: its screen at the phone's size (bytes: ⏺ and colours), keys, a resize",
+      chat.attachable == true && attached && typed && resized && text.contains("\u{23FA}") && text.contains("\u{1B}[32m"),
+      text.replacingOccurrences(of: "\u{1B}", with: "␛").replacingOccurrences(of: "\r\n", with: " ⏎ ").suffix(160).description)
+    term.close()
+    do {
+      let commands = try await api.commands(chat.id)
+      check(
+        "what \"/\" lists for a chat: its built-in commands, with what they take",
+        commands.contains { $0.name == "compact" && $0.kind == "builtin" && $0.args == "[instructions]" }, "\(commands.count) commands")
+    } catch {
+      check("what \"/\" lists for a chat", false, "\(error)")
+    }
+  } else {
+    check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
+  }
+  c.stop()
+
+  // the stored pairing works again (the app's next start)
+  guard let p = paired else { return }
+  let again = RelayClient(pairing: p)
+  again.start()
+  await again.whenSettled(timeout: .seconds(15))
+  check("the next start uses the stored token", again.state == .ready, again.state.rawValue)
+  again.stop()
+  let thief = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "Thief"))
+  thief.start()
+  await thief.whenSettled(timeout: .seconds(15))
+  check(
+    "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
+    "\(thief.state.rawValue) \(thief.error ?? "")")
+  thief.stop()
+}
+
+let args = CommandLine.arguments
+do {
+  if args.count >= 3 && args[1] == "e2e" {
+    await e2e(args[2])
+  } else {
+    try offline()
+  }
+} catch {
+  check("no exception", false, "\(error)")
+}
+print(failures == 0 ? "\nall passed" : "\n\(failures) failed")
+exit(failures == 0 ? 0 : 1)
