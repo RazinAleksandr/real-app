@@ -15,7 +15,8 @@ const DAY = 86400000;
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
 
 function bgStatus(status, state) {
-  if (status === 'busy') return 'working';
+  // busy with state done: the turn is over and only a background shell it left (a dev server, a watcher) still runs.
+  if (status === 'busy' && state !== 'done') return 'working';
   if (status === 'waiting' || (state === 'blocked' && status !== 'idle')) return 'needs_input';
   if (state === 'failed') return 'failed';
   return 'idle';

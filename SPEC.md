@@ -87,7 +87,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
 ```
 
 Status mapping:
-- Background session: `status:"busy"` gives `working`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
+- Background session: `status:"busy"` gives `working`, unless `state:"done"` (the turn is over; only a background shell it
+  left still runs): then `idle`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
   `state:"failed"` gives `failed`. Anything else gives `idle`. `attachable:true` for all of these.
 - Interactive session running in some terminal (kind interactive) gives `live_elsewhere`, `attachable:false`.
 - A session listed by two accounts' services counts where it runs: the live entry, then the one at work (busy, then
