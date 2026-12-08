@@ -25,6 +25,9 @@ function write(rel, text) {
 }
 
 fs.rmSync(SANDBOX, { recursive: true, force: true });
+// The sandbox is a git root of its own: the walk up from a chat's folder stops here, before this repository's own
+// .claude (its skills would show up as the project's).
+fs.mkdirSync(path.join(SANDBOX, '.git'), { recursive: true });
 const CONFIG = path.join(SANDBOX, 'account');
 const REPO = path.join(SANDBOX, 'work', 'repo');
 const CWD = path.join(REPO, 'app');
