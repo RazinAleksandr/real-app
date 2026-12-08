@@ -229,8 +229,9 @@ each is used and when it resets, and what the chats used today and in the last 7
 
 ## Updates
 
-Real checks for a new release every few hours. When there is one, a toast offers **Update**: Real downloads it, checks
-that it is signed like the copy you run, and then offers **Restart to update**. Real → Check for Updates… and
+Real checks for a new release every few hours. When there is one, a toast offers **Update** and **What's new**, the
+list of what the new version adds, improves and fixes. Update downloads it, checks that it is signed like the copy you
+run, and then offers **Restart to update**. Real → Check for Updates… and
 Settings → About check now. Real only updates a copy in an Applications folder.
 
 ## Limits

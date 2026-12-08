@@ -73,7 +73,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
 | `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
-| `updateState({phase, current, version, notesUrl, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
+| `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
@@ -143,7 +143,10 @@ Real updates itself from its GitHub releases, the same `Real.dmg` the website li
 
 - **Check**: `api.github.com/repos/RazinAleksandr/real-app/releases/latest`, 30 s after launch and every 6 hours, only
   for a copy in `/Applications` or `~/Applications` that the user can write to; also Real → Check for Updates… and
-  Settings → About. A newer, final release with an https `Real.dmg` is `available`: the page shows a toast.
+  Settings → About. A newer, final release with an https `Real.dmg` is `available`: the page shows a toast that counts
+  what is new in it ("3 new, 2 fixed") and opens What's New, the New / Improved / Fixed lists of the release text.
+- **Release text**: the version's section of `CHANGELOG.md`, put on the GitHub release by `app/release.sh` (which
+  refuses a version without one), then the install steps. The app reads it from the release's `body`.
 - **Download** only on the user's Update: the image goes to `~/Library/Caches/local.orbit.app/Update`, is mounted
   read-only, its `Real.app` is copied out and the image detached. The copy must have the same bundle identifier, the
   release's version and a valid signature (strict, nested code, every architecture) that satisfies the running app's
@@ -153,8 +156,9 @@ Real updates itself from its GitHub releases, the same `Real.dmg` the website li
 - **Install**: Restart to update quits Real (the server stops as usual); a `/bin/sh` script waits for the process to
   end, moves the old bundle aside, copies the new one in place (the old one comes back if that fails) and opens it.
 
-The self-test checks the version order, the release parsing, a check against a feed file, a copy of the app (accepted)
-and the same copy with one changed file (refused), an image with an unsigned app (refused) and the install script.
+The self-test checks the version order, the release parsing (with its text), a check against a feed file, a copy of
+the app (accepted) and the same copy with one changed file (refused), an image with an unsigned app (refused) and the
+install script.
 
 ## Signing
 

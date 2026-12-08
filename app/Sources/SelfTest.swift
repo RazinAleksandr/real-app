@@ -495,12 +495,14 @@ final class SelfTest {
         func feed(_ tag: String, dmg: String = "https://github.com/o/r/releases/download/v9/Real.dmg", draft: Bool = false, pre: Bool = false) -> Data {
             Data("""
             {"tag_name":"\(tag)","html_url":"https://github.com/o/r/releases/tag/\(tag)","draft":\(draft),"prerelease":\(pre),
-             "assets":[{"name":"notes.txt","browser_download_url":"https://x.example/n"},{"name":"Real.dmg","browser_download_url":"\(dmg)"}]}
+             "body":"### New\\n- **Home.** Cards.","assets":[{"name":"notes.txt","browser_download_url":"https://x.example/n"},{"name":"Real.dmg","browser_download_url":"\(dmg)"}]}
             """.utf8)
         }
         let good = Release.parse(feed("v0.9.0"))
         check("release: its version and its Real.dmg", good?.version == "0.9.0" && good?.dmgURL.lastPathComponent == "Real.dmg"
               && good?.pageURL.absoluteString == "https://github.com/o/r/releases/tag/v0.9.0")
+        check("release: its text, for What's New", good?.notes == "### New\n- **Home.** Cards."
+              && UpdateState(.available(good!), current: "0.8.0", canInstall: true, announce: false).notes == good?.notes)
         check("release: plain http, a draft and a prerelease are refused", Release.parse(feed("v1", dmg: "http://x.example/Real.dmg")) == nil
               && Release.parse(feed("v1", draft: true)) == nil && Release.parse(feed("v1", pre: true)) == nil && Release.parse(Data("[]".utf8)) == nil)
 
