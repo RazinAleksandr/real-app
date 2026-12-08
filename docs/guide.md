@@ -128,6 +128,9 @@ Space header → account chip, or "…" → *Claude account…*.
 - New chats start on the Space's account. Chats already running keep the account they started with; Real lists
   every account's sessions together.
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
+- To use another login in a Space that already has its own account, open the account dialog and press
+  **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
+  gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
 ## VS Code

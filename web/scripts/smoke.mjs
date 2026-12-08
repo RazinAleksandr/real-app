@@ -296,6 +296,36 @@ try {
     await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes('user@fabrikam.example'), chip);
   });
 
+  await check('account: a Space with its own signed-in account signs it in again to another login (no "+ Separate")', async () => {
+    await showSpace('northwind', 'Northwind');
+    const signInAgain = async (email, code) => {
+      await accountDialog();
+      expect((await page.locator('.acct-new').count()) === 0, '"+ Separate account" offered for a Space that has its own');
+      const btn = page.locator('.acct-apply');
+      expect((await btn.innerText()).trim() === 'Sign In Again…' && !(await btn.isDisabled()), `button: ${await btn.innerText()}`);
+      await btn.click();
+      await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+      await page.fill('.si-email', email);
+      await page.click('.si-start');
+      await page.waitForSelector('.si-code input', { timeout: 4000 });
+      await page.fill('.si-code input', code);
+      await page.click('.si-code button[type="submit"]');
+      await page.waitForSelector(`.si-done:has-text("${email}")`, { timeout: 4000 });
+      await page.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+      await page.waitForFunction(([sel, e]) => document.querySelector(sel)?.innerText.includes(e), [chip, email]);
+      const login = await lastReq('POST', /^\/api\/accounts\/northwind\/login$/);
+      expect(login && login.body.email === email, `login body: ${JSON.stringify(login?.body)}`);
+    };
+    await signInAgain('other@lab.example', 'fixture-code-456');
+    await signInAgain('me@northwind.example', 'fixture-code-789'); // and back, for the checks below
+    // the shared default keeps "+ Separate account" and nothing to apply
+    await showSpace('research', 'Research');
+    await accountDialog();
+    expect((await page.locator('.acct-new').count()) === 1 && (await page.locator('.acct-apply').isDisabled()), 'default account dialog changed');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+  });
+
   await check('account: "+ Separate account for this Space" sends new and goes straight to sign-in', async () => {
     await showSpace('personal', 'Personal');
     await accountDialog();
