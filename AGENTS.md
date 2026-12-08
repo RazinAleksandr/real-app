@@ -129,8 +129,9 @@ or `git stash pop`.
 
 - Swift, built with plain `swiftc` by `build.sh` (no Xcode project): a WKWebView shell that bundles Node, the server,
   `web/dist` and `ctx`.
-- Signed with a stable local identity, so macOS keeps its permissions across builds and the updater can verify a new
-  version. Never sign a build ad hoc.
+- Signed with a stable identity (Developer ID on the owner's Mac, a local one elsewhere; APP.md "Signing"), so macOS
+  keeps its permissions across builds and the updater can verify a new version. Releases are notarized. Never sign a
+  build ad hoc.
 - Native behaviour gets a check in `SelfTest.swift` (`section` / `check`).
 
 ### iPhone app (`ios/`)

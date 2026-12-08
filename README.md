@@ -65,10 +65,7 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 You need a Mac with Apple silicon, macOS 13.3 or later, and [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 installed and signed in.
 
-> [!NOTE]
-> Real is not notarized by Apple yet, so the first time macOS says it could not verify the app. Open
-> **System Settings → Privacy & Security** and click **Open Anyway** (once), or run
-> `xattr -dr com.apple.quarantine /Applications/Real.app`.
+Real is notarized by Apple, so macOS opens it without a warning, and it updates itself.
 
 Building from source is described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -179,7 +176,7 @@ flowchart LR
 
 - Claude Code and Codex are verified. A Codex chat starts with a first prompt, stops when Real quits
   (it resumes when you open it), and does not open in VS Code.
-- Apple silicon and macOS 13.3 or later only. The app is not notarized yet (see Install).
+- Apple silicon and macOS 13.3 or later only.
 - Sessions started interactively in another terminal are read-only in Real. Type `/bg` there to hand one over.
 - Idle background sessions stop after about an hour without a client. They show as asleep and resume when you open
   or message them.
