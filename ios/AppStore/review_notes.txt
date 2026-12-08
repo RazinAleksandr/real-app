@@ -3,7 +3,7 @@ Real for iPhone is the companion to Real for Mac, a free and open-source Mac app
 To review without a Mac:
 1. On the first screen, tap "Try the Demo". It opens sample data: three Spaces (Northwind, Research, Personal) with projects and chats. Nothing is sent anywhere.
 2. Spaces tab: tap Northwind, then the chat "atlas-passkeys". The chat opens in its Terminal view; switch to Chat at the top to see the transcript. Tap an answer of the agent's question, or type a message and send it (the demo answers that nothing was sent).
-3. Journal tab: notes with photos and a voice memo; the + button writes a new note (photo and voice memo buttons at the bottom).
+3. AJournal tab: notes with photos and a voice memo; the + button writes a new note (photo and voice memo buttons at the bottom).
 4. Map tab: every chat on one map; tap a Space to zoom in.
 5. Search (the magnifier in the tab bar): search the chats.
 6. To leave the demo: Spaces tab → the button at the top right → Leave the Demo. "About Real" in the same menu links the privacy policy and support.

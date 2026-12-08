@@ -45,7 +45,7 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - **AJournal: a journal your chats can read.** Notes with pictures and voice, on the Mac and the phone. Leave the place on Auto
   and Real files each note in the right Space, project or chat; one click puts it into a chat's input.
 - **Real for iPhone.** A native app with your Spaces, their chats (as a chat or in the real terminal), the map and
-  the journal. Pair it with the Mac's QR code: no account, any network, end-to-end encrypted.
+  AJournal. Pair it with the Mac's QR code: no account, any network, end-to-end encrypted.
 
 ## See it in 40 seconds
 
@@ -117,7 +117,7 @@ Space's own Claude and Codex accounts. Close the Space and everything is saved f
 In Real → Remote on the Mac, turn on **Use from anywhere** and scan the QR code in Real for iPhone. It works on any
 network, with no Tailscale, port forwarding or account, and the relay in between sees only ciphertext. The app opens
 on what needs you, then your Spaces. A chat opens in its terminal with a key row for Esc, arrows and Tab, or as a
-chat where you answer a question with a tap. The map and the journal are there too; a note written while the Mac is
+chat where you answer a question with a tap. The map and AJournal are there too; a note written while the Mac is
 away waits on the iPhone. No Mac at hand? **Try the Demo** shows it with sample data.
 
 Real for iPhone is free and is coming to the App Store; until then, build it from source ([ios/README.md](ios/README.md)).

@@ -44,7 +44,7 @@ struct JournalTab: View {
       }
       .background(Color(.systemGroupedBackground))
       .refreshable { await store.load(model.api) }
-      .navigationTitle("Journal")
+      .navigationTitle("AJournal")
       .navigationSubtitle(entries(store.notes.count + store.outbox.count))
       .navigationDestination(for: JRoute.self) { route in
         switch route {
@@ -268,7 +268,7 @@ private struct JournalSpaceView: View {
         ContentUnavailableView("No entries yet", systemImage: "book.closed", description: Text("Notes you write in \(space?.title ?? "this Space") show up here."))
       }
     }
-    .navigationTitle(space?.title ?? "Journal")
+    .navigationTitle(space?.title ?? "AJournal")
     .navigationSubtitle(entries(notes.count))
     .overlay(alignment: .bottomTrailing) {
       NewNoteButton { compose = Compose(place: .within(spaceId), lockedSpace: spaceId) }
@@ -341,7 +341,7 @@ private struct NoteList: View {
     switch route {
     case .all: "All Entries"
     case .unsorted: "Unsorted"
-    case .space(let s), .spaceAll(let s): model.space(s)?.title ?? "Journal"
+    case .space(let s), .spaceAll(let s): model.space(s)?.title ?? "AJournal"
     case .project(let s, let p): model.projectTitle(model.space(s), p)
     }
   }

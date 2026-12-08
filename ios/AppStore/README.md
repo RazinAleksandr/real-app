@@ -15,6 +15,11 @@ App Store Connect API use. The screenshots are made by `screenshots.mjs` and are
 
 `node ios/AppStore/check.mjs` checks the limits.
 
+The name is **Real** (no app of that exact name was in the App Store on 2026-12-08; "Real Agents" is a game's).
+App Store Connect says for sure when the app is created; if "Real" is taken, use "Real: Coding Agents", then "Real:
+Agent Spaces". It can change with any later version. The journal is called AJournal everywhere (the agents'
+journal), as in the Mac app.
+
 Names, keywords and the subtitle carry no other company's trademark (Guideline 2.3.7 and 5.2.1): Claude Code and
 Codex are named only in the description, as what Real works with.
 
@@ -75,8 +80,8 @@ Pro Max simulator (6.9", 1320 × 2868) and puts a caption over each. Output goes
 down for the smaller iPhones.
 
 The eight screens tell one story in the app's order, with the step lit on a row across the top: pairing, the
-Spaces home, a Space, a chat answered with one tap, the same chat's terminal, the Map, the Journal home, and the
-Journal's entries with photos and a voice memo. Captions say what is on the screen. The page is light paper
+Spaces home, a Space, a chat answered with one tap, the same chat's terminal, the Map, the AJournal home, and
+AJournal's entries with photos and a voice memo. Captions say what is on the screen. The page is light paper
 (`#f1efea`), the captions near-black and left-aligned, the screen in a plain dark outline: not a gradient, not a
 black page with a centred white line, not two-tone captions (the three looks other agent apps use). Debug-only
 launch arguments drive each screen (`ios/README.md`); the status bar reads 9:41 with full signal and battery.

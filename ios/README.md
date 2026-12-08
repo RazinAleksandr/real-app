@@ -1,7 +1,7 @@
 # Real for iPhone
 
-The native iOS app: your Mac's Spaces, chats, Map and Journal, through the Real relay (`relay/`), end-to-end
-encrypted. Free, no account, no data collected. Web page: <https://razinaleksandr.github.io/real-app/iphone/>.
+The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' journal), through the Real relay
+(`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://razinaleksandr.github.io/real-app/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
@@ -13,9 +13,9 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
-  and skills, and Notes: a Journal note of the chat's project added to the message (nothing is sent until you tap
+  and skills, and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
-- **Journal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
+- **AJournal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
@@ -23,7 +23,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Search**: every chat by name, prompt or reply.
 - **Demo**: "Try the Demo" on the pairing screen opens the fixture world (Northwind, Research, Personal) in any build,
   for people without a Mac and for App Review. Messages, answers, pins and notes change only what is on screen; the
-  demo's Journal is kept in memory, so nothing written there reaches a Mac later. A pairing on the iPhone stays in
+  demo's AJournal is kept in memory, so nothing written there reaches a Mac later. A pairing on the iPhone stays in
   the Keychain and comes back when the demo ends.
 - **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
   support, the source code and SwiftTerm's license.
