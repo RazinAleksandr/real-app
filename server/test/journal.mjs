@@ -87,6 +87,12 @@ async function unitChecks() {
   const md = fs.readFileSync(a.mdPath, 'utf8');
   check('a note with a place: saved as meta.json and note.md, placed by the user', a.placedBy === 'user' && !a.placing && fs.existsSync(path.join(JOURNAL_DIR, a.id, 'meta.json')) && md.includes('Remember the alpha rollout window') && md.includes('Place: Journal demo (sandbox) › alpha'), md.split('\n')[2]);
 
+  const kept = j.create({ text: 'written offline', spaceId: 'jdemo', createdAt: Date.UTC(2026, 0, 2) });
+  const future = j.create({ text: 'from the future', spaceId: 'jdemo', createdAt: Date.now() + 86400000 });
+  check('createdAt: a phone\'s kept note keeps when it was written; a future time is ignored', kept.createdAt === Date.UTC(2026, 0, 2) && kept.updatedAt > kept.createdAt && future.createdAt <= Date.now(), JSON.stringify({ c: kept.createdAt, f: future.createdAt }));
+  j.remove(kept.id);
+  j.remove(future.id);
+
   const b = j.create({ text: 'The beta build needs a changelog' });
   const b2 = await settled(b.id);
   check('no place: placing, then haiku puts it in a project', b.placing === true && b2.spaceId === 'jdemo' && b2.projectId === 'beta' && b2.placedBy === 'auto' && b2.reason === 'About the beta project', JSON.stringify({ p: b.placing, s: b2.spaceId, pr: b2.projectId, by: b2.placedBy }));

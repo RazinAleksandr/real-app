@@ -1,0 +1,179 @@
+import RealKit
+import SwiftUI
+
+/// Where a tap goes inside a tab's navigation stack.
+enum Route: Hashable {
+  case space(String)
+  /// nil project: the Space's General chats
+  case project(space: String, project: String?)
+  case chat(String)
+}
+
+extension View {
+  func routes() -> some View {
+    navigationDestination(for: Route.self) { route in
+      switch route {
+      case .space(let id): SpaceView(spaceId: id)
+      case .project(let space, let project): ProjectView(spaceId: space, projectId: project)
+      case .chat(let id): ChatView(agentId: id)
+      }
+    }
+  }
+}
+
+/// A chat in a list: status, name, when, the last prompt; where it lives when the list mixes Spaces.
+struct ChatRow: View {
+  @Environment(AppModel.self) private var model
+  let agent: Agent
+  var showPlace = false
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
+      StatusDot(status: agent.status)
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          if agent.pinned == true {
+            Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+          }
+          Text(agent.title)
+            .font(.body.weight(.semibold))
+            .lineLimit(1)
+          if agent.isCodex {
+            Text("Codex")
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(.secondary)
+              .padding(.horizontal, 5)
+              .padding(.vertical, 1)
+              .background(.quaternary, in: .capsule)
+          }
+          Spacer(minLength: 8)
+          TimelineView(.everyMinute) { ctx in
+            Text(Theme.ago(agent.lastActiveDate, now: ctx.date))
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .monospacedDigit()
+          }
+        }
+        if let prompt = agent.lastPrompt, !prompt.isEmpty {
+          Text(prompt)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        }
+        if showPlace, let space = model.space(agent.spaceId) {
+          HStack(spacing: 5) {
+            Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
+            Text(agent.projectId == nil ? space.title : "\(space.title) · \(model.projectTitle(space, agent.projectId))")
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+        }
+      }
+    }
+    .padding(.vertical, 3)
+    .contentShape(.rect)
+  }
+}
+
+/// Pin and Archive on a swipe, as on the Mac's chat menu.
+struct ChatSwipes: ViewModifier {
+  @Environment(AppModel.self) private var model
+  let agent: Agent
+
+  func body(content: Content) -> some View {
+    content
+      .swipeActions(edge: .leading) {
+        Button(agent.pinned == true ? "Unpin" : "Pin", systemImage: agent.pinned == true ? "pin.slash" : "pin") {
+          Task { await model.patch(agent.id, ["pinned": agent.pinned != true]) }
+        }
+        .tint(.orange)
+      }
+      .swipeActions(edge: .trailing) {
+        Button("Archive", systemImage: "archivebox") {
+          Task { await model.patch(agent.id, ["archived": true]) }
+        }
+        .tint(.indigo)
+      }
+  }
+}
+
+/// "● 2  ● 1": how many chats need you, work, or are open.
+struct StatusCounts: View {
+  let chats: [Agent]
+
+  var body: some View {
+    HStack(spacing: 10) {
+      ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+        HStack(spacing: 4) {
+          StatusDot(status: item.status, size: 7)
+          Text("\(item.count)").font(.footnote.weight(.semibold)).monospacedDigit()
+        }
+      }
+    }
+  }
+
+  private var items: [(status: String, count: Int)] {
+    let needs = chats.filter { $0.status == "needs_input" }.count
+    let working = chats.filter { $0.status == "working" }.count
+    let open = chats.filter { $0.status == "idle" || $0.status == "live_elsewhere" }.count
+    return [("needs_input", needs), ("working", working), ("idle", open)].filter { $0.1 > 0 }
+  }
+}
+
+/// While the session to the Mac is not up: a glass capsule under the title.
+struct ConnectionBanner: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    if let text {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text(text).font(.footnote.weight(.medium))
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 8)
+      .glassEffect(.regular, in: .capsule)
+      .padding(.vertical, 6)
+      .transition(.move(edge: .top).combined(with: .opacity))
+    }
+  }
+
+  private var text: String? {
+    switch model.relay?.state {
+    case .ready, .none, .failed, .stopped: nil
+    case .waiting: "\(model.macName) is offline · waiting"
+    default: "Connecting to \(model.macName)…"
+    }
+  }
+}
+
+/// The paired Mac in the toolbar: its name, and pairing with another one.
+struct MacMenu: View {
+  @Environment(AppModel.self) private var model
+  @State private var confirm = false
+
+  var body: some View {
+    Menu {
+      Section(model.macName) {
+        Button("Pair with Another Mac", systemImage: "qrcode.viewfinder", role: .destructive) { confirm = true }
+      }
+    } label: {
+      Image(systemName: "laptopcomputer")
+    }
+    .confirmationDialog("Pair with another Mac?", isPresented: $confirm, titleVisibility: .visible) {
+      Button("Forget \(model.macName)", role: .destructive) { model.forget() }
+    } message: {
+      Text("This iPhone stops reaching \(model.macName). Remove it there too, in Real → Remote.")
+    }
+  }
+}
+
+/// "~/work/northwind" for a Space's folder.
+func shortPath(_ path: String?) -> String? {
+  guard let path else { return nil }
+  let home = NSHomeDirectory()
+  if let r = path.range(of: #"^/Users/[^/]+"#, options: .regularExpression), !home.isEmpty { return "~" + path[r.upperBound...] }
+  return path
+}

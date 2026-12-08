@@ -63,6 +63,7 @@ or `git stash pop`.
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
+| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 
 - **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
   pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
@@ -130,6 +131,16 @@ or `git stash pop`.
   version. Never sign a build ad hoc.
 - Native behaviour gets a check in `SelfTest.swift` (`section` / `check`).
 
+### iPhone app (`ios/`)
+
+- SwiftUI for iOS 26, no dependencies. `RealKit` (a Swift package) is the relay client and the API types; it follows
+  `server/lib/noise.js`, `relay-wire.js` and `web/src/relay.js`, so a protocol change lands on both sides and in
+  `realkit-check`.
+- Liquid Glass only on navigation and controls (the composer, buttons); messages and lists stay plain.
+- `project.yml` is the source of the Xcode project: change it and run `xcodegen`, never edit `Real.xcodeproj` by hand.
+  The signing team goes in the ignored `ios/Local.xcconfig`.
+- Screenshots come from debug builds launched with `-RealFixtures YES` (see `ios/README.md`).
+
 ### Docs that change with the code
 
 | Change | Update |
@@ -164,5 +175,5 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
 - Commit with your GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
 - Notes about your own machine, Spaces or data go in an ignored local file (`CLAUDE.local.md`, `AGENTS.local.md`).
 - Real-data screenshots and logs stay outside the repository. New images and videos are accepted only in
-  `site/static`, `web/public`, `demo/assets`, `app/Resources` and the iOS asset catalogs (`ios/*/Assets.xcassets`);
-  screenshots and videos must come from the fixture worlds.
+  `site/static`, `web/public`, `demo/assets`, `app/Resources` and `ios/Real/Assets.xcassets`, and must come from the
+  fixture worlds.

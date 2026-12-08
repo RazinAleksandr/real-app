@@ -1,0 +1,229 @@
+// The Mac's API (SPEC.md) as the phone uses it: chats, Spaces, a chat's messages, typing into a chat.
+import Foundation
+
+public struct Agent: Decodable, Identifiable, Sendable, Hashable {
+  public let id: String
+  public let short: String?
+  public let name: String?
+  public let spaceId: String?
+  public let projectId: String?
+  public let agentKind: String?
+  /// working · needs_input · idle · failed · live_elsewhere · dormant
+  public let status: String
+  public let attachable: Bool?
+  public let lastActive: Double?
+  public let lastPrompt: String?
+  public let pinned: Bool?
+  public let archived: Bool?
+  /// root · project: where the process runs (the chat belongs to `projectId` either way)
+  public let runsIn: String?
+  public let lastReply: String?
+
+  public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
+  public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
+  public var isCodex: Bool { agentKind == "codex" }
+}
+
+public struct Project: Decodable, Identifiable, Sendable, Hashable {
+  public let id: String
+  public let title: String
+  public let agentCount: Int?
+  public let lastActive: Double?
+}
+
+public struct Space: Decodable, Identifiable, Sendable, Hashable {
+  public let id: String
+  public let title: String
+  public let root: String?
+  public let projects: [Project]?
+  /// "Other": the chats outside every Space folder
+  public let virtual: Bool?
+
+  public var isOther: Bool { id == "other" || virtual == true }
+}
+
+public struct ChatMessage: Decodable, Identifiable, Sendable, Hashable {
+  public struct Tool: Decodable, Sendable, Hashable {
+    public let name: String?
+    public let title: String?
+    public let status: String?
+    public let output: String?
+  }
+  public struct Option: Decodable, Sendable, Hashable {
+    public let label: String
+    public let description: String?
+  }
+  public struct Question: Decodable, Sendable, Hashable {
+    public let header: String?
+    public let text: String?
+    public let multiSelect: Bool?
+    public let options: [Option]?
+    public let answer: String?
+  }
+
+  public let id: String
+  /// user · assistant · tool · question
+  public let role: String
+  public let ts: Double?
+  public let text: String?
+  public let tool: Tool?
+  public let question: Question?
+
+  public var date: Date? { ts.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
+}
+
+public struct MessagesPage: Decodable, Sendable {
+  public let agentId: String?
+  public let agentKind: String?
+  /// attach · resume · vscode · none (read-only, see `reason`)
+  public let sendVia: String?
+  public let reason: String?
+  public let messages: [ChatMessage]
+  public let cursor: String?
+  public let hasMore: Bool?
+  public let reset: Bool?
+}
+
+/// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
+public struct Note: Codable, Identifiable, Sendable, Hashable {
+  public struct Attachment: Codable, Sendable, Hashable {
+    public let name: String
+    /// image · audio · file
+    public let kind: String
+    public let mime: String?
+    public let size: Int?
+    public init(name: String, kind: String, mime: String? = nil, size: Int? = nil) {
+      (self.name, self.kind, self.mime, self.size) = (name, kind, mime, size)
+    }
+  }
+
+  public let id: String
+  public var title: String?
+  public var text: String?
+  public let createdAt: Double
+  public var updatedAt: Double?
+  public var spaceId: String?
+  public var projectId: String?
+  /// user · auto · nil
+  public var placedBy: String?
+  /// Auto placement is running.
+  public var placing: Bool?
+  public var reason: String?
+  public var attachments: [Attachment]?
+
+  public init(
+    id: String, title: String?, text: String?, createdAt: Double, spaceId: String?, projectId: String?, placedBy: String? = nil,
+    attachments: [Attachment]? = nil
+  ) {
+    (self.id, self.title, self.text, self.createdAt, self.spaceId, self.projectId) = (id, title, text, createdAt, spaceId, projectId)
+    (self.placedBy, self.attachments) = (placedBy, attachments)
+  }
+
+  public var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
+  public var images: [Attachment] { (attachments ?? []).filter { $0.kind == "image" } }
+  public var voices: [Attachment] { (attachments ?? []).filter { $0.kind == "audio" } }
+}
+
+public struct NotesPage: Decodable, Sendable {
+  public let notes: [Note]
+  public let total: Int?
+}
+
+public struct APIError: Error, LocalizedError, Sendable {
+  public let status: Int
+  public let code: String?
+  public let message: String?
+  public var errorDescription: String? { message ?? code ?? "The Mac answered \(status)" }
+}
+
+/// Typed calls over a relay session.
+@MainActor
+public struct RealAPI {
+  public let relay: RelayClient
+
+  public init(relay: RelayClient) { self.relay = relay }
+
+  private struct ErrorBody: Decodable {
+    let error: String?
+    let message: String?
+  }
+
+  @discardableResult
+  public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
+    let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+    let r = try await relay.request(method, path, body: body)
+    guard (200..<300).contains(r.status) else {
+      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
+      throw APIError(status: r.status, code: e?.error, message: e?.message)
+    }
+    return r.body
+  }
+
+  public func get<T: Decodable>(_ path: String, as: T.Type = T.self) async throws -> T {
+    try JSONDecoder().decode(T.self, from: try await call("GET", path))
+  }
+
+  public func agents() async throws -> [Agent] { try await get("/api/agents") }
+  public func spaces() async throws -> [Space] { try await get("/api/spaces") }
+
+  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, limit: Int = 60) async throws
+    -> MessagesPage
+  {
+    var q = [URLQueryItem(name: "limit", value: String(limit))]
+    if let cursor { q.append(URLQueryItem(name: "after", value: cursor)) }
+    if let before { q.append(URLQueryItem(name: "before", value: before)) }
+    var c = URLComponents()
+    c.path = "/api/agents/\(Self.escape(agentId))/messages"
+    c.queryItems = q
+    return try await get(c.string!)
+  }
+
+  // MARK: Journal
+
+  public func notes() async throws -> [Note] { try await get("/api/notes?limit=5000", as: NotesPage.self).notes }
+
+  /// A new note; no place (nor `within`) means Auto.
+  public func createNote(_ body: [String: Any]) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes", json: body))
+  }
+
+  public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
+  }
+
+  public func deleteNote(_ id: String) async throws { try await call("DELETE", "/api/notes/\(Self.escape(id))") }
+
+  public func placeNote(_ id: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/place", json: [:]))
+  }
+
+  /// One attachment per request, the bytes as they are.
+  public func addFile(_ id: String, name: String, data: Data, mime: String) async throws -> Note {
+    let path = "/api/notes/\(Self.escape(id))/files?name=\(Self.escape(name))"
+    let r = try await relay.request("POST", path, body: data, contentType: mime)
+    guard (200..<300).contains(r.status) else { throw APIError(status: r.status, code: nil, message: String(data: r.body, encoding: .utf8)) }
+    return try JSONDecoder().decode(Note.self, from: r.body)
+  }
+
+  public func file(_ id: String, _ name: String) async throws -> Data {
+    try await call("GET", "/api/notes/\(Self.escape(id))/files/\(Self.escape(name))")
+  }
+
+  public func deleteFile(_ id: String, _ name: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("DELETE", "/api/notes/\(Self.escape(id))/files/\(Self.escape(name))"))
+  }
+
+  /// Pin, archive, rename: `PATCH /api/agents/:id`.
+  public func patch(_ agentId: String, _ body: [String: Any]) async throws {
+    try await call("PATCH", "/api/agents/\(Self.escape(agentId))", json: body)
+  }
+
+  /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
+  public func send(_ agentId: String, text: String, submit: Bool = true) async throws {
+    try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
+  }
+
+  static func escape(_ s: String) -> String {
+    s.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? s
+  }
+}
