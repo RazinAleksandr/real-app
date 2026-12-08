@@ -15,8 +15,7 @@ const DAY = 86400000;
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
 
 function bgStatus(status, state) {
-  // busy with state done: the turn is over and only a background shell it left (a dev server, a watcher) still runs.
-  if (status === 'busy' && state !== 'done') return 'working';
+  if (status === 'busy') return 'working';
   if (status === 'waiting' || (state === 'blocked' && status !== 'idle')) return 'needs_input';
   if (state === 'failed') return 'failed';
   return 'idle';
@@ -166,7 +165,11 @@ export class Registry extends EventEmitter {
         if (!alive) continue; // falls through to the transcript pass
         add(e.sessionId, { ...e, status: 'live_elsewhere', attachable: false, kind: 'interactive', inAgentList: true });
       } else {
-        const status = alive ? bgStatus(e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
+        // `claude agents` says busy while a shell the chat left (a dev server, a watcher) still runs after its turn; the
+        // session file tells them apart: "shell". (`state` lags a turn behind, so it can't.)
+        const file = sessByld.get(e.sessionId);
+        const own = file && file.pid === e.pid ? file.status : null;
+        const status = alive ? bgStatus(own === 'shell' ? 'shell' : e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
         add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
       }
     }
