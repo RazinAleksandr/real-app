@@ -1014,81 +1014,64 @@ export function EntryCard({ note, onOpenImage, chatName = null, hideSpace = fals
 
 // ------------------------------------------------------------------ screens
 
+// Insights, as on the iPhone: three numbers side by side (weeks in a row with a note, entries and days this year).
 function Insights({ notes }) {
   const i = insightsOf(notes);
+  const stats = [
+    ['streak', 'sparkle', 'Streak', i.streak, i.streak === 1 ? 'week' : 'weeks'],
+    ['year', 'journal', 'This year', i.entries, i.entries === 1 ? 'entry' : 'entries'],
+    ['days', 'grid', 'Journaled', i.days, i.days === 1 ? 'day' : 'days'],
+  ];
   return (
     <section className="jn-insights" aria-label="Insights">
-      <div className="jn-card-title">Insights</div>
-      <div className="jn-insights-body">
-        <div className="jn-streak">
-          <span className="jn-streak-n">{i.streak}</span>
-          <span className="jn-streak-label">
-            {i.streak === 1 ? 'Week' : 'Weeks'} <span>Streak</span>
-          </span>
-        </div>
-        <div className="jn-stats">
-          <div>
-            <b>
-              <Icon name="journal" size={13} /> {i.entries}
-            </b>
-            <span>{i.entries === 1 ? 'Entry' : 'Entries'} This Year</span>
+      <div className="jn-list-head">Insights</div>
+      <div className="jn-insights-card">
+        {stats.map(([key, icon, label, n, unit]) => (
+          <div key={key} className={`jn-stat jn-stat-${key}`} data-stat={key}>
+            <span className="jn-stat-label">
+              <Icon name={icon} size={12} /> {label}
+            </span>
+            <b className="jn-stat-n">{n}</b>
+            <span className="jn-stat-unit">{unit}</span>
           </div>
-          <div>
-            <b>
-              <Icon name="grid" size={13} /> {i.days}
-            </b>
-            <span>{i.days === 1 ? 'Day' : 'Days'} Journaled</span>
-          </div>
-        </div>
+        ))}
       </div>
     </section>
   );
 }
 
-// Places: where the notes are, each Space a circle as large as its share of them. A tap opens its journal.
-const ROW_Y = [0.6, 0.44, 0.66, 0.46, 0.62, 0.48];
+// Places: the Spaces with notes, most first, each a ball in its colour as large as its share. A click opens its journal.
 function Places({ notes, spaces, accentOf, onOpen }) {
   const list = spaces
     .map((sp) => ({ sp, n: notes.filter((x) => x.spaceId === sp.id).length }))
     .filter((x) => x.n > 0)
     .sort((x, y) => y.n - x.n)
-    .slice(0, ROW_Y.length);
-  const W = 320;
-  const H = 150;
+    .slice(0, 6);
   const top = list[0]?.n || 1;
-  const cell = W / Math.max(list.length, 3);
-  const left = (W - cell * list.length) / 2;
   return (
     <section className="jn-places" aria-label="Places">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" aria-hidden>
-        <g className="jn-contours">
-          <path d="M-10 40 C 60 10, 120 70, 200 35 S 300 10, 340 50" />
-          <path d="M-10 80 C 50 55, 110 120, 190 80 S 290 60, 340 95" />
-          <path d="M-10 125 C 70 100, 140 160, 220 120 S 300 110, 340 140" />
-          <path d="M60 -10 C 80 40, 40 90, 90 160" />
-          <path d="M240 -10 C 220 50, 270 100, 235 160" />
-        </g>
-        {list.map(({ sp, n }, i) => {
-          const r = Math.min(cell * 0.42, 14 + 24 * Math.sqrt(n / top));
-          const accent = accentOf(sp.id);
+      <div className="jn-list-head">Places</div>
+      <div className="jn-places-card">
+        {!list.length && <div className="jn-places-empty">Your notes’ Spaces show up here</div>}
+        {list.map(({ sp, n }) => {
+          const d = Math.round(40 + 40 * Math.sqrt(n / top));
           return (
-            <g key={sp.id} className="jn-place-dot" transform={`translate(${left + cell * (i + 0.5)} ${ROW_Y[i] * H})`} onClick={() => onOpen({ kind: 'space', id: sp.id })}>
-              <circle r={r + 6} fill={accent} opacity="0.18" />
-              <circle r={r} fill={accent} opacity="0.85" />
-              <text y={r > 26 ? -2 : 5} textAnchor="middle" className="jn-place-n">
+            <button
+              type="button"
+              key={sp.id}
+              className="jn-place-dot"
+              style={{ '--space': accentOf(sp.id) }}
+              title={`${sp.title}: ${plural(n, 'entry', 'entries')}`}
+              onClick={() => onOpen({ kind: 'space', id: sp.id })}
+            >
+              <span className="jn-ball" style={{ width: d, height: d, fontSize: Math.round(d * 0.3) }}>
                 {n}
-              </text>
-              {r > 26 && (
-                <text y="13" textAnchor="middle" className="jn-place-name">
-                  {sp.title.length > 12 ? `${sp.title.slice(0, 11)}…` : sp.title}
-                </text>
-              )}
-            </g>
+              </span>
+              <span className="jn-place-name">{sp.title}</span>
+            </button>
           );
         })}
-      </svg>
-      <div className="jn-card-title">Places</div>
-      {!list.length && <div className="jn-places-empty">Your notes’ Spaces show up here</div>}
+      </div>
     </section>
   );
 }
@@ -1141,7 +1124,7 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
         <Places notes={notes} spaces={list} accentOf={(id) => spaceAccent(spaces, id, theme)} onOpen={onOpen} />
         <div className="jn-list-head">Journals</div>
         <div className="jn-list">
-          <Row testid="all" icon={<Icon name="grid" size={20} />} label="All Entries" count={notes.length} onClick={() => onOpen({ kind: 'all' })} />
+          <Row testid="all" icon={<span className="jn-glyph jn-glyph-all"><Icon name="journal" size={16} /></span>} label="All Entries" count={notes.length} onClick={() => onOpen({ kind: 'all' })} />
           {list.map((sp) => (
             <Row
               key={sp.id}
@@ -1152,7 +1135,7 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
               onClick={() => onOpen({ kind: 'space', id: sp.id })}
             />
           ))}
-          {unsorted > 0 && <Row testid="unsorted" icon={<Icon name="inbox" size={19} />} label="Unsorted" count={unsorted} onClick={() => onOpen({ kind: 'unsorted' })} />}
+          {unsorted > 0 && <Row testid="unsorted" icon={<span className="jn-glyph jn-glyph-unsorted"><Icon name="inbox" size={16} /></span>} label="Unsorted" count={unsorted} onClick={() => onOpen({ kind: 'unsorted' })} />}
         </div>
       </div>
       <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: defaultNotePlace() })}>
