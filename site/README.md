@@ -10,13 +10,14 @@ node site/tools/serve.mjs     # preview at http://127.0.0.1:47830/real-app/ (the
 node site/tools/make-media.mjs [--record]   # re-make the clips, screenshots, icons and og.png (fake data only)
 node site/tools/make-media.mjs --only phone,icons --web ../real-deploy/web   # some parts, from another checkout's web build
 node site/tools/make-media.mjs --only iphone   # the iPhone app's screens, from ios/AppStore/screenshots.mjs (raw/)
+node site/tools/make-media.mjs --only ajournal # AJournal on the Mac, beside the Map (the ?fixtures=1 world, which has notes)
 ```
 
 | Path | What |
 |---|---|
-| `src/page.html` | The landing page. `{{key}}` placeholders are filled from `src/i18n.mjs`, `{{>foot}}` is `src/foot.html`. |
+| `src/page.html` | The landing page, in the product's order: hero → Space, project, chat → the Space's desktop → a chat's session → ⌥Space → Map → AJournal → iPhone → details → FAQ. `{{key}}` placeholders are filled from `src/i18n.mjs`, `{{>foot}}` is `src/foot.html`. |
 | `src/layout.html` | The other pages' frame (nav, footer). They follow the system's light or dark look; the landing page is dark. |
-| `src/iphone.html` | Real for iPhone, in the app's order: Spaces → projects → chat → Map → Journal → pairing → privacy. `{{phone <screen> <alt key>}}` is a phone with `media/iphone-<screen>-*.webp`. |
+| `src/iphone.html` | Real for iPhone, in the app's order: Spaces → projects → chat → Map → AJournal → pairing → privacy. `{{phone <screen> <alt key>}}` is a phone with `media/iphone-<screen>-*.webp`. |
 | `src/pages/<page>.<lang>.html` | The Privacy Policy and Support, one file per language (long prose is easier to keep as HTML). The policy is written from the code it links to: change both together, and `POLICY_DATE` in `build.mjs`. |
 | `src/i18n.mjs` | Every other visible word, in EN and RU. |
 | `static/` | CSS, JS, media, icons and `og.png`, copied to `dist/` as they are. |

@@ -41,9 +41,10 @@
       <img src="{{base}}icon.svg" width="26" height="26" alt=""><span>Real</span>
     </a>
     <nav class="nav-links" aria-label="Main">
-      <a href="#features">{{navFeatures}}</a>
+      <a href="#model">{{navSpaces}}</a>
+      <a href="#map">{{navMap}}</a>
+      <a href="#ajournal">{{navJournal}}</a>
       <a href="#remote">{{navPhone}}</a>
-      <a href="#why">{{navCompare}}</a>
       <a href="#faq">{{navFaq}}</a>
     </nav>
     <div class="nav-end">
@@ -56,21 +57,15 @@
 
 <main id="main">
   <section class="hero">
-    <div class="hero-bg" aria-hidden="true"><i class="orb o1"></i><i class="orb o2"></i><i class="grid"></i></div>
     <div class="wrap hero-text">
-      <a class="eyebrow reveal" href="{{repo}}" rel="noopener" title="{{sourceLabel}}"><span class="dot dot-blue pulse"></span><span>{{eyebrow}}</span><span class="eb-go" aria-hidden="true">→</span></a>
+      <a class="eyebrow reveal" href="{{repo}}" rel="noopener" title="{{sourceLabel}}">{{gh}}<span>{{eyebrow}}</span><span class="eb-go" aria-hidden="true">→</span></a>
       <h1 class="reveal">{{h1}}</h1>
-      <p class="tagline reveal">{{tagline}}</p>
       <p class="lede reveal">{{lede}}</p>
       <div class="ctas reveal">
-        <button class="btn btn-primary" type="button" data-demo>
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>
-          {{watchLong}}
-        </button>
         {{cta}}
-        {{sourceBtn}}
+        {{storeBtnLite}}
       </div>
-      {{agents}}
+      <p class="demo-line reveal"><button class="link-demo" type="button" data-demo><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>{{watchLong}}</button></p>
       <p class="facts reveal">{{dl}}{{facts}}</p>
     </div>
     <div class="wrap-wide">
@@ -82,9 +77,6 @@
           {{heroDots}}
         </div>
       </figure>
-      <div class="hero-phone reveal">
-        <div class="iphone native"><div class="iphone-screen"><img src="{{base}}media/iphone-chat-390.webp" srcset="{{base}}media/iphone-chat-390.webp 390w, {{base}}media/iphone-chat-780.webp 780w" sizes="(min-width: 1240px) 200px, 22vw" width="780" height="1695" alt="{{heroPhoneAlt}}" loading="lazy" decoding="async"><img class="hp-term" src="{{base}}media/iphone-terminal-390.webp" srcset="{{base}}media/iphone-terminal-390.webp 390w, {{base}}media/iphone-terminal-780.webp 780w" sizes="(min-width: 1240px) 200px, 22vw" width="780" height="1695" alt="" loading="lazy" decoding="async"></div></div>
-      </div>
       </div>
       <ul class="legend reveal" aria-label="Status colours">
         <li><span class="dot dot-blue pulse"></span>{{legendWorking}}</li>
@@ -102,6 +94,67 @@
       <p class="sec-lede">{{modelText}}</p>
     </div>
     {{modelVis}}
+  </section>
+
+  <section class="features" id="features" data-pull="{{navFeatures}}">
+    <article class="feature" id="spaces">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f4Eyebrow}}</p>
+        <h2>{{f4Title}}</h2>
+        <p>{{f4Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/space.webp" data-src="{{base}}media/space.mp4" aria-label="{{f4Cap}}"></video>
+        <figcaption>{{f4Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip" id="session">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f2Eyebrow}}</p>
+        <h2>{{f2Title}}</h2>
+        <p>{{f2Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/session.webp" data-src="{{base}}media/session.mp4" aria-label="{{f2Cap}}"></video>
+        <figcaption>{{f2Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature" id="palette">
+      <div class="feature-text reveal">
+        <p class="kicker"><kbd>⌥</kbd><kbd>Space</kbd></p>
+        <h2>{{f3Title}}</h2>
+        <p>{{f3Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/palette.webp" data-src="{{base}}media/palette.mp4" aria-label="{{f3Cap}}"></video>
+        <figcaption>{{f3Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature flip" id="map">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f1Eyebrow}}</p>
+        <h2>{{f1Title}}</h2>
+        <p>{{f1Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/map.webp" data-src="{{base}}media/map.mp4" aria-label="{{f1Cap}}"></video>
+        <figcaption>{{f1Cap}}</figcaption>
+      </figure>
+    </article>
+    <article class="feature" id="ajournal">
+      <div class="feature-text reveal">
+        <p class="kicker">{{f5Eyebrow}}</p>
+        <h2>{{f5Title}}</h2>
+        <p>{{f5Text}}</p>
+      </div>
+      <figure class="screen reveal">
+        <div class="shot-pair">
+          <img class="shot" src="{{base}}media/ajournal-1792.webp" srcset="{{base}}media/ajournal-896.webp 896w, {{base}}media/ajournal-1792.webp 1792w" sizes="(min-width: 1240px) 800px, 94vw" width="1792" height="1120" alt="{{f5Alt}}" loading="lazy" decoding="async">
+          <div class="shot-phone">{{phone notes ip5Alt2}}</div>
+        </div>
+        <figcaption>{{f5Cap}}</figcaption>
+      </figure>
+    </article>
   </section>
 
   <section class="remote" id="remote" data-pull="{{navPhone}}">
@@ -137,53 +190,6 @@
       </div>
     </div>
     <p class="remote-more reveal"><a href="{{iphoneHref}}">{{phoneMore}} <span aria-hidden="true">→</span></a></p>
-  </section>
-
-  <section class="features" id="features" data-pull="{{navFeatures}}">
-    <article class="feature">
-      <div class="feature-text reveal">
-        <p class="kicker">{{f1Eyebrow}}</p>
-        <h2>{{f1Title}}</h2>
-        <p>{{f1Text}}</p>
-      </div>
-      <figure class="screen reveal">
-        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/map.webp" data-src="{{base}}media/map.mp4" aria-label="{{f1Cap}}"></video>
-        <figcaption>{{f1Cap}}</figcaption>
-      </figure>
-    </article>
-    <article class="feature flip">
-      <div class="feature-text reveal">
-        <p class="kicker">{{f2Eyebrow}}</p>
-        <h2>{{f2Title}}</h2>
-        <p>{{f2Text}}</p>
-      </div>
-      <figure class="screen reveal">
-        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/session.webp" data-src="{{base}}media/session.mp4" aria-label="{{f2Cap}}"></video>
-        <figcaption>{{f2Cap}}</figcaption>
-      </figure>
-    </article>
-    <article class="feature">
-      <div class="feature-text reveal">
-        <p class="kicker"><kbd>⌥</kbd><kbd>Space</kbd></p>
-        <h2>{{f3Title}}</h2>
-        <p>{{f3Text}}</p>
-      </div>
-      <figure class="screen reveal">
-        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/palette.webp" data-src="{{base}}media/palette.mp4" aria-label="{{f3Cap}}"></video>
-        <figcaption>{{f3Cap}}</figcaption>
-      </figure>
-    </article>
-    <article class="feature flip">
-      <div class="feature-text reveal">
-        <p class="kicker">{{f4Eyebrow}}</p>
-        <h2>{{f4Title}}</h2>
-        <p>{{f4Text}}</p>
-      </div>
-      <figure class="screen reveal">
-        <video muted loop playsinline preload="none" width="1280" height="800" poster="{{base}}media/space.webp" data-src="{{base}}media/space.mp4" aria-label="{{f4Cap}}"></video>
-        <figcaption>{{f4Cap}}</figcaption>
-      </figure>
-    </article>
   </section>
 
   <section class="bento-sec wrap">
@@ -271,16 +277,15 @@
   </section>
 
   <section class="end" data-pull="{{pullEnd}}">
-    <div class="hero-bg" aria-hidden="true"><i class="orb o3"></i></div>
     <div class="wrap end-in reveal">
       <img class="end-icon" src="{{base}}media/app-icon-512.png" width="112" height="112" alt="Real app icon" loading="lazy">
-      <h2>{{h1}}</h2>
-      <p class="tagline">{{tagline}}</p>
+      <h2>{{endTitle}}</h2>
+      <p class="tagline">{{endText}}</p>
       <div class="ctas">
-        <button class="btn btn-primary" type="button" data-demo>{{watchLong}}</button>
         {{cta}}
-        {{sourceBtn}}
+        {{storeBtnLite}}
       </div>
+      <p class="demo-line"><button class="link-demo" type="button" data-demo><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>{{watchLong}}</button> · <a href="{{repo}}" rel="noopener">{{source}}</a></p>
     </div>
   </section>
 </main>

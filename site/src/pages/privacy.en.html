@@ -9,7 +9,7 @@
 
   <h2 id="mac">Real for Mac</h2>
   <ul>
-    <li><b>Runs on your Mac.</b> Real keeps its settings, Spaces, Journal notes and the list of paired phones in <code>~/.config/orbit</code> on your Mac. They are not sent anywhere.</li>
+    <li><b>Runs on your Mac.</b> Real keeps its settings, Spaces, AJournal notes and the list of paired phones in <code>~/.config/orbit</code> on your Mac. They are not sent anywhere.</li>
     <li><b>Your coding agents.</b> The chats are Claude Code or Codex sessions on your Mac. They talk to their provider (Anthropic, OpenAI) as they do from your terminal, under that provider’s terms and privacy policy. Each Space can use its own Claude or Codex account: the sign-in is the agent’s own, stays on your Mac, and Real sends it nowhere.</li>
     <li><b>Update checks.</b> Every 6 hours, and when you choose Check for Updates, Real asks GitHub (<code>api.github.com</code>) for its latest release. The request carries no identifier of you. GitHub sees your IP address, as with any request (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub’s privacy statement</a>). An update is downloaded only when you say so. Code: <a href="{{repo}}/blob/main/app/Sources/Updater.swift" rel="noopener">Updater.swift</a>.</li>
     <li><b>Use from anywhere</b> (off until you turn it on) connects the Mac to the Real relay, below.</li>
@@ -21,7 +21,7 @@
   <ul>
     <li><b>No account, no analytics, no ads, no tracking.</b> The app has no analytics or advertising code. Its App Store privacy label is “Data Not Collected”.</li>
     <li><b>It talks only to your Mac</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>, on Apple’s CryptoKit).</li>
-    <li><b>On the iPhone it keeps</b> the pairing (the relay address, the Mac’s public key, and the iPhone’s token, in the Keychain) and Journal notes written while the Mac was away, with their photos and voice memos, until the Mac takes them, and your view settings (Chat or Terminal, the Map’s range). Chats and notes from the Mac are shown, not stored.</li>
+    <li><b>On the iPhone it keeps</b> the pairing (the relay address, the Mac’s public key, and the iPhone’s token, in the Keychain) and AJournal notes written while the Mac was away, with their photos and voice memos, until the Mac takes them, and your view settings (Chat or Terminal, the Map’s range). Chats and notes from the Mac are shown, not stored.</li>
     <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. If you don’t allow it, paste the pairing link instead.</li>
     <li><b>Microphone:</b> only while you record a voice memo for a note. The recording goes to your Mac with the note.</li>
     <li><b>Photos:</b> only the photos you pick for a note. They go to your Mac with the note.</li>
