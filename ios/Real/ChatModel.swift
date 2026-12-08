@@ -1,0 +1,172 @@
+import RealKit
+import SwiftUI
+
+/// One chat's transcript, as the web chat (web/src/components/Chat.jsx): the newest page first, then
+/// `after=<cursor>` every 1.5 s while the chat is on screen; older pages on request.
+@MainActor
+@Observable
+final class ChatModel {
+  struct Pending: Identifiable {
+    let id = UUID()
+    let text: String
+    let at = Date()
+  }
+
+  enum Item: Identifiable {
+    case message(ChatMessage)
+    case steps([ChatMessage])
+    case question(ChatMessage, answered: Bool)
+
+    var id: String {
+      switch self {
+      case .message(let m), .question(let m, _): m.id
+      case .steps(let list): "steps:\(list[0].id)"
+      }
+    }
+  }
+
+  let agentId: String
+  private(set) var messages: [ChatMessage] = []
+  private(set) var hasMore = false
+  private(set) var loaded = false
+  /// attach · resume · vscode, or nil: read-only (see `reason`)
+  private(set) var sendVia: String?
+  private(set) var reason: String?
+  private(set) var pending: [Pending] = []
+  private(set) var chosen: [String: Int] = [:]
+  var error: String?
+  /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
+  @ObservationIgnored var watching = true
+  @ObservationIgnored private var cursor: String?
+  @ObservationIgnored private var loadingOlder = false
+
+  init(agentId: String) { self.agentId = agentId }
+
+  var items: [Item] {
+    let lastUser = messages.lastIndex { $0.role == "user" } ?? -1
+    var out: [Item] = []
+    var run: [ChatMessage] = []
+    func flush() {
+      if !run.isEmpty { out.append(.steps(run)) }
+      run = []
+    }
+    for (i, m) in messages.enumerated() {
+      switch m.role {
+      case "tool":
+        run.append(m)
+      case "question":
+        flush()
+        out.append(.question(m, answered: m.question?.answer != nil || i < lastUser))
+      default:
+        flush()
+        if m.text?.isEmpty == false { out.append(.message(m)) }
+      }
+    }
+    flush()
+    return out
+  }
+
+  var canSend: Bool { loaded && sendVia != nil }
+  /// Raw keys reach only a live session (background, or a VS Code terminal).
+  var keysAllowed: Bool { sendVia == "attach" || sendVia == "vscode" }
+
+  func run(_ app: AppModel) async {
+    #if DEBUG
+      if app.isFixtures {
+        (messages, sendVia, loaded) = (Fixtures.messages(agentId), "attach", true)
+        return
+      }
+    #endif
+    while !Task.isCancelled {
+      if app.isReady, let api = app.api { await poll(api) }
+      // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
+      let since = Date()
+      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? 1.5 : 8) {
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+    }
+  }
+
+  private func poll(_ api: RealAPI) async {
+    do {
+      let page = try await api.messages(agentId, after: loaded ? cursor : nil)
+      if !loaded || page.reset == true {
+        messages = page.messages
+        hasMore = page.hasMore ?? false
+      } else if !page.messages.isEmpty {
+        var index = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($1.id, $0) })
+        for m in page.messages {
+          if let i = index[m.id] {
+            messages[i] = m
+          } else {
+            index[m.id] = messages.count
+            messages.append(m)
+          }
+        }
+      }
+      cursor = page.cursor ?? cursor
+      sendVia = page.sendVia
+      reason = page.reason
+      loaded = true
+      let recent = messages.suffix(12).filter { $0.role == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) }
+      pending.removeAll { p in
+        Date().timeIntervalSince(p.at) > 20 || recent.contains(p.text.trimmingCharacters(in: .whitespacesAndNewlines))
+      }
+    } catch {
+      if !loaded { self.error = error.localizedDescription }
+    }
+  }
+
+  func loadOlder(_ api: RealAPI?) async {
+    guard let api, hasMore, !loadingOlder, let first = messages.first else { return }
+    loadingOlder = true
+    defer { loadingOlder = false }
+    guard let page = try? await api.messages(agentId, before: first.id) else { return }
+    let known = Set(messages.map(\.id))
+    messages.insert(contentsOf: page.messages.filter { !known.contains($0.id) }, at: 0)
+    hasMore = page.hasMore ?? false
+  }
+
+  func send(_ text: String, api: RealAPI?) async -> Bool {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let api, !t.isEmpty else { return false }
+    let p = Pending(text: t)
+    pending.append(p)
+    error = nil
+    do {
+      try await api.send(agentId, text: t, submit: true)
+      return true
+    } catch {
+      pending.removeAll { $0.id == p.id }
+      self.error = Self.describe(error)
+      return false
+    }
+  }
+
+  /// An option of a question card: "↓ × n, Enter", as the terminal UI expects.
+  func pick(_ question: ChatMessage, option n: Int, api: RealAPI?) async {
+    guard let api, chosen[question.id] == nil else { return }
+    chosen[question.id] = n
+    do {
+      try await api.send(agentId, text: String(repeating: "\u{1B}[B", count: n) + "\r", submit: false)
+    } catch {
+      chosen[question.id] = nil
+      self.error = Self.describe(error)
+    }
+  }
+
+  func key(_ sequence: String, api: RealAPI?) async {
+    guard let api else { return }
+    do { try await api.send(agentId, text: sequence, submit: false) } catch { self.error = Self.describe(error) }
+  }
+
+  static func describe(_ error: Error) -> String {
+    if let e = error as? APIError {
+      switch e.code {
+      case "not_signed_in": return "The Mac’s account for this chat is signed out. Sign in on the Mac."
+      default: return e.message ?? e.code ?? "The Mac answered \(e.status)."
+      }
+    }
+    return error.localizedDescription
+  }
+}

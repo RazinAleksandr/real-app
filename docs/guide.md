@@ -176,6 +176,10 @@ the right, laid out like Apple's Journal.
 - Each chat has two views: **Chat** (messages, steps and questions you answer with a tap) and **Terminal** (the real
   session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
 - From anywhere: put the Mac and the phone on the same Tailscale network.
+- The iPhone app (`ios/`) opens a chat in its **Terminal**, as the Mac does; the switch under the title flips to
+  **Chat** and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
+  the keyboard. A chat that isn't running shows **Resume**. Type **/** in the message field for the chat's commands
+  and skills: its own (`/compact`, `/model`…), yours and the project's, and the ones of your enabled plugins.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 

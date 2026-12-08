@@ -1,0 +1,56 @@
+import RealKit
+import SwiftUI
+
+@main
+struct RealApp: App {
+  @State private var model = AppModel()
+  @Environment(\.scenePhase) private var phase
+
+  var body: some Scene {
+    WindowGroup {
+      RootView()
+        .environment(model)
+        .tint(Theme.accent)
+    }
+    .onChange(of: phase) { _, now in
+      if now == .active { model.foreground() }
+    }
+  }
+}
+
+struct RootView: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    Group {
+      if model.pairing == nil {
+        PairView()
+          .transition(.opacity)
+      } else {
+        MainView()
+          .transition(.opacity)
+      }
+    }
+    .animation(.smooth, value: model.pairing == nil)
+  }
+}
+
+/// The tabs: Spaces (home), Journal, Map, and Search in the tab bar's search slot.
+struct MainView: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    @Bindable var model = model
+    TabView(selection: $model.tab) {
+      Tab("Spaces", systemImage: "square.stack.3d.up.fill", value: AppTab.spaces) { SpacesTab() }
+        .badge(model.live.filter { $0.status == "needs_input" }.count)
+      Tab("Journal", systemImage: "book.pages.fill", value: AppTab.journal) { JournalTab() }
+      Tab("Map", systemImage: "map.fill", value: AppTab.map) { MapTab() }
+      Tab(value: AppTab.search, role: .search) { SearchTab() }
+    }
+    .tabBarMinimizeBehavior(.onScrollDown)
+    #if DEBUG
+      .onAppear { if let t = AppTab.launch { model.tab = t } }
+    #endif
+  }
+}

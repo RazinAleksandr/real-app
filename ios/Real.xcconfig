@@ -1,0 +1,6 @@
+// Shared build settings. Your Apple team and (if you like) your own bundle id go in Local.xcconfig next to this file,
+// which git ignores, so no personal ids land in the repository:
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   PRODUCT_BUNDLE_IDENTIFIER = com.example.real
+PRODUCT_BUNDLE_IDENTIFIER = local.real.phone
+#include? "Local.xcconfig"
