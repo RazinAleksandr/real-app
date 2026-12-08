@@ -19,6 +19,8 @@ final class TerminalSession: NSObject {
   private(set) var phase: Phase = .idle
   /// Something came from the Mac on this connection (until then: a spinner).
   private(set) var hasOutput = false
+  /// The keyboard types straight into the terminal (it was tapped): the composer steps aside until it goes away.
+  private(set) var typing = false
 
   @ObservationIgnored private var view: TerminalView?
   @ObservationIgnored private var socket: RelaySocket?
@@ -38,6 +40,7 @@ final class TerminalSession: NSObject {
     let v = RealTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 480), font: Self.font)
     v.terminalDelegate = self
     v.keyboardAppearance = .default
+    v.onFocus = { [weak self] on in self?.typing = on }
     view = v
     return v
   }
@@ -236,6 +239,37 @@ final class RealTerminalView: TerminalView {
   }
 
   required init?(coder: NSCoder) { super.init(coder: coder) }
+
+  /// The view took the keyboard (true) or gave it up.
+  var onFocus: ((Bool) -> Void)?
+
+  override func becomeFirstResponder() -> Bool {
+    let ok = super.becomeFirstResponder()
+    if ok { onFocus?(true) }
+    return ok
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let ok = super.resignFirstResponder()
+    if ok { onFocus?(false) }
+    return ok
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window == nil { onFocus?(false) }
+  }
+
+  /// The keyboard key at the end of SwiftTerm's key bar swaps the keyboard for a panel of function keys, so the keyboard
+  /// only seemed to drop lower; here it puts the keyboard away, as its icon says.
+  override func reloadInputViews() {
+    if inputView != nil {
+      inputView = nil
+      _ = resignFirstResponder()
+      return
+    }
+    super.reloadInputViews()
+  }
 
   /// SwiftTerm adds its drag-as-mouse pan here; leaving it out keeps a pan a scroll. Taps still reach the app as clicks.
   override func mouseModeChanged(source: Terminal) {}

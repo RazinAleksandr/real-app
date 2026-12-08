@@ -61,7 +61,10 @@ struct ChatView: View {
         .padding(.bottom, 8)
       }
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      // typing straight into the terminal: its own key bar is over the keyboard, the composer waits below
+      if !(mode == .terminal && term.typing) { bottomBar }
+    }
     .navigationTitle(agent?.title ?? "Chat")
     .navigationBarTitleDisplayMode(.inline)
     .navigationSubtitle(subtitle)
@@ -209,6 +212,9 @@ struct ChatView: View {
   /// The terminal is open here: the composer types into it, as the Mac's terminal does.
   private var termOpen: Bool { showsTerminal && term.phase == .open }
 
+  /// Raw keys reach the session: the open terminal, or a live session through the Mac.
+  private var keysAllowed: Bool { termOpen || chat.keysAllowed }
+
   private var bottomBar: some View {
     VStack(spacing: 6) {
       if let q = slashQuery, focused, let commands {
@@ -226,20 +232,24 @@ struct ChatView: View {
           .padding(.horizontal, 24)
           .onTapGesture { chat.error = nil }
       }
+      if keysAllowed || focused {
+        KeyRow(keys: keysAllowed, hides: focused) { seq in
+          sent += 1
+          if termOpen, term.key(seq) { return }
+          Task { await chat.key(seq, api: model.api) }
+        } hide: {
+          focused = false
+        }
+      }
       Composer(
         text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
-        placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message",
-        keysAllowed: termOpen || chat.keysAllowed
+        placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
       ) {
         let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
         draft = ""
         sent += 1
         if termOpen, term.submit(text) { return }
         Task { if !(await chat.send(text, api: model.api)) { draft = text } }
-      } onKey: { seq in
-        sent += 1
-        if termOpen, term.key(seq) { return }
-        Task { await chat.key(seq, api: model.api) }
       }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil)
@@ -298,64 +308,88 @@ struct ChatView: View {
   }
 }
 
-/// The message field in a glass capsule, the send button, and (for a live session) the keys a phone keyboard lacks.
+/// The keys a phone keyboard lacks (web Chat.jsx KEYS), one tap each, as the web phone's key row; while the keyboard
+/// is up, a last key puts it away (an iPhone keyboard has none).
+private struct KeyRow: View {
+  let keys: Bool
+  let hides: Bool
+  let onKey: (String) -> Void
+  let hide: () -> Void
+
+  private static let all: [(label: String, name: String, seq: String)] = [
+    ("Esc", "Escape", "\u{1B}"),
+    ("\u{2191}", "Up", "\u{1B}[A"),
+    ("\u{2193}", "Down", "\u{1B}[B"),
+    ("Enter", "Enter", "\r"),
+    ("Tab", "Tab", "\t"),
+    ("\u{21E7}Tab", "Shift-Tab", "\u{1B}[Z"),
+    ("^C", "Control-C", "\u{03}"),
+  ]
+
+  var body: some View {
+    GlassEffectContainer(spacing: 6) {
+      HStack(spacing: 6) {
+        if keys {
+          ForEach(Self.all, id: \.label) { k in
+            key(k.name) { onKey(k.seq) } label: {
+              Text(k.label).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+            }
+          }
+        } else {
+          Spacer()
+        }
+        if hides {
+          key("Hide Keyboard", action: hide) {
+            Image(systemName: "keyboard.chevron.compact.down").frame(width: 40)
+          }
+        }
+      }
+      .font(.footnote.weight(.semibold))
+    }
+    .padding(.horizontal, 12)
+  }
+
+  private func key(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    Button(action: action) {
+      label().frame(height: 34).contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .capsule)
+    .accessibilityLabel(name)
+  }
+}
+
+/// The message field in a glass capsule and the send button. The field's glass is not interactive: that kind follows
+/// the finger, which is for buttons, and a field needs touch and hold on its text to place the caret.
 private struct Composer: View {
   @Binding var text: String
   var focused: FocusState<Bool>.Binding
   let enabled: Bool
   let placeholder: String
-  let keysAllowed: Bool
   let onSend: () -> Void
-  let onKey: (String) -> Void
-
-  private static let keys: [(String, String, String)] = [
-    ("Esc", "escape", "\u{1B}"),
-    ("Up", "arrow.up", "\u{1B}[A"),
-    ("Down", "arrow.down", "\u{1B}[B"),
-    ("Enter", "return", "\r"),
-    ("Tab", "arrow.right.to.line", "\t"),
-    ("Shift-Tab", "arrow.left.to.line", "\u{1B}[Z"),
-    ("Ctrl-C", "xmark.octagon", "\u{03}"),
-  ]
 
   private var canSend: Bool { enabled && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   var body: some View {
-    GlassEffectContainer(spacing: 10) {
-      HStack(alignment: .bottom, spacing: 10) {
-        if keysAllowed {
-          Menu {
-            ForEach(Self.keys, id: \.0) { key in
-              Button(key.0, systemImage: key.1) { onKey(key.2) }
-            }
-          } label: {
-            Image(systemName: "keyboard")
-              .font(.system(size: 17, weight: .medium))
-              .frame(width: 46, height: 46)
-          }
-          .glassEffect(.regular.interactive(), in: .circle)
-        }
-        HStack(alignment: .bottom, spacing: 6) {
-          TextField(placeholder, text: $text, axis: .vertical)
-            .lineLimit(1...6)
-            .focused(focused)
-            .disabled(!enabled)
-            .padding(.vertical, 12)
-            .padding(.leading, 16)
-          Button(action: onSend) {
-            Image(systemName: "arrow.up")
-              .font(.system(size: 15, weight: .bold))
-              .frame(width: 30, height: 30)
-          }
-          .buttonStyle(.glassProminent)
-          .buttonBorderShape(.circle)
-          .disabled(!canSend)
-          .padding(.trailing, 6)
-          .padding(.bottom, 6)
-        }
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
+    HStack(alignment: .bottom, spacing: 6) {
+      TextField(placeholder, text: $text, axis: .vertical)
+        .lineLimit(1...6)
+        .focused(focused)
+        .disabled(!enabled)
+        .padding(.vertical, 12)
+        .padding(.leading, 16)
+      Button(action: onSend) {
+        Image(systemName: "arrow.up")
+          .font(.system(size: 15, weight: .bold))
+          .frame(width: 30, height: 30)
       }
+      .buttonStyle(.glassProminent)
+      .buttonBorderShape(.circle)
+      .disabled(!canSend)
+      .padding(.trailing, 6)
+      .padding(.bottom, 6)
     }
+    .glassEffect(.regular, in: .rect(cornerRadius: 23))
     .padding(.horizontal, 12)
     .padding(.top, 4)
     .padding(.bottom, 8)
