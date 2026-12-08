@@ -39,6 +39,8 @@ const cases = [
     { status: 'idle', configDir: B, job: '3333cccc' }],
   ['moved between accounts: the live one', build([staleCopy, entry({ pid: DEAD, id: '2222bbbb', status: 'busy', configDir: A, startedAt: 3000 })]),
     { status: 'idle', configDir: B, attachable: true }],
+  ['turn over, a background shell still runs (busy, state done): not working',
+    build([entry({ pid: LIVE1, id: '2222bbbb', status: 'busy', state: 'done', configDir: A })]), { status: 'idle' }],
   ['/clear or compaction gave the job a new session id: attach by the job id', build([entry({ pid: LIVE1, id: '4444dddd', status: 'idle', configDir: A })]),
     { short: '1111aaaa', job: '4444dddd' }],
   ['session files only (no `claude agents`): the busy one, with its job id',
