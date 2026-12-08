@@ -1,0 +1,25 @@
+Real for iPhone shows the coding agents working on your Mac, in the order you set up there: Spaces, then projects, then chats. It is the companion to Real for Mac, which is free.
+
+SPACES, PROJECTS, CHATS
+A Space is one part of your work: a company, a side project, personal things. Each has its own folders and its own Claude or Codex account. The home screen shows the chats that need you first, then your Spaces. Open a Space for its projects, and a project for its chats.
+
+THE SAME SESSION AS ON THE MAC
+A chat opens in its terminal: the session that runs on your Mac, with Esc, the arrows, Tab and Ctrl-C above the keyboard. Switch to Chat for the transcript: Markdown, tool steps folded, and an agent's question as buttons you answer with one tap. Type "/" for the chat's commands and skills. Real finds Claude Code sessions wherever you started them, with no wrapper to install.
+
+MAP
+Every chat on one map: Spaces as regions, projects as blocks, chats as chips in the colour of their status. Tap to zoom in.
+
+JOURNAL
+Write down what you learned or decided, with photos and voice memos. On the Mac, Auto files each note under its Space and project, and you can add a note to any chat's message. A note written while your Mac is away waits on the iPhone and goes to the Mac when it is back.
+
+PRIVATE, AND YOU CAN CHECK IT
+- Pair by scanning a QR code. No account, no sign-up.
+- The iPhone and the Mac talk end to end encrypted with the Noise protocol (Noise_NK_25519_ChaChaPoly_SHA256, on Apple's CryptoKit). The relay between them passes bytes it cannot read.
+- The app collects no data: no analytics, no tracking.
+- The code is open, under the MIT license: github.com/RazinAleksandr/real-app
+
+FREE
+Real for Mac and Real for iPhone are free. No subscription, no paid relay.
+
+WHAT YOU NEED
+Real on a Mac with Apple silicon (macOS 13.3 or later) and a coding agent signed in: Claude Code or Codex. No Mac at hand? Tap Try the Demo to look around.

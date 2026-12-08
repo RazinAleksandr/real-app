@@ -1,0 +1,15 @@
+Real for iPhone is the companion to Real for Mac, a free and open-source Mac app (https://razinaleksandr.github.io/real-app/). It shows the coding-agent chats (Claude Code, Codex) that run on the user's own Mac. It pairs with that Mac by scanning a QR code shown in the Mac app (Real → Remote → Use from anywhere). There is no account and no sign-in.
+
+To review without a Mac:
+1. On the first screen, tap "Try the Demo". It opens sample data: three Spaces (Northwind, Research, Personal) with projects and chats. Nothing is sent anywhere.
+2. Spaces tab: tap Northwind, then the chat "atlas-passkeys". The chat opens in its Terminal view; switch to Chat at the top to see the transcript. Tap an answer of the agent's question, or type a message and send it (the demo answers that nothing was sent).
+3. Journal tab: notes with photos and a voice memo; the + button writes a new note (photo and voice memo buttons at the bottom).
+4. Map tab: every chat on one map; tap a Space to zoom in.
+5. Search (the magnifier in the tab bar): search the chats.
+6. To leave the demo: Spaces tab → the button at the top right → Leave the Demo. "About Real" in the same menu links the privacy policy and support.
+
+With a Mac: install Real from the website above on a Mac with Apple silicon, turn on Real → Remote → Use from anywhere, and scan the code with the iPhone. A video of the pairing: PAIRING_VIDEO_URL
+
+Permissions: the camera is used only to scan the pairing QR code (a pasted link works too); the microphone only to record voice memos in the Journal.
+
+Encryption: the phone and the Mac use the Noise protocol (X25519, ChaCha20-Poly1305, SHA-256) from Apple's CryptoKit, through a relay that passes only ciphertext. No proprietary encryption.
