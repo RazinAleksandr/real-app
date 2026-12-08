@@ -45,9 +45,9 @@ try {
   };
   const crumbs = () => page.locator('.map-crumbs').innerText();
 
-  await check('main screen at launch (no saved tabs): the guide is open beside the start keys', async () => {
-    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
-    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+  await check('main screen at launch (no saved tabs): Home, the guide open beside it', async () => {
+    await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
     expect((await page.locator('.welcome-guide .guide-steps li').count()) === 5, 'the guide should have five steps');
     await page.waitForSelector('.welcome-guide .guide-demo');
     expect((await page.locator('.tab').count()) === 0, 'no tab should be open at launch');
@@ -85,17 +85,43 @@ try {
     await page.waitForSelector('.guide-modal', { state: 'detached' });
   });
 
+  await check('Home: what needs you as cards, one card per Space in its colour; a card opens its chat or its Space', async () => {
+    await page.waitForSelector('.home .hc-inbox');
+    const badge = Number(await page.locator('.ab-item[title^="Inbox"] .ab-badge').innerText());
+    expect((await page.locator('.home .home-count').innerText()) === String(badge), 'the Needs you count differs from the Inbox badge');
+    expect((await page.locator('.home .hc-inbox').count()) === Math.min(badge, 6), 'not one card per chat in the Inbox (up to six)');
+    const marks = await page.locator('.ab-space').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
+    const cards = await page.locator('.home .hs-card').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
+    expect(JSON.stringify(cards) === JSON.stringify(marks), `Space cards ${JSON.stringify(cards)}, left bar ${JSON.stringify(marks)}`);
+    const sel = await page.locator('.ab-space.selected').getAttribute('data-space');
+    await page.waitForSelector(`.home .hs-card.selected[data-space="${sel}"]`);
+    const other = marks.find(([id]) => id !== sel)[0];
+    await page.click(`.home .hs-card[data-space="${other}"] .hs-head`);
+    await page.waitForSelector(`.ab-space.selected[data-space="${other}"]`);
+    await page.waitForSelector(`.home .hs-card.selected[data-space="${other}"]`);
+    await page.click(`.home .hs-card[data-space="${sel}"] .hs-head`);
+    await page.waitForSelector(`.ab-space.selected[data-space="${sel}"]`);
+    for (const card of [`.home .hc-inbox[data-space="${sel}"]`, `.home .hs-card[data-space="${sel}"] .hs-latest`]) {
+      const name = (await page.locator(card).first().locator('.hc-name, .hs-latest-name').innerText()).trim();
+      await page.locator(card).first().click();
+      await page.waitForSelector(`.tab.active:has-text("${name}")`);
+      await page.keyboard.press('Meta+w');
+      await page.waitForSelector('.home .hs-card');
+    }
+    expect((await page.locator('.tab').count()) === 0, 'a tab stayed open');
+  });
+
   await check('the Map button on the main screen opens the Map tab', async () => {
-    await page.click('.welcome .watermark-row:has-text("Map")');
+    await page.click('.home .watermark-row:has-text("Map")');
     await page.waitForSelector('.tab.active:has-text("Map")');
-    await page.waitForSelector('.welcome', { state: 'detached' });
+    await page.waitForSelector('.home', { state: 'detached' });
   });
 
   await check('the Real mark in the title bar opens Home (start keys and the guide) as one tab', async () => {
     await page.click('.titlebar .brand');
     await page.waitForSelector('.tab.active:has-text("Home")');
-    await page.waitForSelector('.welcome .welcome-guide h2:has-text("How Real works")');
-    expect((await page.locator('.welcome .watermark-row').count()) === 4, 'the four start keys are missing');
+    await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
+    expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
     await page.click('.tab:has-text("Map")');
     await page.click('.titlebar .brand');
     await page.waitForSelector('.tab.active:has-text("Home")');
@@ -1444,9 +1470,9 @@ try {
       await a.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
 
       await check('app: opens on the main screen with the guide (no browser-only key note)', async () => {
-        await a.waitForSelector('.welcome .welcome-guide .guide-demo');
+        await a.waitForSelector('.home .welcome-guide .guide-demo');
         expect(!(await a.locator('.welcome-guide .guide-note').count()), 'the browser key note shows in the app');
-        await a.click('.welcome .watermark-row:has-text("Map")');
+        await a.click('.home .watermark-row:has-text("Map")');
       });
       await a.waitForSelector('.map-canvas canvas');
       await a.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
@@ -1705,7 +1731,7 @@ try {
     watch(p);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForSelector('.tab.active:has-text("atlas-main")');
       await p.keyboard.press('Meta+g');
@@ -1747,7 +1773,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await open('query-helper');
       await p.keyboard.press('Meta+g');
@@ -1768,21 +1794,21 @@ try {
       await p.keyboard.press('Meta+Backslash');
       await p.waitForSelector('.group.split');
       await p.keyboard.press('Meta+Alt+KeyW');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       expect((await p.locator('.tab').count()) === 0, `⌥⌘W left tabs: ${await tabs()}`);
 
       await open('atlas-main');
       await open('query-helper');
       await p.click('.tabs-more');
       await p.click('.cm-item:has-text("Close All")');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
 
       await open('atlas-main');
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('>close all tabs'); // commands start with >, as in VS Code
       await p.waitForSelector('.pal-item.sel:has-text("Close All Tabs")');
       await p.keyboard.press('Enter');
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
     } finally {
       await ctx.close();
     }
@@ -1806,12 +1832,12 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await onScreen('northwind', 'Northwind', '');
       await open('atlas-main');
       await space('research');
       await onScreen('research', 'Research', ''); // a new screen: the main page, not Northwind's tabs
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.waitForSelector('.ab-space[data-space="northwind"] .ab-screen'); // Northwind has tabs on its screen
       await open('voice-wakeword');
       await space('northwind');
@@ -1861,7 +1887,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
       await want('Northwind:atlas-main | Research:', 'after ⌥-click on Research');
@@ -1911,7 +1937,7 @@ try {
     const chip = (id) => p.click(`.space-chip[data-space="${id}"] .space-chip-main`);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await open('atlas-main');
       await open('atlas-evals'); // needs input in the fixtures
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
@@ -1988,7 +2014,7 @@ try {
     };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForSelector('.tab.active:has-text("atlas-main")');
       await drag('research', 0.25, async () => {
@@ -2023,7 +2049,7 @@ try {
       .catch(async () => expect(false, `${what}: pastes ${JSON.stringify(await pastes())}`));
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-main")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
       const UP = '/Users/dev/.config/orbit/uploads/2026-12-07-fixture/';
@@ -2087,7 +2113,7 @@ try {
     watch(p);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       // Northwind's header: Claude (signed out) and Codex (signed in) chips
       await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out');
       const codexChip = p.locator('.space-meta .acct-chip[data-agent="codex"]');
@@ -2155,7 +2181,7 @@ try {
     const due = { turns: 40, firstAt: Date.now() - 2 * DAY, step: 20, next: 0, until: 0, done: false };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
 
       // A fresh install: the first finished reply only starts the count.
       await finish();
@@ -2255,7 +2281,7 @@ try {
     const row = (name) => `.space-view .row-agent:has-text("${name}")`;
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click(row('atlas-streaming'));
       await p.waitForSelector('.tab.active:has-text("atlas-streaming")');
 
@@ -2311,7 +2337,7 @@ try {
     const sections = () => p.locator('.jn-sheet .jn-attach-sec').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')).join('|'));
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.welcome');
+      await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
