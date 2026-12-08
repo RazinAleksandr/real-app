@@ -158,19 +158,21 @@
     document.addEventListener('visibilitychange', tick);
   }
 
-  // the video guide (40 s, voice-over)
+  // the video guide (40 s, voice-over), on the home page only
   const dlg = document.getElementById('demo');
-  const video = dlg.querySelector('video');
-  document.querySelectorAll('[data-demo]').forEach((b) =>
-    b.addEventListener('click', () => {
-      if (!video.src) video.src = video.dataset.src;
-      dlg.showModal();
-      video.currentTime = 0;
-      video.play().catch(() => {});
-    }),
-  );
-  dlg.addEventListener('close', () => video.pause());
-  dlg.addEventListener('click', (e) => e.target === dlg && dlg.close());
+  const video = dlg?.querySelector('video');
+  if (dlg) {
+    document.querySelectorAll('[data-demo]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!video.src) video.src = video.dataset.src;
+        dlg.showModal();
+        video.currentTime = 0;
+        video.play().catch(() => {});
+      }),
+    );
+    dlg.addEventListener('close', () => video.pause());
+    dlg.addEventListener('click', (e) => e.target === dlg && dlg.close());
+  }
 
   // Google Analytics, only when the build put it in (site.config.json gaMeasurementId). Nothing loads before Allow;
   // No thanks also removes the _ga cookies of an earlier Allow. The footer link reopens the choice.
@@ -206,7 +208,7 @@
     document.querySelectorAll('[data-consent-open]').forEach((b) => b.addEventListener('click', open));
     if (!choice) setTimeout(open, 1500);
 
-    // the clicks that matter: download, demo (opened, watched to the end), source code
+    // the clicks that matter: download, demo (opened, watched to the end), source code, the iPhone app
     const repo = document.querySelector('.gh-link')?.href.replace(/\/$/, '');
     const where = (el) => (el.closest('.hero') ? 'hero' : el.closest('.end') ? 'end' : el.closest('.nav') ? 'nav' : el.closest('.foot') ? 'footer' : 'page');
     document.addEventListener('click', (e) => {
@@ -215,7 +217,8 @@
       if (el.matches('[data-demo]')) gtag('event', 'demo_open', { location: where(el) });
       else if (el.href.includes('/releases/latest/download/')) gtag('event', 'download_click', { location: where(el) });
       else if (repo && el.href.replace(/\/$/, '') === repo) gtag('event', 'source_click', { location: where(el) });
+      else if (/apps\.apple\.com|testflight\.apple\.com/.test(el.href)) gtag('event', 'iphone_store_click', { location: where(el) });
     });
-    video.addEventListener('ended', () => gtag('event', 'demo_complete'));
+    video?.addEventListener('ended', () => gtag('event', 'demo_complete'));
   }
 })();

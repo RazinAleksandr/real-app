@@ -1,0 +1,53 @@
+<!-- /support/: help with Real for Mac and Real for iPhone. The messages quoted here are the apps' own (ios/Real/AppModel.swift, Components.swift). -->
+<article class="doc">
+  <h1>Support</h1>
+  <p class="doc-lede">Help with Real for Mac and Real for iPhone. If something here doesn’t solve it, open an issue or write to the author.</p>
+
+  <div class="doc-cards">
+    <a class="doc-card" href="{{repo}}/issues" rel="noopener"><b>GitHub Issues</b><span>Bugs and ideas, in public. Search first: it may be answered already.</span></a>
+    <a class="doc-card" href="mailto:{{supportEmail}}"><b>{{supportEmail}}</b><span>Anything else, and security problems, privately.</span></a>
+  </div>
+
+  <h2 id="needs">What you need</h2>
+  <ul>
+    <li>A Mac with Apple silicon and macOS 13.3 or later, with <a href="{{homeHref}}">Real for Mac</a> (free).</li>
+    <li>Claude Code or Codex installed and signed in on that Mac.</li>
+    <li>For Real for iPhone: iOS 26.</li>
+  </ul>
+
+  <h2 id="pair">Pair the iPhone with the Mac</h2>
+  <ol>
+    <li>On the Mac, open Real → Remote and turn on <b>Use from anywhere</b>. A QR code appears.</li>
+    <li>In Real for iPhone, tap <b>Scan QR Code</b> and point the camera at it.</li>
+  </ol>
+  <p>The code works once and for 10 minutes; a new one appears by itself. Without the camera: on the Mac, click the copy button next to the code, send the link to the iPhone (Universal Clipboard, AirDrop or Messages), then tap <b>Paste</b>.</p>
+  <p>No Mac at hand? <b>Try the Demo</b> on the pairing screen shows the app with sample data. Nothing is sent. Leave it from the banner at the top.</p>
+
+  <h2 id="problems">Common problems</h2>
+  <dl class="doc-qa">
+    <dt>“This code was already used or is more than 10 minutes old.”</dt>
+    <dd>Each code pairs one iPhone, once. Scan the new code the Mac shows.</dd>
+    <dt>“… is offline · open Real on it”</dt>
+    <dd>The iPhone reaches the relay, but your Mac doesn’t: Real is closed there, or the Mac is asleep or off. Open Real on the Mac and the iPhone reconnects by itself. Notes you write meanwhile wait on the iPhone and go over then.</dd>
+    <dt>“No connection · check your network”</dt>
+    <dd>The iPhone can’t reach the relay. Check Wi‑Fi or mobile data; it keeps retrying.</dd>
+    <dt>“This iPhone was removed on your Mac.”</dt>
+    <dd>Someone clicked Remove next to it in the Mac’s Remote panel. Scan a new code to pair again.</dd>
+    <dt>“Your Mac already has 20 paired devices.”</dt>
+    <dd>Remove the ones you no longer use in Real → Remote on the Mac.</dd>
+    <dt>The camera or the microphone is off</dt>
+    <dd>Turn it on in Settings → Real on the iPhone. Without the camera you can still pair with Paste; the microphone is only for voice memos.</dd>
+    <dt>A chat isn’t there</dt>
+    <dd>Real shows the Claude Code and Codex sessions on your Mac, whatever started them. A chat archived on the Mac is hidden on the iPhone too.</dd>
+  </dl>
+
+  <h2 id="remove">Unpair an iPhone</h2>
+  <p>On the Mac: Real → Remote, then Remove next to the iPhone. It can’t connect again without a new code. On the iPhone: the Mac menu in the top corner → Forget. Turning off Use from anywhere disconnects every phone.</p>
+
+  <h2 id="more">More</h2>
+  <ul>
+    <li><a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">The user guide</a>: every part of Real, step by step.</li>
+    <li><a href="{{privacyHref}}">Privacy Policy</a>: what each part of Real does with data.</li>
+    <li><a href="{{iphoneHref}}">Real for iPhone</a>: what the app does.</li>
+  </ul>
+</article>
