@@ -64,6 +64,7 @@ git -C real-deploy worktree add ../real-ios-X.Y.Z -b chore/ios-release-X.Y.Z ori
   text.
 - Listing changes, if any, in the other `metadata/*` files; then `node ios/AppStore/check.mjs` (every line PASS).
 - New screenshots only when the screens changed: `node ios/AppStore/screenshots.mjs` (one simulator, closes it).
+- A new pairing video only when pairing or the first screens changed: `PATH=/usr/bin:$PATH node ios/AppStore/pairing-video.mjs`.
 
 Commit ("Real for iPhone X.Y.Z: version and What's New", with the agent's Co-Authored-By trailer), merge into
 `deploy` with `--no-ff`, push, remove the worktree. Run the iPhone checks of AGENTS.md before the merge.

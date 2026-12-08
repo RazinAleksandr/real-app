@@ -85,3 +85,11 @@ AJournal's entries with photos and a voice memo. Captions say what is on the scr
 (`#f1efea`), the captions near-black and left-aligned, the screen in a plain dark outline: not a gradient, not a
 black page with a centred white line, not two-tone captions (the three looks other agent apps use). Debug-only
 launch arguments drive each screen (`ios/README.md`); the status bar reads 9:41 with full signal and battery.
+
+## Pairing video
+
+`PATH=/usr/bin:$PATH node ios/AppStore/pairing-video.mjs` records the pairing for App Review
+(`site/static/media/iphone-pairing.mp4`, linked from `review_notes.txt` and the iPhone page): a scratch Mac server
+with a sample "Acme" Space on the left turns on Use from anywhere, and the iPhone simulator on the right pairs through
+the local relay, lists the Space and opens a chat's terminal. Everything is a stand-in, as in `RealKit/scripts/e2e.mjs`,
+down to the Mac's name. Make it again when pairing or the first screens change.

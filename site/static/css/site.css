@@ -470,7 +470,9 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .ip-k { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--blue); letter-spacing: 0.02em; margin-bottom: 16px; }
 .ip-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; border: 1.5px solid currentColor; }
 .ip-text h2 { font-size: clamp(28px, 3.4vw, 42px); line-height: 1.1; letter-spacing: -0.028em; }
-.ip-text > p:last-child { margin-top: 16px; color: var(--muted); font-size: 18px; max-width: 30em; }
+.ip-text > p:not(.ip-k):not(.ip-more) { margin-top: 16px; color: var(--muted); font-size: 18px; max-width: 30em; }
+.ip-more { margin-top: 14px; font-size: 16px; }
+.ip-more a { color: var(--blue); font-weight: 600; }
 .ip-text code, .doc code { font: 0.86em/1.4 var(--mono); padding: 0.1em 0.35em; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .ip-pair { align-items: center; }
 .ip-mac { margin: 0; width: min(250px, 44%); }
