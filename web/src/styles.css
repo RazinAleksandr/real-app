@@ -321,26 +321,28 @@ body.resizing-col * {
   width: 2px;
   background: var(--tab-top);
 }
+/* A Space's mark: its initials, tinted with its colour (the same mark as on Home and the iPhone). */
 .ab-initials {
   width: 30px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  border: 1px solid var(--border-strong);
-  color: var(--fg-muted);
-}
-.ab-space.selected .ab-initials {
-  color: var(--fg-strong);
-  border-color: var(--fg-faint);
-  background: var(--bg-active);
+  border: 1px solid color-mix(in srgb, var(--space, var(--fg-faint)) 30%, transparent);
+  background: color-mix(in srgb, var(--space, var(--fg-faint)) 7%, transparent);
+  color: color-mix(in srgb, var(--space, var(--fg-muted)) 70%, var(--fg-muted));
 }
 .ab-space:hover .ab-initials {
-  color: var(--fg-strong);
+  color: var(--space, var(--fg-strong));
+  border-color: color-mix(in srgb, var(--space, var(--fg-faint)) 55%, transparent);
+}
+.ab-space.selected .ab-initials {
+  color: var(--space, var(--fg-strong));
+  background: color-mix(in srgb, var(--space, var(--fg-faint)) 18%, transparent);
 }
 .ab-space.selected .ab-initials,
 .ab-space.paired .ab-initials {
@@ -1492,6 +1494,309 @@ body.mod-held .tab-index {
 @container (max-width: 860px) {
   .welcome { flex-direction: column; gap: 28px; }
 }
+
+/* Home: Needs you and the Spaces as cards, the guide beside them when there is room. */
+.home {
+  height: 100%;
+  overflow: auto;
+  container-type: inline-size;
+}
+.home-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 32px 40px;
+}
+@container (min-width: 1060px) {
+  .home-wrap.with-guide { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  .home-wrap.with-guide .home-guide { position: sticky; top: 0; }
+}
+.home-main {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+}
+/* Under the cards in a narrow window, beside them in a wide one (the grid column sets its width). */
+.home-wrap .home-guide {
+  width: auto;
+  max-width: 640px;
+}
+.home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  color: var(--fg-muted);
+}
+.home-brand img {
+  width: 26px;
+  height: 26px;
+}
+.home-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.home-keys .watermark-row {
+  gap: 8px;
+  font-size: 12px;
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-head h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.home-count {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--badge-fg);
+  background: var(--status-needs);
+  font-weight: 600;
+}
+.home-more {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.home-more:hover,
+.home-more-row:hover {
+  color: var(--fg-strong);
+}
+.home-more-row {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--fg-muted);
+  padding: 0 2px;
+}
+.home-quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+}
+.home-quiet svg { color: var(--status-open); }
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+  color: var(--fg);
+  background: var(--bg-widget);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+:root[data-theme='light'] .home-card { background: var(--bg-menu); }
+button.home-card:hover,
+.hs-card:hover {
+  border-color: var(--border-widget);
+  background: var(--bg-hover);
+}
+:root[data-theme='light'] button.home-card:hover,
+:root[data-theme='light'] .hs-card:hover { background: var(--bg-widget); }
+.hc-inbox {
+  gap: 4px;
+  padding: 10px 12px 11px;
+}
+.hc-inbox.needs { border-color: var(--warn-border); }
+.hc-inbox.needs:hover { border-color: var(--status-needs); }
+.hc-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.hc-check { color: var(--status-open); flex: none; }
+.hc-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.hc-kind {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--status-open);
+}
+.hc-inbox.needs .hc-kind { color: var(--status-needs); }
+.hc-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hc-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  min-width: 0;
+}
+.hc-where-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-space {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--space);
+}
+.hs-card { overflow: hidden; }
+.hs-card.selected,
+.hs-card.selected:hover {
+  border-color: color-mix(in srgb, var(--space) 70%, transparent);
+}
+.hs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  text-align: left;
+  color: inherit;
+  min-width: 0;
+}
+/* The Space's mark: its initials on its colour, as in the Journal and the iPhone's Space list. */
+.hs-mark {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-fg);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--space) 80%, var(--accent-fg)), var(--space));
+}
+.hs-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hs-name {
+  font-weight: 600;
+  color: var(--fg-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-sub {
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-tally {
+  display: flex;
+  gap: 10px;
+  flex: none;
+}
+.hs-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hs-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--fg);
+  min-width: 0;
+}
+button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoration: underline; }
+.hs-latest-name {
+  flex: 0 1 auto;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hs-latest-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-faint);
+}
+.hs-empty { color: var(--fg-faint); }
+.hs-new {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 92px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  background: transparent;
+  border-style: dashed;
+}
+:root[data-theme='light'] .hs-new { background: transparent; }
+.hs-new:hover { color: var(--fg-strong); }
 
 .guide {
   width: 420px;
@@ -3970,65 +4275,6 @@ button.crumb:hover {
   display: none;
 }
 
-/* main window overview (Orbit.app): Spaces open in their own windows */
-.home-view {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-}
-.home-section {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--fg);
-}
-.home-spaces {
-  display: grid;
-  padding: 0 6px;
-}
-.home-space {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  text-align: left;
-}
-.home-space:hover {
-  background: var(--bg-hover);
-}
-.home-space-main {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-}
-.home-space-title {
-  color: var(--fg-strong);
-  font-weight: 600;
-}
-.home-space-sub {
-  font-size: 11px;
-  color: var(--fg-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-space-open {
-  color: var(--fg-faint);
-  opacity: 0;
-}
-.home-space:hover .home-space-open {
-  opacity: 1;
-}
-.home-view .inbox-list {
-  overflow: auto;
-}
 .saved-ago {
   color: var(--fg-faint);
 }

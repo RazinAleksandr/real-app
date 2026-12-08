@@ -205,7 +205,7 @@ These are thin HTTP clients of the server. Any chat can use them when asked ("st
 
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
 
-- **Activity bar** (left, 48px): one badge per Space (initials, plus a counter of agents needing input), a dashed **+** (New Space),
+- **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
   then Map, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
@@ -228,6 +228,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run.
+- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
+  **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
+  reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its
+  colour, chats · projects, counts of need input / working / open, and its latest chat; the card selects the Space, the
+  chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
+  the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
+  start keys and the guide.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
