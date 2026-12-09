@@ -56,7 +56,7 @@ struct ChatRow: View {
           }
         }
         if let prompt = agent.lastPrompt, !prompt.isEmpty {
-          Text(prompt)
+          Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(2)

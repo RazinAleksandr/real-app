@@ -264,6 +264,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter. Dragging a root chat onto a project reassigns it.
+  The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
+  keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
 - **Command bar** (Cmd+K, VS Code palette style): fuzzy search over agents, projects, Spaces and commands. Free text goes to `/api/route`
   and shows the top suggestion plus 3 alternatives.

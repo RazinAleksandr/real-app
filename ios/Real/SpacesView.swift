@@ -128,7 +128,7 @@ private struct SpaceCard: View {
           StatusDot(status: latest.status, size: 7)
           Text(latest.title).font(.subheadline.weight(.medium)).lineLimit(1)
           if let p = latest.lastPrompt {
-            Text(p).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(MarkdownText.preview(p)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
           }
           Spacer(minLength: 4)
           TimelineView(.everyMinute) { ctx in
@@ -191,7 +191,7 @@ private struct InboxCard: View {
         }
       }
       if let text = agent.lastReply ?? agent.lastPrompt, !text.isEmpty {
-        Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        Text(MarkdownText.preview(text)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
       }
       if let space = model.space(agent.spaceId) {
         HStack(spacing: 5) {

@@ -44,6 +44,7 @@ newest chats are labelled chips (name and age, newest first), older ones are dot
 
 A house on a chip means the chat runs in the Space root. Click a region to zoom, click a chat for its card (Open,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
+The card shows the last prompt and reply with Markdown formatting.
 
 ## Sidebar and chats
 

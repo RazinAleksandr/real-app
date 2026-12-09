@@ -1,3 +1,4 @@
+import { MessagePreview } from './Markdown.jsx';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
@@ -109,7 +110,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
         </div>
         <div className="m-row-sub">
           {sp ? `${sp.title}${a.projectId ? ' / ' + a.projectId : ''} · ` : ''}
-          {a.lastPrompt || STATUS_LABEL[a.status]}
+          {a.lastPrompt ? <MessagePreview text={a.lastPrompt} /> : STATUS_LABEL[a.status]}
         </div>
       </div>
     </button>

@@ -783,7 +783,7 @@ private struct ChatCard: View {
   private func excerpt(_ title: String, _ text: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-      Text(text).font(.callout).lineLimit(5)
+      MarkdownText(text: text).font(.callout)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

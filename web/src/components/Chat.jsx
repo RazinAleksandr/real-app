@@ -1,12 +1,11 @@
 // The phone chat view: a chat's transcript as normalized messages (GET /api/agents/:id/messages, polled while open)
 // and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import MarkdownIt from 'markdown-it';
+import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { deliverText, noteForChat } from '../state.js';
 import { cx } from '../lib.js';
-import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
@@ -28,16 +27,6 @@ export const KEYS = [
 
 const VIA = { attach: 'background', resume: 'asleep — will wake on send', vscode: 'open in VS Code' };
 export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
-
-// No raw HTML: markdown-it escapes it (html:false) and drops javascript: links; links open in a new tab.
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // README.md and main.py are file names, not links
-const renderLink = md.renderer.rules.link_open || ((tokens, i, opts, env, self) => self.renderToken(tokens, i, opts));
-md.renderer.rules.link_open = (tokens, i, opts, env, self) => {
-  tokens[i].attrSet('target', '_blank');
-  tokens[i].attrSet('rel', 'noopener noreferrer');
-  return renderLink(tokens, i, opts, env, self);
-};
 
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
@@ -233,16 +222,6 @@ function Steps({ list, open, onToggle, working, tail }) {
       )}
     </div>
   );
-}
-
-// agentId: its file paths become links (filelinks.js), relative ones from that chat's folder.
-function Markdown({ text, agentId }) {
-  const html = useMemo(() => md.render(String(text || '')), [text]);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (agentId && ref.current) linkifyElement(ref.current, agentId);
-  }, [html, agentId]);
-  return <div ref={ref} className="c-md" onClick={onFileLinkEvent} onContextMenu={onFileLinkEvent} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 // The option the transcript says was picked (server: question.answer), if it matches one.

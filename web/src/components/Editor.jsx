@@ -1,3 +1,4 @@
+import { Markdown } from './Markdown.jsx';
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
 import Icon from '../icons.jsx';
 import Home from './Home.jsx';
@@ -479,13 +480,13 @@ function AgentFacts({ agent }) {
       {agent.lastPrompt && (
         <>
           <span>Last prompt</span>
-          <span className="last-prompt">{agent.lastPrompt}</span>
+          <Markdown className="last-prompt" text={agent.lastPrompt} />
         </>
       )}
       {agent.lastReply && (
         <>
           <span>Last reply</span>
-          <span className="last-prompt">{agent.lastReply}</span>
+          <Markdown className="last-prompt" text={agent.lastReply} />
         </>
       )}
     </div>
