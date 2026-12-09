@@ -151,7 +151,7 @@ try {
           cur = { name: el.querySelector('.row-label').textContent, row: el, needs: 0, working: 0, open: 0, full: true };
           out.push(cur);
         } else if (el.classList.contains('row-section')) cur = null;
-        else if (cur && el.classList.contains('row-more')) cur.full = false;
+        else if (cur && el.classList.contains('row-more') && !/older/.test(el.textContent)) cur.full = false; // older ones are asleep: no count
         else if (cur && el.classList.contains('row-agent')) {
           if (el.querySelector('.dot-needs_input')) cur.needs++;
           if (el.querySelector('.dot-working')) cur.working++;
@@ -2603,7 +2603,7 @@ try {
       expect((await p.locator('.row-section:has-text("Pinned")').count()) === 0, 'a Pinned section is shown');
       const atlasChats = () => p.evaluate(() => {
         const rows = [...document.querySelectorAll('.tree [role="treeitem"]')];
-        const i = rows.findIndex((r) => r.matches('.row-project') && r.innerText.includes('atlas'));
+        const i = rows.findIndex((r) => r.matches('.row-project') && /^atlas\b/i.test(r.innerText.trim()));
         const out = [];
         for (const r of rows.slice(i + 1)) {
           if (!r.matches('.row-agent, .row-more')) break;
@@ -2612,13 +2612,13 @@ try {
         return out;
       });
       await p.click('.row-agent:has(.row-label:text-is("atlas-streaming"))', { button: 'right' });
-      await p.click('.cm-item:text-is("Pin")');
+      await p.click('.cm-item:has-text("Pin")');
       await p.waitForFunction(() => document.querySelectorAll('.row-agent:has(.pin)').length >= 2);
       const list = await atlasChats();
       expect(list[0] === 'atlas-main' && list[1] === 'atlas-streaming', `pins first, in pin order: ${list.slice(0, 4)}`);
       expect(list.includes('chat-panel-scroll') && !list.includes('atlas-a11y'), `older ones hidden: ${list}`);
       expect(/^Show \d+ older$/.test(list[list.length - 1]), `last row: ${list[list.length - 1]}`);
-      await p.click('.row-more:has-text("older")');
+      for (let i = 0; i < 10 && (await p.locator('.row-more:has-text("older")').count()); i++) await p.locator('.row-more:has-text("older")').first().click();
       await p.waitForSelector('.row-agent:has-text("atlas-a11y")');
     } finally {
       await ctx.close();
@@ -2899,6 +2899,7 @@ try {
         expect((await n.locator('.ab-space').count()) === 0, 'still in the left bar');
         await n.click('.start-other');
         await n.waitForSelector('.space-view .pane-title:has-text("Other")');
+        for (const more of await n.locator('.space-view .row-more:has-text("older")').all()) await more.click(); // asleep for over 2 days
         expect((await n.locator('.space-view .row-agent').count()) === 6, 'the 6 chats are not in Other');
         await n.click('.row-add.add-space');
         await n.waitForSelector('.ns-dialog');
