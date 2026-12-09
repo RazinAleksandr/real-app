@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MarkdownIt from 'markdown-it';
 import Icon from '../icons.jsx';
-import { api } from '../api.js';
-import { deliverText, noteForChat } from '../state.js';
+import { api, uploadFile } from '../api.js';
+import { deliverText, noteForChat, errorToast } from '../state.js';
+import { quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
@@ -292,6 +293,34 @@ export function ChatView({ agent, chat }) {
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const notesFor = useNotesFor(agent);
+  const root = useRef(null);
+  // Files into the message as their paths, after the text, as the terminal takes them (Claude Code and Codex attach
+  // an image path): dropped from Finder on the chat in Real.app (terminals.js dropPaths → 'orbit-paths'), or an
+  // image pasted with ⌘V, saved on the Mac first.
+  const addPaths = (paths) => {
+    setText((t) => [t.trimEnd(), ...paths.map(quotePath)].filter(Boolean).join(' ') + ' ');
+    setTimeout(() => input.current?.focus(), 50);
+  };
+  useEffect(() => {
+    const el = root.current;
+    const onPaths = (e) => addPaths(e.detail);
+    el.addEventListener('orbit-paths', onPaths);
+    return () => el.removeEventListener('orbit-paths', onPaths);
+  }, []);
+  const onPaste = async (e) => {
+    const cd = e.clipboardData;
+    if (!cd || cd.getData('text/plain')) return;
+    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    if (!files.length) return;
+    e.preventDefault();
+    try {
+      const paths = [];
+      for (const f of files) paths.push((await uploadFile(f, uploadName(f))).path);
+      addPaths(paths);
+    } catch (err) {
+      errorToast(err, files.length > 1 ? 'Could not attach the files' : 'Could not attach the file');
+    }
+  };
   // Notes into the message, after what is typed (the text and the paths of its files, which the agent can open).
   const addNotes = (list) => {
     setNotesOpen(false);
@@ -449,7 +478,7 @@ export function ChatView({ agent, chat }) {
   }
 
   return (
-    <div className="c-chat">
+    <div className="c-chat" ref={root} data-path-drop>
       <div className="c-list-wrap">
         <div className="c-list" ref={list} onScroll={onScroll}>
           {chat.hasMore && (
@@ -556,6 +585,7 @@ export function ChatView({ agent, chat }) {
             value={text}
             disabled={readOnly}
             onChange={(e) => setText(e.target.value)}
+            onPaste={onPaste}
             onKeyDown={(e) => {
               // Enter is a new line (phone); Cmd/Ctrl+Enter sends from a hardware keyboard
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {

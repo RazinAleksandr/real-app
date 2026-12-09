@@ -292,7 +292,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
   send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
-  (with its own key row and input) for attachable chats.
+  (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
+  and images pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted paths; a drop
+  elsewhere on a narrow window's chat screen goes to its terminal.
   Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
   `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
