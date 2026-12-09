@@ -145,6 +145,9 @@ paths relative to the chat's folder, with or without `:line`). Real opens files;
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
 - In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
   folders; anything else stays on the Mac.
+- **Markdown** (`.md`) opens in Real's own viewer, as in VS Code: **Preview** shows it formatted (headings, lists,
+  tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
+  ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
 
 ## VS Code
 

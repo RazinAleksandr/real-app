@@ -466,10 +466,13 @@ async function handle(req, res) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }
   }
-  // A file from a chat's link, read-only, for a page without Real.app (a browser, the phone): inside a Space only.
+  // A file from a chat's link, read-only: for a page without Real.app (a browser, the phone) inside a Space only; on
+  // this Mac also for the Markdown preview, anywhere.
   if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/files') {
     try {
-      const { file, headers: fh } = spaceFile(url.searchParams.get('path'));
+      // Outside a Space only for Real's own page: another site's <img> on this Mac stays inside the Spaces too.
+      const own = !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+      const { file, headers: fh } = spaceFile(url.searchParams.get('path'), { anywhere: !!auth.local && own });
       return sendFile(req, res, file, { ...headers, ...fh });
     } catch (e) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);

@@ -2670,6 +2670,71 @@ try {
     }
   });
 
+  await check('Markdown viewer: a .md link opens rendered (Preview), ⇧⌘V shows the raw text with line numbers and is remembered, links inside work, Esc closes', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.row-agent:has-text("atlas-evals")');
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Read(README.md)'));
+      const at = await p.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf('README.md');
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 1);
+          r.setEnd(n, i + 4);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      });
+      expect(at, 'README.md on screen');
+      await p.mouse.move(at.x, at.y);
+      await p.waitForSelector('.xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(at.x, at.y, { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Preview")');
+      const items = (await p.locator('.cm-item').allTextContents()).map((t) => t.replace(/(Click|⌘-click)$/, '').trim());
+      expect(items.join('|') === 'Preview|Quick Look|Open|Open in VS Code|Copy Path', `menu: ${items}`);
+      await p.keyboard.press('Escape');
+      await p.mouse.move(at.x, at.y + 200);
+      await p.mouse.move(at.x, at.y);
+      await p.waitForSelector('.xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(at.x, at.y);
+      await p.waitForSelector('.fv-md h1:text-is("Eval suite")');
+      expect(!(await p.evaluate(() => window.__posted.some((m) => m.type === 'previewFile'))), 'no Quick Look for Markdown');
+      expect((await p.locator('.fv-md table td').count()) === 6 && (await p.locator('.fv-md li.task input:checked').count()) === 1, 'table and task list rendered');
+      await p.keyboard.press('Meta+Shift+V');
+      await p.waitForSelector('.fv-raw');
+      expect((await p.locator('.fv-line').count()) === 25 && (await p.locator('.fv-line').first().textContent()) === '1# Eval suite', 'raw text, numbered');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.fv', { state: 'detached' });
+      // Raw is remembered; Preview again, then a relative .md link opens that file in the viewer.
+      await p.mouse.move(at.x, at.y + 200);
+      await p.mouse.move(at.x, at.y);
+      await p.waitForSelector('.xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(at.x, at.y);
+      await p.waitForSelector('.fv-raw');
+      await p.click('.fv-mode button:has-text("Preview")');
+      await p.click('.fv-md a:text-is("setup")');
+      await p.waitForSelector('.fv-name:text-is("setup.md")');
+      expect(/\/docs\/setup\.md$/.test(await p.locator('.fv-title').getAttribute('title')), 'relative link resolved');
+      await p.click('.fv button:has-text("Open in VS Code")');
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.path === '/api/files/vscode' && /setup\.md$/.test(r.body.path)));
+      await p.click('.fv button:text-is("Open")');
+      expect(await p.evaluate(() => window.__posted.some((m) => m.type === 'openFile' && /setup\.md$/.test(m.path))), 'Open hands it to the Mac');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('File links in the Chat view (phone, no Real.app): an existing file is a link, a missing one is not; a tap opens it read-only from the server', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     await ctx.addInitScript(() => {
@@ -2683,11 +2748,18 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.click('.m-row:has-text("atlas-evals")');
       await m.waitForSelector('.c-md a.file-link:text-is("src/index.ts")', { timeout: 5000 });
-      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts', 'only the file that exists');
+      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md', 'only the files that exist');
       expect((await m.locator('.c-md code a.file-link').count()) === 1, 'inside the inline code');
-      await m.tap('.c-md a.file-link');
+      await m.tap('.c-md a.file-link:text-is("src/index.ts")');
       const opened = await m.evaluate(() => window.__opened);
       expect(opened.length === 1 && /^\/api\/files\?path=%2F.*src%2Findex\.ts$/.test(opened[0]), `opened: ${opened}`);
+      // Markdown opens in Real's own viewer instead, rendered.
+      await m.tap('.c-md a.file-link:text-is("README.md")');
+      await m.waitForSelector('.fv-md h1:text-is("Eval suite")');
+      expect((await m.evaluate(() => window.__opened.length)) === 1, 'no new tab for Markdown');
+      expect(!(await m.locator('.fv button:has-text("Open in VS Code")').count()), 'no VS Code on the phone');
+      await m.tap('.fv-close');
+      await m.waitForSelector('.fv', { state: 'detached' });
     } finally {
       await ctx.close();
     }

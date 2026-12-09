@@ -709,7 +709,7 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts` and the current test status (see src/missing.ts too).' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too).' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
@@ -997,6 +997,33 @@ function notesRoute(d, method, path, q, body) {
   return undefined;
 }
 
+const FIXTURE_MD = `# Eval suite
+
+Runs the **staging** model against the eval set and compares it with last week ({name}).
+
+## Steps
+
+1. Build the cases: \`npm run cases\`
+2. Run them, then read the [report](#report).
+3. See [setup](docs/setup.md) for keys.
+
+\`\`\`bash
+npm run eval -- --model staging --compare last-week
+\`\`\`
+
+> Multi-tool questions are the slow part.
+
+## Report
+
+| Suite | Last week | Staging |
+|---|---:|---:|
+| single-tool | 0.91 | 0.90 |
+| multi-tool | 0.77 | 0.71 |
+
+- [x] baseline saved
+- [ ] rerun with the old system prompt
+`;
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1257,6 +1284,8 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
+  // The Markdown viewer reads a file's text; every .md in the fixture world is this one document.
+  if (path === '/api/files' && method === 'GET') return { text: FIXTURE_MD.replace('{name}', (q.get('path') || '').split('/').pop()) };
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
@@ -1472,6 +1501,9 @@ function transcript(agent, cols) {
   L.push('');
   L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Read 214 lines (ctrl+r to expand)${RESET}`);
+  L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(README.md)`);
+  L.push(`  ${GREY}⎿  Read 31 lines${RESET}`);
   L.push('');
   L.push(`${GREEN}⏺${RESET} ${BOLD}Bash${RESET}(npm test -- --reporter=dot)`);
   L.push(`  ${GREY}⎿  ${RESET}${GREEN}128 passing${RESET} ${GREY}(4s)${RESET}`);
