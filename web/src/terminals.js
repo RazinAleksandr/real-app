@@ -10,7 +10,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
-import { findPaths, checkLinks, openFileLink, showFileLinkMenu } from './filelinks.js';
+import { findPaths, checkLinks, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -208,7 +208,11 @@ class TermSession {
       macOptionClickForcesSelection: true,
       // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
-      linkHandler: { activate: (_e, uri) => window.open(uri, '_blank', 'noopener') },
+      linkHandler: { activate: (e, uri) => {
+        const path = localHtmlPath(uri);
+        if (path) openChatPage(agentId, path, e.metaKey);
+        else window.open(uri, '_blank', 'noopener');
+      } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
     });
     this.fit = new FitAddon();

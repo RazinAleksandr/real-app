@@ -144,7 +144,7 @@ Space header → account chip, or "…" → *Claude account…*.
 ## Files in a chat
 
 A file path in a chat, in the terminal or in the Chat view, is a link when the file exists (absolute paths, `~/…`,
-paths relative to the chat's folder, with or without `:line`). Real opens files; it does not show or edit them itself.
+paths relative to the chat's folder, with or without `:line`). Markdown and HTML open in Real’s read-only viewer.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
@@ -153,6 +153,10 @@ paths relative to the chat's folder, with or without `:line`). Real opens files;
 - **Markdown** (`.md`) opens in Real's own viewer, as in VS Code: **Preview** shows it formatted (headings, lists,
   tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
   ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
+
+- **HTML** (`.html` and `.htm`) opens as a page inside Real. **Raw** shows the source. The preview displays inline
+  styles and embedded images. Scripts are disabled. Select **Close** or press **Esc** to return to the chat,
+  including when the file cannot be opened.
 
 ## VS Code
 

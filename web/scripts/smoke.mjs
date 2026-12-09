@@ -2864,6 +2864,38 @@ try {
     }
   });
 
+  await check('HTML report links show the page inside Real and preview errors can be closed', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const p = await ctx.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-row:has-text("atlas-evals")');
+      const report = p.getByRole('link', { name: 'View report', exact: true });
+      await report.click();
+      const frame = p.frameLocator('.fv iframe');
+      const title = frame.getByRole('heading', { name: 'Evaluation report' });
+      await title.waitFor({ timeout: 3000 });
+      expect(await title.evaluate(el => getComputedStyle(el).color) === 'rgb(0, 128, 128)', 'the page keeps its style');
+      await title.click();
+      await p.keyboard.press('Escape');
+      await p.locator('.fv').waitFor({ state: 'detached' });
+      await report.click();
+      await p.getByRole('button', { name: 'Close', exact: true }).click();
+      for (const close of ['button', 'Escape']) {
+        await p.getByRole('link', { name: 'Earlier report' }).click();
+        await p.getByRole('alert').filter({ hasText: 'No such file' }).waitFor();
+        if (close === 'button') await p.locator('.fv-close').click();
+        else await p.keyboard.press('Escape');
+        await p.locator('.fv').waitFor({ state: 'detached' });
+        expect(await report.isVisible(), 'the same chat is visible after dismissing the error');
+      }
+      expect(ctx.pages().length === 1, 'the preview stays in the chat window');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('File links in the Chat view (phone, no Real.app): an existing file is a link, a missing one is not; a tap opens it read-only from the server', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     await ctx.addInitScript(() => {

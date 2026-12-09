@@ -65,15 +65,33 @@ async function flush(agentId) {
 
 // A click: Quick Look in Real.app (⌘: the file's own app); elsewhere the file read-only from the server.
 export function openFileLink(link, { meta = false } = {}) {
-  if (!meta && isMarkdown(link.path) && (isApp() || link.space)) return viewMarkdown(link);
+  if (!meta && canPreview(link)) return viewDocument(link);
   if (isApp()) return post(meta ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
 }
 
-// Markdown opens in Real's own read-only viewer, Preview or Raw (components/FileViewer.jsx), as in VS Code.
-export const isMarkdown = (p) => /\.(md|markdown|mdx)$/i.test(p);
-export function viewMarkdown(link) {
-  setState({ fileView: { path: link.path, line: link.line || null, space: link.space, code: link.code, nonce: Date.now() }, contextMenu: null });
+export const isHtml = (path) => /\.html?$/i.test(path);
+const canPreview = (link) => (isHtml(link.path) || /\.(md|markdown|mdx)$/i.test(link.path)) && (isApp() || link.space);
+function viewDocument(link) {
+  setState({ fileView: { ...link, nonce: Date.now() }, contextMenu: null });
+}
+
+// An explicit local HTML link in Markdown or a terminal hyperlink can have a display label instead of a file name.
+export function localHtmlPath(href) {
+  if (!href || /^(?:[a-z][a-z0-9+.-]*:|[/\\]{2})/i.test(href) && !/^file:\/\//i.test(href)) return null;
+  try {
+    if (/^file:\/\//i.test(href)) {
+      const url = new URL(href);
+      if (url.host && url.host !== 'localhost') return null;
+      href = url.pathname;
+    }
+    const path = decodeURIComponent(href.split(/[?#]/)[0]);
+    return isHtml(path) ? path : null;
+  } catch { return null; }
+}
+
+export function openChatPage(agentId, path, meta = false) {
+  viewDocument({ path, agentId, openExternally: meta && isApp() });
 }
 
 const SAFE_TYPE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/|text\/plain)/;
@@ -122,12 +140,12 @@ async function copyPath(link) {
 // The link's right-click menu.
 export function fileLinkMenu(link) {
   const app = isApp();
-  const mdOk = isMarkdown(link.path) && (app || link.space);
+  const preview = canPreview(link);
   return [
-    mdOk && { label: 'Preview', run: () => viewMarkdown(link), hint: 'Click' },
-    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: mdOk ? undefined : 'Click' },
+    preview && { label: 'Preview', run: () => viewDocument(link), hint: 'Click' },
+    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: '⌘-click' },
-    !app && { label: 'Open', run: () => viewFile(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
+    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
     link.code && !getState().isMobile && { label: 'Open in VS Code', run: () => openInVscode(link) },
     { separator: true },
     { label: 'Copy Path', run: () => copyPath(link) },
@@ -140,8 +158,10 @@ export function showFileLinkMenu(link, x, y) {
 
 // The Chat view: the paths in an element's text become <a class="file-link">. Clicks and the menu are handled by
 // the element's owner (onFileLinkClick), so the links survive nothing but this element.
+const chatForElement = new WeakMap();
 const linkOf = new WeakMap(); // a.file-link → link
 export async function linkifyElement(el, agentId) {
+  chatForElement.set(el, agentId);
   const nodes = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.parentElement?.closest('a') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
@@ -164,7 +184,7 @@ export async function linkifyElement(el, agentId) {
       a.className = 'file-link';
       a.href = '#';
       a.textContent = f.text;
-      a.title = `${ok.get(f.text).path}\n${isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
+      a.title = `${ok.get(f.text).path}\n${canPreview(ok.get(f.text)) ? 'Click: preview in Real' : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
       linkOf.set(a, ok.get(f.text));
       frag.append(a);
       at = f.end;
@@ -176,9 +196,18 @@ export async function linkifyElement(el, agentId) {
 
 // onClick / onContextMenu of an element linkifyElement worked on. → true when the event was a file link's.
 export function onFileLinkEvent(e) {
-  const a = e.target.closest?.('a.file-link');
-  const link = a && linkOf.get(a);
-  if (!link) return false;
+  const a = e.target.closest?.('a');
+  if (!a) return false;
+  const link = linkOf.get(a);
+  if (!link) {
+    const agent = chatForElement.get(e.currentTarget);
+    const path = localHtmlPath(a.getAttribute('href'));
+    if (e.type !== 'click' || !agent || !path) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    openChatPage(agent, path, e.metaKey);
+    return true;
+  }
   e.preventDefault();
   e.stopPropagation();
   if (e.type === 'contextmenu') showFileLinkMenu(link, e.clientX, e.clientY);
