@@ -256,6 +256,27 @@ try {
     expect((await page.locator(chip).getAttribute('title')).includes('~/.claude-accounts/northwind'), 'tooltip lacks the account dir');
   });
 
+  await check('account: the New chat form runs one chat on another account than its Space\'s', async () => {
+    await page.evaluate(() => {
+      window.__opened = [];
+      window.open = (u) => (window.__opened.push(u), null);
+    });
+    await page.hover('.row-section:has-text("General")');
+    await page.click('.row-section:has-text("General") .row-action');
+    await page.waitForSelector('.new-form .nf-account-pick');
+    const options = await page.locator('.new-form .nf-account-pick option').allInnerTexts();
+    expect(options.length === 2 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1]), `options: ${JSON.stringify(options)}`);
+    await page.selectOption('.new-form .nf-account-pick', 'default');
+    expect((await page.locator('.new-form .nf-account').count()) === 0, 'signed-out line stays for a signed-in pick');
+    await page.locator('.new-form input').first().focus();
+    await page.keyboard.type('acct-other-chat');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tab.active:has-text("acct-other-chat")', { timeout: 4000 });
+    expect((await page.locator('.sign-in').count()) === 0, 'asked to sign in to the Space\'s account');
+    const req = await lastReq('POST', /^\/api\/agents$/);
+    expect(req?.body.account === 'default', `create body: ${JSON.stringify(req?.body)}`);
+  });
+
   await check('account: a new chat in a signed-out Space offers sign-in (code), then creates the chat; the chip refreshes', async () => {
     await page.evaluate(() => {
       window.__opened = [];
@@ -265,7 +286,9 @@ try {
     await page.click('.row-section:has-text("General") .row-action');
     await page.waitForSelector('.new-form .nf-account.signed-out');
     const line = (await page.locator('.new-form .nf-account').innerText()).replace(/\s+/g, ' ').trim();
-    expect(line === 'Account: northwind · not signed in · Sign in', `account line: ${line}`);
+    expect(line === 'not signed in · Sign in', `account line: ${line}`);
+    const picked = await page.locator('.new-form .nf-account-pick').inputValue();
+    expect(picked === 'northwind', `account list starts on the Space's account: ${picked}`);
     await page.fill('.new-form input', 'acct-first-chat');
     await page.keyboard.press('Enter');
     // POST /api/agents → 401 not_signed_in → the sign-in dialog for Northwind's account
@@ -696,7 +719,7 @@ try {
     await page.click('.row-agent:has-text("ledger-perf")');
     await page.keyboard.press('Meta+n');
     await page.waitForSelector('.new-form');
-    const proj = await page.locator('.new-form select').inputValue();
+    const proj = await page.locator('.new-form select.nf-project').inputValue();
     expect(proj === 'ledger', `project preselected = ${proj}`);
     const runIn = await page.locator('.run-in button[aria-checked="true"] code').innerText();
     expect(runIn === 'northwind/', `default run in = ${runIn} (most Northwind chats run in the root)`);
@@ -810,9 +833,9 @@ try {
     await page.waitForSelector('.new-form');
     const labels = await page.locator('.run-in button code').allInnerTexts();
     expect(labels[0] === 'northwind/' && labels[1] === 'northwind/atlas/', `labels: ${labels}`);
-    await page.selectOption('.new-form select', '');
+    await page.selectOption('.new-form select.nf-project', '');
     expect(await page.locator('.run-in button').nth(1).isDisabled(), 'project folder enabled for General');
-    await page.selectOption('.new-form select', 'atlas');
+    await page.selectOption('.new-form select.nf-project', 'atlas');
     await page.click('.run-in button:has-text("northwind/atlas/")');
     await page.fill('.new-form input', 'runin-folder');
     await page.keyboard.press('Enter');

@@ -1252,7 +1252,8 @@ export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 &&
 // - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
 // - 401 {error:"not_signed_in", agent, account}: that account is signed out: opens the sign-in dialog and
 //   retries once it is done. spaceId names the Space (the dialog title); cancelling throws a `cancelled` error.
-async function withTrust(fn, spaceId) {
+// account: the chat runs on that account, not the Space's: the folder is trusted for it.
+async function withTrust(fn, spaceId, account) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
@@ -1264,7 +1265,7 @@ async function withTrust(fn, spaceId) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path);
+        await api.trust(e.body.path, account);
       } else if (isNotSignedIn(e)) {
         const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -1290,11 +1291,13 @@ export function resolveDialog(value) {
   else setState({ dialog: null });
 }
 
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude' }) {
+// `account`: run on that account instead of the Space's (the New chat form's Account list).
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account }) {
   const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
   if (agentKind !== 'claude') body.agentKind = agentKind;
-  const agent = await withTrust(() => api.createAgent(body), spaceId);
+  if (account) body.account = account;
+  const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
   return agent;
 }

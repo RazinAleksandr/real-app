@@ -315,7 +315,7 @@ async function api(req, res, url, auth = {}) {
     const b = await readBody(req);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
-      agentKind: b.agentKind || 'claude',
+      agentKind: b.agentKind || 'claude', account: b.account || null,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -429,7 +429,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
-    return trustFolder(b.path);
+    return trustFolder(b.path, b.account || null);
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }

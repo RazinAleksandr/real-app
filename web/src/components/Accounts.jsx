@@ -91,18 +91,39 @@ export function ChatAgentMark({ agent }) {
   );
 }
 
-// New chat form: "Account: Fabrikam" for the chosen agent (the email is in the tooltip).
-export function NewChatAccount({ space, kind = 'claude' }) {
-  const acc = spaceAccount(space, kind);
+// New chat form: the account the chat runs on. The Space's by default; with more than one account of the agent, a
+// list to run this one chat on another ("Account: Fabrikam" when there is nothing to pick; the email is in the tooltip).
+export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
+  const all = useApp((s) => s.accounts);
+  const own = spaceAccount(space, kind);
+  const choices = (all || []).filter((a) => accountKind(a) === kind);
+  const acc = choices.find((a) => a.id === value) || own;
   if (!acc) return null;
   const problem = accountProblem(acc);
   const out = isSignedOut(acc) || acc.problem === 'not_installed';
+  const pick = choices.length > 1 && (
+    <label className="nf-field">
+      <span className="nf-label">Account</span>
+      <select className="input nf-account-pick" value={acc.id} onChange={(e) => onChange(e.target.value)} title={accountTooltip(acc)}>
+        {choices.map((a) => (
+          <option key={a.id} value={a.id}>
+            {accountLabel(a)}
+            {a.id === own?.id ? ` (${space.title}'s)` : ''}
+            {isSignedOut(a) ? ' · not signed in' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  if (pick && !out) return pick;
   return (
+    <>
+    {pick}
     <div className={cx('nf-account', out && 'signed-out')} title={`${accountTooltip(acc)}\nNew ${AGENT_SHORT[kind]} chats in ${space.title} use this account`}>
-      <span className="nf-account-text">Account: {accountLabel(acc)}</span>
+      {!pick && <span className="nf-account-text">Account: {accountLabel(acc)}</span>}
       {out && (
         <>
-          <span className="nf-account-out">· {problem?.toLowerCase() || 'not signed in'}{acc.problem === 'not_installed' ? '' : ' ·'}</span>
+          <span className="nf-account-out">{pick ? '' : '· '}{problem?.toLowerCase() || 'not signed in'}{acc.problem === 'not_installed' ? '' : ' ·'}</span>
           {acc.problem !== 'not_installed' && (
             <button type="button" className="link" onClick={() => openSignIn(space.id, acc.id)}>
               Sign in
@@ -111,6 +132,7 @@ export function NewChatAccount({ space, kind = 'claude' }) {
         </>
       )}
     </div>
+    </>
   );
 }
 

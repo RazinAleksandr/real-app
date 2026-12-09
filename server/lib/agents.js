@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createBackground, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
-import { accountDirs, requireSignedIn } from './accounts.js';
+import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
@@ -33,7 +33,8 @@ export class Agents {
     return a;
   }
 
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude' }) {
+  // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -54,6 +55,11 @@ export class Agents {
     const clash = this.registry.list({ space: space.id, all: true }).find((a) => a.name === name && !a.archived);
     if (clash) throw new HttpError(409, { error: 'name_taken', message: `agent "${name}" already exists in ${space.id}`, id: clash.id });
 
+    let acc = null;
+    if (account) {
+      acc = getAccount(account);
+      if (!acc || acc.agent !== agentKind) throw new HttpError(400, { error: 'bad_account', message: `No ${agentKind === 'codex' ? 'Codex' : 'Claude'} account "${account}". Pick one in the New chat form.` });
+    }
     let parentId = null;
     if (!parent && from) parentId = this.registry.resolve(from).agent?.id || null;
     if (parent) {
@@ -63,8 +69,9 @@ export class Agents {
     }
     if (agentKind === 'codex') {
       if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
-      await requireSignedIn(space.codexHome, 'codex');
-      const r = await codexRuntime.create({ cwd, home: space.codexHome, args: this.config.codexArgs, prompt: String(prompt) });
+      const home = acc ? acc.configDir : space.codexHome;
+      await requireSignedIn(home, 'codex');
+      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) });
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,
@@ -73,10 +80,10 @@ export class Agents {
       await this.registry.refresh(true);
       return this.require(r.id);
     }
-    // New chats run on the Space's Claude account.
-    await requireSignedIn(space.claudeConfigDir);
-    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined,
-      configDir: space.claudeConfigDir });
+    // New chats run on the Space's Claude account, or the one picked in the form.
+    const configDir = acc ? acc.configDir : space.claudeConfigDir;
+    await requireSignedIn(configDir);
+    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
       projectSet: project && runIn === 'root' ? project.id : undefined,
@@ -327,14 +334,16 @@ function isGitRootOf(root, dir) {
 }
 
 // Run interactive `claude` in a PTY in `dir`, accept the workspace trust prompt, then exit it.
-export async function trustFolder(dir) {
+// `account`: trust it for that Claude account (a chat started on another account than its Space's).
+export async function trustFolder(dir, account = null) {
   dir = path.resolve(String(dir || ''));
   let st;
   try { st = fs.statSync(dir); } catch {}
   if (!st || !st.isDirectory()) throw new HttpError(400, { error: 'bad_path', message: `${dir} is not a directory` });
   const space = loadSpaces().find((s) => [s.root, ...s.folders].some((r) => r && isUnder(dir, r)));
   if (!space) throw new HttpError(400, { error: 'outside_spaces', message: `${dir} is not inside any Space folder` });
-  const configDir = space.claudeConfigDir;
+  const acc = account ? getAccount(account) : null;
+  const configDir = acc?.agent === 'claude' ? acc.configDir : space.claudeConfigDir;
 
   const p = spawnPty(CLAUDE_BIN, [], { cwd: dir, cols: 120, rows: 40, env: claudeEnv(configDir) });
   let buf = '';

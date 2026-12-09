@@ -73,6 +73,9 @@ export function listAccounts(kind) {
       if (!kind || kind === k) out.push(describe(k, id, a.configDir, a.spaces));
     }
   }
+  // Two accounts of one organization would read the same: those show their e-mail.
+  const twice = out.filter((a) => a.email && out.some((b) => b !== a && b.agent === a.agent && b.label === a.label));
+  for (const a of twice) a.label = a.email;
   return out;
 }
 
