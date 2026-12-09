@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt,
+  setJournalAt, openAgent,
 } from '../state.js';
 import { api } from '../api.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
@@ -90,7 +90,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
     <button
       type="button"
       className="m-row"
-      onClick={() => go({ screen: 'agent', agentId: a.id, spaceId: a.spaceId })}
+      onClick={() => openAgent(a.id)}
       onContextMenu={(e) => {
         e.preventDefault();
         openContextMenu(e.clientX, e.clientY, agentMenuItems(a));

@@ -298,9 +298,9 @@ Settings → About check now. Real only updates a copy in an Applications folder
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
-- Interactive sessions in other terminals show as "runs elsewhere": Real can read them but not type into them.
-  **Move here** (in its tab or the chat menu) closes it in that terminal and continues it in Real with the same
-  history; anything typed there and not sent is lost. For Claude, `/bg` in that terminal hands it over without closing
+- Interactive sessions in other terminals (another terminal app, tmux, VS Code) show as "runs elsewhere". Opening
+  one moves it here: it closes in that terminal and continues in Real with the same history; anything typed there and
+  not sent is lost. If that fails, its tab says why and offers **Move here** again (also in the chat menu). For Claude, `/bg` in that terminal hands it over without closing
   it.
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
   open or send.

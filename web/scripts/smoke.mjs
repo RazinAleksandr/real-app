@@ -696,20 +696,17 @@ try {
     await page.waitForSelector('.xterm-rows', { timeout: 4000 });
   });
 
-  await check('Move here: a chat in another terminal offers it (tab, menu); Cancel keeps it; confirmed → it attaches here', async () => {
+  await check('a chat open in another terminal moves here when you open it: no question, it closes there and attaches here', async () => {
     await page.click('.row-agent:has-text("ledger-filters")', { button: 'right' });
     await page.waitForSelector('.cm-item:has-text("Move Here (close it there)")');
     await page.keyboard.press('Escape');
+    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'moved before it was opened');
     await page.click('.row-agent:has-text("ledger-filters")');
-    await page.waitForSelector('.agent-panel:has-text("running in another terminal")');
-    await page.click('.agent-panel .btn.primary:has-text("Move here")');
-    await page.waitForSelector('.modal:has-text("Move ledger-filters here?")');
-    await page.click('.modal .btn:has-text("Cancel")');
-    await page.waitForSelector('.modal', { state: 'detached' });
-    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'Cancel still took it over');
-    await page.click('.agent-panel .btn.primary:has-text("Move here")');
-    await page.click('.modal .btn.primary:has-text("Move here")');
+    await page.waitForSelector('.agent-panel:has-text("Moving ledger-filters here")');
+    expect((await page.locator('.modal').count()) === 0, 'asked before moving');
+    await page.waitForSelector('.tab.active:has-text("ledger-filters")');
     await page.waitForSelector('.xterm-rows', { timeout: 4000 });
+    await page.waitForSelector('.toast:has-text("ledger-filters moved here")');
     await page.waitForSelector('.row-agent:has-text("ledger-filters") .dot-elsewhere', { state: 'detached' });
     const calls = await page.evaluate(() => globalThis.__orbitFixtureTakeOvers);
     expect(calls?.length === 1, `take-over calls: ${JSON.stringify(calls)}`);
@@ -2211,6 +2208,24 @@ try {
       await p.click('.m-top .m-back');
       await p.click('.m-row-name:has-text("atlas-evals")');
       expect((await p.locator('.c-chat .c-text').inputValue()) === '', 'a sent message came back as a draft');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('narrow window: a chat open in another terminal moves here when you open it', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row-name:text-is("Personal")');
+      await p.click('.m-row-name:has-text("orbit-server")');
+      await p.waitForSelector('.toast:has-text("orbit-server moved here")', { timeout: 4000 });
+      await p.click('.m-seg-btn:has-text("Terminal")');
+      await p.waitForSelector('.m-term .xterm-rows', { timeout: 4000 });
+      const calls = await p.evaluate(() => globalThis.__orbitFixtureTakeOvers);
+      expect(calls?.length === 1, `take-over calls: ${JSON.stringify(calls)}`);
     } finally {
       await ctx.close();
     }
