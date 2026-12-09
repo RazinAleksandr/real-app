@@ -1830,6 +1830,32 @@ try {
     }
   });
 
+  await check('Open to the Side puts an already-open chat in the opposite pane', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = p.locator('.row-agent:has-text("atlas-main")').first();
+      await row.click();
+      const groups = p.locator('.editor .group');
+      const openSide = async () => {
+        await row.click({ button: 'right' });
+        await p.getByText('Open to the Side', { exact: true }).click();
+      };
+      await openSide();
+      await groups.nth(1).locator('.tab.active:has-text("atlas-main")').waitFor({ timeout: 2500 });
+      expect(await groups.nth(0).locator('.tab.active:has-text("Map")').count(), 'left pane stays open');
+      expect(await p.locator('.tab:has-text("atlas-main")').count() === 1, 'one tab for the chat');
+      await groups.nth(0).locator('.tab.active').click();
+      await openSide();
+      expect(await groups.nth(1).evaluate(el => el.classList.contains('active')), 'focus the chat already on the other side');
+      await openSide();
+      await groups.nth(0).locator('.tab.active:has-text("atlas-main")').waitFor();
+      expect(await groups.nth(1).locator('.tab.active:has-text("Map")').count(), 'both panes remain usable');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('a restart keeps the layout: tabs, split and its focused side, sidebar view, "Show N more", folded rows', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
