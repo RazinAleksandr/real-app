@@ -7,6 +7,24 @@ enum Route: Hashable {
   case chat(String)
 }
 
+extension [Route] {
+  /// Opens a chat from another one: back to it when it is already on the way here, else on top, so Back (and the
+  /// swipe from the edge) leads to the chat before.
+  mutating func open(_ id: String) {
+    if let i = lastIndex(of: .chat(id)) { removeSubrange((i + 1)...) } else { append(.chat(id)) }
+  }
+}
+
+/// Opens a chat in the current tab's navigation (the switcher, "Next", neighbours).
+struct OpenChat {
+  var go: (String) -> Void = { _ in }
+  func callAsFunction(_ id: String) { go(id) }
+}
+
+extension EnvironmentValues {
+  @Entry var openChat = OpenChat()
+}
+
 extension View {
   func routes() -> some View {
     navigationDestination(for: Route.self) { route in
@@ -23,6 +41,8 @@ struct ChatRow: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
   var showPlace = false
+  /// One line of prompt (the switcher), not two.
+  var compact = false
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -56,12 +76,12 @@ struct ChatRow: View {
           Text(prompt)
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .lineLimit(2)
+            .lineLimit(compact ? 1 : 2)
         }
         if showPlace, let space = model.space(agent.spaceId) {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
-            Text(agent.projectId == nil ? space.title : "\(space.title) · \(model.projectTitle(space, agent.projectId))")
+            Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
           }
           .font(.caption)
           .foregroundStyle(.secondary)
