@@ -78,8 +78,8 @@ or `git stash pop`.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
-- The server smoke test starts its own short Claude sessions in `.sandbox/` and removes them after. A run that is cut
-  short leaves `smoke-*` chats behind: archive them.
+- The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
+  Only the test server lists those chats. It removes its test sessions and transcripts after the run.
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
   self-test against a scratch home and another port, not against the installed app:
   `env -u ORBIT_PARENT_PID ORBIT_HOME=<scratch> ORBIT_CONTEXTS_FILE=<scratch>/contexts.json ORBIT_NO_AUTOSAVE=1 build/Real.app/Contents/MacOS/Real --self-test --port 47803`

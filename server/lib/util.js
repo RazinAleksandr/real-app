@@ -14,6 +14,7 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
 export const REAL_ORBIT_HOME = path.join(HOME, '.config', 'orbit');
+export const SMOKE_TEST_HOMES = path.join(REAL_ORBIT_HOME, 'smoke-tests');
 export const ORBIT_HOME = process.env.ORBIT_HOME ? path.resolve(process.env.ORBIT_HOME) : REAL_ORBIT_HOME;
 export const CONTEXTS_FILE = process.env.ORBIT_CONTEXTS_FILE
   ? path.resolve(process.env.ORBIT_CONTEXTS_FILE)

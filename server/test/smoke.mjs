@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // End-to-end smoke test. Starts a server on a test port with a throwaway ORBIT_HOME and a contexts file
-// that adds sandbox Spaces (../../.sandbox/demo, ../../.sandbox/untrusted) to the real ones (read-only).
+// that adds private sandbox Spaces to the real ones (read-only).
 // Creates background agents ONLY in the sandbox (with --model haiku), and stops + removes every one of
 // them at the end. Never touches other sessions.
 //
@@ -10,19 +10,21 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 import { claudeProcess, endProcess } from '../lib/takeover.js';
+import { SMOKE_TEST_HOMES } from '../lib/util.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const REPO = path.dirname(SERVER_DIR);
-const SANDBOX = path.join(REPO, '.sandbox');
+const checkout = createHash('sha256').update(SERVER_DIR).digest('hex').slice(0, 16);
+const HOME_DIR = path.join(SMOKE_TEST_HOMES, checkout);
+const SANDBOX = path.join(HOME_DIR, 'workspaces');
 const DEMO = path.join(SANDBOX, 'demo');
 const UNTRUSTED = path.join(SANDBOX, 'untrusted');
-const HOME_DIR = path.join(SANDBOX, 'home');
 const FAKE_GH = path.join(SANDBOX, 'fake-gh');
 const PORT = Number(process.env.SMOKE_PORT || 47801);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -449,7 +451,7 @@ async function cleanup() {
   await sleep(500);
   const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
-  const transcripts = removeSandboxTranscripts(SANDBOX); // or Real lists the test sessions as chats
+  const transcripts = removeSandboxTranscripts(HOME_DIR); // includes this checkout’s test router
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
 }
 
