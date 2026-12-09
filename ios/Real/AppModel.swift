@@ -113,6 +113,20 @@ final class AppModel {
 
   func seen(_ id: String) { done[id] = nil }
 
+  /// The chats opened on this iPhone, the last one first: the switcher's Recent and "Back to".
+  private(set) var opened: [String] = UserDefaults.standard.stringArray(forKey: "recentChats") ?? []
+
+  func open(_ id: String) {
+    seen(id)
+    opened = [id] + opened.filter { $0 != id }.prefix(19)
+    UserDefaults.standard.set(opened, forKey: "recentChats")
+  }
+
+  /// The chat opened before this one, if it is still there.
+  func previous(before id: String) -> Agent? {
+    opened.lazy.filter { $0 != id }.compactMap { self.agent($0) }.first { $0.archived != true }
+  }
+
   private func setAgents(_ list: [Agent]) {
     let before = Dictionary(agents.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
     for a in list where before[a.id] == "working" && a.status != "working" && a.status != "needs_input" { done[a.id] = .now }

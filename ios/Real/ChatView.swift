@@ -12,6 +12,9 @@ struct ChatView: View {
   let agentId: String
   @Environment(AppModel.self) private var model
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.openChat) private var openChat
+  /// The switcher sheet (a tap on the title).
+  @State private var switching = false
   @AppStorage("chatMode") private var mode: ChatMode = .terminal
   @State private var chat: ChatModel
   @State private var term: TerminalSession
@@ -61,13 +64,17 @@ struct ChatView: View {
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: 0) {
         ConnectionBanner()
-        Picker("View", selection: $mode.animation(.snappy)) {
-          Text("Terminal").tag(ChatMode.terminal)
-          Text("Chat").tag(ChatMode.chat)
+        HStack(spacing: 8) {
+          Picker("View", selection: $mode.animation(.snappy)) {
+            Text("Terminal").tag(ChatMode.terminal)
+            Text("Chat").tag(ChatMode.chat)
+          }
+          .pickerStyle(.segmented)
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          .frame(maxWidth: 260)
+          if let next { NextChip(agent: next) { openChat(next.id) }.transition(.scale.combined(with: .opacity)) }
         }
-        .pickerStyle(.segmented)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .frame(maxWidth: 260)
+        .animation(.snappy, value: next?.id)
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 8)
@@ -78,11 +85,15 @@ struct ChatView: View {
       // typing straight into the terminal: its own key bar is over the keyboard, the composer waits below
       if !(mode == .terminal && term.typing) { bottomBar }
     }
+    // the title stays for Back's menu (touch and hold Back: the chats before); the bar shows it as the switcher's button
     .navigationTitle(agent?.title ?? "Chat")
     .navigationBarTitleDisplayMode(.inline)
-    .navigationSubtitle(subtitle)
     .toolbarTitleDisplayMode(.inline)
     .toolbar { toolbar }
+    .sheet(isPresented: $switching) {
+      ChatSwitcher(current: agentId)
+        .presentationDetents([.medium, .large])
+    }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -96,10 +107,11 @@ struct ChatView: View {
     .toolbar(.hidden, for: .tabBar)
     .task { await chat.run(model) }
     .onAppear {
-      model.seen(agentId)
+      model.open(agentId)
       if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
     #if DEBUG
+      .task { if Fixtures.switcher { switching = true } }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
         if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
@@ -410,7 +422,31 @@ struct ChatView: View {
     }
   }
 
+  /// Another chat waiting for you: the one waiting longest.
+  private var next: Agent? { ChatOrder.home(model.live).needs.first { $0.id != agentId } }
+
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .principal) {
+      Button { switching = true } label: {
+        VStack(spacing: 1) {
+          HStack(spacing: 4) {
+            Text(agent?.title ?? "Chat").font(.headline).lineLimit(1)
+            Image(systemName: "chevron.down.circle.fill")
+              .font(.footnote)
+              .symbolRenderingMode(.hierarchical)
+              .foregroundStyle(.secondary)
+          }
+          Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 6)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .keyboardShortcut("k", modifiers: .command)
+      .accessibilityLabel(agent?.title ?? "Chat")
+      .accessibilityValue(subtitle)
+      .accessibilityHint("Goes to another chat.")
+    }
     if let agent {
       ToolbarItem(placement: .topBarTrailing) {
         Button("Notes", systemImage: "book.pages") { showNotes = true }
@@ -445,6 +481,28 @@ struct ChatView: View {
       }
     let place = agent.projectId == nil ? model.space(agent.spaceId)?.title : model.projectTitle(model.space(agent.spaceId), agent.projectId)
     return [Theme.label(agent.status), place, via].compactMap { $0 }.joined(separator: " · ")
+  }
+}
+
+/// "● Next": another chat waits for you; a tap opens it.
+private struct NextChip: View {
+  let agent: Agent
+  let go: () -> Void
+
+  var body: some View {
+    Button(action: go) {
+      HStack(spacing: 5) {
+        StatusDot(status: "needs_input", size: 7).accessibilityHidden(true)
+        Text("Next").font(.footnote.weight(.semibold))
+        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+      }
+      .padding(.horizontal, 11)
+      .frame(height: 32)
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .capsule)
+    .accessibilityLabel("Next: \(agent.title) needs you")
   }
 }
 

@@ -23,6 +23,8 @@ enum Fixtures {
     /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
     static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }
     static var autoAnswer: Int { UserDefaults.standard.integer(forKey: "RealAutoAnswer") }
+    /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
+    static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
     /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).
@@ -80,6 +82,8 @@ enum Fixtures {
         "lastActive":\(ago(1560)),"lastPrompt":"Summarize this week: merged pull requests, incidents, decisions"},
        {"id":"a14","name":"eval-report","spaceId":"research","projectId":"evals","status":"working","agentKind":"claude","attachable":true,
         "lastActive":\(ago(9)),"lastPrompt":"Write the weekly comparison of the retrieval setups"},
+       {"id":"a16","name":"eval-questions","spaceId":"research","projectId":"evals","status":"needs_input","agentKind":"claude","attachable":true,
+        "lastActive":\(ago(6)),"lastPrompt":"Write 40 held-out questions for the retrieval evals"},
        {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
         "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
       """)

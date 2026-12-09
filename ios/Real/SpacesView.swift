@@ -69,6 +69,7 @@ struct SpacesTab: View {
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
     }
+    .environment(\.openChat, OpenChat { path.open($0) })
     #if DEBUG
       .onAppear {
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
@@ -388,46 +389,119 @@ private struct ProjectHeader: View {
   }
 }
 
-/// Search every chat by name, prompt or reply; recent chats while the field is empty.
+/// Search, the tab: the switcher's lists (needs you, the chats you opened last), and every chat by Space, project,
+/// name, prompt or reply as you type.
 struct SearchTab: View {
-  @Environment(AppModel.self) private var model
   @State private var query = ""
   @State private var path: [Route] = []
 
   var body: some View {
     NavigationStack(path: $path) {
-      List {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if q.isEmpty {
-          Section("Recent") {
-            ForEach(model.live.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }.prefix(20)) { a in row(a) }
-          }
-        } else {
-          let hits = model.live.filter { a in
-            [a.title, a.lastPrompt ?? "", a.lastReply ?? ""].contains { $0.lowercased().contains(q) }
-          }
-          ForEach(model.spaces) { sp in
-            let list = hits.filter { $0.spaceId == sp.id }.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }
-            if !list.isEmpty {
-              Section(sp.title) { ForEach(list) { a in row(a) } }
-            }
-          }
-        }
+      SwitcherList(current: nil, query: query) { path.open($0) }
+        .navigationTitle("Search")
+        .searchable(text: $query, prompt: "Space, project or chat")
+        .routes()
+    }
+    .environment(\.openChat, OpenChat { path.open($0) })
+  }
+}
+
+/// Jump to a chat from a chat: tap its title. Its project's other chats, back to the one before, the ones waiting for
+/// you, the ones you opened last; typing searches them all. A pick opens on top, so Back returns here.
+struct ChatSwitcher: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.openChat) private var openChat
+  let current: String
+  @State private var query = ""
+
+  var body: some View {
+    NavigationStack {
+      SwitcherList(current: current, query: query) { id in
+        dismiss()
+        openChat(id)
       }
-      .listStyle(.insetGrouped)
-      .overlay {
-        if !query.isEmpty && !model.live.contains(where: { $0.title.lowercased().contains(query.lowercased()) || ($0.lastPrompt ?? "").lowercased().contains(query.lowercased()) || ($0.lastReply ?? "").lowercased().contains(query.lowercased()) }) {
-          ContentUnavailableView.search(text: query)
-        }
+      .navigationTitle("Go to Chat")
+      .navigationBarTitleDisplayMode(.inline)
+      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Space, project or chat")
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
       }
-      .navigationTitle("Search")
-      .searchable(text: $query, prompt: "Chats, prompts, replies")
-      .routes()
+    }
+  }
+}
+
+/// The switcher's lists. Before typing: Back to the chat before, this chat's project, Needs you, Recent (opened here).
+/// Typing: every word in the Space, project or chat name first, then in a prompt or reply.
+struct SwitcherList: View {
+  @Environment(AppModel.self) private var model
+  let current: String?
+  let query: String
+  let pick: (String) -> Void
+
+  var body: some View {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    List {
+      if q.isEmpty { start } else { hits(q) }
+    }
+    .listStyle(.insetGrouped)
+    .overlay {
+      if !q.isEmpty && matches(q).isEmpty { ContentUnavailableView.search(text: q) }
     }
   }
 
-  private func row(_ a: Agent) -> some View {
-    NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a, showPlace: true) }
+  @ViewBuilder private var start: some View {
+    let me = current.flatMap(model.agent)
+    if let current, let before = model.previous(before: current) {
+      Section {
+        Button { pick(before.id) } label: {
+          Label {
+            Text("Back to \(before.title)").foregroundStyle(.primary)
+          } icon: {
+            Image(systemName: "arrow.uturn.backward")
+          }
+        }
+      }
+    }
+    if let me {
+      let space = model.space(me.spaceId)
+      let order = ChatOrder.project(model.live.filter { $0.spaceId == me.spaceId && $0.projectId == me.projectId }, now: Date.now.timeIntervalSince1970 * 1000)
+      let near = order.shown.filter { $0.id != me.id }
+      if !near.isEmpty {
+        Section("\(space?.title ?? "") › \(model.projectTitle(space, me.projectId))") {
+          ForEach(near) { row($0, place: false) }
+        }
+      }
+    }
+    let needs = ChatOrder.home(model.live).needs.filter { $0.id != current }
+    if !needs.isEmpty {
+      Section("Needs you") { ForEach(needs) { row($0) } }
+    }
+    let recent = model.opened.filter { $0 != current }.compactMap(model.agent).filter { $0.archived != true && $0.state != .needs }.prefix(8)
+    if !recent.isEmpty {
+      Section("Recent") { ForEach(Array(recent)) { row($0) } }
+    } else if current == nil {
+      Section("Recent") { ForEach(ChatOrder.newestFirst(model.live).prefix(8)) { row($0) } }
+    }
+  }
+
+  @ViewBuilder private func hits(_ q: String) -> some View {
+    ForEach(matches(q)) { row($0) }
+  }
+
+  private func matches(_ q: String) -> [Agent] {
+    let scored = model.live.compactMap { a -> (Agent, Int)? in
+      let space = model.space(a.spaceId)
+      let names = [space?.title ?? "", a.projectId.map { model.projectTitle(space, $0) } ?? "General", a.title]
+      let s = ChatOrder.match(q, names: names, text: [a.lastPrompt ?? "", a.lastReply ?? ""])
+      return s > 0 ? (a, s) : nil
+    }
+    return scored.sorted { ($0.1, $0.0.lastActive ?? 0) > ($1.1, $1.0.lastActive ?? 0) }.prefix(50).map(\.0)
+  }
+
+  private func row(_ a: Agent, place: Bool = true) -> some View {
+    Button { pick(a.id) } label: { ChatRow(agent: a, showPlace: place, compact: true) }
+      .buttonStyle(.plain)
+      .disabled(a.id == current)
   }
 }
 

@@ -26,7 +26,10 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   time it was written, when the Mac is back.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
-- **Search**: every chat by name, prompt or reply.
+- **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
+  chats opened last; typing searches Space, project and chat names together, then prompts and replies. **Next** next
+  to Terminal | Chat opens the chat waiting longest; Back and the edge swipe go to the chat before.
+- **Search**: the same lists as Go to Chat.
 - **Demo**: "Try the Demo" on the pairing screen opens the fixture world (Northwind, Research, Personal) in any build,
   for people without a Mac and for App Review. Messages, answers, pins and notes change only what is on screen; the
   demo's AJournal is kept in memory, so nothing written there reaches a Mac later. A pairing on the iPhone stays in

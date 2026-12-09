@@ -212,6 +212,11 @@ the right, laid out like Apple's Journal.
   newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
   it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
   or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
+- **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
+  chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
+  names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.
+  Back (or a swipe from the left edge) returns to the chat before; touch and hold Back for the list. The Search tab
+  works the same way.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys

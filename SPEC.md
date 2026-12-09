@@ -315,6 +315,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   folded, it shows ●needs ●working ●open counts, and new activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated.
+- **iPhone app switcher** (`ChatSwitcher`, `SwitcherList` in `SpacesView.swift`): a tap on a chat's title (its
+  name, status · project and a chevron; ⌘K with a keyboard) opens a sheet: Back to <the chat opened before>, the
+  chat's project's other chats, Needs you, Recent (the last 8 opened on this iPhone, `UserDefaults` `recentChats`).
+  Typing matches every word against Space, project and chat name, then prompt and reply (`ChatOrder.match`). The
+  Search tab is the same list. A pick opens on top of the current chat (`[Route].open`): one already on the way back
+  is returned to instead, so Back, the edge swipe and touch-and-hold on Back lead through the chats before. Next to
+  the Terminal | Chat switch a **Next** chip shows while another chat needs input (the longest waiting); a tap opens
+  it the same way. Tabs stay as they are.
 - **iPhone app chat** (`ios/Real/ChatView.swift`): a **Terminal | Chat** switch under the title; Terminal is the default,
   as chats open on the Mac, and the choice is remembered. Terminal is SwiftTerm over `/ws/term` through the relay (the web
   terminal's colours, 12 pt monospaced, resize messages as the view changes; ⏺ drawn as ●, which iOS fonts have). Tapping
