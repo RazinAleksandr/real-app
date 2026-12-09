@@ -307,6 +307,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *Folding*: a tap on a project's header folds it; folded, it shows its counts (● needs input, ● working, ● open; no
     zeros). Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
     so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
+  - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
+    `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
+    (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
+    live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
+    an empty group is not shown. Rows: dot, name, Space › project, the last reply or prompt (green "Finished ·" after a
+    `done` notify, until the chat is opened), age. Then the Space rows, then This device.
+  - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every chat
+    keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
+    order slides in (FLIP, 220 ms; none with reduced motion).
 - **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
   "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
   token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).

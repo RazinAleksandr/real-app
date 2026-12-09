@@ -2651,6 +2651,55 @@ try {
     }
   });
 
+  await check('phone Home: every live chat by status (Needs you longest waiting first, Working, Open, Recent ≤ 5), Space chips filter and stay', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-group[data-group="needs"]');
+      const order = await m.locator('.m-group').evaluateAll((gs) => gs.map((g) => g.dataset.group));
+      expect(order.join(',') === 'needs,working,open,asleep', `groups: ${order}`);
+      const needs = await m.locator('.m-group[data-group="needs"] .m-row-name').allTextContents();
+      expect(needs[0] === 'aiops-mcp-tools' && needs.length === 4, `needs you: ${needs}`);
+      expect((await m.locator('.m-group[data-group="asleep"] .m-row').count()) === 5, 'Recent is not 5 chats');
+      const open = await m.locator('.m-group[data-group="open"] .m-row').count();
+      expect(open === 8 && (await m.locator('.m-group[data-group="open"] .m-more:has-text("more")').count()) === 1, `open: ${open} rows`);
+      expect(/Northwind › Atlas/.test(await m.locator('.m-row:has-text("atlas-evals") .m-row-where').innerText()), 'no Space › project line');
+      await m.click('.m-chip:has-text("Research")');
+      await m.waitForSelector('.m-chip.on:has-text("Research")');
+      const where = await m.locator('.m-group .m-row-where').allTextContents();
+      expect(where.length && where.every((w) => w.startsWith('Research')), `filtered: ${where}`);
+      expect((await m.locator('.m-chip:has-text("Research") .m-chip-badge').innerText()) === '2', 'the chip badge is not the waiting count');
+      await m.reload();
+      await m.waitForSelector('.m-chip.on:has-text("Research")');
+      await m.click('.m-chip:has-text("All")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('phone Home: rows hold their place while touched (+2 s); the dot changes in place, then the row moves', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-group[data-group="working"] .m-row:has-text("orbit-web")');
+      const group = () => m.locator('.m-row:has-text("orbit-web")').evaluate((r) => r.closest('.m-group').dataset.group);
+      await m.dispatchEvent('.m-scroll', 'pointerdown');
+      await m.evaluate(() => window.__orbitFixtureFinish('orbit-web'));
+      await m.waitForSelector('.m-row:has-text("orbit-web") .dot-open');
+      expect((await group()) === 'working', 'the row moved under the finger');
+      await m.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup')));
+      await wait(1000);
+      expect((await group()) === 'working', 'the row moved before 2 s');
+      await m.waitForFunction(() => document.querySelector('.m-group[data-group="open"] .m-row-name')?.textContent === 'orbit-web', null, { timeout: 3000 });
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();
