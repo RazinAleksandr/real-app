@@ -2067,6 +2067,14 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   margin: 4px 0 0;
 }
 
+.first-message {
+  width: min(100%, 640px);
+  margin: auto;
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+.first-message .btn { justify-self: end; }
 .agent-panel {
   padding: 32px 40px;
   max-width: 780px;

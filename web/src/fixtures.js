@@ -1221,8 +1221,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
-      throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
+    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
     if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
     // body.account: the New chat form picked another account than the Space's

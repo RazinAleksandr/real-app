@@ -291,7 +291,12 @@ try {
     expect(picked === 'northwind', `account list starts on the Space's account: ${picked}`);
     await page.fill('.new-form input', 'acct-first-chat');
     await page.keyboard.press('Enter');
-    // POST /api/agents → 401 not_signed_in → the sign-in dialog for Northwind's account
+    const draft = page.locator('.first-message textarea');
+    await draft.waitFor();
+    expect(await draft.evaluate(el => el === document.activeElement), 'the signed-out account can draft in the chat');
+    await page.keyboard.type('Review the test report');
+    await page.keyboard.press('Enter');
+    // Sending the first message asks for the account’s sign-in and then retries.
     await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     await page.fill('.si-email', 'me@northwind.example');
     await page.click('.si-start');
@@ -2212,6 +2217,23 @@ try {
     }
   });
 
+  await check('New Chat opens an empty Claude chat without a name or first message', async () => {
+    const p = await browser.newPage({viewport: {width: 1440, height: 900}});
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="research"]');
+      await p.keyboard.press('Meta+n');
+      const create = p.locator('.new-form .btn.primary');
+      await create.waitFor();
+      expect(await create.isEnabled(), 'Create requires typing in the empty form');
+      await create.click();
+      await p.waitForSelector('.tab.active:has-text("New chat")');
+      const requests = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter(r => r.method === 'POST' && r.path === '/api/agents'));
+      expect(requests.length === 1 && !requests[0].body.prompt, 'an empty chat must not send a prompt');
+      await p.waitForSelector('.xterm-helper-textarea');
+    } finally { await p.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -2245,9 +2267,13 @@ try {
       await p.click('.nf-agent [data-agent="codex"]');
       await p.click('.new-form input.input');
       await p.keyboard.type('codex-smoke');
-      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create should wait for the first prompt');
+      expect(await p.locator('.new-form .btn.primary').isEnabled(), 'an empty Codex chat can open');
       await p.keyboard.press('Enter');
-      expect(await p.evaluate(() => document.activeElement?.classList.contains('nf-prompt')), 'Enter without a prompt should move to the prompt');
+      await p.waitForSelector('.tab.active:has-text("codex-smoke")');
+      const composer = p.locator('.group .first-message textarea');
+      await composer.waitFor();
+      expect(await composer.evaluate(el => el === document.activeElement), 'type the first message in the tab');
+      expect(await p.evaluate(() => !(globalThis.__orbitFixtureRequests || []).some(r => r.path === '/api/agents' && r.method === 'POST')), 'Codex waits for the real first message');
       await p.keyboard.type('List the files here');
       await p.keyboard.press('Meta+Enter');
       await p.waitForSelector('.tab.active:has-text("codex-smoke")');
