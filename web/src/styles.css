@@ -7039,4 +7039,60 @@ button.jn-place-btn:hover,
 .app.mobile .fv-md {
   padding: 16px 18px 40px;
   font-size: 15px;
+/* Phone and narrow window: a project's header folds it; folded, it shows its status counts. "Show N older" opens the
+   asleep chats older than 2 days. */
+.m-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 12px 16px 6px 10px;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.m-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-group-chev {
+  flex: none;
+  color: var(--fg-faint);
+  transition: transform 0.15s;
+}
+.m-group-chev.open {
+  transform: rotate(90deg);
+}
+.m-group-head .m-section-count {
+  margin-left: 0;
+}
+.m-group-counts {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.m-more {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px 0 38px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.m-more:active {
+  background: var(--bg-hover);
+}
+.m-row-line .m-pin {
+  flex: none;
+  color: var(--fg-muted);
 }

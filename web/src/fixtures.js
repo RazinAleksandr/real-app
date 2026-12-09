@@ -219,6 +219,7 @@ function buildState() {
       lastReply: extra.reply || defaultReply(status, lastPrompt),
       userCount: extra.uc ?? 2 + Math.floor(rnd() * 20),
       pinned: !!extra.pinned,
+      pinnedAt: extra.pinned ? now - (extra.pinnedAgo ?? 3 * D) * MIN : null,
       archived: !!extra.archived,
       _parentName: extra.parent || null,
     };
@@ -1303,6 +1304,7 @@ export async function fixtureRequest(method, rawPath, body) {
         a.pid = null;
       }
       for (const k of ['pinned', 'archived']) if (body && k in body) a[k] = body[k];
+      if (body && 'pinned' in body) a.pinnedAt = body.pinned ? a.pinnedAt || Date.now() : null;
       if (body && 'spaceId' in body) {
         // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
         a.home ||= { spaceId: a.spaceId, projectId: a.projectId, projectSource: a.projectSource, runsIn: a.runsIn };

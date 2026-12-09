@@ -14,6 +14,9 @@ import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './uti
 const DAY = 86400000;
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
 
+// Saved flags keep `pinned` as the time of pinning (older saves: true, no time).
+const pinnedAtOf = (f) => (typeof f.pinned === 'number' ? f.pinned : null);
+
 function bgStatus(status, state) {
   if (status === 'busy') return 'working';
   if (status === 'waiting' || (state === 'blocked' && status !== 'idle')) return 'needs_input';
@@ -150,6 +153,7 @@ export class Registry extends EventEmitter {
         lastReply: t?.lastReply ? t.lastReply.slice(0, 300) : null,
         userCount: t?.userCount ?? 0,
         pinned: !!f.pinned,
+        pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
         account: known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
@@ -318,6 +322,7 @@ export class Registry extends EventEmitter {
     const a = this.agents.get(id);
     if (a) {
       a.pinned = !!cur.pinned;
+      a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
       a.parent = cur.parent || null;
       const list = this.list();

@@ -269,7 +269,9 @@ export class Agents {
   async patch(id, body) {
     const a = this.require(id);
     const patch = {};
-    if ('pinned' in body) patch.pinned = !!body.pinned;
+    // The pin keeps when it was made (pinned chats stand at the top of their project in pin order); pinning a pinned chat
+    // again keeps its place.
+    if ('pinned' in body) patch.pinned = body.pinned ? (a.pinned ? undefined : Date.now()) : null;
     if ('archived' in body) patch.archived = !!body.archived;
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.

@@ -2,12 +2,12 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent,
+  setJournalAt, openAgent, toggleCollapsed,
 } from '../state.js';
 import { api } from '../api.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { peekSession, getSession } from '../terminals.js';
-import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle } from '../lib.js';
+import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
@@ -15,7 +15,6 @@ import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
-const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
 
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
 
@@ -105,6 +104,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
               <Icon name="home" size={11} />
             </span>
           )}
+          {a.pinned && <Icon name="pin" size={12} className="m-pin" aria-label="Pinned" />}
           <span className="m-row-time">{relTime(a.lastActive, now)}</span>
         </div>
         <div className="m-row-sub">
@@ -267,16 +267,20 @@ function MobileSpace({ id }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === id) || null);
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
+  const collapsed = useApp((s) => s.collapsed);
+  const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
   const now = useNow();
   if (!space) return <MobileHome />;
   const mine = agents.filter((a) => a.spaceId === id && !a.archived);
-  const pinned = mine.filter((a) => a.pinned).sort(byRecent);
-  const general = mine.filter((a) => !a.projectId).sort(byRecent);
   const projectIds = [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])];
-  const byProject = projectIds
-    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.projectId === pid).sort(byRecent) }))
-    .filter((x) => x.list.length)
-    .sort((x, y) => x.title.localeCompare(y.title));
+  // Projects A–Z (a place you find by name), General last; the keys are the sidebar's, so a project folded in the
+  // narrow window is folded on the Mac too.
+  const groups = projectIds
+    .map((pid) => ({ key: `p:${id}/${pid}`, title: projectTitle(space, pid), list: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }))
+    .filter((g) => g.list.length)
+    .sort((x, y) => byTitle(x.title, y.title));
+  const general = sortChats(mine.filter((a) => !a.projectId));
+  if (general.length) groups.push({ key: `sec:${id}:chats`, title: 'General', list: general });
   return (
     <div className="m-screen">
       <TopBar
@@ -293,27 +297,58 @@ function MobileSpace({ id }) {
         }
       />
       <div className="m-scroll">
-        {pinned.length > 0 && <div className="m-section">Pinned</div>}
-        {pinned.map((a) => (
-          <AgentRow key={`pin-${a.id}`} a={a} now={now} spaces={spaces} />
-        ))}
-        {byProject.map(({ pid, title, list }) => (
-          <div key={pid}>
-            <div className="m-section">
-              {title} <span className="m-section-count">{list.length}</span>
-            </div>
-            {list.map((a) => (
-              <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject />
-            ))}
-          </div>
-        ))}
-        {general.length > 0 && <div className="m-section">General</div>}
-        {general.map((a) => (
-          <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-        ))}
+        {groups.map((g) => {
+          const folded = !!collapsed[g.key];
+          const split = older[g.key] ? { shown: g.list, older: [] } : splitOlder(g.list, now);
+          return (
+            <section key={g.key} className="m-group">
+              <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
+                <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
+                <span className="m-group-title">{g.title}</span>
+                {folded ? <GroupCounts list={g.list} /> : <span className="m-section-count">{g.list.length}</span>}
+              </button>
+              {!folded && (
+                <>
+                  {split.shown.map((a) => (
+                    <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject={g.inProject} />
+                  ))}
+                  {split.older.length > 0 && (
+                    <button type="button" className="m-more" onClick={() => setOlder({ ...older, [g.key]: true })}>
+                      Show {split.older.length} older
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          );
+        })}
         {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}
       </div>
     </div>
+  );
+}
+
+// A folded project's header: how many chats wait for you, work and are open (no zeros).
+function GroupCounts({ list }) {
+  const c = counts(list);
+  return (
+    <span className="m-counts m-group-counts">
+      {c.needs_input > 0 && (
+        <span title="need input">
+          <StatusDot state="needs_input" /> {c.needs_input}
+        </span>
+      )}
+      {c.working > 0 && (
+        <span title="working">
+          <StatusDot state="working" /> {c.working}
+        </span>
+      )}
+      {c.open > 0 && (
+        <span title="open">
+          <StatusDot state="open" /> {c.open}
+        </span>
+      )}
+    </span>
   );
 }
 

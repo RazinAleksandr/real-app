@@ -223,13 +223,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
-  - Pinned;
-  - Projects (collapsible; every chat whose `projectId` is the project, most recent first, with a status dot, name, a grey
+  - Projects (A–Z, ignoring case; collapsible; every chat whose `projectId` is the project in the order of
+    [Phone navigation](#phone-navigation) (pinned first, then most recent; old asleep ones behind "Show N older"), with a status dot, name, a pin mark when pinned, a grey
     agent mark (✻ Claude Code, `>_` Codex) and relative time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover = new chat in it).
     The section's own "+" is New Project: a name field at the top (Enter → `POST /api/spaces/:id/projects`, Esc cancels);
     the new project shows open. An empty project, an empty General and a Space without projects show a "+ New chat" /
     "+ New project" row instead of nothing;
-  - General (chats with no project);
+  - General (chats with no project; ordered and trimmed like a project);
   - Archived (collapsed).
 
   Filter box. Context menu: Open, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
@@ -301,6 +301,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
   `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
   Real and opens the agent (`open-agent` message), or opens `./?agent=<id>`. Registered only on a live server.
+- <a id="phone-navigation"></a>**Phone navigation** (the web phone page and the narrow window, the iPhone app, and where
+  said the desktop sidebar; one behaviour everywhere, decided 2026-12-09):
+  - *Chat order in a project (and General)*, also in the sidebar: pinned first, in the order they were pinned
+    (`pinnedAt` ascending; pins from before `pinnedAt` existed first, by name), then `lastActive` descending. A chat that
+    is asleep (no process: `dormant`, or `idle` with `attachable:false`), not pinned and older than 2 days hides behind
+    "Show N older"; if that would leave the project empty, its 3 newest chats stay. On the phone the tap opens them for
+    this visit; the sidebar remembers it per project.
+  - *Pin* puts the chat at the top of its own project, with a pin mark. There is no Pinned section anywhere. The server
+    keeps the time of pinning (`pinnedAt`); pinning a pinned chat again keeps it.
+  - *Projects* A–Z, ignoring case (`localeCompare`, base sensitivity), General last. Never by activity: a project keeps
+    its place.
+  - *Folding*: a tap on a project's header folds it; folded, it shows its counts (● needs input, ● working, ● open; no
+    zeros). Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
+    so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
 - **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
   "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
   token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).

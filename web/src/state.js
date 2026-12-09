@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -1391,7 +1391,8 @@ export async function archiveAgent(id) {
 
 export async function patchAgent(id, patch) {
   const before = agentById(id);
-  if (before) upsertAgent({ ...before, ...patch }); // optimistic
+  // optimistic; a new pin is the newest, so it stands below the older pins right away (as the server will say)
+  if (before) upsertAgent({ ...before, ...patch, ...('pinned' in patch ? { pinnedAt: patch.pinned ? before.pinnedAt || Date.now() : null } : {}) });
   try {
     const agent = await api.patch(id, patch);
     if (agent && agent.id) upsertAgent(agent);
