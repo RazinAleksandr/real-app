@@ -27,6 +27,7 @@ export default {
     lede:
       'A Mac app for Claude Code and Codex. Your chats are sorted into Spaces and projects, shown on a live Map, and backed by AJournal, the notes your agents can read. Real for iPhone shows the same chats.',
     facts: 'Free and open source (MIT) · macOS 13.3 or later on Apple silicon · iPhone app for iOS 26',
+    devNote: 'Real is in active development. Ideas, bugs, wishes: {email}',
     heroAlt:
       'Real’s map: three Spaces (Acme, Side project, Personal) with their projects and chats; one chat is working, one needs input',
     legendWorking: 'working',
@@ -265,6 +266,7 @@ export default {
     lede:
       'Приложение для Mac, где работают Claude Code и Codex. Чаты разложены по пространствам и проектам, видны на живой карте, а в AJournal лежат заметки, которые агенты могут прочитать. Real для iPhone показывает те же чаты.',
     facts: 'Бесплатно, открытый код (MIT) · macOS 13.3 или новее на Apple silicon · приложение для iPhone на iOS 26',
+    devNote: 'Real активно развивается. Идеи, баги, пожелания: {email}',
     heroAlt:
       'Карта Real: три пространства (Acme, Side project, Personal) с проектами и чатами; один чат работает, другой ждёт ответа',
     legendWorking: 'работает',

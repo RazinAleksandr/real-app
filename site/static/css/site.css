@@ -112,6 +112,10 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .link-demo:hover { color: var(--fg); }
 .link-demo svg { width: 11px; height: 11px; }
 .facts { margin-top: 10px; font-size: 13.5px; color: var(--dim); letter-spacing: 0.01em; }
+/* A quiet line under the facts: the app is young, write to the author. */
+.dev-note { margin-top: 4px; font-size: 12.5px; color: var(--dim); opacity: 0.8; }
+.dev-note a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.dev-note a:hover { color: var(--fg, currentColor); text-decoration-color: currentColor; }
 
 .hero-stage { position: relative; margin: 64px 0 0; }
 .window {
