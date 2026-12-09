@@ -2145,6 +2145,48 @@ try {
     }
   });
 
+  await check('narrow window: Finder files and ⌘V images go into the Chat view\'s message, and into the Terminal view from anywhere on its screen', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      await p.waitForSelector('.c-chat .c-text');
+      const drop = (sel, paths) => p.evaluate(({ sel, paths }) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        window.orbitApp.dropFiles(paths, { x: r.x + r.width / 2, y: r.y + r.height / 2 });
+      }, { sel, paths });
+      // Chat view: dropped on the messages, the paths go after what is typed
+      await p.click('.c-chat .c-text');
+      await p.keyboard.type('look at');
+      await drop('.c-chat', ['/Users/dev/shot.png', '/Users/dev/My shot.png']);
+      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('shot.png'), null, { timeout: 3000 })
+        .catch(() => {});
+      let v = await p.locator('.c-chat .c-text').inputValue();
+      expect(v === "look at /Users/dev/shot.png '/Users/dev/My shot.png' ", `composer after drop: ${JSON.stringify(v)}`);
+      expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat"');
+      // ⌘V of an image in the composer: saved on the Mac, its path added
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }));
+        document.querySelector('.c-chat .c-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('/uploads/'), null, { timeout: 3000 }).catch(() => {});
+      v = await p.locator('.c-chat .c-text').inputValue();
+      expect(/ \/Users\/dev\/\.config\/orbit\/uploads\/\S+\/pasted-\S+\.png $/.test(v), `composer after ⌘V: ${JSON.stringify(v)}`);
+      // Terminal view: dropped on the key row (not the terminal itself), still into this chat's terminal
+      await p.click('.m-seg-btn:has-text("Terminal")');
+      await p.waitForFunction(() => document.querySelector('.m-term .xterm-rows')?.textContent.includes('Welcome'));
+      await drop('.m-keys', ['/Users/dev/term.png']);
+      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text === '/Users/dev/term.png'), null, { timeout: 3000 })
+        .catch(async () => expect(false, `terminal pastes: ${JSON.stringify(await p.evaluate(() => globalThis.__orbitFakePastes))}`));
+      expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat" in Terminal view');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
