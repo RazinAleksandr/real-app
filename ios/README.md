@@ -6,7 +6,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
   device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
-- **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its projects
+- **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
+  your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
   "Show N older"; a tap on a project's name folds it (remembered). Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.

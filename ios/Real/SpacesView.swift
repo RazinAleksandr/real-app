@@ -1,24 +1,29 @@
 import RealKit
 import SwiftUI
 
-/// Home: what needs you, then your Spaces (web Mobile.jsx MobileHome).
+/// Home: every live chat by what it needs from you (Needs you, Working, Open), the few that slept last (Recent), then
+/// your Spaces. Chips over the list narrow it to one Space; this iPhone remembers the choice.
 struct SpacesTab: View {
   @Environment(AppModel.self) private var model
   @State private var path: [Route] = []
+  /// The Space the lists show, "" for all of them.
+  @AppStorage("homeSpace") private var filter = ""
+  /// Groups opened past their first rows.
+  @State private var more: Set<String> = []
+  /// Rows a group shows before "Show N more".
+  private let rows = 8
 
   var body: some View {
     NavigationStack(path: $path) {
       ScrollView {
         VStack(alignment: .leading, spacing: 26) {
-          if !model.inbox.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-              SectionTitle(text: "Needs you", color: Theme.needs)
-              ForEach(model.inbox) { a in
-                NavigationLink(value: Route.chat(a.id)) { InboxCard(agent: a) }
-                  .buttonStyle(.plain)
-              }
-            }
-          }
+          let space = model.visibleSpaces.contains { $0.id == filter } ? filter : nil
+          let home = ChatOrder.home(model.ordering.filter { space == nil || $0.spaceId == space })
+          if model.visibleSpaces.count > 1 { SpaceChips(selected: $filter, current: space) }
+          group("Needs you", home.needs, color: Theme.needs)
+          group("Working", home.working)
+          group("Open", home.open)
+          group("Recent", home.recent)
           if !model.visibleSpaces.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
               SectionTitle(text: "Spaces")
@@ -33,8 +38,8 @@ struct SpacesTab: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 24)
-        .animation(.snappy, value: model.inbox.map(\.id))
       }
+      .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
       .background(Color(.systemGroupedBackground))
       .overlay {
         if model.visibleSpaces.isEmpty {
@@ -72,6 +77,32 @@ struct SpacesTab: View {
     #endif
   }
 
+  /// One group of chats in a card; nothing when it is empty.
+  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary) -> some View {
+    if !chats.isEmpty {
+      let open = more.contains(title) || chats.count <= rows
+      VStack(alignment: .leading, spacing: 10) {
+        SectionTitle(text: title, color: color)
+        VStack(spacing: 0) {
+          ForEach(Array((open ? chats : Array(chats.prefix(rows))).enumerated()), id: \.element.id) { i, a in
+            if i > 0 { Divider().padding(.leading, 38) }
+            NavigationLink(value: Route.chat(a.id)) { LiveRow(agent: model.current(a)) }
+              .buttonStyle(.plain)
+          }
+          if !open {
+            Divider().padding(.leading, 38)
+            Button("Show \(chats.count - rows) more") { _ = withAnimation(.snappy) { more.insert(title) } }
+              .font(.subheadline.weight(.medium))
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.leading, 38)
+              .padding(.vertical, 12)
+          }
+        }
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+      }
+    }
+  }
+
   private var subtitle: String {
     let working = model.live.filter { $0.status == "working" }.count
     let needs = model.live.filter { $0.status == "needs_input" }.count
@@ -80,6 +111,99 @@ struct SpacesTab: View {
     if working > 0 { parts.append("\(working) working") }
     if needs > 0 { parts.append("\(needs) waiting") }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// "All · Northwind · Research …": narrows the home's lists to one Space, with how many of its chats need you.
+private struct SpaceChips: View {
+  @Environment(AppModel.self) private var model
+  @Binding var selected: String
+  let current: String?
+
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 8) {
+        chip("All", id: "", needs: 0, accent: nil)
+        ForEach(model.visibleSpaces) { sp in
+          chip(sp.title, id: sp.id, needs: model.live.filter { $0.spaceId == sp.id && $0.state == .needs }.count, accent: model.accent(sp.id))
+        }
+      }
+      .padding(.horizontal, 16)
+    }
+    .scrollIndicators(.hidden)
+    .padding(.horizontal, -16)
+  }
+
+  private func chip(_ title: String, id: String, needs: Int, accent: Color?) -> some View {
+    let on = (current ?? "") == id
+    return Button {
+      withAnimation(.snappy) { selected = id }
+    } label: {
+      HStack(spacing: 6) {
+        if let accent { Circle().fill(accent).frame(width: 8, height: 8) }
+        Text(title).font(.subheadline.weight(.semibold))
+        if needs > 0 {
+          Text("\(needs)")
+            .font(.caption.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(.black)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Theme.needs, in: .capsule)
+        }
+      }
+      .foregroundStyle(on ? Color(.systemBackground) : .primary)
+      .padding(.horizontal, 14)
+      .frame(minHeight: 36)
+      .background(on ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)), in: .capsule)
+      .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(on ? .isSelected : [])
+    .accessibilityValue(needs > 0 ? "\(needs) need you" : "")
+  }
+}
+
+/// A live chat on the home: status, name and when; where it lives; one line of what happened last.
+private struct LiveRow: View {
+  @Environment(AppModel.self) private var model
+  let agent: Agent
+
+  var body: some View {
+    let space = model.space(agent.spaceId)
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
+      StatusDot(status: agent.dot)
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(agent.title).font(.body.weight(.semibold)).lineLimit(1)
+          Spacer(minLength: 8)
+          TimelineView(.everyMinute) { ctx in
+            Text(Theme.ago(agent.lastActiveDate, now: ctx.date))
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .monospacedDigit()
+          }
+        }
+        if let space {
+          HStack(spacing: 5) {
+            Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
+            Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+        }
+        if model.done[agent.id] != nil {
+          Text("Finished · " + (agent.lastReply ?? agent.lastPrompt ?? "")).font(.subheadline).foregroundStyle(Theme.open).lineLimit(1)
+        } else if let event = agent.lastReply ?? agent.lastPrompt, !event.isEmpty {
+          Text(event).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
+    .contentShape(.rect)
   }
 }
 
@@ -164,50 +288,6 @@ struct SpaceMark: View {
       }
       .shadow(color: accent.opacity(0.35), radius: 6, y: 3)
       .accessibilityHidden(true)  // the Space's name is next to it
-  }
-}
-
-/// A chat waiting for you (or just finished), as a card on the home screen.
-private struct InboxCard: View {
-  @Environment(AppModel.self) private var model
-  @Environment(\.dynamicTypeSize) private var typeSize
-  let agent: Agent
-
-  var body: some View {
-    let needs = agent.status == "needs_input"
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 8) {
-        if needs {
-          StatusDot(status: agent.dot)
-        } else {
-          Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.open).font(.subheadline)
-        }
-        Text(agent.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-        Spacer(minLength: 8)
-        if !typeSize.isAccessibilitySize {
-          Text(needs ? "Needs you" : "Finished")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(needs ? Theme.needs : Theme.open)
-        }
-      }
-      if let text = agent.lastReply ?? agent.lastPrompt, !text.isEmpty {
-        Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-      }
-      if let space = model.space(agent.spaceId) {
-        HStack(spacing: 5) {
-          Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
-          Text(agent.projectId == nil ? space.title : "\(space.title) · \(model.projectTitle(space, agent.projectId))")
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      }
-    }
-    .padding(14)
-    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-    .overlay {
-      RoundedRectangle(cornerRadius: 20).strokeBorder((needs ? Theme.needs : Theme.open).opacity(0.45), lineWidth: 1)
-    }
-    .contentShape(.rect(cornerRadius: 20))
   }
 }
 

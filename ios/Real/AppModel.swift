@@ -32,7 +32,7 @@ final class AppModel {
     var projectId: String?
   }
   var mapFocus: String?
-  /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
+  /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
   private(set) var done: [String: Date] = [:]
   /// The Journal's notes, and the ones written here while the Mac was away. The demo has its own, kept in memory only,
   /// so nothing written there reaches a Mac later.
@@ -96,15 +96,6 @@ final class AppModel {
 
   /// A chat as it is now, for a row placed by `ordering`.
   func current(_ a: Agent) -> Agent { held == nil ? a : agent(a.id) ?? a }
-
-  /// Needs you, then the ones that just finished: newest first (web inboxItems).
-  var inbox: [Agent] {
-    func when(_ a: Agent) -> Double {
-      if let d = done[a.id] { return d.timeIntervalSince1970 * 1000 }
-      return a.lastActive ?? 0
-    }
-    return live.filter { $0.status == "needs_input" || done[$0.id] != nil }.sorted { when($0) > when($1) }
-  }
 
   /// Spaces on the home screen: "Other" only when it has chats.
   var visibleSpaces: [Space] {
