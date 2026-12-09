@@ -2716,6 +2716,75 @@ try {
     }
   });
 
+  await check('phone Go to Chat: the title opens it (Back to, the project’s chats, Needs you, Recent); a pick opens on top, Back returns through the chats; Next opens the longest waiting', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-streaming")');
+      await m.waitForSelector('.m-top:has-text("atlas-streaming")');
+      await m.click('.m-top .m-back');
+      await m.click('.m-row:has-text("atlas-main")');
+      await m.waitForSelector('.m-top:has-text("atlas-main")');
+      await m.click('.m-top .m-title');
+      await m.waitForSelector('.m-switcher .m-back-to:has-text("Back to atlas-streaming")');
+      const near = await m.locator('.m-sw-near .m-row-name').allTextContents();
+      expect(near.length && !near.includes('atlas-main') && near.includes('query-helper') && !near.includes('atlas-a11y'), `the project's chats: ${near}`);
+      expect((await m.locator('.m-sw-needs .m-row-name').first().innerText()) === 'aiops-mcp-tools', 'Needs you does not start with the longest waiting');
+      expect((await m.locator('.m-sw-recent .m-row-name').allTextContents()).includes('atlas-streaming'), 'Recent lacks the chat opened before');
+      await m.click('.m-sw-near .m-row:has-text("query-helper")');
+      await m.waitForSelector('.m-top:has-text("query-helper")');
+      expect((await m.locator('.m-switcher').count()) === 0, 'the sheet stays open');
+      await m.click('.m-top .m-back');
+      await m.waitForSelector('.m-top:has-text("atlas-main")');
+      await m.click('.m-top .m-back');
+      await m.waitForSelector('.m-top:has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-main")');
+      await m.click('.m-next');
+      await m.waitForSelector('.m-top:has-text("aiops-mcp-tools")');
+      await m.click('.m-top .m-back');
+      await m.waitForSelector('.m-top:has-text("atlas-main")');
+      // touch and hold Back: the list, with the way back on top
+      await m.dispatchEvent('.m-top .m-back', 'pointerdown');
+      await m.waitForSelector('.m-switcher');
+      await m.dispatchEvent('.m-top .m-back', 'pointerup');
+      await m.click('.m-switcher-cancel');
+      await m.waitForSelector('.m-switcher', { state: 'detached' });
+      expect((await m.locator('.m-top:has-text("atlas-main")').count()) === 1, 'holding Back left the chat');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-screen');
+      await m.keyboard.press('Meta+k');
+      await m.waitForFunction(() => document.activeElement?.matches('.m-switcher .m-search input'));
+      await m.keyboard.type('northwind ledger');
+      await m.waitForSelector('.m-switcher .m-row');
+      const where = await m.locator('.m-switcher .m-row-where').allTextContents();
+      expect(where.length >= 3 && where.slice(0, 3).every((w) => w === 'Northwind › ledger'), `results: ${where}`);
+      const first = await m.locator('.m-switcher .m-row-name').first().innerText();
+      await m.keyboard.press('Enter');
+      await m.waitForSelector(`.m-top:has-text("${first}")`);
+      await m.keyboard.press('Meta+k');
+      await m.waitForFunction(() => document.activeElement?.matches('.m-switcher .m-search input'));
+      await m.keyboard.type('zzzz-no-such-chat');
+      await m.waitForSelector('.m-switcher .pane-empty:has-text("No chat matches")');
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.m-switcher', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();

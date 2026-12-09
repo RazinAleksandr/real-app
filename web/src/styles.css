@@ -6944,3 +6944,97 @@ button.jn-place-btn:hover,
     border-color: var(--fg-muted);
   }
 }
+
+/* Go to Chat (Switcher.jsx): a full-screen sheet over the phone page; the chat's title opens it. */
+.m-title-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.m-title-chev {
+  flex: none;
+  color: var(--fg-muted);
+}
+.m-seg-bar {
+  align-items: center;
+  gap: 8px;
+}
+.m-seg-bar .m-seg {
+  flex: 1;
+}
+.m-next {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 1px solid var(--warn-border);
+  background: none;
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m-switcher {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  padding-top: env(safe-area-inset-top);
+}
+.m-switcher-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--bg-titlebar);
+  border-bottom: 1px solid var(--border);
+}
+.m-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--input-border);
+  background: var(--bg-input);
+  color: var(--fg-muted);
+}
+.m-search:focus-within {
+  border-color: var(--focus);
+}
+.m-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 16px; /* >= 16px stops iOS zooming on focus */
+}
+.m-switcher-cancel {
+  flex: none;
+  height: 38px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 15px;
+  cursor: pointer;
+}
+.m-back-to {
+  min-height: 48px;
+  color: var(--fg-strong);
+}
