@@ -17,6 +17,9 @@ export default function NewAgentForm({ form, space }) {
   const offerAgents = !!codexAcc;
   const [agentKind, setAgentKind] = useState(() => (offerAgents && codexAcc.problem !== 'not_installed' ? defaultAgentKind(space.id) : 'claude'));
   const isCodex = agentKind === 'codex';
+  // The account picked for this chat, per agent; unset = the Space's.
+  const [picked, setPicked] = useState({});
+  const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
   const needsPrompt = isCodex && !prompt.trim();
   const nameRef = useRef(null);
   const promptRef = useRef(null);
@@ -48,6 +51,7 @@ export default function NewAgentForm({ form, space }) {
         name: n,
         prompt: prompt.trim() || undefined,
         agentKind,
+        account: account !== spaceAccount(space, agentKind)?.id ? account : undefined,
       });
       if (projectId) rememberRunIn(space.id, effectiveRunIn);
       if (offerAgents) rememberAgentKind(space.id, agentKind);
@@ -159,7 +163,7 @@ export default function NewAgentForm({ form, space }) {
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
       />
-      <NewChatAccount space={space} kind={agentKind} />
+      <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         <button type="button" className="btn" onClick={() => closeNewForm()}>

@@ -129,8 +129,10 @@ Space header → account chip, or "…" → *Claude account…*.
   Signing in or out in one Space does not touch the others.
 - Login, org policies and background sessions are per account. Settings, skills, plugins, memory and chat history
   are shared.
-- New chats start on the Space's account. Chats already running keep the account they started with; Real lists
-  every account's sessions together.
+- New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
+  pick another one to run just this chat on it. Chats already running keep the account they started with; Real
+  lists every account's sessions together.
+- Two accounts of one organisation are shown by their email, so you can tell them apart.
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account

@@ -463,8 +463,7 @@ function loginView(l) {
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
-function requireSignedIn(spaceId, kind = 'claude') {
-  const acc = accountOfSpace(spaceId, kind);
+function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
   if (acc.loggedIn === false) {
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
@@ -1226,7 +1225,10 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
     }
     if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
-    requireSignedIn(spaceId, kind);
+    // body.account: the New chat form picked another account than the Space's
+    const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
+    if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
+    requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
@@ -1237,7 +1239,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
-      status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: accountOfSpace(spaceId, kind).id, agentKind: kind,
+      status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: acc.id, agentKind: kind,
       lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
     };
     d.agents.push(a);
