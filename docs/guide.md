@@ -198,6 +198,10 @@ the right, laid out like Apple's Journal.
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
 - **Home**: *Needs you* (chats waiting for an answer) on top, then the Spaces with their newest chats. The Mac menu
   at the top right has Pair with Another Mac, Forget, and About Real.
+- **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
+  message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
+  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
+  the project's). **Start** starts it on the Mac and opens it.
 - **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above

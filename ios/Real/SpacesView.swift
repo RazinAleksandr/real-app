@@ -41,7 +41,7 @@ struct SpacesTab: View {
           if model.loaded {
             ContentUnavailableView(
               "No chats yet", systemImage: "bubble.left.and.text.bubble.right",
-              description: Text("Chats you start on your Mac show up here."))
+              description: Text("Start one with the pencil above, or on your Mac."))
           } else {
             ProgressView()
           }
@@ -51,7 +51,15 @@ struct SpacesTab: View {
       .navigationTitle("Real")
       .navigationSubtitle(subtitle)
       .toolbar {
+        ToolbarItem(placement: .topBarTrailing) { NewChatButton() }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { MacMenu() }
+      }
+      .onChange(of: model.opening) { _, id in
+        guard let id else { return }
+        model.opening = nil
+        model.tab = .spaces
+        path.append(.chat(id))
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
@@ -250,6 +258,8 @@ struct SpaceView: View {
     .navigationTitle(space?.title ?? "Space")
     .navigationSubtitle(shortPath(space?.root) ?? "")
     .toolbar {
+      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId) }
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
       ToolbarItem(placement: .topBarTrailing) {
         Button("Show on Map", systemImage: "map") {
           model.mapFocus = spaceId
@@ -293,6 +303,9 @@ struct ProjectView: View {
     .listStyle(.insetGrouped)
     .navigationTitle(model.projectTitle(space, projectId))
     .navigationSubtitle(space?.title ?? "")
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId, projectId: projectId) }
+    }
   }
 }
 

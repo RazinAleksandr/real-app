@@ -8,6 +8,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
 - **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its pinned
   chats and each project with its newest chats; swipe a chat to pin or archive it. Live through the Mac's events stream.
+- **New chat**: the pencil on Spaces, a Space or a project: the first message, a name, the agent, Space, project and
+  where it runs; `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
