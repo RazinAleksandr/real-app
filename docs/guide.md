@@ -70,7 +70,7 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **Fold a Space**: click a Space's name at the start of its tabs and its chats fold into the name, as a count (amber
   when one of them needs input). Side by side, the folded Space gives up its half: the other one fills the window, and
   the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
-  too. Alone on screen, folding keeps only the chat on view in the tab row.
+  too. Alone on screen, folding keeps the active tab in each group. When those are the only tabs, the Space name is a label.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
   Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
   a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code

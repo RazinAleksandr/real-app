@@ -252,6 +252,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code (`code`) and Copy
   Path. A browser or the phone opens `GET /api/files` in a new tab; through the relay the page fetches the bytes and
   shows them as an inert type (text, an image, a PDF). Real never shows, edits or diffs a file itself.
+  For a single Space, the name at the start of the tab strip is a label unless a group has inactive tabs to fold.
+  With two Spaces side by side, either name can fold its half of the window.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
   A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm.
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.

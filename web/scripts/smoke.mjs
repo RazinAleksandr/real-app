@@ -2043,6 +2043,15 @@ try {
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.home');
+      const name = p.locator('.space-chip[data-space="northwind"] .space-chip-name');
+      const foldButton = p.locator('.space-chip[data-space="northwind"]').getByRole('button');
+      await open('atlas-main');
+      expect(await foldButton.count() === 0, 'one visible tab: the Space name is a label');
+      await name.click();
+      expect(await p.locator('.space-chip.folded').count() === 0, 'clicking the label stored a fold');
+      await p.keyboard.press('Meta+w');
+      await want('Northwind:', 'no open tabs');
+      expect(await foldButton.count() === 0, 'empty Space: the name is a label');
       await open('atlas-main');
       await open('atlas-evals'); // needs input in the fixtures
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
