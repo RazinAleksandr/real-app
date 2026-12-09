@@ -149,6 +149,8 @@ paths relative to the chat's folder, with or without `:line`). Real opens files;
 - In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
   folders; anything else stays on the Mac.
 
+A click on a web link in the terminal opens one browser tab, including when the chat handles mouse clicks.
+
 ## VS Code
 
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you

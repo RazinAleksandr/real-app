@@ -484,6 +484,33 @@ try {
     expect(r.opened.length === 1 && r.opened[0] === 'https://docs.example/', `window.open: ${JSON.stringify(r.opened)}`);
   });
 
+  await check('one link click is handled once when a terminal chat also handles mouse clicks', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.addInitScript(() => {
+      window.__orbitFixtureMouseTracking = true;
+      window.__opened = [];
+      window.open = url => (window.__opened.push(url), null);
+    });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      const link = p.locator('.xterm-rows span:has-text("Docs")').last();
+      const box = await link.boundingBox();
+      const x = box.x + 4, y = box.y + box.height / 2;
+      await p.mouse.move(x, y);
+      await p.waitForSelector('.xterm-cursor-pointer');
+      await p.mouse.click(x, y);
+      await p.waitForFunction(() => window.__opened.length);
+      const reports = await p.evaluate(() => window.__orbitFakeMouse || []);
+      expect(!reports.length, `the terminal program received the link click too: ${JSON.stringify(reports)}`);
+      expect(await p.evaluate(() => window.__opened.join() === 'https://docs.example/'), 'one browser open');
+      await p.mouse.click(x, y + 25);
+      await p.waitForFunction(() => window.__orbitFakeMouse?.length === 2);
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+K works while xterm has focus', async () => {
     await page.click('.term-container');
     const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));

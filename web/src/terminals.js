@@ -372,6 +372,15 @@ class TermSession {
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
       this.term.open(this.host);
+      // xterm activates a link on its screen, then reports mouse presses from the enclosing terminal to the CLI.
+      // Let the link receive the gesture once. A click anywhere else still belongs to the terminal program.
+      const screen = this.host.querySelector('.xterm-screen');
+      screen.addEventListener('mousedown', e => {
+        if (e.button === 0 && this.term.modes.mouseTrackingMode !== 'none' && screen.classList.contains('xterm-cursor-pointer')) {
+          e.stopPropagation();
+          this.term.focus();
+        }
+      });
       this.opened = true;
     }
     this.applyOptions();

@@ -1594,6 +1594,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
+      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1618,6 +1619,11 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
+    // A mouse-aware terminal program receives SGR reports for button presses and releases.
+    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+      (globalThis.__orbitFakeMouse ||= []).push(s);
+      return;
+    }
     // test hook: lets scripts/smoke.mjs check what was pasted (bracketed, as the real TUIs ask for)
     for (const m of s.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)) (globalThis.__orbitFakePastes ||= []).push({ agent: this.agent.name, text: m[1] });
     // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
