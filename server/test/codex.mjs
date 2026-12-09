@@ -156,10 +156,8 @@ async function main() {
   check('Codex sign-in: codex login in a PTY → URL shown → done, signed in as the token\'s e-mail', done?.state === 'done' && /auth\.openai\.com/.test(done.url || '') && done.account?.email === 'dev@acme.example' && done.account?.plan === 'plus',
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
-  const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: no prompt 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && badKind.status === 400,
-    `${noPrompt.status} ${noPrompt.data.error} / ${badKind.status}`);
+  check('unknown agent kind returns 400', badKind.status === 400 && badKind.data.error === 'bad_agent', String(badKind.status));
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
@@ -254,6 +252,26 @@ async function main() {
   check('… the server log says why', /policy refused --dangerously-bypass-approvals-and-sandbox/.test(fs.readFileSync(path.join(SANDBOX, 'server.log'), 'utf8')));
   if (pc.data.id) await api('POST', `/api/agents/${pc.data.id}/stop`);
   fs.unlinkSync(path.join(home, 'managed-policy'));
+
+  const empty = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-empty', agentKind: 'codex' });
+  const blank = empty.data;
+  check('Create without a prompt opens an attachable Codex session in the chosen project',
+    empty.status === 200 && blank.attachable && blank.account === 'codex-cxdemo' && blank.cwd === path.join(WORK, 'alpha'),
+    `${empty.status} ${blank.name}`);
+  if (blank.id) {
+    const viewer = openWs(`/ws/term?agent=${blank.id}&cols=100&rows=30`);
+    await viewer.opened;
+    const ready = await waitFor(() => strip(viewer.text).includes('› Ask Codex'), 5000);
+    const chat = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the regular terminal is ready with no messages', ready && chat.messages?.length === 0);
+    viewer.send('My first message');
+    viewer.send('\r');
+    const replied = await waitFor(() => strip(viewer.text).includes('PONG: My first message'), 8000);
+    const after = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the first terminal input belongs to the same chat exactly once', replied && after.messages?.filter(m => m.role === 'user').length === 1);
+    viewer.close();
+    await api('POST', `/api/agents/${blank.id}/stop`);
+  }
 
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);

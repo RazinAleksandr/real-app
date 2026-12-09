@@ -38,7 +38,7 @@ export default function NewAgentForm({ form, space }) {
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
-      if (!options.prompt && (isCodex || isSignedOut(accountById(account)))) openChatDraft(options);
+      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (projectId) rememberRunIn(space.id, effectiveRunIn);
       if (offerAgents) rememberAgentKind(space.id, agentKind);

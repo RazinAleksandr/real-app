@@ -57,7 +57,7 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
   where it runs: the Space root or the project folder. Leave the name and first prompt empty to start writing in the chat.
-  A blank Codex chat or a chat on a signed-out account starts its session when you send the first message. The choice is remembered per Space. With no Space yet, ⌘N
+  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space

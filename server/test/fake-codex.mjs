@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
@@ -67,6 +68,32 @@ const write = (type, payload) => fs.appendFileSync(file, JSON.stringify({ timest
 let held = null;
 const hold = () => { held ??= fs.openSync(file, 'a'); };
 
+const newId = () => `01a2bc00-${crypto.randomUUID().slice(9)}`;
+function persistThread() {
+  const d = new Date();
+  const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+  fs.mkdirSync(dir, { recursive: true });
+  file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
+  fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+}
+
+if (args[0] === 'app-server') {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const req = JSON.parse(line);
+    if (req.method === 'initialized') continue;
+    let result = {};
+    if (req.method === 'thread/start') {
+      id = newId();
+      cwd = req.params.cwd;
+      result = { thread: { id } };
+    } else if (req.method === 'thread/name/set' && req.params.threadId === id) {
+      persistThread();
+    }
+    out(JSON.stringify({ id: req.id, result }) + '\n');
+  }
+  process.exit(0);
+}
+
 function composer() {
   out('\r\n› Ask Codex to do anything\r\n');
 }
@@ -98,12 +125,8 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
     busy = busy.then(async () => {
       if (!file) {
         // Like Codex: the rollout is created with the first message. Ids share a prefix, like Codex's time-ordered ids.
-        id = `01a2bc00-${crypto.randomUUID().slice(9)}`;
-        const d = new Date();
-        const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
-        fs.mkdirSync(dir, { recursive: true });
-        file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
-        fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+        id = newId();
+        persistThread();
         hold();
       }
       const turnId = crypto.randomUUID();

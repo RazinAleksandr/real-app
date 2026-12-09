@@ -125,7 +125,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; it needs `prompt` (400 `prompt_required`; Codex writes a session only with its first message). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; an omitted or blank prompt opens the regular Codex terminal with an empty thread. `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only on the user's confirmation. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches. Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
@@ -238,7 +238,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
-  The desktop form accepts an empty name and first prompt. Signed-in Claude opens immediately. An empty Codex tab or a tab using a signed-out account saves its draft
+  The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
   in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then

@@ -68,10 +68,9 @@ export class Agents {
       parentId = r.agent.id;
     }
     if (agentKind === 'codex') {
-      if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
-      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) });
+      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') });
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,

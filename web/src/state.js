@@ -1314,7 +1314,7 @@ export async function createFromForm(options) {
   }
 }
 
-// Codex assigns its session ID on the first message. Keep the unsent message with its editor tab until then.
+// Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
 export function openChatDraft(options) {
   const key = `draft:${Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-')}`;
   setState({ chatDrafts: { ...state.chatDrafts, [key]: { ...options, prompt: '' } } });

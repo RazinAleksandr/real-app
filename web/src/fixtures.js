@@ -1224,7 +1224,6 @@ export async function fixtureRequest(method, rawPath, body) {
     if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
-    if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
@@ -1536,6 +1535,7 @@ function codexBanner(agent, cols) {
   ].join('\r\n');
 }
 function codexTranscript(agent, cols) {
+  if (!agent.userCount && !agent.lastPrompt && !agent.lastReply) return '';
   const w = Math.max(30, cols - 4);
   const L = [];
   if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));

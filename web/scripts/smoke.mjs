@@ -2261,7 +2261,7 @@ try {
       await p.waitForFunction(() => document.querySelector('.space-meta .acct-chip[data-agent="codex"]')?.title.includes('~/.codex-accounts/northwind'));
       await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out'); // the Claude account did not change
 
-      // The new chat form: pick Codex; it needs a first prompt
+      // A new empty Codex chat opens the regular terminal immediately.
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form .nf-agent');
       await p.click('.nf-agent [data-agent="codex"]');
@@ -2270,15 +2270,12 @@ try {
       expect(await p.locator('.new-form .btn.primary').isEnabled(), 'an empty Codex chat can open');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.tab.active:has-text("codex-smoke")');
-      const composer = p.locator('.group .first-message textarea');
-      await composer.waitFor();
-      expect(await composer.evaluate(el => el === document.activeElement), 'type the first message in the tab');
-      expect(await p.evaluate(() => !(globalThis.__orbitFixtureRequests || []).some(r => r.path === '/api/agents' && r.method === 'POST')), 'Codex waits for the real first message');
-      await p.keyboard.type('List the files here');
-      await p.keyboard.press('Meta+Enter');
-      await p.waitForSelector('.tab.active:has-text("codex-smoke")');
+      expect(!(await p.locator('.group .first-message').count()), 'Create opened a draft form instead of the Codex terminal');
       await p.waitForSelector('.row-agent:has-text("codex-smoke") .chat-agent.codex');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
+      await p.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt');
 
       // Its menu: no VS Code, a codex resume command
       await p.click('.row-agent:has-text("codex-smoke")', { button: 'right' });
@@ -2289,7 +2286,11 @@ try {
       // The form remembers Codex for this Space
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.nf-agent [data-agent="codex"][aria-checked="true"]');
-      await p.keyboard.press('Escape');
+      await p.locator('.new-form .btn.primary').click();
+      await p.locator('.tab.active:has-text("New chat")').waitFor();
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex') && document.activeElement?.classList.contains('xterm-helper-textarea'));
+      expect(!(await p.locator('.first-message').count()), 'an unnamed chat also opens directly in Codex');
+      expect(!(await p.locator('.xterm-rows').innerText()).includes('rg --files'), 'the empty terminal contains an earlier command');
     } finally {
       await ctx.close();
     }
