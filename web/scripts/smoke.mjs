@@ -2187,6 +2187,35 @@ try {
     }
   });
 
+  await check('Chat view: what is typed and not sent stays when you leave the chat and come back', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      await p.click('.c-chat .c-text');
+      await p.keyboard.type('half a thought');
+      await p.click('.m-top .m-back');
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      await p.waitForSelector('.c-chat .c-text');
+      const v = await p.locator('.c-chat .c-text').inputValue();
+      expect(v === 'half a thought', `draft after coming back: ${JSON.stringify(v)}`);
+      await p.reload();
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      const r = await p.locator('.c-chat .c-text').inputValue();
+      expect(r === 'half a thought', `draft after a reload: ${JSON.stringify(r)}`);
+      // sent: the draft goes
+      await p.click('.c-chat .c-send');
+      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value === '');
+      await p.click('.m-top .m-back');
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      expect((await p.locator('.c-chat .c-text').inputValue()) === '', 'a sent message came back as a draft');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('images into a chat: ⌘V of an image, a file dropped in the page, Finder files from Real.app — each as a pasted path', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
