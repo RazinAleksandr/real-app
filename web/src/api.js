@@ -195,6 +195,8 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/agents/${encodeURIComponent(id)}/messages${qs.size ? '?' + qs : ''}`);
   },
+  // what "/" lists in a chat: its commands and skills (server lib/commands.js)
+  commands: (id) => request('GET', `/api/agents/${encodeURIComponent(id)}/commands`),
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),

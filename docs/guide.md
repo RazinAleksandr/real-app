@@ -252,6 +252,9 @@ the right, laid out like Apple's Journal.
   opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
   Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
   list.
+- **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
+  commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
+  the message.
 - **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
   than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
   and are open, and stays folded.

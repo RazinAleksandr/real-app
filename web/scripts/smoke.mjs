@@ -2785,6 +2785,67 @@ try {
     }
   });
 
+  await check('chat composer (narrow window and phone): one line and no scroll bar when empty, grows to 6 lines, then scrolls', async () => {
+    for (const opts of [{ viewport: { width: 600, height: 820 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
+      const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
+      const m = await ctx.newPage();
+      watch(m);
+      try {
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+        await m.click('.m-row:has-text("atlas-main")');
+        await m.waitForSelector('.c-text');
+        const box = () => m.locator('.c-text').evaluate((el) => ({ h: el.offsetHeight, over: el.scrollHeight - el.clientHeight, y: getComputedStyle(el).overflowY }));
+        const empty = await box();
+        expect(empty.over <= 0 && empty.y === 'hidden' && empty.h <= 40, `empty field: ${JSON.stringify(empty)}`);
+        await m.click('.c-text');
+        await m.keyboard.type('one\ntwo\nthree');
+        const three = await box();
+        expect(three.over <= 0 && three.y === 'hidden' && three.h > empty.h, `3 lines: ${JSON.stringify(three)}`);
+        await m.keyboard.type('\nfour\nfive\nsix');
+        const six = await box();
+        expect(six.over <= 0 && six.y === 'hidden', `6 lines: ${JSON.stringify(six)}`);
+        await m.keyboard.type('\nseven\neight');
+        const eight = await box();
+        expect(eight.over > 0 && eight.y === 'auto' && eight.h === six.h, `8 lines: ${JSON.stringify(eight)}`);
+        await m.keyboard.press('Meta+a');
+        await m.keyboard.press('Backspace');
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  await check('phone chat: "/" lists the chat’s commands and skills (Skills, Commands, Built-in), typing narrows, ↓ Enter or a tap puts it in the message', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-main")');
+      await m.click('.c-text');
+      await m.keyboard.type('/');
+      await m.waitForSelector('.c-slash');
+      const titles = await m.locator('.c-slash-title').allTextContents();
+      expect(titles.join(',') === 'Skills,Commands,Built-in', `sections: ${titles}`);
+      await m.keyboard.type('re');
+      await m.waitForFunction(() => document.querySelector('.c-slash-name')?.textContent === '/release-notes');
+      expect((await m.locator('.c-slash-title').count()) === 0, 'typed, it still shows sections');
+      await m.keyboard.press('ArrowDown');
+      await m.keyboard.press('Enter');
+      expect((await m.inputValue('.c-text')) === '/pr-review:review ', `picked: ${await m.inputValue('.c-text')}`);
+      await m.waitForSelector('.c-slash', { state: 'detached' });
+      await m.keyboard.press('Meta+a');
+      await m.keyboard.press('Backspace');
+      await m.keyboard.type('/comp');
+      await m.click('.c-slash-row:has-text("/compact")');
+      expect((await m.inputValue('.c-text')) === '/compact ', `tapped: ${await m.inputValue('.c-text')}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();

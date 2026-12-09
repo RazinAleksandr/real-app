@@ -3365,7 +3365,7 @@ button.sb-item:hover {
 .c-text {
   flex: 1;
   min-width: 0;
-  max-height: 132px;
+  max-height: 148px; /* 6 lines; Chat.jsx COMPOSER_MAX */
   resize: none;
   padding: 7px 14px;
   border-radius: 19px;
@@ -3376,7 +3376,7 @@ button.sb-item:hover {
   font-size: 16px; /* >= 16px stops iOS zooming on focus */
   line-height: 22px;
   outline: none;
-  overflow-y: auto;
+  overflow-y: hidden; /* until 6 lines (Chat.jsx) */
 }
 .c-text:focus {
   border-color: var(--focus);
@@ -7037,4 +7037,95 @@ button.jn-place-btn:hover,
 .m-back-to {
   min-height: 48px;
   color: var(--fg-strong);
+}
+
+/* "/" in a chat's message (Chat.jsx SlashList): the chat's commands and skills above the field. */
+.c-slash {
+  max-height: 300px;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-editor);
+}
+.c-slash-title {
+  position: sticky;
+  top: 0;
+  padding: 8px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
+}
+.c-slash-row {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--fg);
+  cursor: pointer;
+}
+.c-slash-title + .c-slash-row,
+.c-slash > div:first-child > .c-slash-row:first-child {
+  border-top: 0;
+}
+.c-slash-row.sel,
+.c-slash-row:active {
+  background: var(--bg-hover);
+}
+.c-slash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.c-slash-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.c-slash-name {
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-slash-args {
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+.c-slash-desc {
+  font-size: 13px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-slash-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: var(--bg-widget);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .c-slash-row:hover {
+    background: var(--bg-hover);
+  }
 }
