@@ -276,6 +276,22 @@ function Question({ q, answered, chosen, disabled, onPick }) {
   );
 }
 
+// What is typed and not sent yet, per chat: it is still there after leaving the chat (and after a reload).
+const draftKey = (id) => `orbit.chatDraft.${id}`;
+function readDraft(id) {
+  try {
+    return localStorage.getItem(draftKey(id)) || '';
+  } catch {
+    return '';
+  }
+}
+function saveDraft(id, text) {
+  try {
+    if (text) localStorage.setItem(draftKey(id), text);
+    else localStorage.removeItem(draftKey(id));
+  } catch {}
+}
+
 export function ChatView({ agent, chat }) {
   const id = agent.id;
   const list = useRef(null);
@@ -286,7 +302,8 @@ export function ChatView({ agent, chat }) {
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(false);
   const [openSteps, setOpenSteps] = useState(() => new Set());
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => readDraft(id));
+  useEffect(() => saveDraft(id, text), [id, text]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
