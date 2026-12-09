@@ -72,6 +72,7 @@ SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, labe
             plan, problem: null|"expired"|"not_installed" }
 Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
             email, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
+// label: Claude orgName || email, Codex email; two accounts of one agent with the same label show their email
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
@@ -124,7 +125,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex"}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; it needs `prompt` (400 `prompt_required`; Codex writes a session only with its first message) |
+| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account; it needs `prompt` (400 `prompt_required`; Codex writes a session only with its first message). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only on the user's confirmation. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches. Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
@@ -234,7 +235,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Filter box. Context menu: Open, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
-  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run.
+  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
+  account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
+  runs this one chat on another account (`account`); otherwise a line names the account.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
   reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its

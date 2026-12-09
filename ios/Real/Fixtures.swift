@@ -40,11 +40,14 @@ enum Fixtures {
   static var spaces: [Space] {
     decode(
       """
-      [{"id":"northwind","title":"Northwind","projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"}]},
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},"projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"}]},
        {"id":"research","title":"Research","projects":[{"id":"evals","title":"evals"}]},
        {"id":"personal","title":"Personal","projects":[{"id":"site","title":"site"}]}]
       """)
   }
+
+  /// The first messages of the chats started in the demo, by id.
+  nonisolated(unsafe) static var started: [String: String] = [:]
 
   static var agents: [Agent] {
     decode(
@@ -65,6 +68,11 @@ enum Fixtures {
   }
 
   static func messages(_ agentId: String) -> [ChatMessage] {
+    // a chat started in the demo (AppModel.createChat): its prompt, and what a paired Mac would do
+    if agentId.hasPrefix("new-") {
+      let first = started[agentId].map { [ChatMessage.demo("user", $0)] } ?? []
+      return first + [.demo("assistant", "This is the demo, so no agent runs. On a paired Mac this chat starts in its folder with your first message, and you follow it here.")]
+    }
     guard agentId == "a1" || agentId == "a2" else {
       return decode(
         """
@@ -134,8 +142,11 @@ enum Fixtures {
       return ["\(dim)╭\(String(repeating: "─", count: w - 2))╮\(off)"] + body + ["\(dim)╰\(String(repeating: "─", count: w - 2))╯\(off)"]
     }
     let agent = agents.first { $0.id == agentId }
-    var out = ["", "\(dim)> \(agent?.lastPrompt ?? "Hello")\(off)", ""]
-    if agentId == "a1" {
+    var out = ["", "\(dim)> \(agent?.lastPrompt ?? started[agentId] ?? "Hello")\(off)", ""]
+    if agentId.hasPrefix("new-") {
+      out += ["\(bold)⏺\(off) This is the demo, so no agent runs. On a paired Mac this chat starts here.", ""]
+      out += box([">"], plain: [">"])
+    } else if agentId == "a1" {
       out += [
         "\(bold)⏺\(off) I’ll look at how sign-in works today, then add WebAuthn next to it.", "",
         "\(green)⏺\(off) \(bold)Search\(off)(signIn|session in admin/)", "  \(dim)⎿\(off)  Found 6 files", "",

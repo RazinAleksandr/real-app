@@ -245,6 +245,7 @@ function render(lang, page = null) {
     dl,
     gh: GH,
     aOss: t.aOss.replace('{repo}', esc(REPO)),
+    devNote: t.devNote.replace('{email}', `<a href="mailto:${esc(SUPPORT_EMAIL)}">${esc(SUPPORT_EMAIL)}</a>`),
     repo: REPO,
     licenseUrl: LICENSE_URL,
     cta,

@@ -268,6 +268,11 @@ async function main() {
   check('orbit new --parent <name> (CLI)', worker.parent === lead.data.id && worker.projectId === 'alpha' && worker.attachable, `${worker.short} parent=${worker.parent?.slice(0, 8)} status=${worker.status}`);
   const dup = await api('POST', '/api/agents', { spaceId: 'demo', projectId: 'alpha', name: workerName });
   check('Duplicate name → 409', dup.status === 409, `${dup.status} ${dup.data.error}`);
+  const badAcc = await api('POST', '/api/agents', { spaceId: 'demo', name: `smoke-acc-${stamp}`, account: 'no-such-account' });
+  const codexAcc = await api('POST', '/api/agents', { spaceId: 'demo', name: `smoke-acc-${stamp}`, account: 'codex' });
+  check('Create on an unknown account, or a Codex account for Claude → 400 bad_account',
+    badAcc.status === 400 && badAcc.data.error === 'bad_account' && codexAcc.status === 400 && codexAcc.data.error === 'bad_account',
+    `${badAcc.status} ${badAcc.data.error} ${codexAcc.status} ${codexAcc.data.error}`);
   check('Folder chat: runsIn project, projectSource folder', worker.runsIn === 'project' && worker.projectSource === 'folder', `${worker.runsIn}/${worker.projectSource}`);
   const cmds = await api('GET', `/api/agents/${worker.id}/commands`);
   const noCmds = await api('GET', '/api/agents/no-such-chat/commands');

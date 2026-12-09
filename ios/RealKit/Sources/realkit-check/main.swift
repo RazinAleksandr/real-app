@@ -186,6 +186,18 @@ func e2e(_ link: String) async {
   } catch {
     check("a chat's photo goes to the Mac", false, "\(error)")
   }
+  // New chat from the phone: POST /api/agents goes through the session, and the Mac's refusal comes back with its code
+  // (the sheet shows the message; name_taken makes it try "-2"). A chat is not started here: the scratch Mac has no
+  // Space with a folder, and starting one runs `claude`.
+  do {
+    _ = try await api.createAgent(["spaceId": "e2e-missing", "name": "from-phone", "agentKind": "claude"])
+    check("a new chat from the phone reaches POST /api/agents", false, "created in a Space that doesn't exist")
+  } catch let e as APIError {
+    check("a new chat from the phone reaches POST /api/agents; a refusal comes back with its code", e.status == 400 && e.code == "bad_space",
+      "\(e.status) \(e.code ?? "")")
+  } catch {
+    check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
+  }
   do {
     try await api.call("GET", "/api/nope")
     check("errors come back with their status", false)

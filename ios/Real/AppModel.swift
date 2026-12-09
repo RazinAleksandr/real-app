@@ -21,6 +21,16 @@ final class AppModel {
   var pairError: String?
   /// The tab on screen, and the Space the Map should open on (Space → Show on Map).
   var tab: AppTab = .spaces
+  /// The New chat sheet, open over every tab, with the Space (and project) it starts in.
+  var newChat: NewChat?
+  /// A chat just started here: the Spaces tab opens it.
+  var opening: String?
+
+  struct NewChat: Identifiable {
+    let id = UUID()
+    var spaceId: String?
+    var projectId: String?
+  }
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
   private(set) var done: [String: Date] = [:]
@@ -88,6 +98,32 @@ final class AppModel {
     let before = Dictionary(agents.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
     for a in list where before[a.id] == "working" && a.status != "working" && a.status != "needs_input" { done[a.id] = .now }
     agents = list
+  }
+
+  /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
+  func createChat(_ body: [String: Any]) async throws -> String {
+    if isDemo {
+      let id = "new-\(agents.count + 1)"
+      var a = body
+      a["id"] = id
+      a["status"] = "working"
+      a["attachable"] = true
+      a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
+      a["lastPrompt"] = body["prompt"] ?? ""
+      let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
+      if let p = body["prompt"] as? String, !p.isEmpty { Fixtures.started[id] = p }
+      withAnimation(.snappy) { agents.append(agent) }
+      return id
+    }
+    guard let api else { throw NotConnected() }
+    let agent = try await api.createAgent(body)
+    if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
+    Task { await refresh() }
+    return agent.id
+  }
+
+  struct NotConnected: LocalizedError {
+    var errorDescription: String? { "The Mac isn’t connected." }
   }
 
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.

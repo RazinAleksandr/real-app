@@ -129,8 +129,10 @@ Space header → account chip, or "…" → *Claude account…*.
   Signing in or out in one Space does not touch the others.
 - Login, org policies and background sessions are per account. Settings, skills, plugins, memory and chat history
   are shared.
-- New chats start on the Space's account. Chats already running keep the account they started with; Real lists
-  every account's sessions together.
+- New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
+  pick another one to run just this chat on it. Chats already running keep the account they started with; Real
+  lists every account's sessions together.
+- Two accounts of one organisation are shown by their email, so you can tell them apart.
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
@@ -198,6 +200,10 @@ the right, laid out like Apple's Journal.
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
 - **Home**: *Needs you* (chats waiting for an answer) on top, then the Spaces with their newest chats. The Mac menu
   at the top right has Pair with Another Mac, Forget, and About Real.
+- **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
+  message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
+  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
+  the project's). **Start** starts it on the Mac and opens it.
 - **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
