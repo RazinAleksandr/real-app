@@ -6,8 +6,10 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
   device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
-- **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its pinned
-  chats and each project with its newest chats; swipe a chat to pin or archive it. Live through the Mac's events stream.
+- **Spaces** (home): what needs you (questions, chats that just finished), then your Spaces. A Space shows its projects
+  by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
+  "Show N older"; a tap on a project's name folds it (remembered). Swipe a chat to pin or archive it. The order holds
+  still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
 - **New chat**: the pencil on Spaces, a Space or a project: the first message, a name, the agent, Space, project and
   where it runs; `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;

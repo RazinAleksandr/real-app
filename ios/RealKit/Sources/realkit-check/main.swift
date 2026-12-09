@@ -128,6 +128,47 @@ func offline() throws {
   check(
     "a flick up coasts down; a slow lift does not coast",
     TerminalWheel.coast(velocity: -2400, rowHeight: 14).reduce(0, +) < 0 && TerminalWheel.coast(velocity: 200, rowHeight: 14).isEmpty)
+
+  // the phone's lists (SPEC.md "Phone navigation"): the same order as the web phone page
+  func chat(_ id: String, _ status: String, _ minutes: Double, project: String? = nil, pinned: Double? = nil, oldPin: Bool = false,
+            attachable: Bool? = true) -> Agent {
+    var f: [String: Any] = ["id": id, "name": id, "status": status, "lastActive": now - minutes * 60_000]
+    if let project { f["projectId"] = project }
+    if let attachable { f["attachable"] = attachable }
+    if let pinned { (f["pinned"], f["pinnedAt"]) = (true, pinned) }
+    if oldPin { f["pinned"] = true }
+    return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: f))
+  }
+  let now = Date().timeIntervalSince1970 * 1000
+  let world = [
+    chat("waits-long", "needs_input", 30), chat("waits-short", "needs_input", 2), chat("busy", "working", 1),
+    chat("free", "idle", 5), chat("broken", "failed", 50), chat("elsewhere", "live_elsewhere", 9),
+    chat("asleep-idle", "idle", 3, attachable: false), chat("asleep", "dormant", 600), chat("old", "dormant", 9000),
+  ]
+  let home = ChatOrder.home(world)
+  check("home: needs you, the longest waiting first", home.needs.map(\.id) == ["waits-long", "waits-short"], home.needs.map(\.id).joined(separator: ","))
+  check("home: open is every live, free chat (failed, elsewhere), newest first",
+    home.open.map(\.id) == ["free", "elsewhere", "broken"], home.open.map(\.id).joined(separator: ","))
+  check("home: recent is asleep chats, an idle one nobody can attach to among them",
+    home.recent.map(\.id) == ["asleep-idle", "asleep", "old"], home.recent.map(\.id).joined(separator: ","))
+  let atlas = [
+    chat("new", "idle", 1), chat("pin-2", "dormant", 9000, pinned: 2000), chat("mid", "dormant", 600),
+    chat("pin-1", "working", 5, pinned: 1000), chat("pin-old-b", "dormant", 9, oldPin: true), chat("pin-old-a", "dormant", 9, oldPin: true),
+    chat("stale", "dormant", 4000), chat("stale-but-failed", "failed", 4000),
+  ]
+  let atlasList = ChatOrder.project(atlas, now: now)
+  check("a project: pins on top in pin order (older pins by name), then the newest", atlasList.shown.map(\.id) == [
+    "pin-old-a", "pin-old-b", "pin-1", "pin-2", "new", "mid", "stale-but-failed",
+  ], atlasList.shown.map(\.id).joined(separator: ","))
+  check("a project: asleep chats older than two days hide behind Show older", atlasList.older.map(\.id) == ["stale"], atlasList.older.map(\.id).joined(separator: ","))
+  let quiet = ChatOrder.project((1...5).map { chat("q\($0)", "dormant", Double($0) * 4000) }, now: now)
+  check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
+  let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
+  check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
+  check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
+  check("search: the prompt when the names miss, nothing when a word is missing",
+    ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)
+
 }
 
 @MainActor

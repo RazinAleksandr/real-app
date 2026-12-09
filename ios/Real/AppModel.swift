@@ -69,6 +69,34 @@ final class AppModel {
 
   var live: [Agent] { agents.filter { $0.archived != true } }
 
+  /// While a finger is on a list (and 2 s after), the lists keep the order they had when it came down: a row's status
+  /// changes in place, and the new order comes in with an animation once the list is let go.
+  private(set) var held: [String: Agent]?
+  @ObservationIgnored private var release: Task<Void, Never>?
+
+  func holdOrder(_ touching: Bool) {
+    release?.cancel()
+    if touching {
+      if held == nil { held = Dictionary(agents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+      return
+    }
+    guard held != nil else { return }
+    release = Task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
+      withAnimation(.snappy) { held = nil }
+    }
+  }
+
+  /// The chats the lists are ordered by: while held, each as it was when the finger came down. Rows show `current`.
+  var ordering: [Agent] {
+    guard let held else { return live }
+    return live.map { held[$0.id] ?? $0 }
+  }
+
+  /// A chat as it is now, for a row placed by `ordering`.
+  func current(_ a: Agent) -> Agent { held == nil ? a : agent(a.id) ?? a }
+
   /// Needs you, then the ones that just finished: newest first (web inboxItems).
   var inbox: [Agent] {
     func when(_ a: Agent) -> Double {
@@ -129,6 +157,8 @@ final class AppModel {
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
   func patch(_ id: String, _ body: [String: Any]) async {
     if isDemo {
+      var body = body
+      if let pin = body["pinned"] as? Bool { body["pinnedAt"] = pin ? Date.now.timeIntervalSince1970 * 1000 : NSNull() }
       withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(body) : $0 } }
       return
     }

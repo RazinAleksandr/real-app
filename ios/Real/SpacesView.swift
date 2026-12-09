@@ -125,7 +125,7 @@ private struct SpaceCard: View {
       if let latest = chats.first, !big {
         Divider()
         HStack(spacing: 8) {
-          StatusDot(status: latest.status, size: 7)
+          StatusDot(status: latest.dot, size: 7)
           Text(latest.title).font(.subheadline.weight(.medium)).lineLimit(1)
           if let p = latest.lastPrompt {
             Text(p).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -178,7 +178,7 @@ private struct InboxCard: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
         if needs {
-          StatusDot(status: agent.status)
+          StatusDot(status: agent.dot)
         } else {
           Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.open).font(.subheadline)
         }
@@ -211,46 +211,49 @@ private struct InboxCard: View {
   }
 }
 
-/// One Space: pinned chats, then each project with its newest chats, then General (web MobileSpace).
+/// One Space: its projects by name, General last (web MobileSpace). In a project the pinned chats come first, then
+/// the newest; chats asleep for more than two days wait behind "Show N older". A tap on a project's header folds it,
+/// and this iPhone remembers that.
 struct SpaceView: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
-  /// Chats shown per project before "All N chats".
-  private let perProject = 3
-
-  private struct Group: Identifiable {
-    let id: String?
-    let title: String
-    let chats: [Agent]
-  }
+  /// Folded projects, "<space>/<project or general>", one per line.
+  @AppStorage("collapsedProjects") private var collapsedRaw = ""
+  /// Projects whose older chats are shown, until the screen closes.
+  @State private var older: Set<String> = []
 
   var body: some View {
     let space = model.space(spaceId)
-    let chats = model.chats(in: spaceId)
-    let pinned = chats.filter { $0.pinned == true }
+    let chats = model.ordering.filter { $0.spaceId == spaceId }
+    let byProject = Dictionary(grouping: chats) { $0.projectId }
+    let projects = ChatOrder.projects(Array(byProject.keys)) { model.projectTitle(space, $0) }
+    let collapsed = Set(collapsedRaw.split(separator: "\n").map(String.init))
     List {
-      if !pinned.isEmpty {
-        Section("Pinned") {
-          ForEach(pinned) { a in row(a) }
-        }
-      }
-      ForEach(groups(space, chats)) { g in
+      ForEach(projects, id: \.self) { pid in
+        let key = "\(spaceId)/\(pid ?? "general")"
+        let list = byProject[pid] ?? []
+        let folded = collapsed.contains(key)
+        let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
         Section {
-          ForEach(g.chats.prefix(perProject)) { a in row(a) }
-          if g.chats.count > perProject {
-            NavigationLink(value: Route.project(space: spaceId, project: g.id)) {
-              Text("All \(g.chats.count) chats").foregroundStyle(.tint)
+          if !folded {
+            ForEach(order.shown) { a in row(a) }
+            if older.contains(key) {
+              ForEach(order.older) { a in row(a) }
+            } else if !order.older.isEmpty {
+              Button("Show \(order.older.count) older") { _ = withAnimation(.snappy) { older.insert(key) } }
             }
           }
         } header: {
-          HStack(spacing: 6) {
-            Text(g.title)
-            Text("\(g.chats.count)").foregroundStyle(.tertiary)
+          ProjectHeader(title: model.projectTitle(space, pid), chats: list.map(model.current), folded: folded) {
+            withAnimation(.snappy) {
+              collapsedRaw = (folded ? collapsed.subtracting([key]) : collapsed.union([key])).sorted().joined(separator: "\n")
+            }
           }
         }
       }
     }
     .listStyle(.insetGrouped)
+    .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
     .overlay {
       if chats.isEmpty { ContentUnavailableView("No chats in this Space", systemImage: "bubble.left.and.bubble.right") }
     }
@@ -270,42 +273,38 @@ struct SpaceView: View {
   }
 
   private func row(_ a: Agent) -> some View {
-    NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }
+    let a = model.current(a)
+    return NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }
       .modifier(ChatSwipes(agent: a))
-  }
-
-  /// Projects by their latest chat, General last.
-  private func groups(_ space: Space?, _ chats: [Agent]) -> [Group] {
-    let byProject = Dictionary(grouping: chats) { $0.projectId }
-    var out = byProject.compactMap { pid, list -> Group? in
-      guard let pid else { return nil }
-      return Group(id: pid, title: model.projectTitle(space, pid), chats: list)
-    }
-    out.sort { ($0.chats.first?.lastActive ?? 0) > ($1.chats.first?.lastActive ?? 0) }
-    if let general = byProject[nil] { out.append(Group(id: nil, title: "General", chats: general)) }
-    return out
   }
 }
 
-/// Every chat of one project (or of the Space's General).
-struct ProjectView: View {
-  @Environment(AppModel.self) private var model
-  let spaceId: String
-  let projectId: String?
+/// A project's header: its name and size; a tap folds it, and folded it shows who needs you, works or is open.
+private struct ProjectHeader: View {
+  let title: String
+  let chats: [Agent]
+  let folded: Bool
+  let toggle: () -> Void
 
   var body: some View {
-    let space = model.space(spaceId)
-    let chats = model.chats(in: spaceId).filter { $0.projectId == projectId }
-    List(chats) { a in
-      NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }
-        .modifier(ChatSwipes(agent: a))
+    Button(action: toggle) {
+      HStack(spacing: 6) {
+        Text(title)
+        Text("\(chats.count)").foregroundStyle(.tertiary)
+        Spacer(minLength: 8)
+        if folded { StatusCounts(chats: chats).textCase(nil) }
+        Image(systemName: "chevron.right")
+          .font(.caption.weight(.bold))
+          .foregroundStyle(.tertiary)
+          .rotationEffect(.degrees(folded ? 0 : 90))
+      }
+      .frame(minHeight: 30)
+      .contentShape(.rect)
     }
-    .listStyle(.insetGrouped)
-    .navigationTitle(model.projectTitle(space, projectId))
-    .navigationSubtitle(space?.title ?? "")
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId, projectId: projectId) }
-    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(title), \(plural(chats.count, "chat"))")
+    .accessibilityValue(folded ? "Collapsed" : "Expanded")
+    .accessibilityHint(folded ? "Shows its chats." : "Hides its chats.")
   }
 }
 
