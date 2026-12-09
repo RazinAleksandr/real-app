@@ -198,8 +198,12 @@ the right, laid out like Apple's Journal.
   **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
-- **Home**: *Needs you* (chats waiting for an answer) on top, then the Spaces with their newest chats. The Mac menu
-  at the top right has Pair with Another Mac, Forget, and About Real.
+- **Home**: every chat that is alive, by what it needs: **Needs you** (waiting for an answer, the longest waiting
+  first), **Working**, **Open** (running and free), then **Recent** (the last five that went to sleep; opening one
+  wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
+  thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
+  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
+  chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or

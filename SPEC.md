@@ -302,6 +302,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   6-digit code and its countdown (re-fetched when it expires), the addresses (https first, token masked, copy) and one
   hint line (use https / run `tailscale serve` / plain HTTP is readable on the Wi‑Fi). Last, once a phone gets
   notifications, one line with "Send a test".
+- **iPhone app home** (`SpacesTab`): chips All + `visibleSpaces` (badge: its needs_input count; `UserDefaults`
+  `homeSpace`) over Needs you (lastActive ascending), Working, Open (failed, live_elsewhere, idle and attachable) and
+  Recent (5 asleep), newest first, each up to 8 rows then "Show N more"; rows: dot, name, Space › project, the last
+  reply or prompt (green "Finished ·" after a working → open change the phone saw, until opened), age. Then the Space
+  cards. The order is held while touched, as below.
 - **iPhone app lists** (`ios/Real/SpacesView.swift`, rules in `ios/RealKit/Sources/RealKit/Navigation.swift`
   `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects by name, General
   last. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
