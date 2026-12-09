@@ -4,8 +4,6 @@ import SwiftUI
 /// Where a tap goes inside a tab's navigation stack.
 enum Route: Hashable {
   case space(String)
-  /// nil project: the Space's General chats
-  case project(space: String, project: String?)
   case chat(String)
 }
 
@@ -14,7 +12,6 @@ extension View {
     navigationDestination(for: Route.self) { route in
       switch route {
       case .space(let id): SpaceView(spaceId: id)
-      case .project(let space, let project): ProjectView(spaceId: space, projectId: project)
       case .chat(let id): ChatView(agentId: id)
       }
     }
@@ -29,7 +26,7 @@ struct ChatRow: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      StatusDot(status: agent.status)
+      StatusDot(status: agent.dot)
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
       VStack(alignment: .leading, spacing: 3) {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -115,9 +112,9 @@ struct StatusCounts: View {
   }
 
   private var items: [(status: String, count: Int)] {
-    let needs = chats.filter { $0.status == "needs_input" }.count
-    let working = chats.filter { $0.status == "working" }.count
-    let open = chats.filter { $0.status == "idle" || $0.status == "live_elsewhere" }.count
+    let needs = chats.filter { $0.state == .needs }.count
+    let working = chats.filter { $0.state == .working }.count
+    let open = chats.filter { $0.state == .open }.count
     return [("needs_input", needs), ("working", working), ("idle", open)].filter { $0.1 > 0 }
   }
 }

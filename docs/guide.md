@@ -204,7 +204,10 @@ the right, laid out like Apple's Journal.
   message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
   the project's). **Start** starts it on the Mac and opens it.
-- **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
+- **A Space**: its projects by name, General last. In a project, pinned chats stand on top (a pin mark), then the
+  newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
+  it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
+  or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys

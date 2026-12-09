@@ -14,6 +14,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let lastActive: Double?
   public let lastPrompt: String?
   public let pinned: Bool?
+  /// When it was pinned (ms): pinned chats stand at the top of their project in this order. nil for older pins.
+  public let pinnedAt: Double?
   public let archived: Bool?
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?

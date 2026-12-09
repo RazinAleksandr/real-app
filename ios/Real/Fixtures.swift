@@ -42,7 +42,7 @@ enum Fixtures {
       """
       [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},"projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"}]},
        {"id":"research","title":"Research","projects":[{"id":"evals","title":"evals"}]},
-       {"id":"personal","title":"Personal","projects":[{"id":"site","title":"site"}]}]
+       {"id":"personal","title":"Personal","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
       """)
   }
 
@@ -63,7 +63,25 @@ enum Fixtures {
        {"id":"a5","name":"reading-notes","spaceId":"research","projectId":null,"status":"dormant","agentKind":"claude",
         "lastActive":\(ago(1500)),"lastPrompt":"Summarize the two papers on long-context evaluation"},
        {"id":"a6","name":"site-redesign","spaceId":"personal","projectId":"site","status":"dormant","agentKind":"claude",
-        "lastActive":\(ago(4300)),"lastPrompt":"Make the landing page lighter and faster"}]
+        "lastActive":\(ago(4300)),"lastPrompt":"Make the landing page lighter and faster"},
+       {"id":"a7","name":"atlas-release-notes","spaceId":"northwind","projectId":"atlas","status":"dormant","agentKind":"claude","pinned":true,
+        "lastActive":\(ago(4400)),"lastPrompt":"Draft the release notes for atlas 1.8 from the merged pull requests"},
+       {"id":"a8","name":"atlas-streaming","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"claude","attachable":true,
+        "lastActive":\(ago(180)),"lastPrompt":"Fix the stream dropping its last token on slow connections"},
+       {"id":"a9","name":"atlas-i18n","spaceId":"northwind","projectId":"atlas","status":"dormant","agentKind":"claude",
+        "lastActive":\(ago(7300)),"lastPrompt":"Answer in the user’s language; check the Japanese prompts"},
+       {"id":"a10","name":"atlas-rate-limits","spaceId":"northwind","projectId":"atlas","status":"dormant","agentKind":"claude",
+        "lastActive":\(ago(11600)),"lastPrompt":"Per-user rate limits with a friendly message"},
+       {"id":"a11","name":"billing-export","spaceId":"northwind","projectId":"billing","status":"live_elsewhere","agentKind":"claude",
+        "lastActive":\(ago(12)),"lastPrompt":"Export the current ledger view to CSV"},
+       {"id":"a12","name":"billing-flaky-test","spaceId":"northwind","projectId":"billing","status":"failed","agentKind":"claude","attachable":true,
+        "lastActive":\(ago(300)),"lastPrompt":"Find out why the currency test fails on CI only"},
+       {"id":"a13","name":"weekly-notes","spaceId":"northwind","projectId":null,"status":"idle","agentKind":"claude","attachable":false,
+        "lastActive":\(ago(1560)),"lastPrompt":"Summarize this week: merged pull requests, incidents, decisions"},
+       {"id":"a14","name":"eval-report","spaceId":"research","projectId":"evals","status":"working","agentKind":"claude","attachable":true,
+        "lastActive":\(ago(9)),"lastPrompt":"Write the weekly comparison of the retrieval setups"},
+       {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
+        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
       """)
   }
 
