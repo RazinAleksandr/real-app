@@ -412,3 +412,14 @@ export function parseReleaseNotes(md) {
 // "2 new, 3 fixed": for the update toast.
 export const releaseSummary = (md) =>
   parseReleaseNotes(md).map((s) => `${s.items.length} ${s.title.toLowerCase()}`).join(', ');
+
+// Search over chats, the same on the phone page and the iPhone ("northwind atlas pass"): every word in the chat's
+// Space, project or name → 2; failing that, in its prompt or reply too → 1; else 0.
+export function matchChat(query, names, text) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return 0;
+  const n = names.join(' ').toLowerCase();
+  if (words.every((w) => n.includes(w))) return 2;
+  const all = `${n} ${text.join(' ').toLowerCase()}`;
+  return words.every((w) => all.includes(w)) ? 1 : 0;
+}

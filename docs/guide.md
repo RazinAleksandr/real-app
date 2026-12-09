@@ -264,6 +264,11 @@ the right, laid out like Apple's Journal.
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
   Research…) narrow the list to one Space and show how many of its chats need you; the phone remembers the chip.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
+- **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
+  back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
+  opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
+  Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
+  list.
 - **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
   than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
   and are open, and stays folded.

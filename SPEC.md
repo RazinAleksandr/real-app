@@ -325,6 +325,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
+  - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
+    title (its name with a chevron), the search button on Home, touch and hold on a chat's Back, or ⌘K (also the
+    app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**
+    (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
+    its project shows them, **Needs you** (the longest waiting first), **Recent** (the last 8 opened on this device,
+    `localStorage` `orbit.recentChats`, without the ones in Needs you). Typing ("Space, project or chat") matches every
+    word against the Space, project and chat name (2), failing that also the prompt and reply (1) — `matchChat()`, the
+    iPhone's `ChatOrder.match` — best first, then newest, up to 50; Enter opens the first. A pick opens on top of the
+    current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
+    before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
+    and opens the longest waiting one the same way. No new tabs or screens.
 - **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
   "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
   token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).

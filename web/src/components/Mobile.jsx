@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, setState, getState, counts, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
+  useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, toggleCollapsed,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
-import { peekSession, getSession } from '../terminals.js';
+import { getSession } from '../terminals.js';
 import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle, liveGroup, store } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
@@ -15,15 +15,35 @@ import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
+import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
 
 export default function Mobile() {
+  // ⌘K in the narrow window (or the app's own ⌘K, which asks for the palette) opens Go to Chat
+  const palette = useApp((s) => s.palette);
+  useEffect(() => {
+    if (!palette) return;
+    setState({ palette: null });
+    openSwitcher(true);
+  }, [palette]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        if (getState().mobile.switcher) setState({ mobile: { ...getState().mobile, switcher: null } });
+        else openSwitcher(true);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   return (
     <>
       <MobileScreen />
+      <Switcher />
       <NoteSheet />
     </>
   );
@@ -64,20 +84,41 @@ function MobileJournal() {
   );
 }
 
-function TopBar({ title, sub, onBack, right }) {
+// `onTitle`: the title is a button (a chat's title opens Go to Chat). `onHoldBack`: touch and hold Back.
+function TopBar({ title, sub, onBack, onHoldBack, onTitle, left, right }) {
+  const hold = useRef(null);
+  const held = useRef(false);
+  const holdProps = onHoldBack
+    ? {
+        onPointerDown: () => {
+          held.current = false;
+          hold.current = setTimeout(() => {
+            held.current = true;
+            onHoldBack();
+          }, 450);
+        },
+        onPointerUp: () => clearTimeout(hold.current),
+        onPointerLeave: () => clearTimeout(hold.current),
+        onContextMenu: (e) => e.preventDefault(),
+      }
+    : {};
+  const TitleTag = onTitle ? 'button' : 'div';
   return (
     <header className="m-top">
       {onBack ? (
-        <button type="button" className="m-back" onClick={onBack} aria-label="Back">
+        <button type="button" className="m-back" onClick={() => !held.current && onBack()} aria-label="Back" {...holdProps}>
           <Icon name="back" size={20} />
         </button>
       ) : (
-        <span className="m-brand-pad" />
+        left || <span className="m-brand-pad" />
       )}
-      <div className="m-title">
-        <div className="m-title-main">{title}</div>
+      <TitleTag {...(onTitle ? { type: 'button', onClick: onTitle, 'aria-label': 'Go to Chat', className: 'm-title m-title-btn' } : { className: 'm-title' })}>
+        <div className="m-title-main">
+          {title}
+          {onTitle && <Icon name="chevronDown" size={12} className="m-title-chev" />}
+        </div>
         {sub && <div className="m-title-sub">{sub}</div>}
-      </div>
+      </TitleTag>
       {right || <span className="m-brand-pad" />}
     </header>
   );
@@ -169,6 +210,11 @@ function MobileHome() {
       <TopBar
         title="Real"
         sub={`${c.working} working · ${c.needs_input} need input${fixtures ? ' · fixtures' : ''}`}
+        left={
+          <button type="button" className="m-back" aria-label="Go to Chat" onClick={() => openSwitcher(true)}>
+            <Icon name="search" size={18} />
+          </button>
+        }
         right={
           <>
             <JournalButton />
@@ -430,11 +476,9 @@ function MobileAgent({ id }) {
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
   const chat = useChat(id, view === 'chat');
   const [text, setText] = useState('');
-  const back = () => {
-    const s = peekSession(id);
-    if (s && findTab(`agent:${id}`) < 0) s.disposeWhenDetached = true;
-    go({ screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null });
-  };
+  const next = useApp((s) => nextWaiting(s.agents, id));
+  useEffect(() => noteOpened(id), [id]);
+  const back = () => backFromChat(agent);
   // the terminal: keys and text go straight over its socket
   const sendKey = (seq) => getSession(id).send(seq);
   const submit = () => {
@@ -457,6 +501,8 @@ function MobileAgent({ id }) {
         }
         sub={sub}
         onBack={back}
+        onHoldBack={() => openSwitcher(false)}
+        onTitle={() => openSwitcher(false)}
         right={
           agent ? (
             <button
@@ -490,6 +536,11 @@ function MobileAgent({ id }) {
             Terminal
           </button>
         </div>
+        {next && (
+          <button type="button" className="m-next" onClick={() => switchTo(next.id)} title={`${next.name} needs input`} aria-label={`Next: ${next.name} needs input`}>
+            <StatusDot state="needs_input" /> Next
+          </button>
+        )}
       </div>
       {view === 'chat' ? (
         agent ? (
