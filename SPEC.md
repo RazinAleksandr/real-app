@@ -312,7 +312,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
     an empty group is not shown. Rows: dot, name, Space › project, the last reply or prompt (green "Finished ·" after a
-    `done` notify, until the chat is opened), age. Then the Space rows, then This device.
+    `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
+    shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).

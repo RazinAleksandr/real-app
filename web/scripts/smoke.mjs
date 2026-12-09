@@ -2679,6 +2679,22 @@ try {
     }
   });
 
+  await check('Real.app narrow window (the phone page with a mouse): no This device → Notifications; the Space chips wrap, none off screen', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
+    await ctx.addInitScript(appBridge);
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-group[data-group="needs"]');
+      expect((await m.locator('.m-section:text-is("This device"), .m-notify').count()) === 0, 'Real.app shows push notifications for this device');
+      const right = await m.locator('.m-chip').evaluateAll((cs) => Math.max(...cs.map((c) => c.getBoundingClientRect().right)));
+      expect(right <= 390, `a chip ends at ${right}px, off the 390px window`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone Home: rows hold their place while touched (+2 s); the dot changes in place, then the row moves', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();

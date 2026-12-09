@@ -6887,13 +6887,9 @@ button.jn-place-btn:hover,
 }
 .m-chips {
   display: flex;
+  flex-wrap: wrap; /* the narrow Real.app window has a mouse: no sideways scrolling */
   gap: 8px;
   padding: 12px 16px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.m-chips::-webkit-scrollbar {
-  display: none;
 }
 .m-chip {
   flex: none;
@@ -6935,4 +6931,16 @@ button.jn-place-btn:hover,
 }
 .m-finished {
   color: var(--status-open);
+}
+
+/* The narrow Real.app window shows the phone page with a mouse: rows answer the pointer. */
+@media (hover: hover) {
+  .m-row:hover,
+  .m-more:hover,
+  .m-group-head:hover {
+    background: var(--bg-hover);
+  }
+  .m-chip:not(.on):hover {
+    border-color: var(--fg-muted);
+  }
 }

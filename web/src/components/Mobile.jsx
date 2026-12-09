@@ -5,6 +5,7 @@ import {
   setJournalAt, openAgent, toggleCollapsed,
 } from '../state.js';
 import { api } from '../api.js';
+import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { peekSession, getSession } from '../terminals.js';
 import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle, liveGroup, store } from '../lib.js';
@@ -230,8 +231,13 @@ function MobileHome() {
             </button>
           );
         })}
-        <div className="m-section">This device</div>
-        <MobileNotify />
+        {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
+        {!isApp() && (
+          <>
+            <div className="m-section">This device</div>
+            <MobileNotify />
+          </>
+        )}
       </div>
     </div>
   );
