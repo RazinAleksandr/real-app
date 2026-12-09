@@ -286,8 +286,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   "N steps"; questions as a card whose options send "↓ × n, Enter" (`submit:false`), answered once a later user message exists.
   It opens at the bottom, follows new messages while the reader is there (else a "Latest" pill), loads older pages with
   `before`, and polls `after=<cursor>` every 1.5 s while visible (`reset` replaces the list; a known id replaces in place).
-  A typing indicator shows while the chat works, an amber banner while it needs input. The composer (textarea up to ~5
-  lines, Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
+  A typing indicator shows while the chat works, an amber banner while it needs input. The composer (a textarea: one line
+  when empty, growing to 6 lines, only then scrolling — its height counts the border, so it never overflows by a few
+  pixels; Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
   the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
@@ -336,6 +337,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
     before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
+  - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)
+    while the message is a bare name lists `GET /api/agents/:id/commands` (fetched once per chat view): Skills,
+    Commands, Built-in under their titles; typing narrows to one list (name starts with it or a plugin's part does,
+    then contains it, then from 3 letters its description). A tap, or ↑ ↓ and Enter / Tab, puts "/name " in the
+    message; nothing is sent. Sending fixes a command's case ("/Compact" → "/compact").
 - **Pairing screen** (any browser): when the API answers 401 `token_required` (or 403 `remote_disabled`), a full-screen
   "Pair with your Mac" asks for the 6-digit code (numeric, one-time-code autofill, submits at 6 digits) and keeps the
   token like `#token=`. Installable as a Home Screen app (manifest with PNG icons, apple-touch-icon).
