@@ -51,6 +51,8 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
   General (not about one project, or about the whole Space).
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+  If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
+  chat that has already disappeared also clears its row.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of

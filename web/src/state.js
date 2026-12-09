@@ -409,12 +409,15 @@ export async function pairWithCode(code) {
   await loadAll(false);
 }
 
+// Ignore an older list response if a newer event, settings change or Archive already superseded it.
+let agentListVersion = 0;
+
 export async function refresh() {
+  const version = ++agentListVersion;
   const [spaces, agents] = await Promise.all([api.spaces(), api.agents(state.settings.showAll)]);
   let selected = state.selectedSpaceId;
   const vis = spaces.filter((sp) => sp.id !== 'other' || state.settings.showOther);
   if (!vis.some((sp) => sp.id === selected)) selected = vis[0]?.id || null;
-  allSnapshot = state.settings.showAll ? agents : null;
   // A Space that is gone (or hidden) hands its screen to the one shown instead, unless that one has a screen of its own.
   // Side by side, the other side stays.
   const shown = (id) => vis.some((sp) => sp.id === id);
@@ -428,7 +431,8 @@ export async function refresh() {
     const gone = !shown(state.selectedSpaceId);
     patch = gone && !state.screens[selected] ? { selectedSpaceId: selected } : screenPatch(selected);
   }
-  setState({ spaces, agents, ...patch });
+  if (version === agentListVersion) patch.agents = agents;
+  setState({ spaces, ...patch });
   saveSelected(state.selectedSpaceId);
   if (!state.paletteMode) {
     loadAccounts();
@@ -444,7 +448,27 @@ export async function refreshSpaces() {
   }
 }
 
-let allSnapshot = null;
+async function updateAgentList(agents) {
+  const version = ++agentListVersion;
+  if (!agents || state.settings.showAll) {
+    // The socket sends the recent list. Only the full list distinguishes an older chat from a removed chat.
+    try {
+      agents = await api.agents(state.settings.showAll);
+    } catch {
+      return; // Keep the last complete list until the next update or refresh.
+    }
+    if (version !== agentListVersion) return;
+  }
+  const done = { ...state.done };
+  let changed = false;
+  for (const a of agents) {
+    if (done[a.id] && (a.status === 'working' || a.status === 'needs_input')) {
+      delete done[a.id];
+      changed = true;
+    }
+  }
+  setState(changed ? { agents, done } : { agents });
+}
 
 function startEvents() {
   if (stopEvents) stopEvents();
@@ -455,22 +479,7 @@ function startEvents() {
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
-        let agents = msg.agents;
-        if (state.settings.showAll && allSnapshot) {
-          const byId = new Map(allSnapshot.map((a) => [a.id, a]));
-          for (const a of agents) byId.set(a.id, a);
-          agents = [...byId.values()];
-          allSnapshot = agents;
-        }
-        const done = { ...state.done };
-        let changed = false;
-        for (const a of agents) {
-          if (done[a.id] && (a.status === 'working' || a.status === 'needs_input')) {
-            delete done[a.id];
-            changed = true;
-          }
-        }
-        setState(changed ? { agents, done } : { agents });
+        updateAgentList(msg.agents);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -1390,6 +1399,11 @@ export async function patchAgent(id, patch) {
     const agent = await api.patch(id, patch);
     if (agent && agent.id) upsertAgent(agent);
   } catch (e) {
+    if (patch.archived === true && e instanceof ApiError && e.status === 404 && e.code === 'not_found') {
+      setState({ agents: state.agents.filter((a) => a.id !== id) });
+      await updateAgentList(); // The same cleanup may have removed other chats from this window.
+      return;
+    }
     if (before) upsertAgent(before);
     errorToast(e, 'Update failed');
   }

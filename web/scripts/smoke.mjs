@@ -677,6 +677,69 @@ try {
     expect((await calls()) === before + 2, `PATCH archived calls: ${(await calls()) - before}, want 2`);
   });
 
+  await check('Archive dismisses a missing chat and live updates keep only existing older chats', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const p = await ctx.newPage();
+      await p.addInitScript(() => {
+        localStorage.setItem('orbit.settings', JSON.stringify({ showAll: true }));
+        localStorage.setItem('orbit.collapsed', JSON.stringify({ 'sec:home:archived': false }));
+      });
+      const chats = ['archive-me', 'removed-elsewhere', 'still-here', 'older-chat'].map((name) => ({
+        id: name, name, spaceId: 'home', status: 'dormant', archived: false,
+        lastActive: Date.now() - (name === 'older-chat' ? 30 : 1) * 86400000,
+      }));
+      const recent = () => chats.filter((a) => a.id !== 'older-chat');
+      let events;
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => {
+        events = ws;
+        ws.send(JSON.stringify({ type: 'agents', agents: recent() }));
+      });
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body, status = 200) => route.fulfill({ status, json: body });
+        if (u.pathname === '/api/health') return json({ ok: true });
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', projects: [] }]);
+        if (u.pathname === '/api/agents') return json(u.searchParams.has('all') ? chats : recent());
+        if (route.request().method() === 'PATCH' && u.pathname === '/api/agents/archive-me') {
+          return json({ error: 'not_found', message: 'unknown agent archive-me' }, 404);
+        }
+        if (route.request().method() === 'PATCH' && u.pathname === '/api/agents/still-here') {
+          return json({ error: 'stop_failed', message: 'Could not stop the chat' }, 500);
+        }
+        if (u.pathname === '/api/accounts') return json({ accounts: [] });
+        if (u.pathname === '/api/notes') return json([]);
+        return json({});
+      });
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      const row = (name) => p.locator('.row-agent').filter({ hasText: name });
+      await row('older-chat').waitFor();
+      await row('archive-me').click({ button: 'right' });
+      chats.splice(0, 1);
+      await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith('/api/agents/archive-me') && r.status() === 404),
+        p.locator('.cm-item:has-text("Archive")').click(),
+      ]);
+      await row('archive-me').waitFor({ state: 'detached', timeout: 3000 });
+      // Another registry change delivers only the recent chats on the socket.
+      chats.splice(0, 1);
+      chats[0].name = 'updated-chat';
+      events.send(JSON.stringify({ type: 'agents', agents: recent() }));
+      await row('updated-chat').waitFor();
+      expect(!(await p.locator('.toast:has-text("Update failed")').count()), 'Archive reported an error for an already missing chat');
+      expect(!(await row('archive-me').count()), 'the archived stale row returned');
+      expect(!(await row('removed-elsewhere').count()), 'a removed chat survived a registry update');
+      expect(await row('older-chat').isVisible(), 'an existing older chat disappeared');
+      await row('updated-chat').click({ button: 'right' });
+      await p.locator('.cm-item:has-text("Archive")').click();
+      await p.locator('.toast:has-text("Could not stop the chat")').waitFor();
+      expect(await row('updated-chat').isVisible(), 'a genuine archive failure hid the chat');
+      expect(!(await p.locator('.row-section:has-text("Archived")').count()), 'a failed archive left the chat in Archived');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('a stopped Codex chat: Copy resume command gives codex resume, not claude', async () => {
     await page.click('.ab-space[title^="Personal"]');
     await page.click('.row-agent:has-text("brewfile-cleanup")', { button: 'right' });
