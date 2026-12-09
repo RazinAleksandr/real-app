@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });

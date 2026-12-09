@@ -68,12 +68,40 @@ export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
 export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
 
-export function sortAgents(list) {
+// Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
+// pinned (pins from before pin times were kept come first, by name), then the most recent.
+export function sortChats(list) {
+  const pinRank = (a) => (a.pinnedAt == null ? -1 : a.pinnedAt);
   return [...list].sort((a, b) => {
     if (!!b.pinned - !!a.pinned) return !!b.pinned - !!a.pinned;
+    if (a.pinned) return pinRank(a) - pinRank(b) || a.name.localeCompare(b.name);
     return (b.lastActive || 0) - (a.lastActive || 0);
   });
 }
+
+// Where a chat stands on the phone's Home: needs (waits for you), working, open (runs and is free; failed too, its
+// process is there), or asleep (no process).
+export function liveGroup(a) {
+  const st = stateOf(a);
+  if (st === 'needs_input') return 'needs';
+  if (st === 'working') return 'working';
+  if (st === 'off') return 'asleep';
+  return 'open';
+}
+
+// Asleep, not pinned and untouched for 2 days: behind "Show N older" in a project. A project never shows only that
+// line: if nothing else is left, its 3 newest chats stay. `list` is sorted (sortChats).
+export const OLDER_MS = 2 * 86400e3;
+export function splitOlder(list, now = Date.now()) {
+  const old = (a) => !a.pinned && liveGroup(a) === 'asleep' && now - (a.lastActive || 0) > OLDER_MS;
+  let shown = list.filter((a) => !old(a));
+  if (!shown.length) shown = list.slice(0, 3);
+  const keep = new Set(shown);
+  return { shown, older: list.filter((a) => !keep.has(a)) };
+}
+
+// Projects are found by place, so they keep it: A–Z, ignoring case.
+export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 
 // Fuzzy subsequence score. Returns -1 when the query does not match.
 export function fuzzyScore(query, text) {

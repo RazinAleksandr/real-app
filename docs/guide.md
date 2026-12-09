@@ -48,8 +48,9 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
-- **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
-  General (not about one project, or about the whole Space).
+- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
+  General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
+  then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
@@ -239,7 +240,11 @@ the right, laid out like Apple's Journal.
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
+  window narrower than 768 px.
+- **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
+  than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
+  and are open, and stays folded.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same

@@ -620,7 +620,7 @@ try {
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
-    expect(order.join(',').startsWith('Pinned,Projects,General'), `sections: ${order.join(',')}`);
+    expect(order.join(',').startsWith('Projects,General'), `sections: ${order.join(',')}`);
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Orchestrator")').count()) === 0, 'the Space menu offers an orchestrator');
@@ -2588,6 +2588,64 @@ try {
       await p.reload();
       await p.waitForSelector('.journal-panel');
       expect(!(await p.evaluate(() => document.activeElement?.matches('.jn-text'))), 'a reload does not take the focus');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Pin = top of its own project (no Pinned section); asleep chats older than 2 days behind "Show N older" (sidebar)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.row-project:has-text("atlas")');
+      expect((await p.locator('.row-section:has-text("Pinned")').count()) === 0, 'a Pinned section is shown');
+      const atlasChats = () => p.evaluate(() => {
+        const rows = [...document.querySelectorAll('.tree [role="treeitem"]')];
+        const i = rows.findIndex((r) => r.matches('.row-project') && r.innerText.includes('atlas'));
+        const out = [];
+        for (const r of rows.slice(i + 1)) {
+          if (!r.matches('.row-agent, .row-more')) break;
+          out.push(r.innerText.split('\n')[0].trim());
+        }
+        return out;
+      });
+      await p.click('.row-agent:has(.row-label:text-is("atlas-streaming"))', { button: 'right' });
+      await p.click('.cm-item:text-is("Pin")');
+      await p.waitForFunction(() => document.querySelectorAll('.row-agent:has(.pin)').length >= 2);
+      const list = await atlasChats();
+      expect(list[0] === 'atlas-main' && list[1] === 'atlas-streaming', `pins first, in pin order: ${list.slice(0, 4)}`);
+      expect(list.includes('chat-panel-scroll') && !list.includes('atlas-a11y'), `older ones hidden: ${list}`);
+      expect(/^Show \d+ older$/.test(list[list.length - 1]), `last row: ${list[list.length - 1]}`);
+      await p.click('.row-more:has-text("older")');
+      await p.waitForSelector('.row-agent:has-text("atlas-a11y")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('phone Space: projects A–Z, General last; a pin stands at the top of its project; a project folds (counts) and stays folded', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.waitForSelector('.m-group-head:has-text("Atlas")');
+      const heads = (await m.locator('.m-group-head .m-group-title').allTextContents());
+      expect(heads.join(',') === [...heads.slice(0, -1)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).concat('General').join(','), `groups: ${heads}`);
+      expect((await m.locator('.m-section:text-is("Pinned")').count()) === 0, 'a Pinned section is shown');
+      const first = await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().innerText();
+      expect(first.startsWith('atlas-main') && (await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().locator('.m-pin').count()) === 1, `first in Atlas: ${first}`);
+      await m.waitForSelector('.m-group:has(.m-group-head:has-text("Atlas")) .m-more:has-text("older")');
+      expect((await m.locator('.m-row:has-text("atlas-a11y")').count()) === 0, 'an old asleep chat is shown');
+      await m.click('.m-group-head:has-text("Atlas")');
+      await m.waitForSelector('.m-group-head[aria-expanded="false"]:has-text("Atlas") .m-group-counts');
+      expect((await m.locator('.m-row:has-text("atlas-main")').count()) === 0, 'a folded project still shows its chats');
+      await m.reload();
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.waitForSelector('.m-group-head[aria-expanded="false"]:has-text("Atlas")');
     } finally {
       await ctx.close();
     }
