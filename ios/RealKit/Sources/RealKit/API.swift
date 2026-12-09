@@ -38,6 +38,20 @@ public struct Space: Decodable, Identifiable, Sendable, Hashable {
   public let projects: [Project]?
   /// "Other": the chats outside every Space folder
   public let virtual: Bool?
+  /// The Space's accounts per agent: Codex is offered for a new chat when it has one.
+  public let accounts: Accounts?
+
+  public struct Accounts: Decodable, Sendable, Hashable {
+    public let codex: Account?
+  }
+
+  public struct Account: Decodable, Sendable, Hashable {
+    /// not_installed · logged_out · …; nil: ready
+    public let problem: String?
+  }
+
+  /// Codex can start a chat here: an account, and the CLI installed.
+  public var offersCodex: Bool { accounts?.codex.map { $0.problem != "not_installed" } ?? false }
 
   public var isOther: Bool { id == "other" || virtual == true }
 }
@@ -238,6 +252,12 @@ public struct RealAPI {
 
   public func deleteFile(_ id: String, _ name: String) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("DELETE", "/api/notes/\(Self.escape(id))/files/\(Self.escape(name))"))
+  }
+
+  /// A new chat (`POST /api/agents`, as the Mac's New chat): its name, Space, project (nil: General), where it runs
+  /// ("root" · "project"), the agent ("claude" · "codex") and its first prompt (Codex needs one).
+  public func createAgent(_ body: [String: Any]) async throws -> Agent {
+    try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body))
   }
 
   /// Pin, archive, rename: `PATCH /api/agents/:id`.

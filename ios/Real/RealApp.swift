@@ -49,6 +49,8 @@ struct MainView: View {
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }
     .tabBarMinimizeBehavior(.onScrollDown)
+    // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
+    .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
     #if DEBUG
       .onAppear { if let t = AppTab.launch { model.tab = t } }
     #endif
