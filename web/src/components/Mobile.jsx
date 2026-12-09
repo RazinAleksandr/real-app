@@ -1,18 +1,20 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
+  useApp, setState, getState, counts, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, toggleCollapsed,
 } from '../state.js';
 import { api } from '../api.js';
+import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { peekSession, getSession } from '../terminals.js';
-import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle } from '../lib.js';
+import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle, liveGroup, store } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
+import { useStableGroups, useFlip } from './stable.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -81,14 +83,18 @@ function TopBar({ title, sub, onBack, right }) {
   );
 }
 
+// A chat row. On Home (`showSpace`) it says where the chat is (Space › project) and its last event: the question it
+// waits on or the reply it gave, else what you asked.
 function AgentRow({ a, now, showSpace, spaces, inProject }) {
-  const sp = showSpace ? spaces.find((s) => s.id === a.spaceId) : null;
   const space = spaces.find((s) => s.id === a.spaceId);
   const rootRun = inProject && runsInOf(a) === 'root';
+  const event = showSpace ? a.lastReply || a.lastPrompt : a.lastPrompt;
+  const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
   return (
     <button
       type="button"
-      className="m-row"
+      className={cx('m-row', showSpace && 'm-row-home')}
+      data-flip={a.id}
       onClick={() => openAgent(a.id)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -107,23 +113,56 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
           {a.pinned && <Icon name="pin" size={12} className="m-pin" aria-label="Pinned" />}
           <span className="m-row-time">{relTime(a.lastActive, now)}</span>
         </div>
+        {showSpace && space && (
+          <div className="m-row-where">
+            {space.title}
+            {a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}
+          </div>
+        )}
         <div className="m-row-sub">
-          {sp ? `${sp.title}${a.projectId ? ' / ' + a.projectId : ''} · ` : ''}
-          {a.lastPrompt || STATUS_LABEL[a.status]}
+          {finished && <span className="m-finished">Finished · </span>}
+          {event || STATUS_LABEL[a.status]}
         </div>
       </div>
     </button>
   );
 }
 
+// Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
+// ones, newest first), then the last few asleep. Space chips narrow the list in place; the choice is kept.
+const HOME_GROUPS = [
+  ['needs', 'Needs you', (x, y) => (x.lastActive || 0) - (y.lastActive || 0)],
+  ['working', 'Working', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+  ['open', 'Open', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+  ['asleep', 'Recent', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+];
+const GROUP_LIMIT = 8;
+const RECENT = 5;
+
 function MobileHome() {
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
   const agents = useApp((s) => s.agents);
-  const done = useApp((s) => s.done);
   const fixtures = useApp((s) => s.fixtures);
   const now = useNow();
-  const items = inboxItems({ agents, done });
+  const scroll = useRef(null);
+  const [filter, setFilterState] = useState(() => store.get('mobileSpace', null));
+  const [more, setMore] = useState({});
+  const shownSpaces = visibleSpaces({ spaces, settings: { showOther } });
+  const sid = filter && shownSpaces.some((sp) => sp.id === filter) ? filter : null;
+  const setFilter = (id) => {
+    store.set('mobileSpace', id);
+    setFilterState(id);
+  };
+  const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
+  const groups = useStableGroups(
+    HOME_GROUPS.map(([key, title, order]) => {
+      const list = live.filter((a) => liveGroup(a) === key).sort(order);
+      return { key, title, items: key === 'asleep' ? list.slice(0, RECENT) : list };
+    }).filter((g) => g.items.length),
+    scroll,
+  );
+  useFlip(scroll);
   const c = counts(agents);
   return (
     <div className="m-screen">
@@ -139,17 +178,42 @@ function MobileHome() {
           </>
         }
       />
-      <div className="m-scroll">
-        {items.length > 0 && (
-          <>
-            <div className="m-section">Inbox</div>
-            {items.map(({ agent }) => (
-              <AgentRow key={agent.id} a={agent} now={now} showSpace spaces={spaces} />
-            ))}
-          </>
+      <div className="m-scroll" ref={scroll}>
+        {shownSpaces.length > 1 && (
+          <div className="m-chips" role="tablist" aria-label="Space">
+            {[{ id: null, title: 'All' }, ...shownSpaces].map((sp) => {
+              const waiting = agents.filter((a) => !a.archived && a.status === 'needs_input' && (!sp.id || a.spaceId === sp.id)).length;
+              return (
+                <button key={sp.id || 'all'} type="button" role="tab" aria-selected={sid === sp.id} className={cx('m-chip', sid === sp.id && 'on')} onClick={() => setFilter(sp.id)}>
+                  {sp.title}
+                  {waiting > 0 && <span className="m-chip-badge" title={`${waiting} need input`}>{waiting}</span>}
+                </button>
+              );
+            })}
+          </div>
         )}
+        {groups.map((g) => {
+          const all = more[g.key] || g.items.length <= GROUP_LIMIT + 1;
+          const shown = all ? g.items : g.items.slice(0, GROUP_LIMIT);
+          return (
+            <section key={g.key} className="m-group" data-group={g.key}>
+              <div className="m-section">
+                {g.title} <span className="m-section-count">{g.key === 'asleep' ? '' : g.items.length}</span>
+              </div>
+              {shown.map((a) => (
+                <AgentRow key={a.id} a={a} now={now} showSpace spaces={spaces} />
+              ))}
+              {!all && (
+                <button type="button" className="m-more" onClick={() => setMore({ ...more, [g.key]: true })}>
+                  Show {g.items.length - shown.length} more
+                </button>
+              )}
+            </section>
+          );
+        })}
+        {!groups.length && <div className="pane-empty muted">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
         <div className="m-section">Spaces</div>
-        {visibleSpaces({ spaces, settings: { showOther } }).map((sp) => {
+        {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
             <button type="button" key={sp.id} className="m-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
@@ -157,23 +221,7 @@ function MobileHome() {
               <div className="m-row-main">
                 <div className="m-row-line">
                   <span className="m-row-name">{sp.title}</span>
-                  <span className="m-counts">
-                    {cc.needs_input > 0 && (
-                      <span title="need input">
-                        <StatusDot state="needs_input" /> {cc.needs_input}
-                      </span>
-                    )}
-                    {cc.working > 0 && (
-                      <span title="working">
-                        <StatusDot state="working" /> {cc.working}
-                      </span>
-                    )}
-                    {cc.open > 0 && (
-                      <span title="open">
-                        <StatusDot state="open" /> {cc.open}
-                      </span>
-                    )}
-                  </span>
+                  <GroupCounts list={agents.filter((a) => a.spaceId === sp.id)} />
                 </div>
                 <div className="m-row-sub">
                   {cc.total} chats · {sp.projects.length} projects
@@ -183,8 +231,13 @@ function MobileHome() {
             </button>
           );
         })}
-        <div className="m-section">This device</div>
-        <MobileNotify />
+        {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
+        {!isApp() && (
+          <>
+            <div className="m-section">This device</div>
+            <MobileNotify />
+          </>
+        )}
       </div>
     </div>
   );
@@ -270,17 +323,20 @@ function MobileSpace({ id }) {
   const collapsed = useApp((s) => s.collapsed);
   const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
   const now = useNow();
-  if (!space) return <MobileHome />;
-  const mine = agents.filter((a) => a.spaceId === id && !a.archived);
-  const projectIds = [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])];
+  const scroll = useRef(null);
+  const mine = space ? agents.filter((a) => a.spaceId === id && !a.archived) : [];
+  const projectIds = space ? [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])] : [];
   // Projects A–Z (a place you find by name), General last; the keys are the sidebar's, so a project folded in the
   // narrow window is folded on the Mac too.
-  const groups = projectIds
-    .map((pid) => ({ key: `p:${id}/${pid}`, title: projectTitle(space, pid), list: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }))
-    .filter((g) => g.list.length)
+  const sorted = projectIds
+    .map((pid) => ({ key: `p:${id}/${pid}`, title: projectTitle(space, pid), items: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }))
+    .filter((g) => g.items.length)
     .sort((x, y) => byTitle(x.title, y.title));
   const general = sortChats(mine.filter((a) => !a.projectId));
-  if (general.length) groups.push({ key: `sec:${id}:chats`, title: 'General', list: general });
+  if (general.length) sorted.push({ key: `sec:${id}:chats`, title: 'General', items: general });
+  const groups = useStableGroups(sorted, scroll);
+  useFlip(scroll);
+  if (!space) return <MobileHome />;
   return (
     <div className="m-screen">
       <TopBar
@@ -296,16 +352,16 @@ function MobileSpace({ id }) {
           </>
         }
       />
-      <div className="m-scroll">
+      <div className="m-scroll" ref={scroll}>
         {groups.map((g) => {
           const folded = !!collapsed[g.key];
-          const split = older[g.key] ? { shown: g.list, older: [] } : splitOlder(g.list, now);
+          const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
           return (
             <section key={g.key} className="m-group">
               <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
                 <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
                 <span className="m-group-title">{g.title}</span>
-                {folded ? <GroupCounts list={g.list} /> : <span className="m-section-count">{g.list.length}</span>}
+                {folded ? <GroupCounts list={g.items} /> : <span className="m-section-count">{g.items.length}</span>}
               </button>
               {!folded && (
                 <>

@@ -259,6 +259,11 @@ the right, laid out like Apple's Journal.
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
   and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
   window narrower than 768 px.
+- **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
+  **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
+  status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
+  Research…) narrow the list to one Space and show how many of its chats need you; the phone remembers the chip.
+  While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
   than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
   and are open, and stays folded.
