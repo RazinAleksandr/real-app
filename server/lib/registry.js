@@ -130,7 +130,7 @@ export class Registry extends EventEmitter {
       agents.set(id, {
         id,
         short,
-        name: displayName,
+        name: f.displayName || displayName,
         spaceId: loc.spaceId,
         spaceSource: moved ? 'manual' : 'folder',
         folderSpaceId: folderLoc.spaceId,
@@ -317,6 +317,7 @@ export class Registry extends EventEmitter {
     saveState(this.state);
     const a = this.agents.get(id);
     if (a) {
+      if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
       a.archived = !!cur.archived;
       a.parent = cur.parent || null;

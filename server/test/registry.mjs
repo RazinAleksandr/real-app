@@ -1,5 +1,6 @@
 // Unit test for which entry the registry keeps when two accounts' services list one session: node test/registry.mjs
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -58,6 +59,32 @@ for (const [name, got, want] of cases) {
   if (bad.length) failed++;
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name}${bad.length ? ` (${bad.map(([k, v]) => `${k}: ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join('; ')})` : ''}`);
 }
+// Exercise the PATCH service and reload state from disk, with a live Claude session and an older Codex chat.
+const { Agents } = await import('../lib/agents.js');
+const { loadState } = await import('../lib/util.js');
+const codexId = '3333bbbb-0000-4000-8000-000000000003';
+const rollout = { sessionId: codexId, name: 'Previous title', cwd: '/Users/dev/acme', userCount: 2, lastPrompt: 'Review the tests' };
+const rebuild = () => {
+  const reg = new Registry({ config: {}, state: loadState() });
+  reg.build([working], [], new Map(), new Map([[codexId, rollout]]));
+  return reg;
+};
+const registry = rebuild();
+const actions = new Agents({ config: {}, registry });
+const events = [];
+registry.on('agents', agents => events.push(agents.find(a => a.id === SID)?.name));
+const renamed = await actions.patch(SID, { name: '  Evaluation notes  ' });
+assert.equal(renamed.name, 'Evaluation notes');
+assert.equal(events.at(-1), renamed.name);
+assert.equal(renamed.pid, LIVE1);
+await assert.rejects(actions.patch(codexId, { name: 'Evaluation notes' }), e => e.status === 409 && e.body.error === 'name_taken');
+await assert.rejects(actions.patch(codexId, { name: '   ' }), e => e.status === 400 && e.body.error === 'bad_name');
+await actions.patch(codexId, { name: 'Rollout notes' });
+const restored = rebuild();
+assert.equal(restored.get(SID).name, 'Evaluation notes');
+assert.equal(restored.get(codexId).name, 'Rollout notes');
+assert.equal(restored.get(codexId).lastPrompt, rollout.lastPrompt);
+console.log('PASS rename updates open clients, preserves session identity and history, rejects collisions and persists for Claude and Codex');
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length - failed}/${cases.length}`);
+console.log(`${cases.length + 1 - failed}/${cases.length + 1}`);
 process.exit(failed ? 1 : 0);

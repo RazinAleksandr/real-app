@@ -51,6 +51,8 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
   General (not about one project, or about the whole Space).
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+- **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
+  The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of

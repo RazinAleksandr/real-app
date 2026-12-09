@@ -484,6 +484,40 @@ try {
     expect(r.opened.length === 1 && r.opened[0] === 'https://docs.example/', `window.open: ${JSON.stringify(r.opened)}`);
   });
 
+  await check('Rename a chat from its menu and keep the open terminal', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = p.locator('.row-agent:has-text("atlas-main")').first();
+      await row.click();
+      const terminal = await p.locator('.term-host').first().elementHandle();
+      const rename = async () => {
+        await row.click({ button: 'right' });
+        await p.getByText('Rename…', { exact: true }).click({ timeout: 2000 });
+      };
+      await rename();
+      const input = p.getByRole('textbox', { name: 'Chat name' });
+      expect(await input.inputValue() === 'atlas-main', 'the current name is selected');
+      await p.keyboard.type('Discard this name');
+      await p.keyboard.press('Escape');
+      await rename();
+      await p.keyboard.press('Backspace');
+      expect(!await p.getByRole('button', { name: 'Rename', exact: true }).isEnabled(), 'empty names cannot be saved');
+      await p.keyboard.type('atlas-evals');
+      await p.keyboard.press('Enter');
+      await p.getByRole('alert').filter({ hasText: 'already' }).waitFor();
+      await input.focus();
+      await input.press('ControlOrMeta+a');
+      await p.keyboard.type('Evaluation notes');
+      await p.keyboard.press('Enter');
+      await p.locator('.tab.active:has-text("Evaluation notes")').waitFor();
+      await p.locator('.row-agent:has-text("Evaluation notes")').first().waitFor();
+      expect(await terminal.evaluate(el => el.isConnected), 'the same terminal remains mounted');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+K works while xterm has focus', async () => {
     await page.click('.term-container');
     const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));

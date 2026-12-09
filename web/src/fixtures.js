@@ -1267,6 +1267,14 @@ export async function fixtureRequest(method, rawPath, body) {
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
+      if (body && 'name' in body) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!name) throw new FixtureHttpError(400, { error: 'bad_name', message: 'Enter a chat name.' });
+        if (name !== a.name && d.agents.some(other => other.id !== a.id && other.spaceId === a.spaceId && !other.archived && other.name === name)) {
+          throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
+        }
+        a.name = name;
+      }
       if (body?.archived && !a.archived && a.attachable) {
         // like the server: Archive stops a running chat
         a.status = 'dormant';
