@@ -239,23 +239,34 @@ function tabInfo(key, agents) {
 // and back (toggleSpaceFold).
 function SpaceChip({ spaceId, gi, pair, tabs }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === (spaceId || s.selectedSpaceId)));
-  const folded = useApp((s) => !!space && !!s.folded[space.id]);
+  // Each editor group keeps its active tab when folded. A paired Space can also give up its half.
+  const canFold = useApp((s) => pair || s.groups.some((g) => g.tabs.some((key) => key !== g.active)));
+  const folded = useApp((s) => canFold && !!space && !!s.folded[space.id]);
   const waits = useApp((s) => !!space && folded && tabsWaiting(s, pair ? s.groups.filter((g) => g.space === space.id) : s.groups));
   if (!space) return null;
   const what = pair ? `fold ${space.title} away: the other Space fills the window` : 'fold its chats into here';
+  const name = (
+    <>
+      <span className="space-chip-mark" />
+      <span className="space-chip-name">{space.title}</span>
+    </>
+  );
   return (
     <div className={cx('space-chip', pair && 'paired', folded && 'folded')} data-space={space.id}>
-      <button
-        type="button"
-        className="space-chip-main"
-        aria-expanded={!folded}
-        title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
-        onClick={() => toggleSpaceFold(space.id)}
-      >
-        <span className="space-chip-mark" />
-        <span className="space-chip-name">{space.title}</span>
-        {folded && tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{tabs}</span>}
-      </button>
+      {canFold ? (
+        <button
+          type="button"
+          className="space-chip-main"
+          aria-expanded={!folded}
+          title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
+          onClick={() => toggleSpaceFold(space.id)}
+        >
+          {name}
+          {folded && tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{tabs}</span>}
+        </button>
+      ) : (
+        <span className="space-chip-main" title={space.title}>{name}</span>
+      )}
       {pair && (
         <button type="button" className="space-chip-close" title={`Close ${space.title}'s side (its tabs stay on its screen)`} aria-label={`Close ${space.title}'s side`} onClick={() => closeSpaceSide(gi)}>
           <Icon name="close" size={12} />
