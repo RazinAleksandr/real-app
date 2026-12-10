@@ -1484,6 +1484,15 @@ export async function archiveAgent(id) {
   await patchAgent(id, { archived: true });
 }
 
+export function openRenameChat(agent) {
+  setState({ dialog: { kind: 'rename', id: agent.id, name: agent.name }, contextMenu: null });
+}
+
+export async function renameChat(id, name) {
+  const agent = await api.patch(id, { name });
+  upsertAgent(agent);
+}
+
 export async function patchAgent(id, patch) {
   const before = agentById(id);
   // optimistic; a new pin is the newest, so it stands below the older pins right away (as the server will say)

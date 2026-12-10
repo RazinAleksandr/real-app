@@ -56,6 +56,8 @@ The card shows the last prompt and reply with Markdown formatting.
 - **Branches**: a chat made with `/branch` in Claude Code shows right under the chat it came from, one step in. Both
   keep working: the branch stays in its background session, and opening the first chat runs it in Real (until you
   stop it or quit Real).
+- **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
+  The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of

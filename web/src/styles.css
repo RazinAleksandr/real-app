@@ -2433,6 +2433,10 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   box-shadow: 0 8px 28px var(--shadow);
   padding: 18px 20px 6px;
 }
+.rename-input {
+  width: 100%;
+  margin-bottom: 12px;
+}
 .modal h3 {
   margin: 0 0 8px;
   font-size: 14px;

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
+import { useApp, getState, renameChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
@@ -171,6 +171,46 @@ function StarAsk({ ui }) {
   );
 }
 
+function RenameChatDialog({ dialog }) {
+  const [name, setName] = useState(dialog.name);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  useEffect(() => { input.current.select(); }, []);
+  const close = () => resolveDialog(false);
+  const submit = async e => {
+    e.preventDefault();
+    const value = name.trim();
+    if (!value || busy) return;
+    if (value === dialog.name) return close();
+    setBusy(true);
+    try {
+      await renameChat(dialog.id, value);
+      if (getState().dialog === dialog) close();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+      input.current?.focus();
+    }
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    }}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
+        <h3 id="rename-title">Rename Chat</h3>
+        <input ref={input} className="input rename-input" aria-label="Chat name" value={name}
+          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
+        {error && <p className="muted" role="alert">{error}</p>}
+        <div className="btn-row right">
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={!name.trim() || busy}>Rename</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 // Modal dialog: 409 {error:"untrusted"} (trust the folder, then the caller retries) or a yes/no question.
 export function Dialog() {
   const dialog = useApp((s) => s.dialog);
@@ -181,6 +221,7 @@ export function Dialog() {
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
   }, [dialog]);
   if (!dialog) return null;
+  if (dialog.kind === 'rename') return <RenameChatDialog key={dialog.id} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
