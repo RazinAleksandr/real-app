@@ -403,9 +403,10 @@ class CodexRuntime extends EventEmitter {
       await sleep(500);
       for (const f of recentRolloutFiles(proc.home)) {
         if (known.has(f) || !proc.alive) continue;
-        known.add(f);
         const info = await parseRollout(f).catch(() => null);
-        if (!info?.sessionId || info.sub || real(info.cwd || '') !== want || this.procs.has(info.sessionId)) continue;
+        if (!info?.cwd) continue; // created but its first line (session_meta) not written yet: look again next time
+        known.add(f);
+        if (info.sub || real(info.cwd || '') !== want || this.procs.has(info.sessionId)) continue;
         const from = proc.id;
         this.procs.delete(from);
         proc.id = info.sessionId;
@@ -434,9 +435,10 @@ class CodexRuntime extends EventEmitter {
         if (proc.expired) break;
         for (const f of rolloutFiles(home)) {
           if (known.has(f)) continue;
-          known.add(f);
           const info = await parseRollout(f).catch(() => null);
-          if (info?.sessionId && !info.sub && real(info.cwd || '') === want && !this.procs.has(info.sessionId)) {
+          if (!info?.cwd) continue; // its first line (session_meta) not written yet
+          known.add(f);
+          if (!info.sub && real(info.cwd || '') === want && !this.procs.has(info.sessionId)) {
             proc.id = info.sessionId;
             proc.file = f;
             this.starting.delete(proc);
