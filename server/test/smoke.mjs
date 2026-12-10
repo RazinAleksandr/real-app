@@ -317,7 +317,9 @@ const SMOKE_AGENT = (process.env.SMOKE_AGENT || 'auto').toLowerCase();
 const SERVER_LOG = path.join(SANDBOX, 'smoke-server.log');
 let liveAgent = null; // what the live checks ran on, for the summary
 const liveNotes = [];
-const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|usage limit|rate limit|limit reached|credit balance|overloaded/i;
+// What an agent says when it will not work. Narrow on purpose: Codex's banner "You have 2 usage limit resets
+// available" is not a refusal.
+const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|hit your (usage )?limit|usage limit reached|limit reached|rate limit exceeded|credit balance is too low|overloaded_error/i;
 
 function skip(name, reason) {
   results.push({ name, ok: true, skipped: true, evidence: reason });
@@ -502,6 +504,15 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   term.send(JSON.stringify({ type: 'resize', cols: 110, rows: 32 }));
   const tui = await waitFor(() => TUI.test(strip(term.text)) && strip(term.text), 20000);
   check('/ws/term shows the TUI', !!tui, tui ? strip(term.text).replace(/\s+/g, ' ').slice(0, 140) : strip(term.text).slice(-140));
+  // Codex asks once per folder whether to trust it (the sandbox of a new checkout); answer it as a user would
+  // (Real answers Claude's through /api/trust). It remembers the answer in its config.toml.
+  const TRUST_Q = /Do you trust the contents of this directory/;
+  if (cx && (TRUST_Q.test(strip(term.text)) || await waitFor(() => TRUST_Q.test(strip(term.text)), 3000))) {
+    const at = strip(term.text).length;
+    term.send('\r');
+    await waitFor(() => /Ask Codex/.test(strip(term.text).slice(at)), 15000);
+    await sleep(700);
+  }
   const before = strip(term.text).length;
   const send = await api('POST', `/api/agents/${worker.id}/send`, { text: 'Reply with exactly PONG', submit: true });
   check('POST /api/agents/:id/send', send.status === 200 && send.data.ok, JSON.stringify(send.data));
