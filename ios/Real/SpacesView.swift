@@ -448,7 +448,7 @@ private struct ProjectHeader: View {
   var body: some View {
     Button(action: toggle) {
       HStack(spacing: 6) {
-        Text(title)
+        Text(title).foregroundStyle(Color.primary)  // the header's style is grey (.primary would follow it); a name reads as text
         Text("\(chats.count)").foregroundStyle(.tertiary)
         Spacer(minLength: 8)
         if folded { StatusCounts(chats: chats).textCase(nil) }
