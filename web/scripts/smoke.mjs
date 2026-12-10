@@ -2325,18 +2325,22 @@ try {
       await p.waitForFunction(() => document.querySelector('.space-meta .acct-chip[data-agent="codex"]')?.title.includes('~/.codex-accounts/northwind'));
       await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out'); // the Claude account did not change
 
-      // The new chat form: pick Codex; it needs a first prompt
+      // The new chat form: pick Codex; no first message needed: Enter in the name creates it
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form .nf-agent');
       await p.click('.nf-agent [data-agent="codex"]');
       await p.click('.new-form input.input');
       await p.keyboard.type('codex-smoke');
-      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create should wait for the first prompt');
+      expect(!(await p.locator('.new-form .btn.primary').isDisabled()), 'Create waits for a first prompt');
       await p.keyboard.press('Enter');
-      expect(await p.evaluate(() => document.activeElement?.classList.contains('nf-prompt')), 'Enter without a prompt should move to the prompt');
-      await p.keyboard.type('List the files here');
-      await p.keyboard.press('Meta+Enter');
       await p.waitForSelector('.tab.active:has-text("codex-smoke")');
+      const sentNew = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').pop()?.body);
+      expect(sentNew?.agentKind === 'codex' && !sentNew.prompt, `POST /api/agents ${JSON.stringify(sentNew)}`);
+      // Its first message (typed in the terminal) gives it its real id: the tab moves to it and stays open
+      const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'List the files here'));
+      await p.waitForTimeout(400);
+      expect(/^[0-9a-f-]{36}$/.test(realId || ''), `real id: ${realId}`);
+      expect((await p.locator('.tab:has-text("codex-smoke")').count()) === 1 && (await p.locator('.tab.active:has-text("codex-smoke")').count()) === 1, 'the tab did not follow the real id');
       await p.waitForSelector('.row-agent:has-text("codex-smoke") .chat-agent.codex');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
 
@@ -2886,6 +2890,48 @@ try {
       expect(emptyOnes.filter((g) => g.t !== 'Atlas-notes').every((g) => !g.open), 'an old empty project is open');
       await m.click('.m-group-head:has(.m-group-title:text-is("blog"))');
       expect((await m.locator('.m-group:has(.m-group-title:text-is("blog")) .m-new-chat-row').count()) === 1, 'the opened empty project has no New chat row');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('narrow window: a Codex chat with no first message opens at once; its first message moves the open chat to the real id', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
+    await ctx.addInitScript(appBridge);
+    const m = await ctx.newPage();
+    watch(m);
+    const reqs = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST'));
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-group[data-group="needs"]');
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.evaluate(() => { const g = document.querySelector('.m-group[data-empty] .m-group-head'); g?.scrollIntoView(); });
+      await m.click('.m-group[data-empty] .m-group-head');
+      await m.click('.m-new-chat-row');
+      await m.waitForSelector('.m-new-chat .nf-agent');
+      await m.click('.m-new-chat .nf-agent [data-agent="codex"]');
+      await m.click('.m-new-chat input.input');
+      await m.keyboard.type('codex-quiet');
+      expect(!(await m.locator('.m-new-chat .btn.primary').isDisabled()), 'Create waits for a first prompt');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-top:has-text("codex-quiet")');
+      const made = (await reqs()).filter((r) => r.path === '/api/agents').pop()?.body;
+      expect(made?.agentKind === 'codex' && !made.prompt, `POST /api/agents ${JSON.stringify(made)}`);
+      // first message from the Chat view: the chat takes its real id and stays open
+      await m.click('.m-seg button:has-text("Chat"), [role="tab"]:has-text("Chat")').catch(() => {});
+      await m.waitForSelector('.c-text');
+      await m.click('.c-text');
+      await m.keyboard.type('hello there');
+      await m.click('.c-send');
+      await m.waitForTimeout(600);
+      await m.waitForSelector('.c-text');
+      await m.click('.c-text');
+      await m.keyboard.type('and more');
+      await m.click('.c-send');
+      await m.waitForTimeout(400);
+      const sends = (await reqs()).filter((r) => r.path.endsWith('/send')).map((r) => r.path.split('/')[3]);
+      expect(sends.length === 2 && /^codex-new-/.test(sends[0]) && /^[0-9a-f-]{36}$/.test(sends[1]), `sends: ${sends}`);
+      expect((await m.locator('.m-top:has-text("codex-quiet")').count()) === 1, 'the chat screen closed when the id changed');
     } finally {
       await ctx.close();
     }

@@ -4,8 +4,9 @@ import { MOD, cx, rootLabel, projectFolderLabel, spaceAccount, AGENT_KINDS, AGEN
 import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
-// Inline form: name, coding agent, project, where it runs, first prompt (optional for Claude Code, required for
-// Codex: a Codex session starts with its first message). Enter in the name field (or Mod+Enter anywhere) creates.
+// Inline form: name, coding agent, project, where it runs, and a first prompt, optional for both agents (a Codex chat
+// with none runs at once and gets its id with its first message). Enter in the name field (or Mod+Enter anywhere)
+// creates.
 export default function NewAgentForm({ form, space }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState(form.projectId || '');
@@ -20,7 +21,6 @@ export default function NewAgentForm({ form, space }) {
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
-  const needsPrompt = isCodex && !prompt.trim();
   const nameRef = useRef(null);
   const promptRef = useRef(null);
 
@@ -36,10 +36,6 @@ export default function NewAgentForm({ form, space }) {
     const n = name.trim();
     if (!n || busy) {
       nameRef.current?.focus();
-      return;
-    }
-    if (needsPrompt) {
-      promptRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -159,7 +155,7 @@ export default function NewAgentForm({ form, space }) {
         ref={promptRef}
         className="input nf-prompt"
         rows={2}
-        placeholder={isCodex ? 'First prompt (Codex starts with it)' : 'First prompt (optional)'}
+        placeholder="First prompt (optional)"
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
       />
@@ -169,7 +165,7 @@ export default function NewAgentForm({ form, space }) {
         <button type="button" className="btn" onClick={() => closeNewForm()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy || !name.trim() || needsPrompt} title={needsPrompt ? 'A Codex chat starts with its first prompt' : undefined}>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || !name.trim()}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>

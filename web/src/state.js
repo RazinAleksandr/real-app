@@ -473,6 +473,8 @@ function startEvents() {
           }
         }
         setState(changed ? { agents, done } : { agents });
+      } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
+        renameAgent(msg.from, msg.to);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -484,6 +486,24 @@ function startEvents() {
         loadRelay(); // the relay's status or the paired phones changed
       }
     },
+  });
+}
+
+// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
+// on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
+export function renameAgent(from, to) {
+  const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
+  const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
+  const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
+  const m = state.mobile;
+  const id = (x) => (x === from ? to : x);
+  const recent = ls.get('recentChats', []);
+  if (recent.includes(from)) ls.set('recentChats', recent.map(id));
+  setState({
+    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
+    groups: fix(state.groups),
+    screens,
+    mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
 }
 

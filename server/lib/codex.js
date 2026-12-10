@@ -7,6 +7,11 @@
 // Codex has no background-session service like `claude --bg`: Real runs each Codex session it opens as a `codex` TUI
 // in a PTY of its own (CodexRuntime). Viewers (/ws/term) share that PTY: a new viewer gets the output so far, then
 // takes the size. The session ends when Real quits; opening it again runs `codex resume <id>`.
+//
+// A chat started with no first message: Codex writes its rollout (and so has an id) only with the first message, so
+// until then the chat runs under a stand-in id, codex-new-<uuid>, and Real watches for the rollout; with it, the chat
+// takes its real id ('renamed'). Closed before a first message, it is gone: there is nothing to keep.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -21,6 +26,10 @@ const LIVE_ELSEWHERE_MS = 3 * 60 * 1000; // a turn still open in a file written 
 
 // Codex v7 ids share their first characters within a minute: the short id is the tail.
 export const codexShort = (id) => String(id).replace(/-/g, '').slice(-8);
+
+// The stand-in id of a Codex chat that has no first message yet.
+export const PENDING_PREFIX = 'codex-new-';
+export const isPendingCodex = (id) => String(id || '').startsWith(PENDING_PREFIX);
 
 // ---- records ------------------------------------------------------------------------------------------------------
 
@@ -206,6 +215,26 @@ export async function scanCodex(homes = [null]) {
   return out;
 }
 
+// The rollouts of the last two days (local and UTC dates), where a session started now writes its own: watching a new
+// chat reads a handful of folders, not every session ever.
+function recentRolloutFiles(home) {
+  const root = path.join(home || CODEX_DIR, 'sessions');
+  const dirs = new Set();
+  const pad = (n) => String(n).padStart(2, '0');
+  for (const t of [Date.now(), Date.now() - 86400000]) {
+    const d = new Date(t);
+    dirs.add(path.join(root, String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())));
+    dirs.add(path.join(root, String(d.getUTCFullYear()), pad(d.getUTCMonth() + 1), pad(d.getUTCDate())));
+  }
+  const out = [];
+  for (const dir of dirs) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) if (n.startsWith('rollout-') && ID_RE.test(n)) out.push(path.join(dir, n));
+  }
+  return out;
+}
+
 // Rollout of one session, in a home (or in any of the given homes).
 export function findRollout(id, homes = [null]) {
   for (const home of homes) {
@@ -273,6 +302,11 @@ class CodexRuntime extends EventEmitter {
     return p && p.alive ? p : null;
   }
 
+  // Chats started with no first message that have no rollout yet.
+  pending() {
+    return [...this.procs.values()].filter((p) => p.alive && p.pending);
+  }
+
   spawn(args, { cwd, home, cols = 120, rows = 36 }) {
     const p = spawnPty(CODEX_BIN, args, { cwd, cols, rows, env: codexEnv(home) });
     const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
@@ -324,6 +358,64 @@ class CodexRuntime extends EventEmitter {
     }
     if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited before it started the session.', output });
     throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+  }
+
+  // A new session with no first message: Codex runs at once under a stand-in id (codex-new-<uuid>), and gets its real
+  // id when it writes its rollout (with the first message; 'renamed' {from, to}).
+  async createEmpty({ cwd, home, args = [] }) {
+    args = this.argsFor(home, args);
+    let r = await this.startEmpty({ cwd, home, args });
+    if (!r.proc.alive && !r.proc.expired && Date.now() - r.t0 < 5000) {
+      r = (await this.withoutFullAccess(home, args, async (a) => {
+        const again = await this.startEmpty({ cwd, home, args: a });
+        return again.proc.alive ? again : null;
+      })) || r;
+    }
+    const { proc } = r;
+    const output = proc.text.trim().slice(-600);
+    if (proc.expired || (!proc.alive && /not logged in|sign in|log in/i.test(output))) {
+      this.kill(proc);
+      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
+    }
+    if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited as it started.', output });
+    this.watchRollout(proc, r.known);
+    return { id: proc.id, home: home || null };
+  }
+
+  // One try: Codex under a stand-in id, once it shows its prompt (or exits, or 15 s pass).
+  async startEmpty({ cwd, home, args }) {
+    const known = new Set(recentRolloutFiles(home));
+    const t0 = Date.now();
+    const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd], { cwd, home });
+    proc.id = `${PENDING_PREFIX}${crypto.randomUUID()}`;
+    proc.pending = true;
+    proc.startedAt = t0;
+    this.procs.set(proc.id, proc);
+    await Promise.race([proc.ready, sleep(15000)]);
+    return { proc, t0, known };
+  }
+
+  // Until the chat's first message: the new rollout in its folder is this chat's; it takes that id.
+  async watchRollout(proc, known) {
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    const want = real(proc.cwd);
+    while (proc.alive && proc.pending) {
+      await sleep(500);
+      for (const f of recentRolloutFiles(proc.home)) {
+        if (known.has(f) || !proc.alive) continue;
+        known.add(f);
+        const info = await parseRollout(f).catch(() => null);
+        if (!info?.sessionId || info.sub || real(info.cwd || '') !== want || this.procs.has(info.sessionId)) continue;
+        const from = proc.id;
+        this.procs.delete(from);
+        proc.id = info.sessionId;
+        proc.file = f;
+        proc.pending = false;
+        this.procs.set(proc.id, proc);
+        this.emit('renamed', { from, to: proc.id });
+        return;
+      }
+    }
   }
 
   // One try at a new session: {id, file, home} once Codex has written its rollout, else {proc, t0} when it exited, its
