@@ -927,7 +927,12 @@ export function openAgent(id, opts = {}) {
   }
   let group = opts.group;
   if (isPair(state)) group = state.activeGroup; // its Space's side (focused by the switch above)
-  else if (opts.side) group = state.groups.length === 2 ? 1 - state.activeGroup : 1;
+  else if (opts.side) {
+    group = 1 - state.activeGroup;
+    const key = `agent:${id}`;
+    const from = findTab(key);
+    if (from >= 0 && from !== group) moveTab(from, key, group, undefined, true);
+  }
   openTab(`agent:${id}`, { group });
 }
 
@@ -986,7 +991,7 @@ export function closeActiveTab() {
 const stayOnItsSpace = () =>
   toast({ title: 'A chat stays on its Space’s side', body: 'Two Spaces side by side keep their own tabs. Drag within a side to reorder.' });
 
-export function moveTab(fromGi, key, toGi, index) {
+export function moveTab(fromGi, key, toGi, index, keepSplit = false) {
   if (isPair(state) && fromGi !== toGi) return stayOnItsSpace();
   const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
   if (toGi >= groups.length) {
@@ -1000,6 +1005,13 @@ export function moveTab(fromGi, key, toGi, index) {
   if (idx < 0) return;
   from.tabs.splice(idx, 1);
   if (from.active === key) from.active = from.tabs[Math.min(idx, from.tabs.length - 1)] || null;
+  if (keepSplit && !from.tabs.length) {
+    // Keep the split visible. Swap the previous destination tab back, or show the Map in a new split.
+    const replacement = to.active || 'map';
+    if (to.active) to.tabs.splice(to.tabs.indexOf(to.active), 1);
+    from.tabs.push(replacement);
+    from.active = replacement;
+  }
   const at = index == null ? to.tabs.length : Math.min(index, to.tabs.length);
   to.tabs.splice(at, 0, key);
   to.active = key;

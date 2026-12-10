@@ -258,6 +258,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
+  Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
+  Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map
+  when a new group is created.
   **File links** (`web/src/filelinks.js`): a path on screen (the terminal, through an xterm link provider; the Chat
   view's messages, inline code and code blocks too) becomes a link once `POST /api/agents/:id/paths` says it is a file
   or a folder. Relative paths are looked for from the chat's folder, then its project's, then its Space's root, so

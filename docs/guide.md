@@ -66,6 +66,8 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
+- **Open to the Side** in a chat’s menu opens its existing tab in the opposite pane. If that would leave a pane
+  empty, the previous tab from the destination pane takes its place. A new split shows the Map beside a lone chat.
 - **Two Spaces side by side**: drag a Space from the left bar onto the left or right half of the window, or ⌥-click
   it (or right-click → *Open Beside*, or ⌘K → *Spaces: Open a Space Beside…*). Each half is that Space's whole screen
   in its own colour; the sidebar follows the half you click into, and a chat opens on its Space's half. Clicking a
