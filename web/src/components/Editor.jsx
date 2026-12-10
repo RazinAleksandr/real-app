@@ -494,17 +494,13 @@ function AgentFacts({ agent }) {
 }
 
 function LiveElsewherePanel({ agent }) {
-  const [busy, setBusy] = useState(false);
+  const busy = useApp((s) => !!s.moving[agent.id]);
   const codex = agent.agentKind === 'codex';
-  const move = async () => {
-    setBusy(true);
-    await takeOverAgent(agent.id);
-    setBusy(false);
-  };
+  const move = () => takeOverAgent(agent.id, { open: false });
   return (
     <div className="agent-panel">
       <h2>
-        <StatusDot state="elsewhere" /> {agent.name} is running in another terminal
+        <StatusDot state="elsewhere" /> {busy ? `Moving ${agent.name} here…` : `${agent.name} is running in another terminal`}
       </h2>
       <p>
         It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.

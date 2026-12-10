@@ -217,6 +217,15 @@ final class SelfTest {
               && MediaCapture.decision(scheme: "https", host: "example.com", port: 0, microphoneOnly: true, endpoint: own) == .deny
               && MediaCapture.decision(scheme: "http", host: "127.0.0.1", port: 47803, microphoneOnly: false, endpoint: own) == .deny)
         check("Info.plist explains the microphone", (Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)?.isEmpty == false)
+        let promised = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        promised.clearContents()
+        promised.writeObjects([NSFilePromiseProvider(fileType: "public.png", delegate: SelfTestPromise.shared)])
+        let dropView = FileDropWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        check("a screenshot thumbnail (a file promise) is taken as a file drop",
+              FileDropWebView.promises(in: promised).count == 1 && FileDropWebView.fileURLs(in: promised).isEmpty
+              && NSFilePromiseReceiver.readableDraggedTypes.allSatisfy { dropView.registeredDraggedTypes.contains(NSPasteboard.PasteboardType($0)) },
+              "\(dropView.registeredDraggedTypes.count) types")
+        promised.releaseGlobally()
         check("a drop point in page pixels", FileDropWebView.pagePoint(CGPoint(x: 250, y: 100), height: 800, flipped: true, zoom: 1.25)
               == CGPoint(x: 200, y: 80)
               && FileDropWebView.pagePoint(CGPoint(x: 100, y: 700), height: 800, flipped: false, zoom: 1) == CGPoint(x: 100, y: 100))
@@ -866,5 +875,14 @@ private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
             log.append("remove:\(id)")
             existing.remove(id)
         }
+    }
+}
+
+/// A file promise for the drop check: never fulfilled, only put on a scratch pasteboard.
+final class SelfTestPromise: NSObject, NSFilePromiseProviderDelegate, Sendable {
+    static let shared = SelfTestPromise()
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String { "shot.png" }
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+        completionHandler(nil)
     }
 }

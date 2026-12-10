@@ -2835,6 +2835,9 @@ button.sb-item:hover {
 .m-seg-btn:disabled {
   opacity: 0.4;
 }
+.fv {
+  --c-link: #4daafc;
+}
 .c-chat {
   --c-soft: var(--bg-input);
   --c-link: #4daafc;
@@ -2843,6 +2846,9 @@ button.sb-item:hover {
   display: flex;
   flex-direction: column;
   background: var(--bg-editor);
+}
+:root[data-theme='light'] .fv {
+  --c-link: var(--accent);
 }
 :root[data-theme='light'] .c-chat {
   --c-soft: var(--bg-sidebar);
@@ -3365,7 +3371,7 @@ button.sb-item:hover {
 .c-text {
   flex: 1;
   min-width: 0;
-  max-height: 132px;
+  max-height: 148px; /* 6 lines; Chat.jsx COMPOSER_MAX */
   resize: none;
   padding: 7px 14px;
   border-radius: 19px;
@@ -3376,7 +3382,7 @@ button.sb-item:hover {
   font-size: 16px; /* >= 16px stops iOS zooming on focus */
   line-height: 22px;
   outline: none;
-  overflow-y: auto;
+  overflow-y: hidden; /* until 6 lines (Chat.jsx) */
 }
 .c-text:focus {
   border-color: var(--focus);
@@ -5618,7 +5624,7 @@ button.jn-place:hover {
   line-height: 15px;
   text-align: center;
 }
-/* AJournal, laid out like Apple's Journal: a home (Insights, Places, the journals), a journal (its entries by month) */
+/* AJournal, laid out like Apple's Journal: a home (Insights, the journals), a journal (its entries by month) */
 .jn-screen {
   position: relative;
   flex: 1;
@@ -5700,7 +5706,7 @@ button.jn-place:hover {
   flex: 1;
 }
 
-/* home, as on the iPhone: Insights, Places and Journals, each a heading over a plain card */
+/* home, as on the iPhone: Insights and Journals, each a heading over a plain card */
 .jn-insights-card {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5740,54 +5746,6 @@ button.jn-place:hover {
 }
 .jn-stat-unit {
   font-size: 11.5px;
-  color: var(--fg-muted);
-}
-.jn-places-card {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-around;
-  gap: 8px;
-  min-height: 92px;
-  padding: 14px 12px 12px;
-  border-radius: 16px;
-  background: var(--jn-card);
-  box-shadow: var(--jn-shadow);
-}
-.jn-place-dot {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: var(--fg-strong);
-}
-.jn-ball {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--space) 78%, #fff), var(--space));
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--space) 38%, transparent);
-  transition: transform 0.12s ease;
-}
-.jn-place-dot:hover .jn-ball {
-  transform: scale(1.05);
-}
-.jn-place-name {
-  max-width: 100%;
-  font-size: 12px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.jn-places-empty {
-  align-self: center;
-  margin: auto;
-  font-size: 12.5px;
   color: var(--fg-muted);
 }
 .jn-insights > .jn-list-head {
@@ -6821,4 +6779,714 @@ button.jn-place-btn:hover,
   padding-bottom: 6px;
   margin-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+/* ---------------------------------------------------------------- Markdown viewer (components/FileViewer.jsx) */
+.fv-backdrop {
+  z-index: 90;
+  -webkit-tap-highlight-color: transparent;
+  align-items: center;
+  padding: 0;
+}
+.fv {
+  width: min(920px, calc(100vw - 48px));
+  height: min(86vh, 1100px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-widget);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px var(--shadow);
+  overflow: hidden;
+}
+.fv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-tabs);
+  flex: none;
+}
+.fv-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fv-name {
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.fv-dir {
+  color: var(--fg-faint);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fv-mode {
+  align-self: center;
+}
+.fv-body {
+  flex: 1;
+  overflow: auto;
+}
+.fv-loading {
+  padding: 24px;
+}
+.fv-md {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 20px 32px 48px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg);
+  overflow-wrap: break-word;
+}
+.fv-md > :first-child {
+  margin-top: 0;
+}
+.fv-md h1,
+.fv-md h2,
+.fv-md h3,
+.fv-md h4,
+.fv-md h5,
+.fv-md h6 {
+  color: var(--fg-strong);
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 24px 0 12px;
+}
+.fv-md h1 {
+  font-size: 1.9em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+.fv-md h2 {
+  font-size: 1.45em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+.fv-md h3 {
+  font-size: 1.2em;
+}
+.fv-md p,
+.fv-md ul,
+.fv-md ol,
+.fv-md pre,
+.fv-md blockquote,
+.fv-md table {
+  margin: 0 0 14px;
+}
+.fv-md ul,
+.fv-md ol {
+  padding-left: 2em;
+}
+.fv-md li + li {
+  margin-top: 3px;
+}
+.fv-md li.task {
+  list-style: none;
+}
+.fv-md li.task input {
+  margin: 0 6px 0 -1.4em;
+  vertical-align: -1px;
+}
+.fv-md a {
+  color: var(--c-link);
+  text-decoration: none;
+}
+.fv-md a:hover {
+  text-decoration: underline;
+}
+.fv-md code {
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--bg-code);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.fv-md pre {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow: auto;
+  line-height: 1.45;
+}
+.fv-md pre code {
+  background: none;
+  padding: 0;
+  font-size: 12.5px;
+}
+.fv-md blockquote {
+  padding: 0 1em;
+  color: var(--fg-muted);
+  border-left: 3px solid var(--border-strong);
+}
+.fv-md table {
+  border-collapse: collapse;
+  display: block;
+  overflow: auto;
+}
+.fv-md th,
+.fv-md td {
+  border: 1px solid var(--border-strong);
+  padding: 5px 12px;
+}
+.fv-md th {
+  font-weight: 600;
+  background: var(--bg-hover);
+}
+.fv-md img {
+  max-width: 100%;
+}
+.fv-md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
+}
+.fv-raw {
+  margin: 0;
+  padding: 12px 0 40px;
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg);
+  counter-reset: none;
+}
+.fv-line {
+  display: flex;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fv-line.at {
+  background: var(--bg-active);
+}
+.fv-ln {
+  flex: none;
+  width: 4.5em;
+  padding-right: 16px;
+  text-align: right;
+  color: var(--fg-faint);
+  user-select: none;
+}
+.fv-text {
+  flex: 1;
+  min-width: 0;
+  padding-right: 16px;
+}
+.app.mobile .fv {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+.app.mobile .fv-head {
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+.app.mobile .fv-md {
+  padding: 16px 18px 40px;
+  font-size: 15px;
+}
+/* Phone and narrow window: a project's header folds it; folded, it shows its status counts. "Show N older" opens the
+   asleep chats older than 2 days. */
+.m-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 12px 16px 6px 10px;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.m-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-group-chev {
+  flex: none;
+  color: var(--fg-faint);
+  transition: transform 0.15s;
+}
+.m-group-chev.open {
+  transform: rotate(90deg);
+}
+.m-group-head .m-section-count {
+  margin-left: 0;
+}
+.m-group-counts {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.m-more {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px 0 38px;
+  text-align: left;
+  font-size: 14px;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.m-more:active {
+  background: var(--bg-hover);
+}
+.m-row-line .m-pin {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+/* Phone Home: Space chips filter the live list in place; a chat row says where it is and its last event. */
+.m-scroll {
+  position: relative; /* rows' offsetTop for the reorder animation (stable.js) */
+}
+.m-chips {
+  display: flex;
+  flex-wrap: wrap; /* the narrow Real.app window has a mouse: no sideways scrolling */
+  gap: 8px;
+  padding: 12px 16px 4px;
+}
+.m-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  cursor: pointer;
+}
+.m-chip.on {
+  background: var(--fg-strong);
+  border-color: var(--fg-strong);
+  color: var(--bg-editor);
+}
+.m-chip-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--status-needs);
+  color: var(--badge-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+.m-row-where {
+  font-size: 12px;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-finished {
+  color: var(--status-open);
+}
+
+/* The narrow Real.app window shows the phone page with a mouse: rows answer the pointer. */
+@media (hover: hover) {
+  .m-row:hover,
+  .m-more:hover,
+  .m-group-head:hover {
+    background: var(--bg-hover);
+  }
+  .m-chip:not(.on):hover {
+    border-color: var(--fg-muted);
+  }
+}
+
+/* Go to Chat (Switcher.jsx): a full-screen sheet over the phone page; the chat's title opens it. */
+.m-title-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.m-title-chev {
+  flex: none;
+  color: var(--fg-muted);
+}
+.m-seg-bar {
+  align-items: center;
+  gap: 8px;
+}
+.m-seg-bar .m-seg {
+  flex: 1;
+}
+.m-next {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 1px solid var(--warn-border);
+  background: none;
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m-switcher {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  padding-top: env(safe-area-inset-top);
+}
+.m-switcher-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--bg-titlebar);
+  border-bottom: 1px solid var(--border);
+}
+.m-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--input-border);
+  background: var(--bg-input);
+  color: var(--fg-muted);
+}
+.m-search:focus-within {
+  border-color: var(--focus);
+}
+.m-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 16px; /* >= 16px stops iOS zooming on focus */
+}
+.m-switcher-cancel {
+  flex: none;
+  height: 38px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 15px;
+  cursor: pointer;
+}
+.m-back-to {
+  min-height: 48px;
+  color: var(--fg-strong);
+}
+
+/* "/" in a chat's message (Chat.jsx SlashList): the chat's commands and skills above the field. */
+.c-slash {
+  max-height: 300px;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-editor);
+}
+.c-slash-title {
+  position: sticky;
+  top: 0;
+  padding: 8px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
+}
+.c-slash-row {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--fg);
+  cursor: pointer;
+}
+.c-slash-title + .c-slash-row,
+.c-slash > div:first-child > .c-slash-row:first-child {
+  border-top: 0;
+}
+.c-slash-row.sel,
+.c-slash-row:active {
+  background: var(--bg-hover);
+}
+.c-slash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.c-slash-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.c-slash-name {
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-slash-args {
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+.c-slash-desc {
+  font-size: 13px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.c-slash-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: var(--bg-widget);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .c-slash-row:hover {
+    background: var(--bg-hover);
+  }
+}
+
+/* Creating from the narrow window (MobileCreate.jsx): "+ New Space" / "+ New project" rows, the New Space and
+   New chat screens, the project name field. */
+.m-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 16px;
+  color: var(--accent);
+}
+.m-group > .m-add,
+.m-scroll > .m-add {
+  font-weight: 500;
+}
+.m-create-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 8px;
+  background: var(--bg-titlebar);
+  border-bottom: 1px solid var(--border);
+}
+.m-create-title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.m-create-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-create-gap {
+  width: 64px;
+  flex: none;
+}
+.m-create-go {
+  flex: none;
+  min-width: 64px;
+  height: 38px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m-create-go:disabled {
+  color: var(--fg-faint);
+  cursor: default;
+}
+.m-create-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 0 24px;
+}
+.m-create-hint {
+  margin: 6px 16px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.m-field {
+  display: grid;
+  gap: 6px;
+  margin: 10px 16px 0;
+}
+.m-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.m-input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--input-border);
+  background: var(--bg-input);
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 16px; /* >= 16px stops iOS zooming on focus */
+  outline: none;
+}
+.m-input:focus {
+  border-color: var(--focus);
+}
+.m-create-error {
+  margin: 8px 16px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--status-failed);
+}
+.m-create-link {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m-np {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-editor);
+}
+.m-np-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m-np-line .m-input {
+  flex: 1;
+  width: auto;
+}
+.m-np-line .btn {
+  flex: none;
+  height: 36px;
+}
+.m-np .m-create-hint,
+.m-np .m-create-error {
+  margin: 6px 2px 0;
+}
+.m-empty-project .m-chev {
+  color: var(--fg-muted);
+}
+/* a section header with "+" at its end (Spaces on Home, Projects in a Space) */
+.m-section-add {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.m-section-plus {
+  margin-left: auto;
+  width: 32px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.m-section-plus:active,
+.m-section-plus:hover {
+  background: var(--bg-hover);
+}
+.m-np-x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.m-group > .m-new-chat-row {
+  padding-left: 38px;
+}
+/* the New chat form fills its screen instead of sitting in the sidebar */
+.m-new-chat .new-form {
+  margin: 4px 12px;
+  padding: 12px;
+  gap: 10px;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.m-new-chat .new-form-title {
+  display: none;
+}
+.m-new-chat .new-form .input {
+  font-size: 16px;
+  min-height: 38px;
 }

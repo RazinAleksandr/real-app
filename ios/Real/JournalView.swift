@@ -18,7 +18,7 @@ struct Compose: Identifiable {
   var lockedSpace: String?
 }
 
-/// The Journal (web Journal.jsx): insights, places, the journals; new notes with the + button. Notes are written here
+/// The Journal (web Journal.jsx): insights and the journals; new notes with the + button. Notes are written here
 /// first and live on the Mac; while it is away they wait on this iPhone.
 struct JournalTab: View {
   @Environment(AppModel.self) private var model
@@ -32,7 +32,6 @@ struct JournalTab: View {
         VStack(alignment: .leading, spacing: 22) {
           if !store.outbox.isEmpty { OutboxBanner() }
           InsightsCard()
-          if !places.isEmpty { PlacesCard(places: places) }
           VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "Journals")
             JournalsCard()
@@ -65,16 +64,6 @@ struct JournalTab: View {
         if r == "note:new" { compose = Compose() } else if r.hasPrefix("note:"), let n = model.journal.note(String(r.dropFirst(5))) { compose = Compose(note: n) }
       }
     #endif
-  }
-
-  /// The Spaces with the most notes, for the bubbles.
-  private var places: [(space: Space, count: Int)] {
-    model.visibleSpaces.filter { !$0.isOther }
-      .map { ($0, model.journal.count(space: $0.id)) }
-      .filter { $0.1 > 0 }
-      .sorted { $0.1 > $1.1 }
-      .prefix(6)
-      .map { $0 }
   }
 }
 
@@ -154,43 +143,6 @@ private struct InsightsCard: View {
       Text(unit).font(.caption).foregroundStyle(.secondary)
     }
     .frame(maxWidth: .infinity)
-  }
-}
-
-/// The Spaces with notes, as bubbles sized by how many.
-private struct PlacesCard: View {
-  @Environment(AppModel.self) private var model
-  let places: [(space: Space, count: Int)]
-
-  var body: some View {
-    let most = Double(places.map(\.count).max() ?? 1)
-    VStack(alignment: .leading, spacing: 10) {
-      SectionTitle(text: "Places")
-      HStack(alignment: .bottom, spacing: 14) {
-        ForEach(places, id: \.space.id) { p in
-          let d = 44 + 48 * sqrt(Double(p.count) / most)
-          NavigationLink(value: JRoute.space(p.space.id)) {
-            VStack(spacing: 6) {
-              Circle()
-                .fill(model.accent(p.space.id).gradient)
-                .frame(width: d, height: d)
-                .overlay {
-                  Text("\(p.count)")
-                    .font(.system(size: d * 0.3, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                }
-                .shadow(color: model.accent(p.space.id).opacity(0.35), radius: 8, y: 4)
-              Text(p.space.title).font(.caption.weight(.medium)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-          }
-          .buttonStyle(.plain)
-        }
-      }
-      .padding(16)
-      .frame(maxWidth: .infinity)
-      .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-    }
   }
 }
 

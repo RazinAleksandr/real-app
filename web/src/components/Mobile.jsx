@@ -1,29 +1,53 @@
 import { MessagePreview } from './Markdown.jsx';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, setState, getState, counts, inboxItems, agentById, findTab, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt,
+  useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm,
 } from '../state.js';
 import { api } from '../api.js';
+import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
-import { peekSession, getSession } from '../terminals.js';
-import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle } from '../lib.js';
+import { getSession } from '../terminals.js';
+import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle, liveGroup, store } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
+import { useStableGroups, useFlip } from './stable.js';
+import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
+import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
-const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
 
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
 
 export default function Mobile() {
+  // ⌘K in the narrow window (or the app's own ⌘K, which asks for the palette) opens Go to Chat
+  const palette = useApp((s) => s.palette);
+  useEffect(() => {
+    if (!palette) return;
+    setState({ palette: null });
+    openSwitcher(true);
+  }, [palette]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        if (getState().mobile.switcher) setState({ mobile: { ...getState().mobile, switcher: null } });
+        else openSwitcher(true);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   return (
     <>
       <MobileScreen />
+      <Switcher />
+      <NewSpaceScreen />
+      <NewChatScreen />
       <NoteSheet />
     </>
   );
@@ -38,7 +62,7 @@ function MobileScreen() {
   return <MobileHome />;
 }
 
-// AJournal from the home screen or a Space: always its home (Insights, Places, the journals). Back goes from a project
+// AJournal from the home screen or a Space: always its home (Insights, the journals). Back goes from a project
 // to its Space, from a Space to the AJournal home, and from there to where it was opened.
 const openJournal = () => {
   setJournalAt(null);
@@ -64,34 +88,59 @@ function MobileJournal() {
   );
 }
 
-function TopBar({ title, sub, onBack, right }) {
+// `onTitle`: the title is a button (a chat's title opens Go to Chat). `onHoldBack`: touch and hold Back.
+function TopBar({ title, sub, onBack, onHoldBack, onTitle, left, right }) {
+  const hold = useRef(null);
+  const held = useRef(false);
+  const holdProps = onHoldBack
+    ? {
+        onPointerDown: () => {
+          held.current = false;
+          hold.current = setTimeout(() => {
+            held.current = true;
+            onHoldBack();
+          }, 450);
+        },
+        onPointerUp: () => clearTimeout(hold.current),
+        onPointerLeave: () => clearTimeout(hold.current),
+        onContextMenu: (e) => e.preventDefault(),
+      }
+    : {};
+  const TitleTag = onTitle ? 'button' : 'div';
   return (
     <header className="m-top">
       {onBack ? (
-        <button type="button" className="m-back" onClick={onBack} aria-label="Back">
+        <button type="button" className="m-back" onClick={() => !held.current && onBack()} aria-label="Back" {...holdProps}>
           <Icon name="back" size={20} />
         </button>
       ) : (
-        <span className="m-brand-pad" />
+        left || <span className="m-brand-pad" />
       )}
-      <div className="m-title">
-        <div className="m-title-main">{title}</div>
+      <TitleTag {...(onTitle ? { type: 'button', onClick: onTitle, 'aria-label': 'Go to Chat', className: 'm-title m-title-btn' } : { className: 'm-title' })}>
+        <div className="m-title-main">
+          {title}
+          {onTitle && <Icon name="chevronDown" size={12} className="m-title-chev" />}
+        </div>
         {sub && <div className="m-title-sub">{sub}</div>}
-      </div>
+      </TitleTag>
       {right || <span className="m-brand-pad" />}
     </header>
   );
 }
 
+// A chat row. On Home (`showSpace`) it says where the chat is (Space › project) and its last event: the question it
+// waits on or the reply it gave, else what you asked.
 function AgentRow({ a, now, showSpace, spaces, inProject }) {
-  const sp = showSpace ? spaces.find((s) => s.id === a.spaceId) : null;
   const space = spaces.find((s) => s.id === a.spaceId);
   const rootRun = inProject && runsInOf(a) === 'root';
+  const event = showSpace ? a.lastReply || a.lastPrompt : a.lastPrompt;
+  const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
   return (
     <button
       type="button"
-      className="m-row"
-      onClick={() => go({ screen: 'agent', agentId: a.id, spaceId: a.spaceId })}
+      className={cx('m-row', showSpace && 'm-row-home')}
+      data-flip={a.id}
+      onClick={() => openAgent(a.id)}
       onContextMenu={(e) => {
         e.preventDefault();
         openContextMenu(e.clientX, e.clientY, agentMenuItems(a));
@@ -106,31 +155,70 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
               <Icon name="home" size={11} />
             </span>
           )}
+          {a.pinned && <Icon name="pin" size={12} className="m-pin" aria-label="Pinned" />}
           <span className="m-row-time">{relTime(a.lastActive, now)}</span>
         </div>
+        {showSpace && space && (
+          <div className="m-row-where">
+            {space.title}
+            {a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}
+          </div>
+        )}
         <div className="m-row-sub">
-          {sp ? `${sp.title}${a.projectId ? ' / ' + a.projectId : ''} · ` : ''}
-          {a.lastPrompt ? <MessagePreview text={a.lastPrompt} /> : STATUS_LABEL[a.status]}
+          {finished && <span className="m-finished">Finished · </span>}
+          {event ? <MessagePreview text={event} /> : STATUS_LABEL[a.status]}
         </div>
       </div>
     </button>
   );
 }
 
+// Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
+// ones, newest first), then the last few asleep. Space chips narrow the list in place; the choice is kept.
+const HOME_GROUPS = [
+  ['needs', 'Needs you', (x, y) => (x.lastActive || 0) - (y.lastActive || 0)],
+  ['working', 'Working', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+  ['open', 'Open', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+  ['asleep', 'Recent', (x, y) => (y.lastActive || 0) - (x.lastActive || 0)],
+];
+const GROUP_LIMIT = 8;
+const RECENT = 5;
+
 function MobileHome() {
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
   const agents = useApp((s) => s.agents);
-  const done = useApp((s) => s.done);
   const fixtures = useApp((s) => s.fixtures);
   const now = useNow();
-  const items = inboxItems({ agents, done });
+  const scroll = useRef(null);
+  const [filter, setFilterState] = useState(() => store.get('mobileSpace', null));
+  const [more, setMore] = useState({});
+  const shownSpaces = visibleSpaces({ spaces, settings: { showOther } });
+  const sid = filter && shownSpaces.some((sp) => sp.id === filter) ? filter : null;
+  const setFilter = (id) => {
+    store.set('mobileSpace', id);
+    setFilterState(id);
+  };
+  const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
+  const groups = useStableGroups(
+    HOME_GROUPS.map(([key, title, order]) => {
+      const list = live.filter((a) => liveGroup(a) === key).sort(order);
+      return { key, title, items: key === 'asleep' ? list.slice(0, RECENT) : list };
+    }).filter((g) => g.items.length),
+    scroll,
+  );
+  useFlip(scroll);
   const c = counts(agents);
   return (
     <div className="m-screen">
       <TopBar
         title="Real"
         sub={`${c.working} working · ${c.needs_input} need input${fixtures ? ' · fixtures' : ''}`}
+        left={
+          <button type="button" className="m-back" aria-label="Go to Chat" onClick={() => openSwitcher(true)}>
+            <Icon name="search" size={18} />
+          </button>
+        }
         right={
           <>
             <JournalButton />
@@ -140,17 +228,47 @@ function MobileHome() {
           </>
         }
       />
-      <div className="m-scroll">
-        {items.length > 0 && (
-          <>
-            <div className="m-section">Inbox</div>
-            {items.map(({ agent }) => (
-              <AgentRow key={agent.id} a={agent} now={now} showSpace spaces={spaces} />
-            ))}
-          </>
+      <div className="m-scroll" ref={scroll}>
+        {shownSpaces.length > 1 && (
+          <div className="m-chips" role="tablist" aria-label="Space">
+            {[{ id: null, title: 'All' }, ...shownSpaces].map((sp) => {
+              const waiting = agents.filter((a) => !a.archived && a.status === 'needs_input' && (!sp.id || a.spaceId === sp.id)).length;
+              return (
+                <button key={sp.id || 'all'} type="button" role="tab" aria-selected={sid === sp.id} className={cx('m-chip', sid === sp.id && 'on')} onClick={() => setFilter(sp.id)}>
+                  {sp.title}
+                  {waiting > 0 && <span className="m-chip-badge" title={`${waiting} need input`}>{waiting}</span>}
+                </button>
+              );
+            })}
+          </div>
         )}
-        <div className="m-section">Spaces</div>
-        {visibleSpaces({ spaces, settings: { showOther } }).map((sp) => {
+        {groups.map((g) => {
+          const all = more[g.key] || g.items.length <= GROUP_LIMIT + 1;
+          const shown = all ? g.items : g.items.slice(0, GROUP_LIMIT);
+          return (
+            <section key={g.key} className="m-group" data-group={g.key}>
+              <div className="m-section">
+                {g.title} <span className="m-section-count">{g.key === 'asleep' ? '' : g.items.length}</span>
+              </div>
+              {shown.map((a) => (
+                <AgentRow key={a.id} a={a} now={now} showSpace spaces={spaces} />
+              ))}
+              {!all && (
+                <button type="button" className="m-more" onClick={() => setMore({ ...more, [g.key]: true })}>
+                  Show {g.items.length - shown.length} more
+                </button>
+              )}
+            </section>
+          );
+        })}
+        {!groups.length && <div className="pane-empty muted">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
+        <div className="m-section m-section-add">
+          Spaces
+          <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={openNewSpaceScreen}>
+            <Icon name="plus" size={15} />
+          </button>
+        </div>
+        {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
             <button type="button" key={sp.id} className="m-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
@@ -158,23 +276,7 @@ function MobileHome() {
               <div className="m-row-main">
                 <div className="m-row-line">
                   <span className="m-row-name">{sp.title}</span>
-                  <span className="m-counts">
-                    {cc.needs_input > 0 && (
-                      <span title="need input">
-                        <StatusDot state="needs_input" /> {cc.needs_input}
-                      </span>
-                    )}
-                    {cc.working > 0 && (
-                      <span title="working">
-                        <StatusDot state="working" /> {cc.working}
-                      </span>
-                    )}
-                    {cc.open > 0 && (
-                      <span title="open">
-                        <StatusDot state="open" /> {cc.open}
-                      </span>
-                    )}
-                  </span>
+                  <GroupCounts list={agents.filter((a) => a.spaceId === sp.id)} />
                 </div>
                 <div className="m-row-sub">
                   {cc.total} chats · {sp.projects.length} projects
@@ -184,8 +286,13 @@ function MobileHome() {
             </button>
           );
         })}
-        <div className="m-section">This device</div>
-        <MobileNotify />
+        {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
+        {!isApp() && (
+          <>
+            <div className="m-section">This device</div>
+            <MobileNotify />
+          </>
+        )}
       </div>
     </div>
   );
@@ -268,16 +375,58 @@ function MobileSpace({ id }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === id) || null);
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
+  const collapsed = useApp((s) => s.collapsed);
+  const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
+  const [adding, setAdding] = useState(false); // the New project field at the top of Projects
   const now = useNow();
+  const scroll = useRef(null);
+  const mine = space ? agents.filter((a) => a.spaceId === id && !a.archived) : [];
+  const projectIds = space ? [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])] : [];
+  // As in the sidebar: projects with chats A–Z, then the empty ones A–Z (folded until opened, then a "New chat" row),
+  // General last. The keys are the sidebar's, so a project folded in the narrow window is folded on the Mac too.
+  const all = projectIds.map((pid) => ({ key: `p:${id}/${pid}`, pid, title: projectTitle(space, pid), items: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }));
+  const sorted = [
+    ...all.filter((g) => g.items.length).sort((x, y) => byTitle(x.title, y.title)),
+    ...all.filter((g) => !g.items.length).sort((x, y) => byTitle(x.title, y.title)),
+  ];
+  const general = sortChats(mine.filter((a) => !a.projectId));
+  if (general.length) sorted.push({ key: `sec:${id}:chats`, title: 'General', items: general });
+  const groups = useStableGroups(sorted, scroll);
+  useFlip(scroll);
   if (!space) return <MobileHome />;
-  const mine = agents.filter((a) => a.spaceId === id && !a.archived);
-  const pinned = mine.filter((a) => a.pinned).sort(byRecent);
-  const general = mine.filter((a) => !a.projectId).sort(byRecent);
-  const projectIds = [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])];
-  const byProject = projectIds
-    .map((pid) => ({ pid, title: projectTitle(space, pid), list: mine.filter((a) => a.projectId === pid).sort(byRecent) }))
-    .filter((x) => x.list.length)
-    .sort((x, y) => x.title.localeCompare(y.title));
+  const canAdd = !!space.root && !space.virtual;
+  const projectGroups = groups.filter((g) => g.inProject);
+  const rest = groups.filter((g) => !g.inProject);
+  const group = (g) => {
+    const folded = collapsed[g.key] ?? !g.items.length;
+    const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
+    return (
+      <section key={g.key} className="m-group" data-empty={g.items.length ? undefined : ''}>
+        <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
+          <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
+          <span className="m-group-title">{g.title}</span>
+          {folded ? <GroupCounts list={g.items} /> : <span className="m-section-count">{g.items.length || ''}</span>}
+        </button>
+        {!folded && (
+          <>
+            {!g.items.length && (
+              <button type="button" className="m-more m-add m-new-chat-row" onClick={() => openNewForm({ spaceId: id, projectId: g.pid })}>
+                <Icon name="plus" size={13} /> New chat
+              </button>
+            )}
+            {split.shown.map((a) => (
+              <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject={g.inProject} />
+            ))}
+            {split.older.length > 0 && (
+              <button type="button" className="m-more" onClick={() => setOlder({ ...older, [g.key]: true })}>
+                Show {split.older.length} older
+              </button>
+            )}
+          </>
+        )}
+      </section>
+    );
+  };
   return (
     <div className="m-screen">
       <TopBar
@@ -293,28 +442,52 @@ function MobileSpace({ id }) {
           </>
         }
       />
-      <div className="m-scroll">
-        {pinned.length > 0 && <div className="m-section">Pinned</div>}
-        {pinned.map((a) => (
-          <AgentRow key={`pin-${a.id}`} a={a} now={now} spaces={spaces} />
-        ))}
-        {byProject.map(({ pid, title, list }) => (
-          <div key={pid}>
-            <div className="m-section">
-              {title} <span className="m-section-count">{list.length}</span>
-            </div>
-            {list.map((a) => (
-              <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject />
-            ))}
+      <div className="m-scroll" ref={scroll}>
+        {(canAdd || projectGroups.length > 0) && (
+          <div className="m-section m-section-add m-projects-head">
+            Projects
+            {canAdd && (
+              <button type="button" className="m-section-plus m-new-project" aria-label="New project" title="New project" onClick={() => setAdding(true)}>
+                <Icon name="plus" size={15} />
+              </button>
+            )}
           </div>
-        ))}
-        {general.length > 0 && <div className="m-section">General</div>}
-        {general.map((a) => (
-          <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-        ))}
+        )}
+        {adding && <NewProjectField space={space} onDone={() => setAdding(false)} />}
+        {projectGroups.map(group)}
+        {canAdd && !projectGroups.length && !adding && (
+          <button type="button" className="m-more m-add" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={13} /> New project
+          </button>
+        )}
+        {rest.map(group)}
         {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}
       </div>
     </div>
+  );
+}
+
+// A folded project's header: how many chats wait for you, work and are open (no zeros).
+function GroupCounts({ list }) {
+  const c = counts(list);
+  return (
+    <span className="m-counts m-group-counts">
+      {c.needs_input > 0 && (
+        <span title="need input">
+          <StatusDot state="needs_input" /> {c.needs_input}
+        </span>
+      )}
+      {c.working > 0 && (
+        <span title="working">
+          <StatusDot state="working" /> {c.working}
+        </span>
+      )}
+      {c.open > 0 && (
+        <span title="open">
+          <StatusDot state="open" /> {c.open}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -340,11 +513,9 @@ function MobileAgent({ id }) {
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
   const chat = useChat(id, view === 'chat');
   const [text, setText] = useState('');
-  const back = () => {
-    const s = peekSession(id);
-    if (s && findTab(`agent:${id}`) < 0) s.disposeWhenDetached = true;
-    go({ screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null });
-  };
+  const next = useApp((s) => nextWaiting(s.agents, id));
+  useEffect(() => noteOpened(id), [id]);
+  const back = () => backFromChat(agent);
   // the terminal: keys and text go straight over its socket
   const sendKey = (seq) => getSession(id).send(seq);
   const submit = () => {
@@ -367,6 +538,8 @@ function MobileAgent({ id }) {
         }
         sub={sub}
         onBack={back}
+        onHoldBack={() => openSwitcher(false)}
+        onTitle={() => openSwitcher(false)}
         right={
           agent ? (
             <button
@@ -400,6 +573,11 @@ function MobileAgent({ id }) {
             Terminal
           </button>
         </div>
+        {next && (
+          <button type="button" className="m-next" onClick={() => switchTo(next.id)} title={`${next.name} needs input`} aria-label={`Next: ${next.name} needs input`}>
+            <StatusDot state="needs_input" /> Next
+          </button>
+        )}
       </div>
       {view === 'chat' ? (
         agent ? (

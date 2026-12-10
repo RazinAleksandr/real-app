@@ -219,6 +219,7 @@ function buildState() {
       lastReply: extra.reply || defaultReply(status, lastPrompt),
       userCount: extra.uc ?? 2 + Math.floor(rnd() * 20),
       pinned: !!extra.pinned,
+      pinnedAt: extra.pinned ? now - (extra.pinnedAgo ?? 3 * D) * MIN : null,
       archived: !!extra.archived,
       _parentName: extra.parent || null,
     };
@@ -708,7 +709,7 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts` and the current test status (see src/missing.ts too).' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too).' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
@@ -996,6 +997,33 @@ function notesRoute(d, method, path, q, body) {
   return undefined;
 }
 
+const FIXTURE_MD = `# Eval suite
+
+Runs the **staging** model against the eval set and compares it with last week ({name}).
+
+## Steps
+
+1. Build the cases: \`npm run cases\`
+2. Run them, then read the [report](#report).
+3. See [setup](docs/setup.md) for keys.
+
+\`\`\`bash
+npm run eval -- --model staging --compare last-week
+\`\`\`
+
+> Multi-tool questions are the slow part.
+
+## Report
+
+| Suite | Last week | Staging |
+|---|---:|---:|
+| single-tool | 0.91 | 0.90 |
+| multi-tool | 0.77 | 0.71 |
+
+- [x] baseline saved
+- [ ] rerun with the old system prompt
+`;
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1224,7 +1252,6 @@ export async function fixtureRequest(method, rawPath, body) {
     if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
       throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
     }
-    if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
@@ -1235,7 +1262,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
-    const id = uuid();
+    // like the server: a Codex chat with no first message runs under a stand-in id until its first message
+    const id = kind === 'codex' && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
@@ -1259,6 +1287,8 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
+  // The Markdown viewer reads a file's text; every .md in the fixture world is this one document.
+  if (path === '/api/files' && method === 'GET') return { text: FIXTURE_MD.replace('{name}', (q.get('path') || '').split('/').pop()) };
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
@@ -1274,6 +1304,7 @@ export async function fixtureRequest(method, rawPath, body) {
         a.pid = null;
       }
       for (const k of ['pinned', 'archived']) if (body && k in body) a[k] = body[k];
+      if (body && 'pinned' in body) a.pinnedAt = body.pinned ? a.pinnedAt || Date.now() : null;
       if (body && 'spaceId' in body) {
         // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
         a.home ||= { spaceId: a.spaceId, projectId: a.projectId, projectSource: a.projectSource, runsIn: a.runsIn };
@@ -1345,6 +1376,13 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
+      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
+      if (body?.submit && a.id.startsWith('codex-new-')) {
+        const from = a.id;
+        a.id = uuid();
+        a.short = a.id.replace(/-/g, '').slice(-8);
+        emit({ type: 'agent_renamed', from, to: a.id });
+      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1479,6 +1517,9 @@ function transcript(agent, cols) {
   L.push('');
   L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Read 214 lines (ctrl+r to expand)${RESET}`);
+  L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(README.md)`);
+  L.push(`  ${GREY}⎿  Read 31 lines${RESET}`);
   L.push('');
   L.push(`${GREEN}⏺${RESET} ${BOLD}Bash${RESET}(npm test -- --reporter=dot)`);
   L.push(`  ${GREY}⎿  ${RESET}${GREEN}128 passing${RESET} ${GREY}(4s)${RESET}`);
@@ -1675,6 +1716,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a message typed into a chat's terminal (the desktop has no message field), as the server sees it.
+globalThis.__orbitFixtureType = (name, text) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? fixtureRequest('POST', `/api/agents/${a.id}/send`, { text, submit: true }).then(() => a.id) : null;
 };
 
 // Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.

@@ -4,9 +4,45 @@ import SwiftUI
 /// Where a tap goes inside a tab's navigation stack.
 enum Route: Hashable {
   case space(String)
-  /// nil project: the Space's General chats
-  case project(space: String, project: String?)
   case chat(String)
+}
+
+extension [Route] {
+  /// Opens a chat from another one: back to it when it is already on the way here, else on top, so Back (and the
+  /// swipe from the edge) leads to the chat before.
+  mutating func open(_ id: String) {
+    if let i = lastIndex(of: .chat(id)) { removeSubrange((i + 1)...) } else { append(.chat(id)) }
+  }
+}
+
+extension View {
+  /// Keeps a tab's screens on a chat whose id changed: a Codex chat started without a message has a stand-in id
+  /// until its first message, then the Mac gives the real one (`agent_renamed`).
+  func followsRenames(_ path: Binding<[Route]>) -> some View {
+    modifier(FollowRenames(path: path))
+  }
+}
+
+private struct FollowRenames: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @Binding var path: [Route]
+
+  func body(content: Content) -> some View {
+    content.onChange(of: model.renamed) { _, r in
+      guard let r, path.contains(.chat(r.from)) else { return }
+      path = path.map { $0 == .chat(r.from) ? .chat(r.to) : $0 }
+    }
+  }
+}
+
+/// Opens a chat in the current tab's navigation (the switcher, "Next", neighbours).
+struct OpenChat {
+  var go: (String) -> Void = { _ in }
+  func callAsFunction(_ id: String) { go(id) }
+}
+
+extension EnvironmentValues {
+  @Entry var openChat = OpenChat()
 }
 
 extension View {
@@ -14,7 +50,6 @@ extension View {
     navigationDestination(for: Route.self) { route in
       switch route {
       case .space(let id): SpaceView(spaceId: id)
-      case .project(let space, let project): ProjectView(spaceId: space, projectId: project)
       case .chat(let id): ChatView(agentId: id)
       }
     }
@@ -26,10 +61,12 @@ struct ChatRow: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
   var showPlace = false
+  /// One line of prompt (the switcher), not two.
+  var compact = false
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      StatusDot(status: agent.status)
+      StatusDot(status: agent.dot)
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
       VStack(alignment: .leading, spacing: 3) {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -59,12 +96,12 @@ struct ChatRow: View {
           Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .lineLimit(2)
+            .lineLimit(compact ? 1 : 2)
         }
         if showPlace, let space = model.space(agent.spaceId) {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
-            Text(agent.projectId == nil ? space.title : "\(space.title) · \(model.projectTitle(space, agent.projectId))")
+            Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
           }
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -115,9 +152,9 @@ struct StatusCounts: View {
   }
 
   private var items: [(status: String, count: Int)] {
-    let needs = chats.filter { $0.status == "needs_input" }.count
-    let working = chats.filter { $0.status == "working" }.count
-    let open = chats.filter { $0.status == "idle" || $0.status == "live_elsewhere" }.count
+    let needs = chats.filter { $0.state == .needs }.count
+    let working = chats.filter { $0.state == .working }.count
+    let open = chats.filter { $0.state == .open }.count
     return [("needs_input", needs), ("working", working), ("idle", open)].filter { $0.1 > 0 }
   }
 }

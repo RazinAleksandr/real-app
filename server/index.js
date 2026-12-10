@@ -466,10 +466,13 @@ async function handle(req, res) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }
   }
-  // A file from a chat's link, read-only, for a page without Real.app (a browser, the phone): inside a Space only.
+  // A file from a chat's link, read-only: for a page without Real.app (a browser, the phone) inside a Space only; on
+  // this Mac also for the Markdown preview, anywhere.
   if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/files') {
     try {
-      const { file, headers: fh } = spaceFile(url.searchParams.get('path'));
+      // Outside a Space only for Real's own page: another site's <img> on this Mac stays inside the Spaces too.
+      const own = !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+      const { file, headers: fh } = spaceFile(url.searchParams.get('path'), { anywhere: !!auth.local && own });
       return sendFile(req, res, file, { ...headers, ...fh });
     } catch (e) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
@@ -547,7 +550,17 @@ onRelayChange(() => {
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
-codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
+codexRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.moveFlags(proc.id, null);
+  registry.refresh().catch(() => {});
+});
+// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+codexRuntime.on('renamed', ({ from, to }) => {
+  registry.moveFlags(from, to);
+  broadcast({ type: 'agent_renamed', from, to });
+  registry.refresh(true).catch(() => {});
+});
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {

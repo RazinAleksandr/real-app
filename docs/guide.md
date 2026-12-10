@@ -49,15 +49,17 @@ The card shows the last prompt and reply with Markdown formatting.
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
-- **Sidebar**: Pinned, Projects (every chat about the project; a house mark = it runs in the Space root),
-  General (not about one project, or about the whole Space).
+- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
+  General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
+  then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. The choice is remembered per Space. With no Space yet, ⌘N
+  where it runs: the Space root or the project folder. The first message is optional for Claude Code and Codex: without
+  one the chat opens and waits for you. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
@@ -73,9 +75,12 @@ The card shows the last prompt and reply with Markdown formatting.
   the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
   too. Alone on screen, folding keeps only the chat on view in the tab row.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
-  Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
+  Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted; the screenshot
+  thumbnail in the corner of the screen and drags from Photos or Mail work too), or paste
   a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
+  In the Chat view the paths go into the message instead, after what you typed. A message you have not sent yet stays
+  in its chat when you go elsewhere.
   A link in the chat opens in your browser on click.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
@@ -149,6 +154,9 @@ paths relative to the chat's folder, with or without `:line`). Real opens files;
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
 - In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
   folders; anything else stays on the Mac.
+- **Markdown** (`.md`) opens in Real's own viewer, as in VS Code: **Preview** shows it formatted (headings, lists,
+  tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
+  ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
 
 ## VS Code
 
@@ -162,8 +170,7 @@ project, not to one chat: every chat of the project can use it. ⌘J or the book
 the right, laid out like Apple's Journal.
 
 - The home, the same as in the iPhone app: **Insights** (three numbers side by side: weeks in a row with a note,
-  entries and days this year), **Places** (a ball per Space in its colour, as large as its share of notes; click one
-  to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
+  entries and days this year) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
 - A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
   entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
   as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
@@ -199,13 +206,31 @@ the right, laid out like Apple's Journal.
   **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
-- **Home**: *Needs you* (chats waiting for an answer) on top, then the Spaces with their newest chats. The Mac menu
-  at the top right has Pair with Another Mac, Forget, and About Real.
+- **Home**: every chat that is alive, by what it needs: **Needs you** (waiting for an answer, the longest waiting
+  first), **Working**, **Open** (running and free), then **Recent** (the last five that went to sleep; opening one
+  wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
+  thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
+  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
+  chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
+  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (left empty, it is made from the message), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
   the project's). **Start** starts it on the Mac and opens it.
-- **A Space**: its pinned chats, then each project with its chats. Swipe a chat to pin or archive it.
+- **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
+  newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
+  it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
+  or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
+- **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
+  Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
+  one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
+  no (the folder is too broad, or already a Space), the sheet says why.
+- **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
+  Space's folder, and the project shows open in the list with **New chat** in it.
+- **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
+  chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
+  names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.
+  Back (or a swipe from the left edge) returns to the chat before; touch and hold Back for the list. The Search tab
+  works the same way.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
@@ -240,7 +265,28 @@ the right, laid out like Apple's Journal.
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C).
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
+  window narrower than 768 px.
+- **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
+  **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
+  status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
+  Research…) narrow the list to one Space and show how many of its chats need you; the phone remembers the chip.
+  While your finger is on the list the chats keep their places; the new order comes once you let go.
+- **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
+  back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
+  opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
+  Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
+  list.
+- **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
+  commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
+  the message.
+- **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
+  than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
+  and are open, and stays folded.
+- **New Space** and **New project** work as in the sidebar: **+** next to Spaces on Home opens New Space (the folder
+  fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
+  opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**
+  row. Projects without chats come after the others, folded; tap one to open it.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same
@@ -294,9 +340,9 @@ Settings → About check now. Real only updates a copy in an Applications folder
 ## Limits
 
 - A git repository needs Claude Code's workspace trust once. Real asks before it accepts the trust prompt.
-- Interactive sessions in other terminals show as "runs elsewhere": Real can read them but not type into them.
-  **Move here** (in its tab or the chat menu) closes it in that terminal and continues it in Real with the same
-  history; anything typed there and not sent is lost. For Claude, `/bg` in that terminal hands it over without closing
+- Interactive sessions in other terminals (another terminal app, tmux, VS Code) show as "runs elsewhere". Opening
+  one moves it here: it closes in that terminal and continues in Real with the same history; anything typed there and
+  not sent is lost. If that fails, its tab says why and offers **Move here** again (also in the chat menu). For Claude, `/bg` in that terminal hands it over without closing
   it.
 - Idle background sessions stop after about an hour without an attached client. They show as dormant and resume on
   open or send.
