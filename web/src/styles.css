@@ -7039,6 +7039,7 @@ button.jn-place-btn:hover,
 .app.mobile .fv-md {
   padding: 16px 18px 40px;
   font-size: 15px;
+}
 /* Phone and narrow window: a project's header folds it; folded, it shows its status counts. "Show N older" opens the
    asleep chats older than 2 days. */
 .m-group-head {

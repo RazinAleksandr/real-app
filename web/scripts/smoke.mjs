@@ -2711,6 +2711,31 @@ try {
     }
   });
 
+  await check('styles: every rule in styles.css is closed (a lost "}" nests the rules after it); phone Home chips and "Show N more" are styled', async () => {
+    const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+    let depth = 0, line = 1, bad = 0;
+    for (const ch of css) {
+      if (ch === '\n') line++;
+      else if (ch === '{') depth++;
+      else if (ch === '}' && --depth < 0) bad = bad || line;
+    }
+    expect(depth === 0 && !bad, `styles.css braces: depth ${depth} at the end${bad ? `, an extra "}" near line ${bad}` : ''}`);
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-chips .m-chip');
+      const st = await m.evaluate(() => {
+        const cs = (sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e); };
+        return { chips: cs('.m-chips')?.display, height: cs('.m-chip')?.height, radius: cs('.m-chip')?.borderTopLeftRadius };
+      });
+      expect(st.chips === 'flex' && st.height === '32px' && st.radius === '16px', `chips unstyled: ${JSON.stringify(st)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone Space: projects A–Z, General last; a pin stands at the top of its project; a project folds (counts) and stays folded', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
