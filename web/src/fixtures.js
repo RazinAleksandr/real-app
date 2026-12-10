@@ -102,6 +102,7 @@ const AGENT_DEFS = [
   ['research', null, 'research-planning', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
   ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
+  ['research', 'voice-agents', 'streaming-vocoder', 'working', 2, 'Try the streaming vocoder on the A100 node', { run: 'root', branch: 'voice-latency', uc: 22, reply: 'Streaming vocoder runs; TTS is down to 70 ms, measuring the whole chain now.' }],
   ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
   ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
   ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
@@ -207,6 +208,7 @@ function buildState() {
       projectSource: !projectId ? null : root ? extra.src || 'inferred' : 'folder',
       cwd: root ? space.root : `${space.root}/${projectId}`,
       parent: null,
+      branchOf: null,
       status,
       attachable: !['live_elsewhere', 'dormant'].includes(status),
       pid: status === 'dormant' ? null : extra.pid || 40000 + Math.floor(rnd() * 20000),
@@ -221,6 +223,7 @@ function buildState() {
       pinned: !!extra.pinned,
       archived: !!extra.archived,
       _parentName: extra.parent || null,
+      _branchName: extra.branch || null, // a /branch copy of that chat
     };
     if (root && projectId) inferred.set(id, projectId);
     byName[name] = a;
@@ -239,7 +242,9 @@ function buildState() {
   }
   agents.forEach((a) => {
     if (a._parentName) a.parent = byName[a._parentName].id;
+    if (a._branchName) a.parent = a.branchOf = byName[a._branchName].id;
     delete a._parentName;
+    delete a._branchName;
   });
   return {
     spaces,

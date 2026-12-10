@@ -75,6 +75,30 @@ export function sortAgents(list) {
   });
 }
 
+// A /branch copy goes right under the chat it was branched from, one step in: [{ agent, depth }] in list order.
+export function withBranches(list) {
+  const ids = new Set(list.map((a) => a.id));
+  const kids = new Map();
+  const top = [];
+  for (const a of list) {
+    if (a.branchOf && a.branchOf !== a.id && ids.has(a.branchOf)) {
+      if (!kids.has(a.branchOf)) kids.set(a.branchOf, []);
+      kids.get(a.branchOf).push(a);
+    } else top.push(a);
+  }
+  const out = [];
+  const seen = new Set();
+  const visit = (a, depth) => {
+    if (seen.has(a.id)) return;
+    seen.add(a.id);
+    out.push({ agent: a, depth });
+    for (const k of kids.get(a.id) || []) visit(k, depth + 1);
+  };
+  top.forEach((a) => visit(a, 0));
+  list.forEach((a) => visit(a, 0)); // a loop of branches has no top: keep them in the list
+  return out;
+}
+
 // Fuzzy subsequence score. Returns -1 when the query does not match.
 export function fuzzyScore(query, text) {
   if (!query) return 0;

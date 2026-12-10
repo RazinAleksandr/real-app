@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
+import { PtyRuntime } from './pty.js';
 
 const claude = (args, { configDir = null, cwd = HOME, timeout = 20000 } = {}) =>
   run(CLAUDE_BIN, args, { cwd, timeout, env: claudeEnv(configDir) });
@@ -126,8 +127,54 @@ export async function resumeBackground({ sessionId, cwd, name, args = [], prompt
     return entry;
   }
   if (/not logged in|please run \/login|log in to/i.test(output)) throw notSignedIn(output);
-  throw new HttpError(500, { error: 'resume_failed', message: 'claude --resume --bg failed', output: output.trim().slice(0, 1000) });
+  throw new HttpError(500, { error: 'resume_failed', message: resumeFailed(want, output), output: output.trim().slice(0, 1000) });
 }
+
+// What Claude said, for the user: its first line (the error), not just "failed".
+function resumeFailed(id8, output, how = ' --bg') {
+  const said = output.split('\n').map((l) => l.trim()).find(Boolean);
+  return said ? `Claude could not resume ${id8}: ${said.slice(0, 300)}` : `claude --resume ${id8}${how} failed with no output`;
+}
+
+// A chat whose background job runs another session now (after /branch the job keeps its id and runs the branch):
+// `claude --resume <id> --bg` would only start a copy under a new id. Real runs it as `claude --resume <id>` in a PTY
+// of its own instead, so the chat goes on under its own id next to the branch.
+class ClaudeRuntime extends PtyRuntime {
+  constructor() {
+    // Ready: its ❯ prompt, and no dialog on screen (a dialog's ❯ marks an option; text typed there picks one).
+    super({ bin: CLAUDE_BIN, env: claudeEnv, ready: (text) => text.includes('\u276f') && !/enter\s*to\s*confirm/i.test(text.slice(-800)), label: 'Claude' });
+  }
+
+  // The process that runs this chat: by its session id, or by pid (a /clear inside gives it a new session id).
+  find(a) {
+    const byId = this.get(a.id);
+    if (byId) return byId;
+    return (a.pid && [...this.procs.values()].find((p) => p.alive && p.pid === a.pid)) || null;
+  }
+
+  running() {
+    return [...this.procs.values()].filter((p) => p.alive);
+  }
+
+  async resume({ id, cwd, configDir, args = [] }) {
+    const cur = this.get(id);
+    if (cur) return cur;
+    const proc = this.spawn(['--resume', id, ...args], { cwd, home: configDir });
+    proc.id = id;
+    this.procs.set(id, proc);
+    this.emit('started', proc);
+    // A missing session or a failed login exits at once.
+    await Promise.race([proc.ready, sleep(10000)]);
+    if (!proc.alive) {
+      const output = proc.text.trim().slice(-600);
+      if (/not logged in|please run \/login|log in to/i.test(output)) throw notSignedIn(output);
+      throw new HttpError(500, { error: 'resume_failed', message: resumeFailed(id.slice(0, 8), output, ''), output });
+    }
+    return proc;
+  }
+}
+
+export const claudeRuntime = new ClaudeRuntime();
 
 // claude stop <id8>, then wait (up to 6 s) for the old process to exit so a resume right after works.
 export async function stopSession(id8, pid, configDir = null) {

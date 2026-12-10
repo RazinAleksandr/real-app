@@ -10,7 +10,7 @@ import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND,
+  AGENT_DND, withBranches,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
@@ -105,7 +105,9 @@ function agentTooltip(a, space) {
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
   const kind = a.agentKind === 'codex' ? ' · Codex' : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  const from = a.branchOf && getState().agents.find((x) => x.id === a.branchOf);
+  const branch = from ? `\nBranch of ${from.name}` : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
 }
 
 function SpaceView() {
@@ -181,8 +183,9 @@ function SpaceView() {
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
         const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
-        const shown = showAll ? list : list.slice(0, PROJECT_LIMIT);
-        shown.forEach((a) => projRows.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 2, inProject: true }));
+        const nested = withBranches(list);
+        const shown = showAll ? nested : nested.slice(0, PROJECT_LIMIT);
+        shown.forEach(({ agent: a, depth }) => projRows.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 2 + depth, inProject: true }));
         if (!showAll) projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: list.length - shown.length });
         else if (expanded[key] && !f && list.length > PROJECT_LIMIT + 2)
           projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: 0 });
@@ -207,7 +210,7 @@ function SpaceView() {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
         out.push(...formRow((nf) => !nf.projectId));
-        general.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+        withBranches(general).forEach(({ agent: a, depth }) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 + depth }));
         if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
       }
