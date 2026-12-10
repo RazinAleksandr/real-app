@@ -72,7 +72,8 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
   too. Alone on screen, folding keeps only the chat on view in the tab row.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
-  Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted), or paste
+  Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted; the screenshot
+  thumbnail in the corner of the screen and drags from Photos or Mail work too), or paste
   a screenshot with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path). Claude Code
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
   A link in the chat opens in your browser on click.
