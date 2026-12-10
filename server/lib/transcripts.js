@@ -86,7 +86,9 @@ function absorb(text, acc, { dropFirst, dropLast }) {
     if (o.cwd && !acc.cwd) acc.cwd = o.cwd;
     // /branch copies the conversation into a new session; every copied line names the session it came from.
     if (o.forkedFrom?.sessionId && !acc.forkedFrom) acc.forkedFrom = o.forkedFrom.sessionId;
-    if (o.timestamp) {
+    // Activity is the conversation only: a prompt, a tool result or a reply. Lines Claude writes when it merely starts
+    // (resume: titles, hooks, meta lines, attachments) do not count, or opening a chat would move it up its project.
+    if (o.timestamp && ((o.type === 'user' && !o.isMeta) || o.type === 'assistant')) {
       const t = Date.parse(o.timestamp);
       if (t && (!acc.lastTs || t > acc.lastTs)) acc.lastTs = t;
     }
