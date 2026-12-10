@@ -5624,7 +5624,7 @@ button.jn-place:hover {
   line-height: 15px;
   text-align: center;
 }
-/* AJournal, laid out like Apple's Journal: a home (Insights, Places, the journals), a journal (its entries by month) */
+/* AJournal, laid out like Apple's Journal: a home (Insights, the journals), a journal (its entries by month) */
 .jn-screen {
   position: relative;
   flex: 1;
@@ -5706,7 +5706,7 @@ button.jn-place:hover {
   flex: 1;
 }
 
-/* home, as on the iPhone: Insights, Places and Journals, each a heading over a plain card */
+/* home, as on the iPhone: Insights and Journals, each a heading over a plain card */
 .jn-insights-card {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5746,54 +5746,6 @@ button.jn-place:hover {
 }
 .jn-stat-unit {
   font-size: 11.5px;
-  color: var(--fg-muted);
-}
-.jn-places-card {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-around;
-  gap: 8px;
-  min-height: 92px;
-  padding: 14px 12px 12px;
-  border-radius: 16px;
-  background: var(--jn-card);
-  box-shadow: var(--jn-shadow);
-}
-.jn-place-dot {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: var(--fg-strong);
-}
-.jn-ball {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--space) 78%, #fff), var(--space));
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--space) 38%, transparent);
-  transition: transform 0.12s ease;
-}
-.jn-place-dot:hover .jn-ball {
-  transform: scale(1.05);
-}
-.jn-place-name {
-  max-width: 100%;
-  font-size: 12px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.jn-places-empty {
-  align-self: center;
-  margin: auto;
-  font-size: 12.5px;
   color: var(--fg-muted);
 }
 .jn-insights > .jn-list-head {

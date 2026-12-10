@@ -58,7 +58,7 @@ function MobileScreen() {
   return <MobileHome />;
 }
 
-// AJournal from the home screen or a Space: always its home (Insights, Places, the journals). Back goes from a project
+// AJournal from the home screen or a Space: always its home (Insights, the journals). Back goes from a project
 // to its Space, from a Space to the AJournal home, and from there to where it was opened.
 const openJournal = () => {
   setJournalAt(null);

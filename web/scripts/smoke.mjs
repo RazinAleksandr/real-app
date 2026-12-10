@@ -2514,7 +2514,7 @@ try {
     }
   });
 
-  await check('AJournal: ⌘J opens its home (Insights, Places, journals); Space → project → notes; the place is a button with a menu (Esc, outside, keys); + in a Space files the note inside it; Images, Audio, Finder files; Add to chat types it (not sent); move; delete; it always opens on its home', async () => {
+  await check('AJournal: ⌘J opens its home (Insights, journals; no Places); Space → project → notes; the place is a button with a menu (Esc, outside, keys); + in a Space files the note inside it; Images, Audio, Finder files; Add to chat types it (not sent); move; delete; it always opens on its home', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2532,12 +2532,12 @@ try {
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
-      // ⌘J: the home, like Apple's Journal: Insights, Places, then All Entries, each Space, Unsorted.
+      // ⌘J: the home, like Apple's Journal: Insights, then All Entries, each Space, Unsorted (no Places).
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-insights');
       expect((await title()) === 'AJournal', `title: ${await title()}`);
       expect(Number(await p.locator('.jn-stat-streak .jn-stat-n').textContent()) >= 1, 'a weeks streak');
-      expect((await p.locator('.jn-places .jn-place-dot').count()) === 3, 'a circle for each Space with notes');
+      expect((await p.locator('.journal-panel .jn-list-head').allTextContents()).join('|') === 'Insights|Journals', 'the home is not Insights, Journals');
       const rows = await p.locator('.journal-panel [data-journal]').evaluateAll((l) => l.map((x) => x.dataset.journal));
       expect(rows.join('|') === 'all|space:northwind|space:research|space:personal|unsorted', `journals: ${rows}`);
       const total = Number(await p.locator('[data-journal="all"] .jn-row-count').textContent());
@@ -2968,6 +2968,7 @@ try {
       await m.click('.m-journal-btn');
       await m.waitForSelector('.m-journal .jn-insights');
       expect((await m.locator('.m-journal [data-journal]').count()) >= 4, 'the journals');
+      expect((await m.locator('.m-journal .jn-list-head').allTextContents()).join('|') === 'Insights|Journals', 'the phone home is not Insights, Journals');
 
       // Research → All Entries: only their project shown; four voice notes as a mosaic.
       await m.click('[data-journal="space:research"]');
