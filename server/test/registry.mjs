@@ -10,6 +10,7 @@ process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
+const { Agents } = await import('../lib/agents.js');
 
 const SID = '1111aaaa-0000-4000-8000-000000000001';
 const A = '/Users/dev/.claude-accounts/a';
@@ -60,7 +61,6 @@ for (const [name, got, want] of cases) {
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name}${bad.length ? ` (${bad.map(([k, v]) => `${k}: ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join('; ')})` : ''}`);
 }
 // Exercise the PATCH service and reload state from disk, with a live Claude session and an older Codex chat.
-const { Agents } = await import('../lib/agents.js');
 const { loadState } = await import('../lib/util.js');
 const codexId = '3333bbbb-0000-4000-8000-000000000003';
 const rollout = { sessionId: codexId, name: 'Previous title', cwd: '/Users/dev/acme', userCount: 2, lastPrompt: 'Review the tests' };
