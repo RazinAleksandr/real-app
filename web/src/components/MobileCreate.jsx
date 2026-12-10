@@ -233,7 +233,7 @@ export function NewChatScreen() {
     <div className="m-switcher m-create m-new-chat" role="dialog" aria-label="New chat">
       <CreateTop title="New chat" sub={form.projectId ? `${space.title} › ${projectTitle(space, form.projectId)}` : space.title} onCancel={closeNewForm} />
       <div className="m-create-body">
-        <NewAgentForm key={form.nonce} form={form} space={space} />
+        <NewAgentForm key={form.nonce} form={form} space={space} opensTerminal={false} />
       </div>
     </div>
   );
