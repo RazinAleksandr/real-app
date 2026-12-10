@@ -55,9 +55,9 @@ The card shows the last prompt and reply with Markdown formatting.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
   If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
   chat that has already disappeared also clears its row.
-- **Branches**: a chat made with `/branch` in Claude Code shows right under the chat it came from, one step in. Both
-  keep working: the branch stays in its background session, and opening the first chat runs it in Real (until you
-  stop it or quit Real).
+- **Branches**: a chat made with `/branch` in Claude Code is a chat of its own in the list (its tooltip names the chat
+  it came from). Both keep working and keep their names: the branch stays in its background session, and opening the
+  first chat runs it in Real (until you stop it or quit Real).
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in

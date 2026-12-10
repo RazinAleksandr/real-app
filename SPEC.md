@@ -31,6 +31,9 @@ which the existing `ctx` tool already handles.
   running in the background, so this started a copy"), and no flag picks the job id (`--session-id` is ignored with
   `--bg`). Real then runs the first chat as `claude --resume <first>` in a PTY of its own (`claudeRuntime`, the same
   shared-PTY viewer as Codex) and leaves the branch alone. It runs while Real runs; Stop ends that process.
+  Claude then writes the job's name (the branch's) into the first chat's transcript. Real keeps the chat's name: it
+  saves it as the chat's `name` flag before the resume, and a transcript whose last name is that job's name counts
+  the name before it.
 - `claude stop <id8>` stops it, `claude rm <id8>` removes it from the list (the transcript stays), `claude logs <id8>` prints recent output.
 - Idle background sessions stop by themselves about an hour after nobody is attached. After a reboot they show as `failed`.
   In both cases the transcript stays and `--resume --bg` brings them back.
@@ -55,7 +58,7 @@ which the existing `ctx` tool already handles.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId } }, settings: {...}, routerExamples: [...] }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
@@ -84,8 +87,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat), else branchOf
-            branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`); the
-                                    // sidebar shows it right under that chat, one step in
+            branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`). Lists
+                                    // show it as any chat (no nesting); its tooltip names that chat
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session

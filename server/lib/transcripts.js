@@ -6,7 +6,7 @@ import { CLAUDE_DIR, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const CACHE_FILE = path.join(ORBIT_HOME, 'cache', 'transcripts.json');
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 const HEAD = 32 * 1024;
 const TAIL = 128 * 1024;
 const REPLY_WINDOW = 2 * 1024 * 1024;
@@ -61,6 +61,12 @@ export function promptText(o) {
   return text.trim() ? text : null;
 }
 
+// The name, and the one before it: Claude may write another chat's name into this one (see registry).
+function setName(acc, name) {
+  if (acc.name && acc.name !== name) acc.prevName = acc.name;
+  acc.name = name;
+}
+
 // Fold parsed lines into acc. Later lines win for name/lastPrompt/lastTs.
 function absorb(text, acc, { dropFirst, dropLast }) {
   const lines = text.split('\n');
@@ -71,8 +77,8 @@ function absorb(text, acc, { dropFirst, dropLast }) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     switch (o.type) {
-      case 'custom-title': if (o.customTitle) acc.name = o.customTitle; break;
-      case 'agent-name': if (o.agentName) acc.name = o.agentName; break;
+      case 'custom-title': if (o.customTitle) setName(acc, o.customTitle); break;
+      case 'agent-name': if (o.agentName) setName(acc, o.agentName); break;
       case 'ai-title': if (o.aiTitle) acc.aiTitle = o.aiTitle; break;
       case 'last-prompt': if (o.lastPrompt) { acc.lastPromptLine = o.lastPrompt; acc.prompts.add(o.lastPrompt); } break;
       default: break;
@@ -102,7 +108,7 @@ async function readRange(fh, start, len) {
 }
 
 async function parseFile(file, size, mtimeMs) {
-  const acc = { name: null, aiTitle: null, cwd: null, forkedFrom: null, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
+  const acc = { name: null, prevName: null, aiTitle: null, cwd: null, forkedFrom: null, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
   const fh = await fs.promises.open(file, 'r');
   try {
     if (size <= HEAD + TAIL) {
@@ -110,12 +116,17 @@ async function parseFile(file, size, mtimeMs) {
     } else {
       absorb(await readRange(fh, 0, HEAD), acc, { dropFirst: false, dropLast: true });
       const headName = acc.name;
+      const headPrev = acc.prevName;
       const headTitle = acc.aiTitle;
       const headPrompt = acc.lastPromptLine || acc.lastUserPrompt;
       acc.name = null;
+      acc.prevName = null;
       acc.aiTitle = null;
       absorb(await readRange(fh, size - TAIL, TAIL), acc, { dropFirst: true, dropLast: false });
-      if (!acc.name) acc.name = headName;
+      if (!acc.name) {
+        acc.name = headName;
+        acc.prevName = headPrev;
+      } else if (!acc.prevName) acc.prevName = headName && headName !== acc.name ? headName : headPrev;
       if (!acc.aiTitle) acc.aiTitle = headTitle;
       if (!acc.lastPromptLine && !acc.lastUserPrompt) acc.lastUserPrompt = headPrompt;
       // Claude appends big lines after a reply (a prompt_snapshot attachment can be 150 KB): look further back.
@@ -133,6 +144,7 @@ async function parseFile(file, size, mtimeMs) {
     sessionId: path.basename(file, '.jsonl'),
     cwd: acc.cwd,
     name: acc.name,
+    prevName: acc.prevName,
     aiTitle: acc.aiTitle,
     forkedFrom: acc.forkedFrom,
     lastPrompt: acc.lastPromptLine || acc.lastUserPrompt || null,

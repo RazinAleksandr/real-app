@@ -441,14 +441,16 @@ try {
     await page.waitForFunction((d) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'DELETE').length === d + 1, d0);
   });
 
-  await check('a /branch copy sits right under the chat it was branched from, one step in, and says so', async () => {
+  await check('a /branch copy is an ordinary row in its project, in its own place by time, not nested; its tooltip says whose branch', async () => {
     await showSpace('research', 'Research');
     const rows = await page.$$eval('.row-agent', (els) => els.map((e) => ({ name: e.querySelector('.row-label').textContent.trim(), pad: parseInt(e.style.paddingLeft, 10), title: e.title })));
-    const i = rows.findIndex((r) => r.name === 'voice-latency');
-    const b = rows[i + 1];
-    expect(b?.name === 'streaming-vocoder', `under voice-latency: ${b?.name} (${rows.map((r) => r.name).join(', ')})`);
-    expect(b.pad === rows[i].pad + 10, `indent ${rows[i].pad} → ${b.pad}`);
-    expect(b.title.includes('Branch of voice-latency'), `tooltip: ${b.title}`);
+    const parent = rows.findIndex((r) => r.name === 'voice-latency');
+    const b = rows.findIndex((r) => r.name === 'streaming-vocoder');
+    expect(parent >= 0 && b >= 0, rows.map((r) => r.name).join(', '));
+    // newer than voice-latency (2 min vs 7): above it, as any chat would be
+    expect(b < parent, `order: ${rows.map((r) => r.name).join(', ')}`);
+    expect(rows[b].pad === rows[parent].pad, `indent ${rows[parent].pad} vs ${rows[b].pad}`);
+    expect(rows[b].title.includes('Branch of voice-latency'), `tooltip: ${rows[b].title}`);
   });
 
   await check('account: chats on another account say so (sidebar, Map); the Map header names the account', async () => {
