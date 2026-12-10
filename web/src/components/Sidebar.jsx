@@ -10,7 +10,7 @@ import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND,
+  AGENT_DND, sortChats, splitOlder, byTitle,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
@@ -73,7 +73,6 @@ function matches(a, f) {
 }
 
 const byRecent = (x, y) => (y.lastActive || 0) - (x.lastActive || 0);
-const PROJECT_LIMIT = 12; // longer project lists end with "Show N more"
 
 // Small house mark on chats that run in the Space root but belong to a project.
 export function RootMark({ agent, space }) {
@@ -140,13 +139,15 @@ function SpaceView() {
     const live = mine.filter((a) => !a.archived);
     const chats = live;
 
-    // Pinned (a shortcut: pinned chats also stay in their project)
-    const pinned = live.filter((a) => a.pinned && matches(a, f)).sort(byRecent);
-    const kPin = `sec:${sid}:pinned`;
-    if (pinned.length) {
-      out.push({ key: kPin, type: 'section', label: 'Pinned', count: pinned.length, collapsed: isCol(kPin) });
-      if (!isCol(kPin)) pinned.forEach((a) => out.push({ key: `pin:${a.id}`, type: 'agent', agent: a, depth: 1, showProject: true }));
-    }
+    // A project's (or General's) chats: pinned at the top, then the most recent; asleep ones older than 2 days
+    // behind "Show N older" (kept open per project), all of them while filtering.
+    const chatRows = (list, key, depth, extra) => {
+      const { shown, older } = f ? { shown: list, older: [] } : splitOlder(list, Date.now());
+      const all = expanded[key];
+      const rows = (all ? list : shown).map((a) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth, ...extra }));
+      if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length });
+      return rows;
+    };
 
     // Projects: every chat that belongs to the project, wherever it runs
     const projects = [...space.projects];
@@ -162,13 +163,13 @@ function SpaceView() {
     const empty = [];
     for (const p of projects) {
       const all = chats.filter((a) => a.projectId === p.id);
-      const list = all.filter((a) => matches(a, f)).sort(byRecent);
+      const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
       if (f && !list.length && !nameHit) continue;
       (all.length ? withAgents : empty).push({ p, list });
     }
-    const byTitle = (x, y) => x.p.title.localeCompare(y.p.title);
-    for (const { p, list } of [...withAgents.sort(byTitle), ...empty.sort(byTitle)]) {
+    const byProject = (x, y) => byTitle(x.p.title, y.p.title);
+    for (const { p, list } of [...withAgents.sort(byProject), ...empty.sort(byProject)]) {
       const key = `p:${sid}/${p.id}`;
       const c = isCol(key, list.length === 0);
       const needs = list.filter((a) => a.status === 'needs_input').length;
@@ -180,12 +181,7 @@ function SpaceView() {
         projRows.push(...form);
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
-        const showAll = f || expanded[key] || list.length <= PROJECT_LIMIT + 2;
-        const shown = showAll ? list : list.slice(0, PROJECT_LIMIT);
-        shown.forEach((a) => projRows.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 2, inProject: true }));
-        if (!showAll) projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: list.length - shown.length });
-        else if (expanded[key] && !f && list.length > PROJECT_LIMIT + 2)
-          projRows.push({ key: `more:${key}`, type: 'more', depth: 2, projectKey: key, hidden: 0 });
+        projRows.push(...chatRows(list, key, 2, { inProject: true }));
       }
     }
     const kProj = `sec:${sid}:projects`;
@@ -201,13 +197,13 @@ function SpaceView() {
     }
 
     // General: Space-root chats that are not about one project
-    const general = chats.filter((a) => !a.projectId && matches(a, f)).sort(byRecent);
+    const general = sortChats(chats.filter((a) => !a.projectId && matches(a, f)));
     const kGen = `sec:${sid}:chats`;
     if (!f || general.length) {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
         out.push(...formRow((nf) => !nf.projectId));
-        general.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+        out.push(...chatRows(general, kGen, 1));
         if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
       }
@@ -487,7 +483,7 @@ function SpaceView() {
                 style={{ paddingLeft: 24 + r.depth * 10 }}
                 onClick={(e) => activate(r, e)}
               >
-                <span className="row-label">{r.hidden ? `Show ${r.hidden} more` : 'Show fewer'}</span>
+                <span className="row-label">{r.hidden ? `Show ${r.hidden} older` : 'Show fewer'}</span>
               </div>
             );
           if (r.type === 'project')
@@ -544,10 +540,9 @@ function SpaceView() {
               <StatusDot agent={a} />
               <span className="row-label">
                 {a.name}
-                {r.showProject && <span className="row-sub"> {projectTitle(space, a.projectId)}</span>}
               </span>
               {rootRun && <RootMark agent={a} space={space} />}
-              {a.pinned && !r.showProject && <Icon name="pin" size={11} className="pin" />}
+              {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />
               <span className="row-time">{relTime(a.lastActive, now)}</span>
             </div>

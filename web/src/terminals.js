@@ -77,17 +77,17 @@ const sessions = new Map();
 // Claude Code and Codex turn a pasted image path into an attachment ([Image #1]); Codex takes one path per paste.
 // Real.app hands over files dragged in from Finder by their own paths (dropPaths); an image pasted with ⌘V, or a
 // file dropped in a browser, is saved on the Mac first (POST /api/uploads).
-const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+export const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
-function uploadName(file) {
+export function uploadName(file) {
   if (file.name && file.name !== 'image.png') return file.name; // WebKit names every clipboard image image.png
   const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
   return `pasted-${stamp}.${IMAGE_EXT[file.type] || 'png'}`;
 }
 
 // Real.app: files dragged in from Finder or another app (orbitApp.dropFiles), with the point in page pixels. They go
-// to the chat under the pointer, else to the focused chat.
+// to the chat under the pointer, else to the chat on screen: the focused tab, or the narrow window's open chat.
 export function dropPaths(paths, at) {
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
   if (!list.length) return;
@@ -101,9 +101,9 @@ export function dropPaths(paths, at) {
   }
   let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
   if (!target) {
-    const a = activeAgent();
-    const s = a && sessions.get(a.id);
-    if (s?.container) target = s;
+    const m = getState().mobile;
+    const ids = [activeAgent()?.id, m?.screen === 'agent' ? m.agentId : null];
+    target = ids.map((id) => id && sessions.get(id)).find((s) => s?.container && document.contains(s.host));
   }
   if (!target) {
     toast({ kind: 'warn', title: 'Drop files on a chat', body: 'Open a chat and drop them on its terminal: each goes in as its path, an image as an attachment.' });

@@ -11,6 +11,7 @@ struct MapTab: View {
       MapScreen(path: $path)
         .routes()
     }
+    .followsRenames($path)
   }
 }
 
@@ -734,7 +735,7 @@ private struct ChatCard: View {
         VStack(alignment: .leading, spacing: 16) {
           VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-              StatusDot(status: a.status, size: 10)
+              StatusDot(status: a.dot, size: 10)
               Text(a.title).font(.title3.weight(.semibold)).lineLimit(1)
             }
             TimelineView(.everyMinute) { ctx in

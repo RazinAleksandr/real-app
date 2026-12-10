@@ -12,6 +12,7 @@ import Palette from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
+import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
@@ -118,6 +119,7 @@ export default function App() {
         </>
       )}
       {RELAY_MODE && <RelayBanner />}
+      <FileViewer />
       <ContextMenu />
       <QuickPick />
       <Toasts />

@@ -156,10 +156,8 @@ async function main() {
   check('Codex sign-in: codex login in a PTY → URL shown → done, signed in as the token\'s e-mail', done?.state === 'done' && /auth\.openai\.com/.test(done.url || '') && done.account?.email === 'dev@acme.example' && done.account?.plan === 'plus',
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
-  const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: no prompt 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && badKind.status === 400,
-    `${noPrompt.status} ${noPrompt.data.error} / ${badKind.status}`);
+  check('Codex create errors: unknown agent 400', badKind.status === 400, `${badKind.status} ${badKind.data.error}`);
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
@@ -201,6 +199,38 @@ async function main() {
   check('closing every view leaves the session running', (await api('GET', `/api/agents/${a.id}`)).data.attachable === true);
   const vs = await api('POST', `/api/agents/${a.id}/vscode`);
   check('Open in VS Code → 400 for Codex', vs.status === 400 && vs.data.error === 'not_supported', `${vs.status} ${vs.data.error}`);
+
+  // No first message: Codex runs at once under a stand-in id; its first message gives it its real id.
+  const ne = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-empty', agentKind: 'codex' });
+  const tmp = ne.data;
+  check('a Codex chat with no first message → 200, running at once under codex-new-<uuid>, with its name and project', ne.status === 200 && /^codex-new-[0-9a-f-]{36}$/.test(tmp.id || '') && tmp.attachable === true && tmp.status === 'idle' && tmp.name === 'cx-empty' && tmp.projectId === 'alpha' && tmp.agentKind === 'codex',
+    `${ne.status} ${JSON.stringify(ne.data).slice(0, 220)}`);
+  check('… it is in the list of chats', (await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
+  const tmsgs = (await api('GET', `/api/agents/${tmp.id}/messages`)).data;
+  check('… its chat view is empty and sends into the session', Array.isArray(tmsgs.messages) && tmsgs.messages.length === 0 && tmsgs.sendVia === 'attach', JSON.stringify(tmsgs).slice(0, 160));
+  const tt = openWs(`/ws/term?agent=${tmp.id}&cols=100&rows=30`);
+  await tt.opened;
+  check('… its terminal shows Codex', await waitFor(() => /Fake Codex/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(0, 120));
+  const firstSend = await api('POST', `/api/agents/${tmp.id}/send`, { text: 'first words', submit: true });
+  const renamed = await waitFor(() => events.frames.map((f) => JSON.parse(f)).find((e) => e.type === 'agent_renamed' && e.from === tmp.id), 10000);
+  check('the first message → agent_renamed {from: the stand-in, to: the real id} over /ws/events', firstSend.data.ok && renamed && /^[0-9a-f-]{36}$/.test(renamed.to), JSON.stringify(renamed || firstSend.data));
+  const realId = renamed?.to;
+  const got = await waitFor(async () => { const x = (await api('GET', `/api/agents/${realId}`)).data; return x.lastReply === 'PONG: first words' && x; }, 10000);
+  check('… the chat under its real id keeps its name and project and has the reply', got && got.name === 'cx-empty' && got.projectId === 'alpha' && got.attachable === true, JSON.stringify(got || {}).slice(0, 200));
+  check('… the stand-in id is gone', (await api('GET', `/api/agents/${tmp.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
+  check('… the open terminal goes on (the same session)', await waitFor(() => /PONG: first words/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(-120));
+  tt.close();
+  await api('POST', `/api/agents/${realId}/stop`);
+
+  // Closed before its first message: the chat is gone, and nothing is left of it.
+  const gone = (await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-gone', agentKind: 'codex' })).data;
+  const before = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl')).length;
+  await api('POST', `/api/agents/${gone.id}/stop`);
+  const vanished = await waitFor(async () => (await api('GET', `/api/agents/${gone.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === gone.id), 5000);
+  const state = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'state.json'), 'utf8'));
+  const after = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl')).length;
+  check('a Codex chat closed before its first message disappears (no rollout, no name kept)', /^codex-new-/.test(gone.id || '') && vanished && !state.agents?.[gone.id] && after === before,
+    `${gone.id} vanished=${!!vanished} flags=${JSON.stringify(state.agents?.[gone.id])} rollouts ${before}→${after}`);
 
   // Stop, then a message brings it back
   const st = await api('POST', `/api/agents/${a.id}/stop`);

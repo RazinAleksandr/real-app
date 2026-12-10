@@ -113,7 +113,7 @@ export function agentMenuItems(a, extra = []) {
     { label: a.pinned ? 'Unpin' : 'Pin', run: () => patchAgent(a.id, { pinned: !a.pinned }) },
     { label: a.archived ? 'Unarchive' : 'Archive', run: () => (a.archived ? patchAgent(a.id, { archived: false }) : archiveAgent(a.id)) },
     { separator: true },
-    { label: 'Move Here (close it there)…', run: () => takeOverAgent(a.id), hidden: a.status !== 'live_elsewhere' || a.attachable },
+    { label: 'Move Here (close it there)', run: () => takeOverAgent(a.id), hidden: a.status !== 'live_elsewhere' || a.attachable },
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },

@@ -147,6 +147,14 @@ export function fileUrl(path) {
   const u = `/api/files?path=${encodeURIComponent(path)}`;
   return token ? `${u}&token=${encodeURIComponent(token)}` : u;
 }
+// A text file (the Markdown viewer): the fixture world, the relay, or the server on this origin.
+export async function fileText(path) {
+  if (fixtures) return (await fixtureRequest('GET', `/api/files?path=${encodeURIComponent(path)}`)).text;
+  if (RELAY_MODE) return (await fileBlob(path)).text();
+  const r = await fetch(fileUrl(path), { cache: 'no-store' });
+  if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
+  return r.text();
+}
 export async function fileBlob(path) {
   const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
   if (r.status !== 200) {
@@ -195,6 +203,8 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/agents/${encodeURIComponent(id)}/messages${qs.size ? '?' + qs : ''}`);
   },
+  // what "/" lists in a chat: its commands and skills (server lib/commands.js)
+  commands: (id) => request('GET', `/api/agents/${encodeURIComponent(id)}/commands`),
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),

@@ -68,12 +68,40 @@ export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
 export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
 
-export function sortAgents(list) {
+// Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
+// pinned (pins from before pin times were kept come first, by name), then the most recent.
+export function sortChats(list) {
+  const pinRank = (a) => (a.pinnedAt == null ? -1 : a.pinnedAt);
   return [...list].sort((a, b) => {
     if (!!b.pinned - !!a.pinned) return !!b.pinned - !!a.pinned;
+    if (a.pinned) return pinRank(a) - pinRank(b) || a.name.localeCompare(b.name);
     return (b.lastActive || 0) - (a.lastActive || 0);
   });
 }
+
+// Where a chat stands on the phone's Home: needs (waits for you), working, open (runs and is free; failed too, its
+// process is there), or asleep (no process).
+export function liveGroup(a) {
+  const st = stateOf(a);
+  if (st === 'needs_input') return 'needs';
+  if (st === 'working') return 'working';
+  if (st === 'off') return 'asleep';
+  return 'open';
+}
+
+// Asleep, not pinned and untouched for 2 days: behind "Show N older" in a project. A project never shows only that
+// line: if nothing else is left, its 3 newest chats stay. `list` is sorted (sortChats).
+export const OLDER_MS = 2 * 86400e3;
+export function splitOlder(list, now = Date.now()) {
+  const old = (a) => !a.pinned && liveGroup(a) === 'asleep' && now - (a.lastActive || 0) > OLDER_MS;
+  let shown = list.filter((a) => !old(a));
+  if (!shown.length) shown = list.slice(0, 3);
+  const keep = new Set(shown);
+  return { shown, older: list.filter((a) => !keep.has(a)) };
+}
+
+// Projects are found by place, so they keep it: A–Z, ignoring case.
+export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 
 // Fuzzy subsequence score. Returns -1 when the query does not match.
 export function fuzzyScore(query, text) {
@@ -193,6 +221,27 @@ export function folderTitle(p) {
   const base = String(p || '').replace(/\/+$/, '').split('/').pop() || '';
   const words = base.replace(/[-_.]+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : '';
+}
+
+// "My App" → "my-app": a folder name from a Space name, as the server makes a Space id (lib/spaces.js slug; "" when
+// nothing in it is a-z or 0-9).
+export const folderSlug = (name) =>
+  String(name || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
+
+// The folder New Space offers for a name: the parent most Space folders share (a tie: A–Z), else ~/work, plus the
+// name's slug, as ~/… ("" when the name has no slug).
+export function defaultSpaceFolder(spaces, name) {
+  const slug = folderSlug(name);
+  if (!slug) return '';
+  const n = new Map();
+  for (const sp of spaces) {
+    if (sp.virtual || !sp.root) continue;
+    const r = shortPath(sp.root).replace(/\/+$/, '');
+    const up = r.slice(0, r.lastIndexOf('/'));
+    if (up) n.set(up, (n.get(up) || 0) + 1);
+  }
+  const best = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+  return `${best ? best[0] : '~/work'}/${slug}`;
 }
 
 export function debounce(fn, ms) {
@@ -384,3 +433,14 @@ export function parseReleaseNotes(md) {
 // "2 new, 3 fixed": for the update toast.
 export const releaseSummary = (md) =>
   parseReleaseNotes(md).map((s) => `${s.items.length} ${s.title.toLowerCase()}`).join(', ');
+
+// Search over chats, the same on the phone page and the iPhone ("northwind atlas pass"): every word in the chat's
+// Space, project or name → 2; failing that, in its prompt or reply too → 1; else 0.
+export function matchChat(query, names, text) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return 0;
+  const n = names.join(' ').toLowerCase();
+  if (words.every((w) => n.includes(w))) return 2;
+  const all = `${n} ${text.join(' ').toLowerCase()}`;
+  return words.every((w) => all.includes(w)) ? 1 : 0;
+}
