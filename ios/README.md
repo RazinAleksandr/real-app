@@ -18,7 +18,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
   Codex attach or read), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
-- **AJournal**: insights, places and the journals by Space and project; notes with photos and voice memos, placed by
+- **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
