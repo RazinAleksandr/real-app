@@ -1,9 +1,9 @@
-// Creating from the narrow window (and the phone's browser): New Space as a screen of its own, New project as a
-// name field in the Space's list, and the New chat form as a screen. The rules match the iPhone app (SPEC.md,
+// Creating from the narrow window (and the phone's browser), as in the sidebar: New Space as a screen of its own ("+"
+// by Spaces on Home), New project as a name field at the top of a Space's Projects, and the New chat form as a screen. The rules match the iPhone app (SPEC.md,
 // "Phone navigation"): the folder follows the name until edited, the server's refusal shows under the fields.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, setState, createSpace, createProject, openNewForm, closeNewForm } from '../state.js';
+import { useApp, getState, setState, createSpace, createProject, closeNewForm } from '../state.js';
 import { suggestSpaceFolders, defaultSpaceFolder, folderTitle, shortPath, projectTitle } from '../lib.js';
 import { Spinner } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
@@ -163,41 +163,27 @@ function NewSpaceInner() {
   );
 }
 
-// "+ New project" in a Space's list: a tap turns it into a name field. Created, the New chat form opens in it.
-export function NewProjectRow({ space }) {
-  const [editing, setEditing] = useState(false);
+// New project: a name field at the top of a Space's Projects ("+" in their header), as in the sidebar. Created, the
+// project shows open in the list with its "New chat" row; nothing else opens. Esc, ✕ or Create with no name cancels.
+export function NewProjectField({ space, onDone }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const ref = useRef(null);
-  useEffect(() => {
-    if (editing) ref.current?.focus();
-  }, [editing]);
-  if (!space.root || space.virtual) return null;
-  const cancel = () => {
-    setEditing(false);
-    setName('');
-    setError('');
-  };
+  useEffect(() => ref.current?.focus(), []);
   const submit = async () => {
-    if (!name.trim() || busy) return;
+    if (busy) return;
+    if (!name.trim()) return onDone();
     setBusy(true);
     setError('');
     try {
-      const project = await createProject(space.id, name.trim());
-      cancel();
-      openNewForm({ spaceId: space.id, projectId: project.id });
+      await createProject(space.id, name.trim());
+      onDone();
     } catch (e) {
       setError(e?.message || String(e));
+      setBusy(false);
     }
-    setBusy(false);
   };
-  if (!editing)
-    return (
-      <button type="button" className="m-more m-add" onClick={() => setEditing(true)}>
-        <Icon name="plus" size={13} /> New project
-      </button>
-    );
   return (
     <div className="m-np">
       <div className="m-np-line">
@@ -217,18 +203,18 @@ export function NewProjectRow({ space }) {
             } else if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
-              cancel();
+              onDone();
             }
           }}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="off"
         />
-        <button type="button" className="btn" onClick={cancel}>
-          Cancel
-        </button>
-        <button type="button" className="btn primary m-np-go" disabled={!name.trim() || busy} onClick={submit}>
+        <button type="button" className="btn primary m-np-go" disabled={busy} onClick={submit}>
           {busy ? <Spinner size={10} /> : 'Create'}
+        </button>
+        <button type="button" className="m-np-x" aria-label="Cancel" title="Cancel" onClick={onDone}>
+          <Icon name="close" size={14} />
         </button>
       </div>
       <div className={error ? 'm-create-error' : 'm-create-hint'} role={error ? 'alert' : undefined}>

@@ -16,7 +16,7 @@ import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
-import { NewSpaceScreen, NewProjectRow, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
+import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -261,7 +261,12 @@ function MobileHome() {
           );
         })}
         {!groups.length && <div className="pane-empty muted">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
-        <div className="m-section">Spaces</div>
+        <div className="m-section m-section-add">
+          Spaces
+          <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={openNewSpaceScreen}>
+            <Icon name="plus" size={15} />
+          </button>
+        </div>
         {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
@@ -280,9 +285,6 @@ function MobileHome() {
             </button>
           );
         })}
-        <button type="button" className="m-more m-add m-new-space" onClick={openNewSpaceScreen}>
-          <Icon name="plus" size={13} /> New Space
-        </button>
         {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
         {!isApp() && (
           <>
@@ -374,24 +376,56 @@ function MobileSpace({ id }) {
   const spaces = useApp((s) => s.spaces);
   const collapsed = useApp((s) => s.collapsed);
   const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [adding, setAdding] = useState(false); // the New project field at the top of Projects
   const now = useNow();
   const scroll = useRef(null);
   const mine = space ? agents.filter((a) => a.spaceId === id && !a.archived) : [];
   const projectIds = space ? [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])] : [];
-  // Projects A–Z (a place you find by name), General last; the keys are the sidebar's, so a project folded in the
-  // narrow window is folded on the Mac too.
-  const sorted = projectIds
-    .map((pid) => ({ key: `p:${id}/${pid}`, title: projectTitle(space, pid), items: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }))
-    .filter((g) => g.items.length)
-    .sort((x, y) => byTitle(x.title, y.title));
+  // As in the sidebar: projects with chats A–Z, then the empty ones A–Z (folded until opened, then a "New chat" row),
+  // General last. The keys are the sidebar's, so a project folded in the narrow window is folded on the Mac too.
+  const all = projectIds.map((pid) => ({ key: `p:${id}/${pid}`, pid, title: projectTitle(space, pid), items: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }));
+  const sorted = [
+    ...all.filter((g) => g.items.length).sort((x, y) => byTitle(x.title, y.title)),
+    ...all.filter((g) => !g.items.length).sort((x, y) => byTitle(x.title, y.title)),
+  ];
   const general = sortChats(mine.filter((a) => !a.projectId));
   if (general.length) sorted.push({ key: `sec:${id}:chats`, title: 'General', items: general });
   const groups = useStableGroups(sorted, scroll);
-  // Projects with no chats yet: at the end, folded away, A–Z, so a new one is still found; a tap starts a chat in it.
-  const empty = space ? space.projects.filter((p) => !mine.some((a) => a.projectId === p.id)).sort((x, y) => byTitle(x.title, y.title)) : [];
   useFlip(scroll);
   if (!space) return <MobileHome />;
+  const canAdd = !!space.root && !space.virtual;
+  const projectGroups = groups.filter((g) => g.inProject);
+  const rest = groups.filter((g) => !g.inProject);
+  const group = (g) => {
+    const folded = collapsed[g.key] ?? !g.items.length;
+    const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
+    return (
+      <section key={g.key} className="m-group" data-empty={g.items.length ? undefined : ''}>
+        <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
+          <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
+          <span className="m-group-title">{g.title}</span>
+          {folded ? <GroupCounts list={g.items} /> : <span className="m-section-count">{g.items.length || ''}</span>}
+        </button>
+        {!folded && (
+          <>
+            {!g.items.length && (
+              <button type="button" className="m-more m-add m-new-chat-row" onClick={() => openNewForm({ spaceId: id, projectId: g.pid })}>
+                <Icon name="plus" size={13} /> New chat
+              </button>
+            )}
+            {split.shown.map((a) => (
+              <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject={g.inProject} />
+            ))}
+            {split.older.length > 0 && (
+              <button type="button" className="m-more" onClick={() => setOlder({ ...older, [g.key]: true })}>
+                Show {split.older.length} older
+              </button>
+            )}
+          </>
+        )}
+      </section>
+    );
+  };
   return (
     <div className="m-screen">
       <TopBar
@@ -408,55 +442,25 @@ function MobileSpace({ id }) {
         }
       />
       <div className="m-scroll" ref={scroll}>
-        {groups.map((g) => {
-          const folded = !!collapsed[g.key];
-          const addHere = g.key === `sec:${id}:chats` && <NewProjectRow key="new-project" space={space} />;
-          const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
-          return [
-            addHere,
-            <section key={g.key} className="m-group">
-              <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
-                <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
-                <span className="m-group-title">{g.title}</span>
-                {folded ? <GroupCounts list={g.items} /> : <span className="m-section-count">{g.items.length}</span>}
+        {(canAdd || projectGroups.length > 0) && (
+          <div className="m-section m-section-add m-projects-head">
+            Projects
+            {canAdd && (
+              <button type="button" className="m-section-plus m-new-project" aria-label="New project" title="New project" onClick={() => setAdding(true)}>
+                <Icon name="plus" size={15} />
               </button>
-              {!folded && (
-                <>
-                  {split.shown.map((a) => (
-                    <AgentRow key={a.id} a={a} now={now} spaces={spaces} inProject={g.inProject} />
-                  ))}
-                  {split.older.length > 0 && (
-                    <button type="button" className="m-more" onClick={() => setOlder({ ...older, [g.key]: true })}>
-                      Show {split.older.length} older
-                    </button>
-                  )}
-                </>
-              )}
-            </section>,
-          ];
-        })}
-        {!groups.some((g) => g.key === `sec:${id}:chats`) && <NewProjectRow space={space} />}
-        {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}
-        {empty.length > 0 && !showEmpty && (
-          <button type="button" className="m-more m-empty-more" onClick={() => setShowEmpty(true)}>
-            Show {empty.length} empty project{empty.length === 1 ? '' : 's'}
+            )}
+          </div>
+        )}
+        {adding && <NewProjectField space={space} onDone={() => setAdding(false)} />}
+        {projectGroups.map(group)}
+        {canAdd && !projectGroups.length && !adding && (
+          <button type="button" className="m-more m-add" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={13} /> New project
           </button>
         )}
-        {showEmpty && empty.length > 0 && (
-          <section className="m-group m-empty-projects">
-            <div className="m-section">Empty projects</div>
-            {empty.map((p) => (
-              <button type="button" key={p.id} className="m-row m-empty-project" onClick={() => openNewForm({ spaceId: id, projectId: p.id })}>
-                <Icon name="folder" size={16} className="m-chev" />
-                <div className="m-row-main">
-                  <div className="m-row-name">{p.title}</div>
-                  <div className="m-row-sub">No chats yet: tap to start one</div>
-                </div>
-                <Icon name="plus" size={14} className="m-chev" />
-              </button>
-            ))}
-          </section>
-        )}
+        {rest.map(group)}
+        {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}
       </div>
     </div>
   );

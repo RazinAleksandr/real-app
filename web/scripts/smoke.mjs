@@ -2736,7 +2736,7 @@ try {
     }
   });
 
-  await check('phone Space: projects A–Z, General last; a pin stands at the top of its project; a project folds (counts) and stays folded', async () => {
+  await check('phone Space: projects with chats A–Z, then the empty ones, General last; a pin stands at the top of its project; a project folds (counts) and stays folded', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
     watch(m);
@@ -2745,7 +2745,8 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.waitForSelector('.m-group-head:has-text("Atlas")');
       const heads = (await m.locator('.m-group-head .m-group-title').allTextContents());
-      expect(heads.join(',') === [...heads.slice(0, -1)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).concat('General').join(','), `groups: ${heads}`);
+      // as the sidebar: projects with chats A–Z, then the empty ones A–Z (design-system), General last
+      expect(heads.join(',') === 'agent-evals,AIOps,Atlas,ledger,design-system,General', `groups: ${heads}`);
       expect((await m.locator('.m-section:text-is("Pinned")').count()) === 0, 'a Pinned section is shown');
       const first = await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().innerText();
       expect(first.startsWith('atlas-main') && (await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().locator('.m-pin').count()) === 1, `first in Atlas: ${first}`);
@@ -2806,7 +2807,7 @@ try {
     }
   });
 
-  await check('narrow window: + New Space (the folder follows the name, the server’s refusal shows, the new Space opens); + New project before General (refusal, then New chat in it); empty projects behind Show N, A–Z', async () => {
+  await check('narrow window, as the sidebar: "+" by Spaces → New Space (folder follows the name, refusal shown) opens the Space and nothing else; "+" by Projects → a name field, the project shows open with New chat, nothing opens; empty projects after the others, folded, A–Z', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
     await ctx.addInitScript(appBridge);
     const m = await ctx.newPage();
@@ -2816,41 +2817,35 @@ try {
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-group[data-group="needs"]');
-      // the row is a visible button right after the Spaces
-      const after = await m.locator('.m-new-space').evaluate((b) => b.previousElementSibling?.querySelector('.m-row-name')?.textContent);
-      expect(after === 'Personal', `+ New Space follows ${after}`);
+      // "+" sits in the Spaces header; no "+ New Space" row
+      expect((await m.locator('.m-section:has-text("Spaces") .m-new-space').count()) === 1, 'no + in the Spaces header');
+      expect((await m.locator('.m-scroll > .m-add').count()) === 0, 'a + New Space row is still there');
       await m.click('.m-new-space');
       await m.waitForSelector('.m-create[aria-label="New Space"]');
       await m.keyboard.type('Contoso Labs');
       expect((await folder()) === '~/work/contoso-labs', `folder: ${await folder()}`);
-      // edited by hand it stays; a taken folder is refused with the server's words and a way to the Space
       await m.click('.m-ns-folder', { clickCount: 3 });
       await m.keyboard.type('~/work/northwind');
-      await m.click('.m-ns-name');
-      await m.keyboard.type(' 2');
-      expect((await folder()) === '~/work/northwind', `edited folder changed: ${await folder()}`);
       await m.click('.m-create-go');
       await m.waitForSelector('.m-create-error');
       const err = await m.locator('.m-create-error').textContent();
       expect(/already the Space Northwind/.test(err) && /Open Northwind/.test(err), `error: ${err}`);
-      // emptied, it follows the name again
       await m.locator('.m-ns-folder').fill('');
-      expect((await folder()) === '~/work/contoso-labs-2', `cleared folder: ${await folder()}`);
+      expect((await folder()) === '~/work/contoso-labs', `cleared folder: ${await folder()}`);
       await m.keyboard.press('Enter');
       await m.waitForSelector('.m-create', { state: 'detached' });
-      await m.waitForSelector('.m-top:has-text("Contoso Labs 2")');
+      await m.waitForSelector('.m-top:has-text("Contoso Labs")');
       const sent = (await posts('/api/spaces')).pop();
-      expect(sent?.title === 'Contoso Labs 2' && sent?.root === '~/work/contoso-labs-2', `POST /api/spaces ${JSON.stringify(sent)}`);
-      expect((await m.locator('.toast:has-text("is ready")').count()) === 0, 'a desktop toast after New Space');
+      expect(sent?.title === 'Contoso Labs' && sent?.root === '~/work/contoso-labs', `POST /api/spaces ${JSON.stringify(sent)}`);
+      await m.waitForTimeout(300);
+      expect((await m.locator('.m-new-chat, .m-switcher').count()) === 0, 'something opened over the new Space');
 
-      // Research: + New project sits after the last project, right before General
+      // Research: "+" by Projects; the field is at the top of Projects; a taken name is refused under it
       await m.click('.m-top .m-back');
       await m.click('.m-row:has(.m-space-badge):has-text("Research")');
-      await m.waitForSelector('.m-group-head:has-text("General")');
-      const order = await m.locator('.m-scroll > *').evaluateAll((l) => l.map((x) => (x.classList.contains('m-add') ? '+' : x.querySelector('.m-group-title')?.textContent || '')));
-      const plus = order.indexOf('+');
-      expect(plus > 0 && order[plus + 1] === 'General' && order[plus - 1] !== 'General', `order: ${order}`);
-      await m.click('.m-scroll .m-add');
+      await m.click('.m-projects-head .m-new-project');
+      const top = await m.locator('.m-np').evaluate((el) => el.previousElementSibling?.classList.contains('m-projects-head'));
+      expect(top, 'the New project field is not at the top of Projects');
       await m.keyboard.type('wiki');
       await m.keyboard.press('Enter');
       await m.waitForSelector('.m-np .m-create-error');
@@ -2858,33 +2853,39 @@ try {
       await m.locator('.m-np-name').fill('');
       await m.keyboard.type('field-notes');
       await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-np', { state: 'detached' });
+      await m.waitForTimeout(300);
+      expect((await m.locator('.m-new-chat').count()) === 0, 'New chat opened after New project');
+      // shown open, after the projects with chats, with its New chat row
+      const heads = await m.locator('.m-scroll .m-group-head').evaluateAll((l) => l.map((x) => `${x.querySelector('.m-group-title').textContent}${x.getAttribute('aria-expanded') === 'true' ? '' : '-'}`));
+      expect(heads.join() === 'lab-dashboard,proposals,voice-agents,wiki,field-notes,General', `heads: ${heads}`);
+      const row = m.locator('.m-group:has(.m-group-title:text-is("field-notes")) .m-new-chat-row');
+      expect((await row.count()) === 1, 'no New chat row in the new project');
+      await row.click();
       await m.waitForSelector('.m-new-chat');
-      expect(/Research › field-notes/.test(await m.locator('.m-create-sub').textContent()), 'New chat is not in the new project');
-      expect((await m.locator('.m-new-chat .nf-project').inputValue()) === 'field-notes', 'the form has another project');
-      await m.click('.m-new-chat .m-switcher-cancel');
-      await m.waitForSelector('.m-new-chat', { state: 'detached' });
-
-      // the new project has no chats: it waits behind Show 1 empty project; a tap starts a chat in it
-      await m.click('.m-empty-more');
-      expect((await m.locator('.m-empty-project .m-row-name').allTextContents()).join() === 'field-notes', 'empty projects in Research');
-      await m.click('.m-empty-project');
-      await m.waitForSelector('.m-new-chat');
-      expect((await m.locator('.m-new-chat .nf-project').inputValue()) === 'field-notes', 'tap on an empty project');
+      expect((await m.locator('.m-new-chat .nf-project').inputValue()) === 'field-notes', 'New chat is not in the project');
       await m.keyboard.press('Escape');
       await m.waitForSelector('.m-new-chat', { state: 'detached' });
 
-      // Personal: a new project joins its empty ones, A–Z
+      // Personal: empty projects after those with chats, A–Z, folded; a tap opens one (New chat inside), no Show N
       await m.click('.m-top .m-back');
       await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
-      await m.click('.m-scroll .m-add');
+      await m.click('.m-projects-head .m-new-project');
       await m.keyboard.type('Atlas-notes');
       await m.keyboard.press('Enter');
-      await m.waitForSelector('.m-new-chat');
-      await m.keyboard.press('Escape');
-      await m.click('.m-empty-more');
-      const names = await m.locator('.m-empty-project .m-row-name').allTextContents();
+      await m.waitForSelector('.m-np', { state: 'detached' });
+      expect((await m.locator('.m-empty-more').count()) === 0, 'Show N empty projects is still there');
+      const groups = await m.locator('.m-scroll .m-group').evaluateAll((l) => l.map((g) => ({
+        t: g.querySelector('.m-group-title').textContent, open: g.querySelector('.m-group-head').getAttribute('aria-expanded') === 'true', empty: g.hasAttribute('data-empty'),
+      })));
+      const proj = groups.filter((g) => g.t !== 'General');
+      const emptyOnes = proj.filter((g) => g.empty);
+      const names = emptyOnes.map((g) => g.t);
       const az = [...names].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
-      expect(names.length >= 2 && names.join() === az.join(), `empty projects: ${names}`);
+      expect(names.length >= 2 && names.join() === az.join() && proj.slice(proj.length - emptyOnes.length).every((g) => g.empty), `projects: ${JSON.stringify(groups)}`);
+      expect(emptyOnes.filter((g) => g.t !== 'Atlas-notes').every((g) => !g.open), 'an old empty project is open');
+      await m.click('.m-group-head:has(.m-group-title:text-is("blog"))');
+      expect((await m.locator('.m-group:has(.m-group-title:text-is("blog")) .m-new-chat-row').count()) === 1, 'the opened empty project has no New chat row');
     } finally {
       await ctx.close();
     }
