@@ -148,6 +148,31 @@ Space header → account chip, or "…" → *Claude account…*.
   gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
+## Share a chat
+
+Right-click a Codex or Claude Code chat on your Mac and choose **Share from Here…**. **All completed turns**
+includes the conversation through the latest finished reply. Choose an earlier turn to leave later messages out.
+The recipient can continue with the original messages, tool calls, results and portable settings.
+
+**Include project files** starts checked when the chat belongs to a Git repository. For a chat opened in a parent
+folder, leave it unchecked to share the conversation alone, or check it and choose a repository. **Review share**
+shows whether files come from a saved turn or the current working copy. Select any new files you want to send,
+then choose either **Copy Git link** or **Save to Downloads**.
+
+For Git links, create a separate private handoff repository on your Git host with a default branch and README.
+Give senders write access and recipients read access. Enter its HTTPS or SSH clone URL under **Private handoff repository**
+on first use. Real remembers it on each Mac. A link points to encrypted chat data on a temporary branch there.
+The publishing Mac removes its handoff branches after seven days when Real is running and the remote is reachable.
+People opening a link need the complete link and access to that repository.
+
+Open the link on the receiving Mac, or paste it into **Home → Open shared chat…**. On first use, confirm the handoff
+repository. Choose the **Space** and **Project** where the new chat should appear. **General** puts it directly in
+the Space. Choose **Open as new chat** to open the saved conversation in your own agent. A Git share can clone the original code
+using your own Git credentials or use a local clone you choose. A conversation-only share opens in a new empty folder.
+Opening your own link also creates a new chat tab. New Codex shares include any earlier history inherited by the selected turn.
+When an older link refers to history stored on the sender’s Mac, open it there or ask the sender to copy a fresh link.
+For offline transfer, open the exported `.realshare` in the same dialog.
+
 ## Files in a chat
 
 A file or folder path in a chat, in the terminal or in the Chat view, is a link when it exists (absolute paths, `~/…`,

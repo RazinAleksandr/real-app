@@ -90,6 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) } else { updater.start() }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let link = urls.first(where: isShareLink) else { return }
+        showMainWindow()
+        mainWindow.bridge.call(.openShareLink(link.absoluteString))
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow() // Dock icon, Finder, `open -a Orbit`
         return false
@@ -261,6 +267,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .openAgent(let id, let draft):
             palette.hide(restoreFocus: false)
             openAgent(id, draft: draft)
+        case .copyShareLink(let link):
+            guard page == .main else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):

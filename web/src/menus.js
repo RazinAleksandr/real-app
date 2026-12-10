@@ -1,5 +1,6 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
+import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt,
@@ -117,6 +118,7 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
+    { label: 'Share from Here…', run: () => showShare(a.id), hidden: !canShareHere() },
     { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
     {
       label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',

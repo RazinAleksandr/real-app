@@ -1592,7 +1592,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,openShareLink,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3555,6 +3555,94 @@ try {
       await ctx.close();
     }
   }
+  await check('a Git handoff publishes to its own destination and a received link opens a review before import', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByRole('button', { name: 'Review share' }).click();
+      const url = 'git@gitlab.example:team/handoffs.git';
+      await t.getByLabel('Private handoff repository').fill(url);
+      await t.getByRole('button', { name: 'Copy Git link' }).click();
+      const link = await t.locator('#share-result').inputValue();
+      expect(link.startsWith('realhandoff://open/'), 'no usable Git link');
+      const publication = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/publish'));
+      expect(publication.body.remote === url, 'changed the selected Git transport');
+      await t.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+      await t.evaluate(link => window.orbitApp.openShareLink(link), link);
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      expect(!await t.evaluate(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import')), 'imported on opening the URL');
+      await t.getByLabel('Space', { exact: true }).selectOption('research');
+      await t.getByLabel('Project', { exact: true }).selectOption('wiki');
+      await t.getByLabel('Space', { exact: true }).selectOption('personal');
+      expect(await t.getByLabel('Project', { exact: true }).inputValue() === '', 'kept a project from another Space');
+      await t.getByLabel('Project', { exact: true }).selectOption('blog');
+      await t.getByRole('button', { name: 'Open as new chat' }).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+      await t.locator('.tab .tab-label', { hasText: 'Invoice retry' }).first().waitFor();
+      await t.waitForFunction(() => {
+        const calls = window.__orbitFixtureRequests;
+        const { destination, requestId } = calls.find(x => x.path === '/api/shares/import').body;
+        return destination.spaceId === 'personal' && destination.projectId === 'blog' &&
+          calls.some(x => x.path === '/api/agents/' + requestId + '/resume');
+      });
+    } finally { await ctx.close(); }
+  });
+  await check('sharing an entire chat works without a repository on both Macs', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByLabel('Conversation through').selectOption({ label: 'All completed turns' });
+      const files = t.getByLabel('Include project files');
+      if (await files.isChecked()) await files.uncheck();
+      await t.getByRole('button', { name: 'Review share' }).click();
+      await t.getByText('No project files', { exact: true }).waitFor();
+      await t.getByRole('button', { name: 'Save to Downloads' }).click();
+      await t.getByText('Chat saved to Downloads').waitFor();
+      const plan = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/prepare'));
+      expect(plan.body.repository === null && plan.body.turn === 'example-turn', 'whole-chat export requested the wrong scope');
+      await t.getByText('Open shared chat…', { exact: true }).first().click();
+      await t.locator('input[type=file]').setInputFiles({name:'chat.realshare',mimeType:'application/json',buffer:Buffer.from('{"version":2}')});
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      expect(await t.getByPlaceholder('/path/to/repository').count() === 0, 'a chat without files asks for a clone');
+      await t.getByRole('button',{name:'Open as new chat'}).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+    } finally { await ctx.close(); }
+  });
+  await check('a chat can share a completed turn and explicitly include a new file', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByLabel('Conversation through').selectOption('earlier-turn');
+      await t.getByLabel('Include project files').check();
+      const folder = t.getByLabel('Git repository to include');
+      if (await folder.count()) await folder.fill('/Users/dev/billing');
+      await t.getByRole('button', { name: 'Review share' }).click();
+      await t.getByRole('button', { name: 'Select all' }).click();
+      await t.getByRole('button', { name: 'Clear selection' }).click();
+      const include = t.getByRole('checkbox', { name: /invoice.test.js/ });
+      expect(!await include.isChecked(), 'a new file should require selection');
+      await include.check();
+      await t.getByRole('button', { name: 'Save to Downloads' }).click();
+      await t.getByText('Chat saved to Downloads').waitFor();
+      const saved = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/export'));
+      expect(saved.body.selected.join() === 'invoice.test.js', 'the selected file was omitted');
+      await t.getByText('Open shared chat…', { exact: true }).first().click();
+      await t.locator('input[type=file]').setInputFiles({name:'invoice.realshare',mimeType:'application/json',buffer:Buffer.from('{}')});
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      await t.getByPlaceholder('/path/to/repository').pressSequentially('/Users/dev/billing');
+      await t.getByRole('button',{name:'Open as new chat'}).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+    } finally { await ctx.close(); }
+  });
   // ---------------------------------------------------------------- tabs: which coding agent runs the chat
   {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });

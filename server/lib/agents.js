@@ -94,7 +94,15 @@ export class Agents {
     return this.require(entry.sessionId);
   }
 
-  // Bring a non-running agent back as a background session (no-op if it already runs).
+  resumeArgs(a) {
+    const codex = a.agentKind === 'codex';
+    const args = [...(codex ? this.config.codexArgs : this.config.claudeArgs)];
+    const flags = this.registry.state.agents[a.id];
+    if (flags?.sharedArgs) args.push(...flags.sharedArgs);
+    return args;
+  }
+
+  // Bring a non-running agent back in Real (no-op if it already runs).
   async resume(id) {
     const a = this.require(id);
     if (a.attachable) return a;
@@ -110,14 +118,15 @@ export class Agents {
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      const args = this.resumeArgs(a);
       if (this.registry.jobTakenBy(a)) {
         // After /branch its job runs the branch: `--bg` would start a copy under another id. Run it in Real's PTY;
         // the branch goes on where it is.
-        await claudeRuntime.resume({ id: a.id, cwd, configDir, args: this.config.claudeArgs });
+        await claudeRuntime.resume({ id: a.id, cwd, configDir, args });
         await this.registry.refresh(true);
         return this.require(a.id);
       }
-      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
+      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known, configDir });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -137,7 +146,7 @@ export class Agents {
       }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
-      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: this.config.codexArgs, prompt });
+      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: this.resumeArgs(a), prompt });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));

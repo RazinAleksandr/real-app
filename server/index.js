@@ -33,11 +33,16 @@ import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
+import { ChatShares } from './lib/shares.js';
 
 const config = loadConfig();
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
+const shares = new ChatShares(registry);
+registry.on('agents', list => shares.observe(list));
+void shares.git.cleanup();
+setInterval(() => shares.git.cleanup(), 3600000).unref();
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
@@ -119,13 +124,13 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(data);
 }
 
-function readBody(req) {
+function readBody(req, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > 1024 * 1024) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      if (size > limit) { chunks.length = 0; reject(new HttpError(413, 'body too large')); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -281,6 +286,23 @@ async function api(req, res, url, auth = {}) {
   if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
   await ready;
 
+  if (p.startsWith('/api/shares/')) {
+    if (!auth.local || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+      throw new HttpError(403, { error: 'local_only', message: 'Open Real on this Mac to share or import a chat.' });
+    }
+    if (m === 'POST' && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'JSON required');
+    if (m === 'GET' && p === '/api/shares/destination') return { remote: shares.git.destination() };
+    if (m === 'POST' && p === '/api/shares/publish') { const b = await readBody(req); return shares.publish(b.token, b.selected, b.remote); }
+    if (m === 'POST' && p === '/api/shares/open-link') { const b = await readBody(req); return shares.openLink(b.link, b.remote); }
+    if (m === 'GET' && p === '/api/shares/turns') return shares.turns(q.get('id'));
+    if (m === 'POST' && p === '/api/shares/prepare') { const b = await readBody(req); return shares.prepare(b.id, b.turn, b.repository); }
+    if (m === 'POST' && p === '/api/shares/export') { const b = await readBody(req); return shares.export(b.token, b.selected); }
+    if (m === 'POST' && p === '/api/shares/inspect') return shares.inspect((await readBody(req, 180 * 1024 * 1024)).handoff);
+    if (m === 'POST' && p === '/api/shares/import') {
+      const b = await readBody(req, 180 * 1024 * 1024);
+      return shares.receive(b.handoff, b.repository, b.requestId, b.destination);
+    }
+  }
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }

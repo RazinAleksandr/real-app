@@ -185,3 +185,9 @@ keychain is created on the first build and never touches the login keychain.
 
 The permissions macOS gives (Accessibility, microphone, automation) belong to the signature: after the switch to
 Developer ID in 0.5.1 macOS asks for them once more.
+
+### Opening a Git handoff
+
+The macOS bundle registers the `realhandoff` URL scheme. Opening a link shows the main window and queues
+`orbitApp.openShareLink(link)` until the local page is ready. The recipient reviews it before continuing a chat.
+The main page posts `copyShareLink {link}` after a successful publication to place the complete link on the pasteboard.

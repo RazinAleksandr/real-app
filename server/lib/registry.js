@@ -7,7 +7,7 @@ import { claudeRuntime, listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
-import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './util.js';
 
@@ -115,7 +115,7 @@ export class Registry extends EventEmitter {
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).

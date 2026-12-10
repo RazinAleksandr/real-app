@@ -226,6 +226,6 @@ enum ExternalLinks {
         if scheme == "http" || scheme == "https" {
             return !endpoint.isOwnOrigin(scheme: scheme, host: url.host ?? "", port: url.port ?? 80)
         }
-        return scheme == "mailto" || scheme == "vscode" || scheme == "x-apple.systempreferences"
+        return isShareLink(url) || scheme == "mailto" || scheme == "vscode" || scheme == "x-apple.systempreferences"
     }
 }
