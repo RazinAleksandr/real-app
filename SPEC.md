@@ -303,8 +303,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
   send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
   (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
-  and images pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted paths; a drop
-  elsewhere on a narrow window's chat screen goes to its terminal. What is typed and not sent is kept per chat
+  and images or copied files pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted
+  paths; a drop elsewhere on a narrow window's chat screen goes to its terminal, or to the Chat view's message when that
+  view is open. A drop is taken by the chat under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
   (`localStorage` `orbit.chatDraft.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
   `<pasted_content id="…">` tags without the tags (also for `lastPrompt`).
   Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone

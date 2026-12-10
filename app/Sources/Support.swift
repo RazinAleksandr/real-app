@@ -113,6 +113,7 @@ enum Log {
     static let bridge = Logger(subsystem: "local.orbit.app", category: "bridge")
     static let events = Logger(subsystem: "local.orbit.app", category: "events")
     static let spaces = Logger(subsystem: "local.orbit.app", category: "spaces")
+    static let drop = Logger(subsystem: "local.orbit.app", category: "drop")
 }
 
 /// Exponential backoff: 1, 2, 4, 8, 16, 30, 30, … seconds.
