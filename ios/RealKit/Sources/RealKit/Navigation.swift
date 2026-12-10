@@ -88,3 +88,98 @@ public enum ChatOrder {
     return words.allSatisfy({ all.contains($0) }) ? 1 : 0
   }
 }
+
+/// New Space from the phone (SPEC.md "Phone navigation"): the folder it suggests while you type the name, and the
+/// folders of chats outside every Space (web lib.js suggestSpaceFolders). Paths are in the "~/…" form the Mac takes.
+public enum NewSpace {
+  public struct Suggestion: Sendable, Equatable {
+    public let path: String
+    public let title: String
+    public let chats: Int
+    public let projects: Int
+
+    public init(path: String, title: String, chats: Int, projects: Int) {
+      (self.path, self.title, self.chats, self.projects) = (path, title, chats, projects)
+    }
+  }
+
+  /// "Side Project!" → "side-project", as the Mac makes a Space's id (server/lib/spaces.js slug).
+  public static func slug(_ text: String) -> String {
+    let folded = text.decomposedStringWithCompatibilityMapping.lowercased()
+    var out = ""
+    for ch in folded.unicodeScalars {
+      if ("a"..."z").contains(ch) || ("0"..."9").contains(ch) { out.unicodeScalars.append(ch) } else if !out.hasSuffix("-") { out += "-" }
+    }
+    let trimmed = out.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    return String(trimmed.prefix(32)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+  }
+
+  /// "/Users/dev/work/acme" → "~/work/acme".
+  public static func tilde(_ path: String) -> String {
+    var p = path
+    while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
+    if let r = p.range(of: #"^/(Users|home)/[^/]+"#, options: .regularExpression), !p.hasPrefix("/Users/Shared") {
+      return "~" + p[r.upperBound...]
+    }
+    return p
+  }
+
+  private static func parent(_ p: String) -> String {
+    guard let i = p.lastIndex(of: "/") else { return p }
+    return i == p.startIndex ? "/" : String(p[..<i])
+  }
+
+  /// The folder a new Space named `name` gets: in the folder most Spaces sit in (on a tie the first by name), else
+  /// ~/work. Empty while the name gives no folder name.
+  public static func folder(for name: String, roots: [String]) -> String {
+    let s = slug(name)
+    guard !s.isEmpty else { return "" }
+    let parents = roots.map { parent(tilde($0)) }
+    let counts = Dictionary(parents.map { ($0, 1) }, uniquingKeysWith: +)
+    let best = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.first?.key ?? "~/work"
+    return (best == "/" ? "" : best) + "/" + s
+  }
+
+  /// "acme" → "Acme", "side-project" → "Side project" (web lib.js folderTitle).
+  public static func title(_ path: String) -> String {
+    let base = path.split(separator: "/").last.map(String.init) ?? ""
+    let words = base.replacingOccurrences(of: #"[-_.]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    return words.prefix(1).uppercased() + words.dropFirst()
+  }
+
+  /// Where chats outside every Space ran, one level up from each (~/work/acme/api → ~/work/acme), never the home
+  /// folder or a system one; a folder inside another with as many chats goes into it. Most chats first.
+  public static func suggestions(_ agents: [Agent], roots: [String], limit: Int = 4) -> [Suggestion] {
+    let isHome = { (p: String) in p == "~" || p == "/" || p == "/Users/Shared" || p.range(of: #"^/(Users|home)(/[^/]+)?$"#, options: .regularExpression) != nil }
+    let temp = { (p: String) in
+      p.range(of: #"^/(tmp|private|var|Volumes|System|Library|opt)(/|$)"#, options: .regularExpression) != nil
+        || p.range(of: #"/(node_modules|\.git|\.claude|\.codex|\.config)(/|$)"#, options: .regularExpression) != nil
+    }
+    let taken = Set(roots.map(tilde))
+    var found: [String: (chats: Int, projects: Set<String>)] = [:]
+    for a in agents where a.spaceId == "other" && a.archived != true {
+      guard let raw = a.cwd else { continue }
+      let cwd = tilde(raw)
+      if isHome(cwd) || temp(cwd) { continue }
+      let up = parent(cwd)
+      let root = isHome(up) ? cwd : up
+      if taken.contains(root) { continue }
+      var f = found[root] ?? (0, [])
+      f.chats += 1
+      if root != cwd { f.projects.insert(String(cwd.dropFirst(root.count + 1).split(separator: "/").first ?? "")) }
+      found[root] = f
+    }
+    var merged = Set<String>()
+    let deepest = found.keys.sorted { $0.count > $1.count }
+    for p in deepest {
+      guard let into = deepest.first(where: { g in g != p && !merged.contains(g) && p.hasPrefix(g + "/") && found[g]!.chats >= found[p]!.chats }) else { continue }
+      merged.insert(p)
+      found[into]!.chats += found[p]!.chats
+      found[into]!.projects.insert(String(p.dropFirst(into.count + 1).split(separator: "/").first ?? ""))
+    }
+    return found.filter { !merged.contains($0.key) }
+      .sorted { ($0.value.chats, $1.key) > ($1.value.chats, $0.key) }
+      .prefix(limit)
+      .map { Suggestion(path: $0.key, title: title($0.key), chats: $0.value.chats, projects: $0.value.projects.count) }
+  }
+}

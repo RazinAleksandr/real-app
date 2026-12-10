@@ -337,6 +337,18 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
     before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
+  - *New Space* (decided 2026-12-10): on Home, under the Space rows, a visible row **+ New Space** opens a sheet:
+    **Name**, **Folder**. The folder follows the name as `<parent>/<slug of the name>` (the parent most Spaces' roots
+    share, ties by name, else `~/work`; the slug as the server's: NFKD, lowercase, `[^a-z0-9]+` → "-", trimmed, 32
+    chars) until the user types in it; emptied, it follows again. Below, **Folders of chats outside your Spaces**
+    (`suggestSpaceFolders`, the iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is
+    empty. **Create** posts `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with
+    `exists`, also **Open <Space>**). On success the new Space opens.
+  - *New project*: in a Space with a root, a visible row **+ New project** after the last named project, before
+    General, turns into a name field with **Create** (and ✕). `POST /api/spaces/:id/projects {name}`; a refusal shows
+    under the field in the server's words. On success New chat opens with that Space and project.
+  - *Empty projects* (in `space.projects`, no chats): at the end of the Space, behind **Show N empty projects**, A–Z; a
+    tap on one opens New chat in it. A new project is found there later.
   - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)
     while the message is a bare name lists `GET /api/agents/:id/commands` (fetched once per chat view): Skills,
     Commands, Built-in under their titles; typing narrows to one list (name starts with it or a plugin's part does,
@@ -363,7 +375,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a project left empty shows its 3 newest). A tap on a project's header folds it (`UserDefaults` `collapsedProjects`);
   folded, it shows ●needs ●working ●open counts, and new activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
-  order comes in animated.
+  order comes in animated. **+ New Space** (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in
+  `NewSpace`), **+ New project** (`NewProjectRow`) and the empty projects as in "Phone navigation"; in the demo they
+  change only the demo, with the server's messages (`AppModel.demoCheck`).
 - **iPhone app switcher** (`ChatSwitcher`, `SwitcherList` in `SpacesView.swift`): a tap on a chat's title (its
   name, status · project and a chevron; ⌘K with a keyboard) opens a sheet: Back to <the chat opened before>, the
   chat's project's other chats, Needs you, Recent (the last 8 opened on this iPhone, `UserDefaults` `recentChats`).

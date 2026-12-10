@@ -219,6 +219,13 @@ the right, laid out like Apple's Journal.
   newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
   it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
   or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
+- **New Space**: **+ New Space** under the Spaces on the home. Type a name: the folder fills in by itself next to your
+  other Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran;
+  tap one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac
+  says no (the folder is too broad, or already a Space), the sheet says why.
+- **New project**: in a Space, **+ New project** after its projects. Type a name and **Create**: the Mac makes the
+  folder in the Space's folder, and New chat opens in the new project. Projects without chats wait at the end of the
+  Space, behind **Show N empty projects**; tap one to start a chat in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
   names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.

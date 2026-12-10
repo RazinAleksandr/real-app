@@ -23,6 +23,13 @@ enum Fixtures {
     /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
     static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }
     static var autoAnswer: Int { UserDefaults.standard.integer(forKey: "RealAutoAnswer") }
+    /// `-RealNewSpace <name>`: the home starts with New Space open, that name typed; `-RealNewProject <name>`: the
+    /// Space of `-RealRoute space:<id>` starts with New project open, that name typed. `-RealCreate YES` then taps Create.
+    static var newSpace: String? { UserDefaults.standard.string(forKey: "RealNewSpace") }
+    static var newProject: String? { UserDefaults.standard.string(forKey: "RealNewProject") }
+    static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
+    /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
+    static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
@@ -42,9 +49,11 @@ enum Fixtures {
   static var spaces: [Space] {
     decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},"projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"}]},
-       {"id":"research","title":"Research","projects":[{"id":"evals","title":"evals"}]},
-       {"id":"personal","title":"Personal","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},
+        "projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
+       {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
+       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]},
+       {"id":"other","title":"Other","virtual":true,"projects":[]}]
       """)
   }
 
@@ -84,6 +93,12 @@ enum Fixtures {
         "lastActive":\(ago(9)),"lastPrompt":"Write the weekly comparison of the retrieval setups"},
        {"id":"a16","name":"eval-questions","spaceId":"research","projectId":"evals","status":"needs_input","agentKind":"claude","attachable":true,
         "lastActive":\(ago(6)),"lastPrompt":"Write 40 held-out questions for the retrieval evals"},
+       {"id":"o1","name":"acme-api-auth","spaceId":"other","cwd":"/Users/dev/work/acme/api","status":"dormant","agentKind":"claude",
+        "lastActive":\(ago(16000)),"lastPrompt":"Add API keys with scopes to the admin endpoints"},
+       {"id":"o2","name":"acme-web-forms","spaceId":"other","cwd":"/Users/dev/work/acme/web","status":"dormant","agentKind":"claude",
+        "lastActive":\(ago(17500)),"lastPrompt":"Validate the signup form on the client too"},
+       {"id":"o3","name":"scratch-script","spaceId":"other","cwd":"/Users/dev/scratch","status":"dormant","agentKind":"claude",
+        "lastActive":\(ago(21000)),"lastPrompt":"A script that renames the photos by date"},
        {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
         "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
       """)
