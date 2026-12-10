@@ -81,7 +81,7 @@ export class Agents {
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,
-        projectSet: project && runIn === 'root' ? project.id : undefined,
+        projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
       });
       await this.registry.refresh(true);
       return this.require(r.id);
@@ -92,7 +92,7 @@ export class Agents {
     const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
-      projectSet: project && runIn === 'root' ? project.id : undefined,
+      projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
     });
     await this.registry.refresh(true);
     return this.require(entry.sessionId);

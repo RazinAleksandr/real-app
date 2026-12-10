@@ -438,8 +438,8 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   if (lead.data.id) created.add(lead.data.id);
   const no = refusal(lead.data.error, lead.data.message);
   if (lead.status !== 200 && (lead.data.error === 'not_signed_in' || no)) return { refused: no || lead.data.error };
-  check('POST /api/agents General chat (Space level; no orchestrator role)', lead.status === 200 && lead.data.projectId === null && lead.data.attachable && !('role' in lead.data),
-    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role}`);
+  check('POST /api/agents General chat (Space level; no orchestrator role; stays General: manual, never guessed)', lead.status === 200 && lead.data.projectId === null && lead.data.projectSource === 'manual' && lead.data.attachable && !('role' in lead.data),
+    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role} project=${lead.data.projectId}/${lead.data.projectSource}`);
 
   const workerName = `smoke-${stamp}`;
   const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', leadName, '--agent', kind, '--json');

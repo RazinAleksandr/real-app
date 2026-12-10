@@ -77,6 +77,32 @@ const cases = [
     { listed: 'own,user', notified: 'own,user' }]);
 }
 
+// Order in a project: the last message, not when the process started. Opening (resuming) a chat starts its process
+// now; it must keep its place.
+const opened = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000 });
+cases.push(
+  ['opened (process started now), last message earlier: keeps the message time',
+    (() => { const r = new Registry({ config: {}, state: { agents: {} } }); r.build([opened], [sessionFile({ pid: LIVE1, jobId: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000, statusUpdatedAt: 9500 })], new Map([[SID, { sessionId: SID, cwd: '/Users/dev/acme', file: '/x.jsonl', lastActive: 500, userCount: 3 }]])); return r.agents.get(SID); })(),
+    { lastActive: 500 }],
+  ['a new chat with no messages yet: from its start', build([opened]), { lastActive: 9000 }],
+);
+
+{
+  // What Claude writes when it only starts (resume: title, hook context, system line) is not activity.
+  const { readTranscript } = await import('../lib/transcripts.js');
+  const f = path.join(tmp, 'resumed.jsonl');
+  const at = (s) => `2026-12-10T10:00:${s}.000Z`;
+  fs.writeFileSync(f, [
+    { type: 'user', sessionId: SID, cwd: '/Users/dev/acme', timestamp: at('01'), message: { role: 'user', content: 'hi' } },
+    { type: 'assistant', sessionId: SID, timestamp: at('02'), message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } },
+    { type: 'custom-title', customTitle: 'feature', sessionId: SID },
+    { type: 'user', isMeta: true, sessionId: SID, timestamp: at('30'), message: { role: 'user', content: 'SessionStart hook' } },
+    { type: 'system', sessionId: SID, timestamp: at('31'), content: 'resumed' },
+  ].map((o) => JSON.stringify(o)).join('\n') + '\n');
+  const t = await readTranscript(f);
+  cases.push(['a resumed transcript: activity is the last message, not the lines resume wrote', t, { lastActive: Date.parse(at('02')) }]);
+}
+
 // Pin order: the saved flag keeps the time of pinning; pinning again keeps it, unpinning clears it.
 const idle = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A });
 cases.push(
