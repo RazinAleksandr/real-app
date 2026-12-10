@@ -13,7 +13,7 @@ enum UpdateAction: String, Sendable {
 enum BridgeMessage: Equatable, Sendable {
     case enterSpace(spaceId: String)
     case closeSpace(spaceId: String)
-    case openAgent(agentId: String, draft: String?)
+    case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
@@ -43,7 +43,7 @@ enum BridgeMessage: Equatable, Sendable {
             self = .closeSpace(spaceId: id)
         case "openAgent":
             guard let id = text("agentId") else { return nil }
-            self = .openAgent(agentId: id, draft: text("draft"))
+            self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -86,9 +86,12 @@ struct BridgeCall: Equatable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func openAgent(_ agentId: String, draft: String?) -> BridgeCall {
-        struct Options: Encodable { let draft: String? }
-        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
+    static func openAgent(_ agentId: String, draft: String?, viewOnly: Bool = false) -> BridgeCall {
+        struct Options: Encodable {
+            let draft: String?
+            let viewOnly: Bool?
+        }
+        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
     }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {

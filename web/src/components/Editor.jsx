@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
+import { api } from '../api.js';
 import Icon from '../icons.jsx';
 import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
 import {
-  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
+  useApp, getState, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
@@ -217,13 +218,13 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
   );
 }
 
-function tabInfo(key, agents) {
+function tabInfo(key, agents, historyAgents) {
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
-  const a = agents.find((x) => x.id === id);
+  const a = agentById(id, { agents, historyAgents });
   return {
     label: a ? a.name : id.slice(0, 8),
     agent: a,
@@ -298,6 +299,7 @@ function FoldedSpace({ peer }) {
 
 function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const agents = useApp((s) => s.agents);
+  const historyAgents = useApp((s) => s.historyAgents);
   // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
   const soloFolded = useApp((s) => !pair && !!s.folded[s.selectedSpaceId]);
   const screenTabCount = useApp((s) => (pair ? group.tabs.length : s.groups.reduce((n, g) => n + g.tabs.length, 0)));
@@ -321,7 +323,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
   };
 
   const menu = (key, x, y) => {
-    const info = tabInfo(key, agents);
+    const info = tabInfo(key, agents, historyAgents);
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
       ...closeItems(key),
@@ -341,7 +343,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
       {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} tabs={screenTabCount} />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
-          const info = tabInfo(key, agents);
+          const info = tabInfo(key, agents, historyAgents);
           const isActive = key === group.active;
           if (soloFolded && !isActive) return null;
           return (
@@ -441,14 +443,20 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
 
 export function AgentView({ id, active, mobile }) {
   const agent = useApp((s) => agentById(id, s));
+  const [lookupError, setLookupError] = useState(null);
+  useEffect(() => {
+    if (agent) return;
+    let open = true;
+    api.agent(id).then(a => { if (open) rememberHistoryAgent(a); }).catch(e => {
+      if (open) setLookupError({ id, message: e.message });
+    });
+    return () => { open = false; };
+  }, [id, agent]);
   if (!agent) {
     return (
       <div className="agent-panel">
-        <h2>Chat not found</h2>
-        <p className="muted">
-          Session <code>{id.slice(0, 8)}</code> is not in the chat list. It may have been removed, or it is older than the
-          active window (enable "Show older dormant chats" in Settings).
-        </p>
+        <h2>{lookupError?.id === id ? 'Could not open chat' : 'Opening chat…'}</h2>
+        {lookupError?.id === id && <p className="muted">{lookupError.message}</p>}
       </div>
     );
   }
