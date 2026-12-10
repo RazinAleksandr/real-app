@@ -52,8 +52,7 @@ enum Fixtures {
       [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},
         "projects":[{"id":"atlas","title":"atlas"},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
        {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
-       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]},
-       {"id":"other","title":"Other","virtual":true,"projects":[]}]
+       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
       """)
   }
 
