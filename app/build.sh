@@ -144,6 +144,11 @@ write_info_plist() {
   <key>CFBundleName</key><string>Real</string>
   <key>CFBundleDisplayName</key><string>Real</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>Real chat handoff</string>
+    <key>CFBundleURLSchemes</key><array><string>realhandoff</string></array>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+  </dict></array>
   <key>CFBundleExecutable</key><string>Real</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>

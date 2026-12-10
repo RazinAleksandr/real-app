@@ -2,6 +2,7 @@
 // and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MarkdownIt from 'markdown-it';
+import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
 import { deliverText, noteForChat, errorToast } from '../state.js';
@@ -577,6 +578,7 @@ export function ChatView({ agent, chat }) {
       rows.push(
         <div key={it.key} className="c-assistant">
           <Markdown text={it.msg.text} agentId={agent.id} />
+          {canShareHere() && <button className="share-turn" onClick={() => showShare(agent.id, it.msg.id)}>Share from here…</button>}
         </div>,
       );
     } else if (it.kind === 'question' && it.msg.question) {

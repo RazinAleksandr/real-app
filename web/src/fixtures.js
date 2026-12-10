@@ -1074,6 +1074,40 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   await delay(method === 'GET' ? 40 : 160);
 
+  if (path === '/api/shares/destination' && method === 'GET') return { remote: d.shareDestination || '' };
+  if (path === '/api/shares/publish' && method === 'POST') {
+    d.shareDestination = body.remote;
+    return { link: 'realhandoff://open/12345678-1234-1234-1234-123456789abc/' + 'a'.repeat(40) + '#' + 'b'.repeat(43) };
+  }
+  if (path === '/api/shares/open-link' && method === 'POST') return {
+    handoff: { version: 2 }, info: { name: 'Invoice retry', prompt: 'Check the invoice retry', installed: 'Codex', kind: 'codex', repository: null },
+  };
+  if (path === '/api/shares/turns' && method === 'GET') return {
+    name: 'Invoice retry', destination: d.shareDestination || '', repository: q.get('id') === d.agents[0].id ? null : '/Users/dev/billing',
+    turns: [
+      { key: 'example-turn', end: 10000, prompt: 'Check the invoice retry', reply: 'The retry keeps the original total.' },
+      { key: 'earlier-turn', end: 5000, prompt: 'Read the invoice policy', reply: 'The policy uses the original amount.' },
+    ] };
+  if (path === '/api/shares/prepare' && method === 'POST') {
+    const files = body.repository !== null;
+    return { token: 'example-preview', repository: files ? 'billing' : null, historical: files && body.repository === '/Users/dev/billing',
+      head: files ? '0123456789abcdef' : undefined, kind: 'codex', historyBytes: 1200, changeBytes: files ? 100 : 0,
+      changed: files ? ['invoice.js'] : [], added: files ? [{ name: 'invoice.test.js', size: 120 }, { name: 'notes.txt', size: 25 }] : [],
+      settings: { values: {}, available: true } };
+  }
+  if (path === '/api/shares/export' && method === 'POST') return { path: '~/Downloads/invoice.realshare' };
+  if (path === '/api/shares/inspect' && method === 'POST') return { name: 'Invoice retry', prompt: 'Check the invoice retry', installed: 'Codex',
+    head: '0123456789abcdef', repository: body.handoff.version === 2 ? null : 'billing', kind: 'codex', historical: true };
+  if (path === '/api/shares/import' && method === 'POST') {
+    const id = body.requestId, cwd = '/Users/dev/Real Handoffs/chat-' + id + '/work';
+    if (!d.agents.some(a => a.id === id)) {
+      d.agents.push({ id, short: id.slice(-8), name: 'Invoice retry', cwd, status: 'dormant', agentKind: 'codex',
+        spaceId: body.destination?.spaceId || 'other', projectId: body.destination?.projectId || null,
+        parent: null, attachable: false, lastActive: Date.now(), pinned: false, archived: false });
+      emitAgents();
+    }
+    return { id, kind: 'codex', cwd };
+  }
   if (method === 'POST' && path === '/api/uploads') {
     const name = q.get('name') || 'pasted-image.png';
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };

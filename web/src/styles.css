@@ -7490,3 +7490,50 @@ button.jn-place-btn:hover,
   font-size: 16px;
   min-height: 38px;
 }
+
+/* Keep the action row visible while a long file list scrolls. */
+.share-backdrop { align-items: center; padding: 14px; }
+.share-chat { width: min(460px, 100%); max-height: min(82vh, 660px); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.share-chat .share-header, .share-footer { flex: none; display: flex; align-items: center; padding: 14px 18px; gap: 8px; }
+.share-header { justify-content: space-between; border-bottom: 1px solid var(--border-strong); }
+.share-header > div, .share-summary > div, .share-cutoff > div { min-width: 0; }
+.share-chat .share-header h3 { margin: 0; font-size: 16px; }
+.share-chat .share-chat-name { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-close { display: grid; place-items: center; height: 26px; width: 26px; border: 0; background: transparent; color: var(--fg); border-radius: 3px; flex: none; }
+.share-close:hover { background: var(--bg-hover); }
+.share-body { min-height: 0; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.share-chat p, .share-chat code, .share-chat pre { overflow-wrap: anywhere; }
+.share-chat .share-body p { margin: 3px 0 0; line-height: 1.45; }
+.share-field { display: grid; gap: 6px; min-width: 0; }
+.share-placement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.share-field > label, .share-toggle, .share-summary strong, .share-new-files legend { font-weight: 600; color: var(--fg-strong); font-size: 13px; }
+.share-select, .share-folder { position: relative; display: flex; gap: 6px; }
+.share-select .icon { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.share-select select, .share-url, .share-folder input, .share-field input[type=file] { min-width: 0; width: 100%; padding: 6px 9px; font: inherit; border: 1px solid var(--input-border); color: var(--fg-strong); background: var(--bg-input); border-radius: 4px; }
+.share-select select { appearance: none; padding-right: 28px; text-overflow: ellipsis; }
+.share-chat :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.share-cutoff, .share-summary { display: flex; align-items: flex-start; gap: 10px; }
+.share-cutoff { padding: 9px 10px; border-left: 2px solid var(--border-widget); background: var(--bg-editor); }
+.share-cutoff .icon, .share-summary .icon { flex: none; margin-top: 2px; color: var(--fg-muted); }
+.share-cutoff span, .share-chat-name { color: var(--fg); font-size: 12px; }
+.share-cutoff p { color: var(--fg-strong); }
+.share-project { border-top: 1px solid var(--border-strong); padding-top: 12px; }
+.share-toggle, .share-new-files label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.share-chat input[type=checkbox] { margin: 0; accent-color: var(--accent); flex: none; }
+.share-project > p { padding-left: 21px; }
+.share-project .share-field { margin-top: 10px; }
+.share-summary + .share-summary { border-top: 1px solid var(--border-strong); padding-top: 12px; }
+.share-chat details { margin-top: 6px; font-size: 12px; }
+.share-chat summary { cursor: pointer; }
+.share-chat pre { white-space: pre-wrap; user-select: text; }
+.share-chat .share-new-files { border: 1px solid var(--border-strong); border-radius: 4px; padding: 6px 10px; margin: 0; min-width: 0; }
+.share-new-files > div { max-height: 144px; overflow: auto; }
+.share-new-files label { min-height: 26px; font-size: 12px; overflow-wrap: anywhere; }
+.share-new-files small { margin-left: auto; white-space: nowrap; }
+.share-link { border: 0; background: transparent; padding: 2px 0; color: var(--fg-strong); text-decoration: underline; font: inherit; font-size: 12px; }
+.share-chat .share-error { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-left: 2px solid var(--status-failed); background: var(--bg-editor); color: var(--fg-strong); }
+.share-error .icon { color: var(--status-failed); flex: none; }
+.share-footer { justify-content: flex-end; border-top: 1px solid var(--border-strong); background: var(--bg-widget); }
+.share-footer .btn, .share-folder .btn { height: 29px; }
+.share-turn { color: var(--fg-muted); background: transparent; border: 0; cursor: pointer; font-size: 11px; }
+.share-turn:hover, .share-turn:focus-visible { color: var(--fg); text-decoration: underline; }
