@@ -85,7 +85,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -119,6 +119,8 @@ let state = {
   journalAt: null,
   noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
+  chatDrafts: wls.get('chatDrafts', {}),
+  startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
@@ -945,9 +947,17 @@ export function focusGroup(gi) {
   if (gi !== state.activeGroup && gi < state.groups.length) setState({ activeGroup: gi });
 }
 
-let onTabClosed = () => {};
+let onSessionTabClosed = () => {};
+function onTabClosed(key) {
+  if (state.chatDrafts[key]) {
+    const drafts = { ...state.chatDrafts };
+    delete drafts[key];
+    setState({ chatDrafts: drafts });
+  }
+  onSessionTabClosed(key);
+}
 export function setOnTabClosed(fn) {
-  onTabClosed = fn;
+  onSessionTabClosed = fn;
 }
 
 export function closeTab(gi, key) {
@@ -1330,10 +1340,60 @@ export function resolveDialog(value) {
   else setState({ dialog: null });
 }
 
+// An omitted name gets a readable default. The server also checks names from other windows.
+export async function createFromForm(options) {
+  if (options.name) return createAgent(options);
+  const base = options.prompt?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 48).trim() || 'New chat';
+  const names = new Set(state.agents.filter(a => a.spaceId === options.spaceId && !a.archived).map(a => a.name));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base} ${n}`;
+    if (names.has(name)) continue;
+    try { return await createAgent({ ...options, name }); }
+    catch (e) { if (e.code !== 'name_taken') throw e; }
+  }
+}
+
+// Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
+export function openChatDraft(options) {
+  const key = `draft:${Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-')}`;
+  setState({ chatDrafts: { ...state.chatDrafts, [key]: { ...options, prompt: '' } } });
+  openTab(key);
+}
+
+export function editChatDraft(key, patch) {
+  setState({ chatDrafts: { ...state.chatDrafts, [key]: { ...state.chatDrafts[key], ...patch } } });
+}
+
+export async function sendChatDraft(key) {
+  const draft = state.chatDrafts[key];
+  if (!draft?.prompt.trim() || state.startingDrafts[key]) return;
+  setState({ startingDrafts: { ...state.startingDrafts, [key]: true } });
+  try {
+    const a = await createFromForm({ ...draft, prompt: draft.prompt.trim() });
+    if (!state.chatDrafts[key]) return; // closed while starting: the chat is in its Space's list
+    const tab = `agent:${a.id}`;
+    const replace = g => g.tabs.includes(key) ? { ...g, tabs: g.tabs.map(k => k === key ? tab : k), active: g.active === key ? tab : g.active } : g;
+    const screens = { ...state.screens };
+    const screen = screens[draft.spaceId];
+    if (screen) screens[draft.spaceId] = { ...screen, groups: screen.groups.map(replace) };
+    const drafts = { ...state.chatDrafts };
+    delete drafts[key];
+    setState({ groups: state.groups.map(replace), screens, chatDrafts: drafts });
+  } catch (e) {
+    if (e.code === 'name_taken' && state.chatDrafts[key]) editChatDraft(key, { nameTaken: true });
+    errorToast(e, 'Could not start chat');
+  } finally {
+    const starting = { ...state.startingDrafts };
+    delete starting[key];
+    setState({ startingDrafts: starting });
+  }
+}
+
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account }) {
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
   const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
+  if (persistEmpty) body.persistEmpty = true;
   if (agentKind !== 'claude') body.agentKind = agentKind;
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);

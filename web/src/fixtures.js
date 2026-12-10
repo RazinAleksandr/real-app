@@ -1287,8 +1287,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
-      throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
+    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
@@ -1301,7 +1301,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
@@ -1632,6 +1632,7 @@ function codexBanner(agent, cols) {
   ].join('\r\n');
 }
 function codexTranscript(agent, cols) {
+  if (!agent.userCount && !agent.lastPrompt && !agent.lastReply) return '';
   const w = Math.max(30, cols - 4);
   const L = [];
   if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));

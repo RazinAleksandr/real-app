@@ -316,7 +316,7 @@ async function api(req, res, url, auth = {}) {
     const b = await readBody(req);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
-      agentKind: b.agentKind || 'claude', account: b.account || null,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {

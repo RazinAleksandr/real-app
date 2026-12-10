@@ -5,7 +5,7 @@ import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
 import {
-  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
+  useApp, getState, editChatDraft, sendChatDraft, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
@@ -205,6 +205,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
         )}
         {group.active && group.active !== 'map' && (
           <div className="tab-pane" key={group.active}>
+            {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
@@ -218,7 +219,30 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
   );
 }
 
+// A draft starts its session when the user sends the first message.
+function FirstMessage({ tab, active }) {
+  const draft = useApp(s => s.chatDrafts[tab]);
+  const busy = useApp(s => !!s.startingDrafts[tab]);
+  if (!draft) return null;
+  return (
+    <form className="first-message" onSubmit={e => { e.preventDefault(); sendChatDraft(tab); }}>
+      {draft.nameTaken && <label>Chat name<input className="input" value={draft.name} onChange={e => editChatDraft(tab, { name: e.target.value })} /></label>}
+      <label htmlFor={tab}>Message {AGENT_NAMES[draft.agentKind]}</label>
+      <textarea id={tab} className="input" autoFocus={active} rows={4} value={draft.prompt} disabled={busy}
+        onChange={e => editChatDraft(tab, { prompt: e.target.value })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            sendChatDraft(tab);
+          }
+        }} />
+      <button className="btn primary" type="submit" disabled={busy || !draft.prompt.trim()}>{busy ? 'Starting…' : 'Send'}</button>
+    </form>
+  );
+}
+
 function tabInfo(key, agents) {
+  if (key.startsWith('draft:')) return { label: getState().chatDrafts[key]?.name || 'New chat', icon: <Icon name="plus" size={14} /> };
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };

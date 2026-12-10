@@ -34,7 +34,7 @@ export class Agents {
   }
 
   // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null, persistEmpty = false }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -71,8 +71,8 @@ export class Agents {
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
       // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
-      const r = prompt && String(prompt).trim()
-        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) })
+      const r = persistEmpty || String(prompt ?? '').trim()
+        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
         : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
         name,

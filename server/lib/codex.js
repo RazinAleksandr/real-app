@@ -14,7 +14,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
 
 const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
@@ -268,6 +270,43 @@ function promptArgs(prompt) {
   return prompt.startsWith('-') ? ['--', prompt] : [prompt];
 }
 
+// Naming an empty thread makes Codex persist it without a user turn. Its ordinary terminal can then resume that ID.
+async function createEmptyThread(cwd, home, name) {
+  const server = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
+  const lines = createInterface({ input: server.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  let failure;
+  const failed = (err) => { failure = err; lines.close(); };
+  server.on('error', failed);
+  server.stdin.on('error', failed);
+  let sequence = 0;
+  async function request(method, params) {
+    const id = ++sequence;
+    server.stdin.write(JSON.stringify({ id, method, params }) + '\n');
+    for (;;) {
+      const { value, done } = await replies.next();
+      if (done) throw failure || new Error('Codex closed the connection before it answered.');
+      const response = JSON.parse(value);
+      if (response.id !== id) continue;
+      if (response.error) throw new Error(response.error.message);
+      return response.result;
+    }
+  }
+  try {
+    await request('initialize', { clientInfo: { name: 'real', version: VERSION } });
+    server.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
+    const { thread } = await request('thread/start', { cwd, ephemeral: false });
+    await request('thread/name/set', { threadId: thread.id, name });
+    return thread.id;
+  } catch (e) {
+    throw new HttpError(500, { error: 'create_failed', message: 'Could not start an empty Codex chat: ' + e.message });
+  } finally {
+    lines.close();
+    server.stdin.end();
+    server.kill();
+  }
+}
+
 class CodexRuntime extends PtyRuntime {
   constructor() {
     super({ bin: CODEX_BIN, env: codexEnv, ready: (text) => READY_RE.test(text), label: 'Codex' });
@@ -305,9 +344,13 @@ class CodexRuntime extends PtyRuntime {
     }
   }
 
-  // Start a new session with its first prompt; resolves once Codex has written the session's rollout file.
-  async create({ cwd, home, args = [], prompt, homes }) {
-    if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+  // Start the native terminal. Without a first prompt, resume a named, empty thread so the tab has a stable ID.
+  async create({ cwd, home, args = [], prompt, name }) {
+    if (!prompt?.trim()) {
+      const id = await createEmptyThread(cwd, home, name);
+      await this.resume({ id, cwd, home, args });
+      return { id, home: home || null };
+    }
     args = this.argsFor(home, args);
     const first = await this.startNew({ cwd, home, args, prompt });
     if (first.id) return first;

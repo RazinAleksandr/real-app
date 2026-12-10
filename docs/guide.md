@@ -61,8 +61,8 @@ The card shows the last prompt and reply with Markdown formatting.
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. The first message is optional for Claude Code and Codex: without
-  one the chat opens and waits for you. The choice is remembered per Space. With no Space yet, ⌘N
+  where it runs: the Space root or the project folder. Leave the name and first prompt empty to start writing in the chat.
+  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
