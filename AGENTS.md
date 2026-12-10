@@ -71,10 +71,15 @@ or `git stash pop`.
   pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
   `checks`, and the privacy `scan` must pass before a pull request can be merged. When GitHub has no macOS runner for
   a job (it shows as cancelled, and `checks` passes with a warning), run that job's commands from the table above on
-  your Mac and write their counts in the pull request. The rest needs a signed-in Claude,
+  your Mac and write their counts in the pull request. The rest needs a signed-in Claude or Codex,
   the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
   asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
 - **A bug gets a check that fails before the fix** and passes after it.
+- **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
+  Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).
+  It prints `live agent: <claude|codex>`; write that in the pull request with the count. A check only one agent has
+  shows as SKIP with its reason; no signed-in agent fails the run. Codex runs on its cheapest model, in the sandbox,
+  and its test sessions are deleted after the run.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.

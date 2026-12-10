@@ -14,6 +14,7 @@ import path from 'node:path';
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
+const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (s) => process.stdout.write(s);
@@ -103,6 +104,11 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
         const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
         fs.mkdirSync(dir, { recursive: true });
         file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
+        // Like Codex, the file can show up before its first line is in it (FAKE_CODEX_META_MS: how long it stays empty).
+        if (META_MS) {
+          fs.writeFileSync(file, '');
+          await new Promise((r) => setTimeout(r, META_MS));
+        }
         fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
         hold();
       }
