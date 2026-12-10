@@ -53,12 +53,18 @@ export function useStableGroups(groups, scrollRef) {
     }));
     for (const g of groups) {
       const fresh = g.items.filter((a) => !placed.has(a.id));
-      if (!fresh.length) continue;
       const at = out.find((x) => x.key === g.key);
-      if (at) at.items = [...at.items, ...fresh];
-      else out.push(g);
+      if (at) {
+        if (fresh.length) at.items = [...at.items, ...fresh];
+        continue;
+      }
+      // a group that was not there (a new project): in its place at once, after the group before it
+      const before = groups.slice(0, groups.indexOf(g)).reverse().find((x) => out.some((o) => o.key === x.key));
+      out.splice(before ? out.findIndex((o) => o.key === before.key) + 1 : 0, 0, { ...g, items: fresh });
     }
-    out = out.filter((g) => g.items.length);
+    // a group emptied while held goes; one that is meant to be empty (a project with no chats) stays
+    const now = new Set(groups.map((g) => g.key));
+    out = out.filter((g) => g.items.length || now.has(g.key));
   }
   shown.current = out.map(({ items, ...g }) => ({ ...g, ids: items.map((a) => a.id) }));
   return out;

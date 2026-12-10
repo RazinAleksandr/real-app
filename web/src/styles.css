@@ -7438,6 +7438,43 @@ button.jn-place-btn:hover,
 .m-empty-project .m-chev {
   color: var(--fg-muted);
 }
+/* a section header with "+" at its end (Spaces on Home, Projects in a Space) */
+.m-section-add {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.m-section-plus {
+  margin-left: auto;
+  width: 32px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.m-section-plus:active,
+.m-section-plus:hover {
+  background: var(--bg-hover);
+}
+.m-np-x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.m-group > .m-new-chat-row {
+  padding-left: 38px;
+}
 /* the New chat form fills its screen instead of sitting in the sidebar */
 .m-new-chat .new-form {
   margin: 4px 12px;
