@@ -1252,7 +1252,6 @@ export async function fixtureRequest(method, rawPath, body) {
     if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
       throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
     }
-    if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
@@ -1263,7 +1262,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
-    const id = uuid();
+    // like the server: a Codex chat with no first message runs under a stand-in id until its first message
+    const id = kind === 'codex' && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
@@ -1376,6 +1376,13 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
+      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
+      if (body?.submit && a.id.startsWith('codex-new-')) {
+        const from = a.id;
+        a.id = uuid();
+        a.short = a.id.replace(/-/g, '').slice(-8);
+        emit({ type: 'agent_renamed', from, to: a.id });
+      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1709,6 +1716,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a message typed into a chat's terminal (the desktop has no message field), as the server sees it.
+globalThis.__orbitFixtureType = (name, text) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? fixtureRequest('POST', `/api/agents/${a.id}/send`, { text, submit: true }).then(() => a.id) : null;
 };
 
 // Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.

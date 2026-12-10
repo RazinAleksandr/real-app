@@ -550,7 +550,17 @@ onRelayChange(() => {
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
-codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
+codexRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.moveFlags(proc.id, null);
+  registry.refresh().catch(() => {});
+});
+// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+codexRuntime.on('renamed', ({ from, to }) => {
+  registry.moveFlags(from, to);
+  broadcast({ type: 'agent_renamed', from, to });
+  registry.refresh(true).catch(() => {});
+});
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {

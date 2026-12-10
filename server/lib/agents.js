@@ -68,10 +68,12 @@ export class Agents {
       parentId = r.agent.id;
     }
     if (agentKind === 'codex') {
-      if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
-      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) });
+      // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
+      const r = prompt && String(prompt).trim()
+        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) })
+        : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,
@@ -251,10 +253,10 @@ export class Agents {
   // The chat view: transcript messages plus how a message would reach the session.
   async messages(id, query = {}) {
     const a = this.require(id);
-    const file = this.registry.meta.get(a.id)?.transcript || transcriptPath(a);
+    const codex = a.agentKind === 'codex';
+    const file = this.registry.meta.get(a.id)?.transcript || (codex ? null : transcriptPath(a));
     let sendVia = null;
     let reason = null;
-    const codex = a.agentKind === 'codex';
     if (a.attachable) sendVia = 'attach';
     else if (codex && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
     else if (a.status === 'live_elsewhere') {

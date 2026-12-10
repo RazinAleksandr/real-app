@@ -203,6 +203,13 @@ export class Registry extends EventEmitter {
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount },
       });
     }
+    // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.
+    for (const proc of codexRuntime.pending()) {
+      add(proc.id, {
+        cwd: proc.cwd, name: flags[proc.id]?.name || 'codex', status: 'idle', attachable: true, pid: proc.pid, startedAt: proc.startedAt, kind: 'codex', configDir: proc.home,
+        t: { file: null, lastActive: proc.startedAt, lastPrompt: null, lastReply: null, userCount: 0 },
+      });
+    }
 
     this.agents = agents;
     this.meta = meta;
@@ -307,6 +314,16 @@ export class Registry extends EventEmitter {
 
   links() {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
+  }
+
+  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
+  // with it (to = null).
+  moveFlags(from, to) {
+    const cur = this.state.agents[from];
+    if (!cur) return;
+    delete this.state.agents[from];
+    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    saveState(this.state);
   }
 
   setFlags(id, patch) {
