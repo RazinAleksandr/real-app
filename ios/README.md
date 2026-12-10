@@ -9,7 +9,9 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
-  "Show N older"; a tap on a project's name folds it (remembered). Swipe a chat to pin or archive it. The order holds
+  "Show N older"; a tap on a project's name folds it (remembered). **+ New Space** on the home (the folder follows
+  the name; suggestions from chats outside the Spaces; `POST /api/spaces`), **+ New project** in a Space
+  (`POST /api/spaces/:id/projects`, then New chat in it), projects without chats behind "Show N empty projects". Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
 - **New chat**: the pencil on Spaces, a Space or a project: the first message, a name, the agent, Space, project and
   where it runs; `POST /api/agents`, as the Mac's New chat.
@@ -56,7 +58,8 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
 - `RealKit/` is a Swift package with the relay client: Noise NK on CryptoKit (`Noise.swift`, the same handshake as
   `server/lib/noise.js`), the chunked wire format (`Wire.swift`, as `server/lib/relay-wire.js`), the session
   (`RelayClient.swift`, as `web/src/relay.js`) and the Mac's API types (`API.swift`).
-- `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, a project, search),
+- `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
+  `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
   (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
@@ -110,6 +113,10 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   screenshots in the repo come from it only.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
+- `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
+  with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
+  server's refusal: `Northwind`, `atlas`). `-RealBottom YES` opens the home and a Space at their end, empty projects
+  shown.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
   `-RealChatFile <name>` and a file.

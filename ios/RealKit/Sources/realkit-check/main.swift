@@ -168,6 +168,25 @@ func offline() throws {
   check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
   check("search: the prompt when the names miss, nothing when a word is missing",
     ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)
+  // New Space from the phone: the folder it suggests, and where chats outside every Space ran
+  check("New Space: the folder name from the Space's name", NewSpace.slug("Side Project!") == "side-project" && NewSpace.slug("Ünïcode 2") == "u-ni-code-2")
+  check("New Space: in the folder most Spaces sit in", NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]) == "~/work/acme-corp",
+    NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]))
+  check("New Space: ~/work without Spaces, nothing without a name", NewSpace.folder(for: "acme", roots: []) == "~/work/acme" && NewSpace.folder(for: "  ", roots: []) == "")
+  func other(_ cwd: String, space: String = "other") -> Agent {
+    try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: ["id": cwd, "status": "dormant", "spaceId": space, "cwd": cwd]))
+  }
+  let outside = [
+    other("/Users/dev/work/acme/api"), other("/Users/dev/work/acme/web"), other("/Users/dev/work/acme"), other("/Users/dev/work/acme/api/src"),
+    other("/Users/dev/scratch"), other("/Users/dev"), other("/tmp/x"), other("/Users/dev/work/northwind/atlas"), other("/Users/dev/work/zeta", space: "northwind"),
+  ]
+  let found = NewSpace.suggestions(outside, roots: ["/Users/dev/work/northwind"])
+  // the same as web lib.js suggestSpaceFolders on these chats
+  check("New Space: suggests the folders of chats in Other, never home, /tmp or a Space's folder", found == [
+    NewSpace.Suggestion(path: "~/work/acme", title: "Acme", chats: 3, projects: 2), NewSpace.Suggestion(path: "~/scratch", title: "Scratch", chats: 1, projects: 0),
+    NewSpace.Suggestion(path: "~/work", title: "Work", chats: 1, projects: 1),
+  ],
+    found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
 }
 
@@ -227,8 +246,31 @@ func e2e(_ link: String) async {
   } catch {
     check("a chat's photo goes to the Mac", false, "\(error)")
   }
-  // New chat from the phone: POST /api/agents goes through the session, and the Mac's refusal comes back with its code
+  // New Space and New project from the phone: the scratch Mac's folders (its HOME is a scratch folder)
+  do {
+    let sp = try await api.createSpace(title: "Phone Space", root: "~/work/phone-space")
+    check("New Space from the phone: POST /api/spaces makes it, with its folder", sp.id == "phone-space" && (sp.root ?? "").hasSuffix("/work/phone-space"),
+      "\(sp.id) \(sp.root ?? "")")
+    let p = try await api.createProject(spaceId: sp.id, name: "api")
+    check("New project from the phone: a folder in the Space's", p.id == "api", p.id)
+    let listed = try await api.spaces().first { $0.id == sp.id }?.projects?.map(\.id) ?? []
+    check("the new project is in the Space's projects", listed.contains("api"), listed.joined(separator: ","))
+  } catch {
+    check("New Space and project from the phone", false, "\(error)")
+  }
+  for (root, code) in [("~", "too_broad"), ("~/work/phone-space", "exists"), ("work", "bad_root")] {
+    do {
+      _ = try await api.createSpace(title: "Again", root: root)
+      check("New Space refuses \(root)", false, "created")
+    } catch let e as APIError {
+      check("New Space refuses \(root): \(code), with the Mac's words", e.code == code && !(e.message ?? "").isEmpty && (code != "exists" || e.spaceId == "phone-space"),
+        "\(e.code ?? "") \(e.message ?? "")")
+    } catch {
+      check("New Space refuses \(root)", false, "\(error)")
+    }
+  }
   // (the sheet shows the message; name_taken makes it try "-2"). A chat is not started here: the scratch Mac has no
+  // New chat from the phone: POST /api/agents goes through the session, and the Mac's refusal comes back with its code
   // Space with a folder, and starting one runs `claude`.
   do {
     _ = try await api.createAgent(["spaceId": "e2e-missing", "name": "from-phone", "agentKind": "claude"])

@@ -155,6 +155,70 @@ final class AppModel {
     return agent.id
   }
 
+  /// New Space (`POST /api/spaces`): its id. The Mac's refusal comes back as its `APIError`; the demo answers as the
+  /// Mac would, and keeps the Space on screen only.
+  func createSpace(title: String, root: String) async throws -> String {
+    let title = title.trimmingCharacters(in: .whitespaces), root = root.trimmingCharacters(in: .whitespaces)
+    if isDemo {
+      try Self.demoCheck(title: title, root: root, spaces: spaces)
+      let base = NewSpace.slug(title).isEmpty ? "space" : NewSpace.slug(title)
+      var id = base
+      var n = 2
+      while spaces.contains(where: { $0.id == id }) || id == "other" { (id, n) = ("\(base)-\(n)", n + 1) }
+      let space = Space(id: id, title: title, root: NewSpace.tilde(root), projects: [], virtual: nil, accounts: nil)
+      withAnimation(.snappy) { spaces.insert(space, at: spaces.firstIndex { $0.isOther } ?? spaces.count) }
+      return id
+    }
+    guard let api else { throw NotConnected() }
+    let space = try await api.createSpace(title: title, root: root)
+    if !spaces.contains(where: { $0.id == space.id }) { spaces.append(space) }
+    await refresh()  // chats in that folder move in from Other
+    return space.id
+  }
+
+  /// New project (`POST /api/spaces/:id/projects`): its id, once the Space's projects list it (New chat picks it).
+  func createProject(spaceId: String, name: String) async throws -> String {
+    let name = name.trimmingCharacters(in: .whitespaces)
+    if isDemo {
+      guard let k = spaces.firstIndex(where: { $0.id == spaceId }), let root = spaces[k].root else {
+        throw APIError(status: 400, code: "no_root", message: "\(space(spaceId)?.title ?? "This Space") has no folder")
+      }
+      if name.isEmpty { throw APIError(status: 400, code: "name_required", message: "Name the project") }
+      if name.count > 80 || name.contains(where: { "/\\:".contains($0) }) || name.hasPrefix(".") {
+        throw APIError(status: 400, code: "bad_name", message: "A project name is a folder name: no / or :, and not starting with a dot")
+      }
+      if spaces[k].projects?.contains(where: { $0.id == name }) == true {
+        throw APIError(status: 409, code: "exists", message: "\(root)/\(name) already exists")
+      }
+      let p = Project(id: name, title: name, agentCount: 0, lastActive: nil)
+      let sp = spaces[k]
+      withAnimation(.snappy) {
+        spaces[k] = Space(id: sp.id, title: sp.title, root: sp.root, projects: (sp.projects ?? []) + [p], virtual: sp.virtual, accounts: sp.accounts)
+      }
+      return name
+    }
+    guard let api else { throw NotConnected() }
+    let p = try await api.createProject(spaceId: spaceId, name: name)
+    if let list = try? await api.spaces() { spaces = list }
+    return p.id
+  }
+
+  /// The Mac's checks of a new Space (server/lib/spaces.js createSpace), for the demo.
+  private static func demoCheck(title: String, root: String, spaces: [Space]) throws {
+    if title.isEmpty { throw APIError(status: 400, code: "title_required", message: "Name the Space") }
+    if title.count > 60 { throw APIError(status: 400, code: "bad_title", message: "The name is too long (60 characters at most)") }
+    guard root.hasPrefix("/") || root == "~" || root.hasPrefix("~/") else {
+      throw APIError(status: 400, code: "bad_root", message: "Pick a folder: a full path such as ~/work/acme")
+    }
+    let dir = NewSpace.tilde(root)
+    if dir == "~" || dir == "/" || dir == "/Users" || dir == "/home" {
+      throw APIError(status: 400, code: "too_broad", message: "\(dir) holds every other folder: pick one inside it, such as ~/work")
+    }
+    if let same = spaces.first(where: { $0.root.map(NewSpace.tilde) == dir }) {
+      throw APIError(status: 409, code: "exists", message: "\(dir) is already the Space \(same.title)", spaceId: same.id)
+    }
+  }
+
   struct NotConnected: LocalizedError {
     var errorDescription: String? { "The Mac isn’t connected." }
   }
@@ -324,6 +388,8 @@ final class AppModel {
       switch e.type {
       case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      // a Space or project made on the Mac or on another phone
+      case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
       default: break
       }
     }

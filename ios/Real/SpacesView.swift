@@ -12,6 +12,7 @@ struct SpacesTab: View {
   @State private var more: Set<String> = []
   /// Rows a group shows before "Show N more".
   private let rows = 8
+  @State private var newSpace = false
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -31,6 +32,17 @@ struct SpacesTab: View {
                 NavigationLink(value: Route.space(sp.id)) { SpaceCard(space: sp) }
                   .buttonStyle(.plain)
               }
+              Button { newSpace = true } label: {
+                Label("New Space", systemImage: "plus")
+                  .font(.body.weight(.semibold))
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(16)
+                  .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+                  .contentShape(.rect(cornerRadius: 22))
+              }
+              .buttonStyle(.plain)
+              .foregroundStyle(.tint)
+              .disabled(!model.isReady)
             }
           }
         }
@@ -40,6 +52,9 @@ struct SpacesTab: View {
         .padding(.bottom, 24)
       }
       .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
+      #if DEBUG
+        .defaultScrollAnchor(Fixtures.bottom ? .bottom : nil)
+      #endif
       .background(Color(.systemGroupedBackground))
       .overlay {
         if model.visibleSpaces.isEmpty {
@@ -70,8 +85,12 @@ struct SpacesTab: View {
       .routes()
     }
     .environment(\.openChat, OpenChat { path.open($0) })
+    .sheet(isPresented: $newSpace) {
+      NewSpaceSheet { id in path = [.space(id)] }
+    }
     #if DEBUG
       .onAppear {
+        if Fixtures.newSpace != nil { newSpace = true }
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
         if let r = Fixtures.route, r.hasPrefix("space:"), path.isEmpty { path = [.space(String(r.dropFirst(6)))] }
       }
@@ -302,6 +321,8 @@ struct SpaceView: View {
   @AppStorage("collapsedProjects") private var collapsedRaw = ""
   /// Projects whose older chats are shown, until the screen closes.
   @State private var older: Set<String> = []
+  /// The projects without chats are listed (after "Show N empty projects"), until the screen closes.
+  @State private var showEmpty = false
 
   var body: some View {
     let space = model.space(spaceId)
@@ -309,35 +330,56 @@ struct SpaceView: View {
     let byProject = Dictionary(grouping: chats) { $0.projectId }
     let projects = ChatOrder.projects(Array(byProject.keys)) { model.projectTitle(space, $0) }
     let collapsed = Set(collapsedRaw.split(separator: "\n").map(String.init))
+    let empty = (space?.projects ?? []).filter { byProject[$0.id] == nil }
+      .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     List {
-      ForEach(projects, id: \.self) { pid in
-        let key = "\(spaceId)/\(pid ?? "general")"
-        let list = byProject[pid] ?? []
-        let folded = collapsed.contains(key)
-        let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
+      #if DEBUG
+        let _ = Fixtures.bottom && !showEmpty ? DispatchQueue.main.async { showEmpty = true } : ()
+      #endif
+      if chats.isEmpty {
         Section {
-          if !folded {
-            ForEach(order.shown) { a in row(a) }
-            if older.contains(key) {
-              ForEach(order.older) { a in row(a) }
-            } else if !order.older.isEmpty {
-              Button("Show \(order.older.count) older") { _ = withAnimation(.snappy) { older.insert(key) } }
+          Text("No chats here yet. Start one with the pencil above, or make a project for it.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+      }
+      ForEach(projects.filter { $0 != nil }, id: \.self) { pid in projectSection(space, pid, byProject[pid] ?? [], collapsed) }
+      if space?.root != nil {
+        Section {
+          NewProjectRow(spaceId: spaceId)
+        } footer: {
+          if let root = shortPath(space?.root) { Text("A folder in \(root).") }
+        }
+      }
+      if projects.contains(nil) { projectSection(space, nil, byProject[nil] ?? [], collapsed) }
+      if !empty.isEmpty {
+        Section {
+          if showEmpty {
+            ForEach(empty) { p in
+              Button { model.newChat = .init(spaceId: spaceId, projectId: p.id) } label: {
+                HStack {
+                  Text(p.title).foregroundStyle(Color.primary)
+                  Spacer()
+                  Label("New Chat", systemImage: "square.and.pencil").labelStyle(.iconOnly).foregroundStyle(.tint)
+                }
+              }
+              .accessibilityHint("Starts a new chat in this project.")
+            }
+          } else {
+            Button("Show \(empty.count) empty \(empty.count == 1 ? "project" : "projects")") {
+              withAnimation(.snappy) { showEmpty = true }
             }
           }
         } header: {
-          ProjectHeader(title: model.projectTitle(space, pid), chats: list.map(model.current), folded: folded) {
-            withAnimation(.snappy) {
-              collapsedRaw = (folded ? collapsed.subtracting([key]) : collapsed.union([key])).sorted().joined(separator: "\n")
-            }
-          }
+          if showEmpty { Text("Empty projects") }
         }
       }
     }
     .listStyle(.insetGrouped)
     .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
-    .overlay {
-      if chats.isEmpty { ContentUnavailableView("No chats in this Space", systemImage: "bubble.left.and.bubble.right") }
-    }
+    #if DEBUG
+      .defaultScrollAnchor(Fixtures.bottom ? .bottom : nil)
+    #endif
     .refreshable { await model.refresh() }
     .navigationTitle(space?.title ?? "Space")
     .navigationSubtitle(shortPath(space?.root) ?? "")
@@ -348,6 +390,29 @@ struct SpaceView: View {
         Button("Show on Map", systemImage: "map") {
           model.mapFocus = spaceId
           model.tab = .map
+        }
+      }
+    }
+  }
+
+  /// A project's chats (nil: General) under its header, which folds it.
+  private func projectSection(_ space: Space?, _ pid: String?, _ list: [Agent], _ collapsed: Set<String>) -> some View {
+    let key = "\(spaceId)/\(pid ?? "general")"
+    let folded = collapsed.contains(key)
+    let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
+    return Section {
+      if !folded {
+        ForEach(order.shown) { a in row(a) }
+        if older.contains(key) {
+          ForEach(order.older) { a in row(a) }
+        } else if !order.older.isEmpty {
+          Button("Show \(order.older.count) older") { _ = withAnimation(.snappy) { older.insert(key) } }
+        }
+      }
+    } header: {
+      ProjectHeader(title: model.projectTitle(space, pid), chats: list.map(model.current), folded: folded) {
+        withAnimation(.snappy) {
+          collapsedRaw = (folded ? collapsed.subtracting([key]) : collapsed.union([key])).sorted().joined(separator: "\n")
         }
       }
     }
