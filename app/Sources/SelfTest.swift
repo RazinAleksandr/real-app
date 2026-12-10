@@ -717,12 +717,6 @@ final class SelfTest {
         section("server on port \(endpoint.port) (\(devServer ? "a server is running: attach only" : "none running: bundled"))")
         info("ORBIT_HOME", paths.orbitHome.path)
 
-        var stale: Process?
-        if !devServer {
-            guard paths.hasBundledServer else { return check("bundled server present", false, paths.resources.path) }
-            stale = await startStaleServer(paths: paths, endpoint: endpoint, client: client)
-        }
-
         let server = ServerController(client: client, paths: paths)
         let states = Box<[ServerController.State]>([])
         server.onStateChange = { states.value.append($0) }
@@ -731,15 +725,14 @@ final class SelfTest {
         check("server reachable", ok)
 
         if devServer {
-            check("dev mode: attached, nothing spawned", server.state == .external && !server.managesProcess
-                  && ServerPidFile.read(paths.serverPidFile) == nil)
+            check("existing server: attached, nothing spawned", server.state == .external && !server.managesProcess)
         } else {
-            let pid = server.childPid ?? 0
-            check("bundled server spawned and healthy", server.state == .running && server.managesProcess, "pid \(pid)")
-            check("left-over server of a crashed run was stopped first", stale.map { !$0.isRunning } ?? false
-                  && stale?.processIdentifier != pid)
-            check("pid file names the bundled node", ServerPidFile.read(paths.serverPidFile) == pid
-                  && ServerPidFile.isBundledServer(pid) && !ServerPidFile.isBundledServer(getpid()))
+            guard let pid = server.childPid, server.state == .running else {
+                await server.stop()
+                return check("bundled server spawned and healthy", false)
+            }
+            check("bundled server spawned and healthy", true, "pid \(pid)")
+            await testSharedServer(client: client, pid: pid)
             checkServerEnvironment(pid: pid, paths: paths)
         }
 
@@ -771,35 +764,35 @@ final class SelfTest {
 
         if !devServer {
             checkCtxWrapper(paths)
-            let pid = server.childPid ?? 0
+            guard let pid = server.childPid else { return check("server still owned before stop", false) }
             let started = Date()
             await server.stop(grace: 3)
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             let gone = kill(pid, 0) != 0
             let answering = await client.health() != nil
-            check("stop: SIGTERM, process gone, port free, pid file removed", server.state == .stopped && gone && !answering
-                  && ServerPidFile.read(paths.serverPidFile) == nil, "\(ms) ms")
+            check("stop: SIGTERM, process gone, port free", server.state == .stopped && gone && !answering, "\(ms) ms")
         }
     }
 
-    /// Starts the bundled server by hand and records it in the pid file, like a run that crashed.
-    private func startStaleServer(paths: AppPaths, endpoint: ServerEndpoint, client: OrbitClient) async -> Process? {
-        let process = Process()
-        process.executableURL = paths.node
-        process.arguments = [paths.serverEntry.path]
-        process.currentDirectoryURL = paths.serverDirectory
-        var env = ProcessInfo.processInfo.environment
-        env["ORBIT_PORT"] = String(endpoint.port)
-        env["ORBIT_WEB_DIST"] = paths.webDist.path
-        env["ORBIT_NO_OSNOTIFY"] = "1"
-        process.environment = env
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        ServerPidFile.write(process.processIdentifier, to: paths.serverPidFile)
-        let up = await Self.waitUntil(seconds: 20) { await client.health() != nil }
-        info("simulated left-over server", "pid \(process.processIdentifier), up: \(up)")
-        return process
+    /// Opening a second build used to kill the first one's server when this legacy file existed.
+    private func testSharedServer(client: OrbitClient, pid: pid_t) async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("real-peer-\(UUID().uuidString)")
+        let paths = AppPaths(environment: ["ORBIT_HOME": dir.path])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let legacyFile = dir.appendingPathComponent("app-server.pid")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("\(pid)\n".utf8).write(to: legacyFile)
+        } catch {
+            return check("prepare the older build’s pid file", false, error.localizedDescription)
+        }
+        let peer = ServerController(client: client, paths: paths)
+        let up = await peer.start()
+        check("a second build shares a healthy server recorded by an older build",
+              up && peer.state == .external && !peer.managesProcess && kill(pid, 0) == 0)
+        await peer.stop()
+        let healthy = await client.health() != nil
+        check("quitting the second build preserves the same server", healthy && kill(pid, 0) == 0)
     }
 
     /// The child's environment, read with `ps -E` (same user, no special rights).
