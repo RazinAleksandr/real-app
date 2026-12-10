@@ -158,7 +158,9 @@ export class Registry extends EventEmitter {
         // compaction); null for a plain transcript.
         job: attachable && !isCodex && !inPty ? job || short : null,
         pid: pid || null,
-        lastActive: Math.max(t?.lastActive || 0, startedAt || 0, (pid && s?.statusUpdatedAt) || 0),
+        // The last message, not when its process started: opening (resuming) a chat does not move it up. A chat with
+        // no messages yet counts from its start.
+        lastActive: t?.lastActive || startedAt || 0,
         lastPrompt: t?.lastPrompt || null,
         lastReply: t?.lastReply ? t.lastReply.slice(0, 300) : null,
         userCount: t?.userCount ?? 0,

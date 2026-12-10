@@ -64,7 +64,8 @@ function absorb(lines, acc) {
     if (!line) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (o.timestamp) {
+    // Activity is the conversation (messages, tool calls, events), not what Codex writes when it merely starts.
+    if (o.timestamp && (o.type === 'response_item' || o.type === 'event_msg')) {
       const t = Date.parse(o.timestamp);
       if (t && t > acc.lastActive) acc.lastActive = t;
     }
