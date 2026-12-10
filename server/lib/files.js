@@ -86,8 +86,9 @@ export function checkPaths(texts, cwd) {
   return out;
 }
 
-// A file for GET /api/files: it must exist and be inside a Space's folders.
-export function spaceFile(p) {
+// A file for GET /api/files: it must exist and be inside a Space's folders. anywhere: a page on this Mac (Real.app's
+// Markdown preview), which may read what Quick Look could show anyway.
+export function spaceFile(p, { anywhere = false } = {}) {
   const abs = resolve(String(p || ''), null);
   let st, real;
   try {
@@ -97,7 +98,7 @@ export function spaceFile(p) {
     throw new HttpError(404, { error: 'not_found', message: 'No such file.' });
   }
   if (!st.isFile()) throw new HttpError(404, { error: 'not_found', message: 'No such file.' });
-  if (!inSpace(real)) throw new HttpError(403, { error: 'outside_space', message: 'Only files inside a Space’s folders can be opened from here.' });
+  if (!anywhere && !inSpace(real)) throw new HttpError(403, { error: 'outside_space', message: 'Only files inside a Space’s folders can be opened from here.' });
   if (st.size > MAX_SERVE) throw new HttpError(413, { error: 'too_large', message: 'The file is larger than 30 MB: open it on the Mac.' });
   const view = VIEW[ext(real)];
   const name = path.basename(real);

@@ -4,7 +4,7 @@
 // click is Quick Look and ⌘-click opens it in its app; a browser or the phone gets it read-only from the server
 // (GET /api/files, inside a Space only).
 import { api, fileUrl, fileBlob, RELAY_MODE } from './api.js';
-import { getState, openContextMenu, toast, errorToast } from './state.js';
+import { getState, setState, openContextMenu, toast, errorToast } from './state.js';
 import { isApp, post } from './app.js';
 
 // A token: no spaces, quotes, brackets or the like. Trailing punctuation and a dangling ":" are not part of a path.
@@ -65,8 +65,15 @@ async function flush(agentId) {
 
 // A click: Quick Look in Real.app (⌘: the file's own app); elsewhere the file read-only from the server.
 export function openFileLink(link, { meta = false } = {}) {
+  if (!meta && isMarkdown(link.path) && (isApp() || link.space)) return viewMarkdown(link);
   if (isApp()) return post(meta ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
+}
+
+// Markdown opens in Real's own read-only viewer, Preview or Raw (components/FileViewer.jsx), as in VS Code.
+export const isMarkdown = (p) => /\.(md|markdown|mdx)$/i.test(p);
+export function viewMarkdown(link) {
+  setState({ fileView: { path: link.path, line: link.line || null, space: link.space, code: link.code, nonce: Date.now() }, contextMenu: null });
 }
 
 const SAFE_TYPE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/|text\/plain)/;
@@ -95,7 +102,7 @@ async function viewFile(link) {
   }
 }
 
-async function openInVscode(link) {
+export async function openInVscode(link) {
   try {
     await api.openFileInVscode(link);
   } catch (e) {
@@ -115,8 +122,10 @@ async function copyPath(link) {
 // The link's right-click menu.
 export function fileLinkMenu(link) {
   const app = isApp();
+  const mdOk = isMarkdown(link.path) && (app || link.space);
   return [
-    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: 'Click' },
+    mdOk && { label: 'Preview', run: () => viewMarkdown(link), hint: 'Click' },
+    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: mdOk ? undefined : 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: '⌘-click' },
     !app && { label: 'Open', run: () => viewFile(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
     link.code && !getState().isMobile && { label: 'Open in VS Code', run: () => openInVscode(link) },

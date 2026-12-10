@@ -9,6 +9,7 @@ process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
+const { Agents } = await import('../lib/agents.js');
 
 const SID = '1111aaaa-0000-4000-8000-000000000001';
 const A = '/Users/dev/.claude-accounts/a';
@@ -18,8 +19,8 @@ const LIVE2 = process.ppid;
 const DEAD = spawnSync('true').pid; // has exited
 const entry = (o) => ({ kind: 'background', cwd: '/Users/dev/acme', sessionId: SID, name: 'feature', startedAt: 1000, ...o });
 const sessionFile = (o) => ({ kind: 'bg', cwd: '/Users/dev/acme', sessionId: SID, name: 'feature', startedAt: 1000, ...o });
-const build = (live, sessions = []) => {
-  const r = new Registry({ config: {}, state: { agents: {} } });
+const build = (live, sessions = [], flags = {}) => {
+  const r = new Registry({ config: {}, state: { agents: flags } });
   r.build(live, sessions, new Map());
   return r.agents.get(SID);
 };
@@ -51,6 +52,25 @@ const cases = [
     build([], [sessionFile({ pid: LIVE1, jobId: '5555eeee', status: 'busy', configDir: A }), sessionFile({ pid: LIVE2, jobId: '6666ffff', status: 'idle', configDir: B, startedAt: 2000 })]),
     { status: 'working', configDir: A, job: '5555eeee' }],
 ];
+
+// Pin order: the saved flag keeps the time of pinning; pinning again keeps it, unpinning clears it.
+const idle = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A });
+cases.push(
+  ['an old pin (saved as true): pinned, no time', build([idle], [], { [SID]: { pinned: true } }), { pinned: true, pinnedAt: null }],
+  ['a pin saved with its time', build([idle], [], { [SID]: { pinned: 1234 } }), { pinned: true, pinnedAt: 1234 }],
+);
+{
+  const reg = new Registry({ config: {}, state: { agents: {}, links: {} } });
+  reg.build([idle], [], new Map());
+  const agents = new Agents({ registry: reg, config: {} });
+  const t0 = Date.now();
+  const p1 = { ...(await agents.patch(SID, { pinned: true })) }; // a copy: the registry's object changes below
+  cases.push(['PATCH pinned:true records when', p1, { pinned: true, pinnedAt: p1.pinnedAt >= t0 ? p1.pinnedAt : -1 }]);
+  const at = p1.pinnedAt;
+  await new Promise((r) => setTimeout(r, 5));
+  cases.push(['PATCH pinned:true again keeps the time', { ...(await agents.patch(SID, { pinned: true })) }, { pinnedAt: at }]);
+  cases.push(['PATCH pinned:false clears it', await agents.patch(SID, { pinned: false }), { pinned: false, pinnedAt: null }]);
+}
 
 let failed = 0;
 for (const [name, got, want] of cases) {

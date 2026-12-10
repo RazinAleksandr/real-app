@@ -92,6 +92,10 @@ try {
   check('a file outside every Space → 403, not its bytes', out.status === 403 && (await out.json()).error === 'outside_space', out.status);
   const dots = await remote(q(`${cwd}/../../outside/secret.txt`), { headers: { 'x-orbit-token': TOKEN } });
   check('…nor through ../', dots.status === 403, dots.status);
+  const local = await fetch(`http://127.0.0.1:${PORT}${q(path.join(OUTSIDE, 'secret.txt'))}`);
+  check('…but a page on this Mac (the Markdown preview) may read it', local.status === 200 && (await local.text()) === 'not for the phone', local.status);
+  const cross = await fetch(`http://127.0.0.1:${PORT}${q(path.join(OUTSIDE, 'secret.txt'))}`, { headers: { 'sec-fetch-site': 'cross-site' } });
+  check('…not for another site\'s page on this Mac', cross.status === 403, cross.status);
   const code = await remote('/api/files/vscode', { method: 'POST', headers: { 'x-orbit-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js') }) });
   check('Open in VS Code from off this Mac → 403 local_only', code.status === 403 && (await code.json()).error === 'local_only', code.status);
   const here = await fetch(`http://127.0.0.1:${PORT}/api/files/vscode`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js'), line: 3 }) });
