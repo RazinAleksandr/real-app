@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, sortAgents, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -126,10 +126,12 @@ let state = {
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
+  moving: {}, // chat id -> true while Move here closes it in its other terminal
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
+  fileView: null, // { path, line, space, code, nonce }: the Markdown viewer (components/FileViewer.jsx)
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
@@ -480,6 +482,8 @@ function startEvents() {
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
         updateAgentList(msg.agents);
+      } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
+        renameAgent(msg.from, msg.to);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -491,6 +495,24 @@ function startEvents() {
         loadRelay(); // the relay's status or the paired phones changed
       }
     },
+  });
+}
+
+// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
+// on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
+export function renameAgent(from, to) {
+  const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
+  const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
+  const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
+  const m = state.mobile;
+  const id = (x) => (x === from ? to : x);
+  const recent = ls.get('recentChats', []);
+  if (recent.includes(from)) ls.set('recentChats', recent.map(id));
+  setState({
+    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
+    groups: fix(state.groups),
+    screens,
+    mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
 }
 
@@ -896,6 +918,8 @@ export function openMapAt(spaceId = null, projectId = null) {
 
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
+  // A chat open in another terminal moves here as it opens: it closes there and continues in Real.
+  if (a && !a.attachable && a.status === 'live_elsewhere') takeOverAgent(a.id, { open: false });
   // A chat opens on its Space's screen: a chat of another Space switches to that Space first.
   if (a && a.spaceId !== state.selectedSpaceId) {
     setState(screenPatch(a.spaceId));
@@ -1120,8 +1144,9 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
-  if (state.isMobile) return;
   const spaceId = form.spaceId || state.selectedSpaceId;
+  // the narrow window shows the form as a screen of its own (Mobile.jsx NewChatScreen)
+  if (state.isMobile) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
   wls.set('sidebarVisible', true);
   setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
@@ -1152,6 +1177,8 @@ export async function createSpace({ title, root }) {
   setState({ spaceDialog: null });
   await refresh();
   selectSpace(space.id);
+  // the narrow window opens the new Space's screen, which says the same
+  if (state.isMobile) return space;
   const chats = state.agents.filter((a) => a.spaceId === space.id && !a.archived).length;
   toast({
     title: `Space ${space.title} is ready`,
@@ -1333,24 +1360,26 @@ export async function resumeAgent(id) {
 
 // "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
 // not sent is lost) and continues it under the same session id, then opens its tab.
-export async function takeOverAgent(id) {
+// Move here: the chat closes in the terminal it runs in and continues in Real (state.moving while it does).
+// open: false when its tab or screen is open already.
+export async function takeOverAgent(id, { open = true } = {}) {
+  if (state.moving[id]) return null;
   const a = agentById(id);
   const name = a?.name || id.slice(0, 8);
-  const yes = await confirmDialog({
-    title: `Move ${name} here?`,
-    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
-    ok: 'Move here',
-  });
-  if (!yes) return null;
+  setState({ moving: { ...state.moving, [id]: true } });
   try {
     const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
     upsertAgent(agent);
-    openAgent(agent.id);
-    toast({ kind: 'info', title: `${name} moved here`, timeout: 3000 });
+    if (open) openAgent(agent.id);
+    toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
     return agent;
   } catch (e) {
     errorToast(e, 'Move here failed');
     return null;
+  } finally {
+    const moving = { ...state.moving };
+    delete moving[id];
+    setState({ moving });
   }
 }
 
@@ -1394,7 +1423,8 @@ export async function archiveAgent(id) {
 
 export async function patchAgent(id, patch) {
   const before = agentById(id);
-  if (before) upsertAgent({ ...before, ...patch }); // optimistic
+  // optimistic; a new pin is the newest, so it stands below the older pins right away (as the server will say)
+  if (before) upsertAgent({ ...before, ...patch, ...('pinned' in patch ? { pinnedAt: patch.pinned ? before.pinnedAt || Date.now() : null } : {}) });
   try {
     const agent = await api.patch(id, patch);
     if (agent && agent.id) upsertAgent(agent);

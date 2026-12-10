@@ -56,7 +56,9 @@ export function promptText(o) {
     text = t ? t.text : null;
   }
   if (!text || !text.trim() || NOT_A_PROMPT.test(text)) return null;
-  return text;
+  // Claude Code keeps pasted text as <pasted_content id="…">…</pasted_content id="…">: the prompt is what was pasted.
+  text = text.replace(/<\/?pasted_content(?:\s+id="[^"]*")?>\n?/g, '');
+  return text.trim() ? text : null;
 }
 
 // Fold parsed lines into acc. Later lines win for name/lastPrompt/lastTs.

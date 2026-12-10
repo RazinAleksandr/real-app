@@ -17,6 +17,9 @@ const smokeWorkspaces = isUnder(ORBIT_HOME, SMOKE_TEST_HOMES) ? path.join(ORBIT_
 const formerSmokeCache = path.join(HOME, '.cache', 'real', 'smoke');
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
 
+// Saved flags keep `pinned` as the time of pinning (older saves: true, no time).
+const pinnedAtOf = (f) => (typeof f.pinned === 'number' ? f.pinned : null);
+
 function bgStatus(status, state) {
   if (status === 'busy') return 'working';
   if (status === 'waiting' || (state === 'blocked' && status !== 'idle')) return 'needs_input';
@@ -154,6 +157,7 @@ export class Registry extends EventEmitter {
         lastReply: t?.lastReply ? t.lastReply.slice(0, 300) : null,
         userCount: t?.userCount ?? 0,
         pinned: !!f.pinned,
+        pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
         account: known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
@@ -201,6 +205,13 @@ export class Registry extends EventEmitter {
       add(t.sessionId, {
         cwd: t.cwd, name, ...st, startedAt: t.startedAt, kind: 'codex', configDir: t.home,
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount },
+      });
+    }
+    // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.
+    for (const proc of codexRuntime.pending()) {
+      add(proc.id, {
+        cwd: proc.cwd, name: flags[proc.id]?.name || 'codex', status: 'idle', attachable: true, pid: proc.pid, startedAt: proc.startedAt, kind: 'codex', configDir: proc.home,
+        t: { file: null, lastActive: proc.startedAt, lastPrompt: null, lastReply: null, userCount: 0 },
       });
     }
 
@@ -309,6 +320,16 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
+  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
+  // with it (to = null).
+  moveFlags(from, to) {
+    const cur = this.state.agents[from];
+    if (!cur) return;
+    delete this.state.agents[from];
+    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    saveState(this.state);
+  }
+
   setFlags(id, patch) {
     const cur = { ...(this.state.agents[id] || {}) };
     for (const [k, v] of Object.entries(patch)) {
@@ -322,6 +343,7 @@ export class Registry extends EventEmitter {
     const a = this.agents.get(id);
     if (a) {
       a.pinned = !!cur.pinned;
+      a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
       a.parent = cur.parent || null;
       const list = this.list();
