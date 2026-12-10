@@ -349,6 +349,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     under the field in the server's words. On success New chat opens with that Space and project.
   - *Empty projects* (in `space.projects`, no chats): at the end of the Space, behind **Show N empty projects**, A–Z; a
     tap on one opens New chat in it. A new project is found there later.
+  - On the web phone page and the narrow window these three are `MobileCreate.jsx` (`NewSpaceScreen`,
+    `NewProjectRow`, `NewChatScreen`: the sidebar's New chat form as a screen of its own); the folder rule is
+    `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen opens.
   - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)
     while the message is a bare name lists `GET /api/agents/:id/commands` (fetched once per chat view): Skills,
     Commands, Built-in under their titles; typing narrows to one list (name starts with it or a plugin's part does,

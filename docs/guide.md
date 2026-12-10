@@ -282,6 +282,9 @@ the right, laid out like Apple's Journal.
 - **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
   than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
   and are open, and stays folded.
+- **New Space** and **New project** work as in the iPhone app: **+ New Space** under the Spaces on Home (the folder
+  fills in from the name until you change it; the folders of chats outside your Spaces are below), **+ New project**
+  in a Space before General (then New chat opens in it), and projects without chats behind **Show N empty projects**.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same
