@@ -2468,7 +2468,12 @@ try {
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
       await p.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
       const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
-      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt');
+      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stand-in id until its first message)');
+      // Its first message gives it the real id: the same tab stays, now on that id (agent_renamed)
+      const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'hello'));
+      expect(realId && !realId.startsWith('codex-new-'), `the first message gave a real id: ${realId}`);
+      await p.waitForFunction((id) => document.querySelector(`.tab.active[data-key="agent:${id}"], .tab.active`)?.textContent.includes('codex-smoke'), realId);
+      expect((await p.locator('.tab:has-text("codex-smoke")').count()) === 1, 'one codex-smoke tab after the rename');
 
       // Its menu: no VS Code, a codex resume command
       await p.click('.row-agent:has-text("codex-smoke")', { button: 'right' });

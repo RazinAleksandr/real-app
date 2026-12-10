@@ -5,7 +5,7 @@ import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
-export default function NewAgentForm({ form, space, opensTerminal = true }) {
+export default function NewAgentForm({ form, space }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState(form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
@@ -35,7 +35,7 @@ export default function NewAgentForm({ form, space, opensTerminal = true }) {
     try {
       const options = {
         spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn,
-        name: name.trim(), prompt: prompt.trim(), agentKind, account, persistEmpty: opensTerminal && isCodex && !prompt.trim(),
+        name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
       if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
