@@ -433,6 +433,16 @@ try {
     await page.waitForFunction((d) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'DELETE').length === d + 1, d0);
   });
 
+  await check('a /branch copy sits right under the chat it was branched from, one step in, and says so', async () => {
+    await showSpace('research', 'Research');
+    const rows = await page.$$eval('.row-agent', (els) => els.map((e) => ({ name: e.querySelector('.row-label').textContent.trim(), pad: parseInt(e.style.paddingLeft, 10), title: e.title })));
+    const i = rows.findIndex((r) => r.name === 'voice-latency');
+    const b = rows[i + 1];
+    expect(b?.name === 'streaming-vocoder', `under voice-latency: ${b?.name} (${rows.map((r) => r.name).join(', ')})`);
+    expect(b.pad === rows[i].pad + 10, `indent ${rows[i].pad} → ${b.pad}`);
+    expect(b.title.includes('Branch of voice-latency'), `tooltip: ${b.title}`);
+  });
+
   await check('account: chats on another account say so (sidebar, Map); the Map header names the account', async () => {
     await showSpace('northwind', 'Northwind');
     const tipOf = (name) => page.locator(`.row-agent:has-text("${name}")`).first().getAttribute('title');

@@ -6,7 +6,7 @@ import { CLAUDE_DIR, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const CACHE_FILE = path.join(ORBIT_HOME, 'cache', 'transcripts.json');
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 const HEAD = 32 * 1024;
 const TAIL = 128 * 1024;
 const REPLY_WINDOW = 2 * 1024 * 1024;
@@ -78,6 +78,8 @@ function absorb(text, acc, { dropFirst, dropLast }) {
       default: break;
     }
     if (o.cwd && !acc.cwd) acc.cwd = o.cwd;
+    // /branch copies the conversation into a new session; every copied line names the session it came from.
+    if (o.forkedFrom?.sessionId && !acc.forkedFrom) acc.forkedFrom = o.forkedFrom.sessionId;
     if (o.timestamp) {
       const t = Date.parse(o.timestamp);
       if (t && (!acc.lastTs || t > acc.lastTs)) acc.lastTs = t;
@@ -100,7 +102,7 @@ async function readRange(fh, start, len) {
 }
 
 async function parseFile(file, size, mtimeMs) {
-  const acc = { name: null, aiTitle: null, cwd: null, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
+  const acc = { name: null, aiTitle: null, cwd: null, forkedFrom: null, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
   const fh = await fs.promises.open(file, 'r');
   try {
     if (size <= HEAD + TAIL) {
@@ -132,6 +134,7 @@ async function parseFile(file, size, mtimeMs) {
     cwd: acc.cwd,
     name: acc.name,
     aiTitle: acc.aiTitle,
+    forkedFrom: acc.forkedFrom,
     lastPrompt: acc.lastPromptLine || acc.lastUserPrompt || null,
     lastReply: acc.lastReply,
     lastActive: acc.lastTs || Math.round(mtimeMs),

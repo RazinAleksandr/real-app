@@ -14,9 +14,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EventEmitter } from 'node:events';
-import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep, stripAnsi } from './util.js';
-import { spawnPty } from './pty.js';
+import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
+import { PtyRuntime } from './pty.js';
 
 const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
 const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
@@ -256,8 +255,6 @@ export function codexStatus(t, proc, now = Date.now()) {
 
 // ---- runtime ------------------------------------------------------------------------------------------------------
 
-const RING = 2 * 1024 * 1024; // output kept for viewers that open later
-const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;
 const EXPIRED_RE = /refresh token (was|has been) already used|log ?out and sign in again|please sign in again|token (has )?expired.{0,40}sign in/i;
 // Never typed into: Codex's update prompt preselects "Update now".
 const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
@@ -271,11 +268,9 @@ function promptArgs(prompt) {
   return prompt.startsWith('-') ? ['--', prompt] : [prompt];
 }
 
-class CodexRuntime extends EventEmitter {
+class CodexRuntime extends PtyRuntime {
   constructor() {
-    super();
-    this.procs = new Map(); // sessionId -> proc
-    this.starting = new Set(); // procs whose session id is not known yet
+    super({ bin: CODEX_BIN, env: codexEnv, ready: (text) => READY_RE.test(text), label: 'Codex' });
     this.limited = new Set(); // Codex homes whose policy refused full access (until the server restarts)
     this.onExpired = () => {};
   }
@@ -297,44 +292,17 @@ class CodexRuntime extends EventEmitter {
     return result;
   }
 
-  get(id) {
-    const p = this.procs.get(id);
-    return p && p.alive ? p : null;
-  }
-
   // Chats started with no first message that have no rollout yet.
   pending() {
     return [...this.procs.values()].filter((p) => p.alive && p.pending);
   }
 
-  spawn(args, { cwd, home, cols = 120, rows = 36 }) {
-    const p = spawnPty(CODEX_BIN, args, { cwd, cols, rows, env: codexEnv(home) });
-    const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
-    proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
-    let quietTimer = null;
-    p.onData((d) => {
-      proc.buf = (proc.buf + d).slice(-RING);
-      for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
-      proc.text = (proc.text + stripAnsi(d)).slice(-8000);
-      for (const v of proc.viewers) v.send(d);
-      if (EXPIRED_RE.test(proc.text.slice(-1500))) {
-        proc.expired = true;
-        this.onExpired(proc.home);
-      }
-      // Ready: the composer has been drawn and the output has settled.
-      clearTimeout(quietTimer);
-      if (READY_RE.test(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
-    });
-    p.onExit(() => {
-      proc.alive = false;
-      clearTimeout(quietTimer);
-      proc.setReady(false);
-      this.starting.delete(proc);
-      if (proc.id && this.procs.get(proc.id) === proc) this.procs.delete(proc.id);
-      for (const v of [...proc.viewers]) v.exited();
-      this.emit('exit', proc);
-    });
-    return proc;
+  // A login that expired shows in the output: the UI then asks to sign in again.
+  onText(proc) {
+    if (EXPIRED_RE.test(proc.text.slice(-1500))) {
+      proc.expired = true;
+      this.onExpired(proc.home);
+    }
   }
 
   // Start a new session with its first prompt; resolves once Codex has written the session's rollout file.
@@ -485,74 +453,6 @@ class CodexRuntime extends EventEmitter {
     })().finally(() => this.resuming.delete(id));
     this.resuming.set(id, job);
     return job;
-  }
-
-  kill(proc) {
-    if (!proc?.alive) return;
-    try { proc.p.kill(); } catch {}
-  }
-
-  async stop(id) {
-    const proc = this.get(id);
-    if (!proc) return { ok: true, output: 'not running' };
-    this.kill(proc);
-    const until = Date.now() + 5000;
-    while (proc.alive && Date.now() < until) await sleep(100);
-    if (proc.alive) try { proc.p.kill('SIGKILL'); } catch {}
-    return { ok: true, output: 'stopped' };
-  }
-
-  // Type into the session: text as a bracketed paste (Codex reads fast typing as a paste anyway), then Enter.
-  send(id, text, submit) {
-    const proc = this.get(id);
-    if (!proc) return Promise.reject(new HttpError(409, { error: 'not_running', message: 'the Codex session is not running' }));
-    const job = proc.chain.then(async () => {
-      const ok = await Promise.race([proc.ready, sleep(30000).then(() => false)]);
-      if (!ok || !proc.alive) throw new HttpError(504, { error: 'not_ready', message: 'Codex did not show its prompt' });
-      if (text) proc.p.write(`\x1b[200~${text}\x1b[201~`);
-      if (submit) {
-        await sleep(400);
-        proc.p.write('\r');
-      }
-      await sleep(150);
-    });
-    proc.chain = job.catch(() => {});
-    return job;
-  }
-
-  // A /ws/term viewer of a running session. sink: {send(data), exited()}.
-  attach(id, sink, { cols, rows }) {
-    const proc = this.get(id);
-    if (!proc) return null;
-    // Replay: the terminal modes in force, then the output so far (from a line start when it was cut).
-    let replay = proc.buf;
-    if (replay.length >= RING) replay = replay.slice(replay.indexOf('\n') + 1);
-    const modes = [...proc.modes].filter(([m]) => m !== '25').map(([m, v]) => `\x1b[?${m}${v}`).join('');
-    sink.send(modes + replay);
-    const v = { send: (d) => sink.send(d), exited: () => sink.exited() };
-    proc.viewers.add(v);
-    const resize = (c, r, refit) => {
-      if (!proc.alive) return;
-      proc.cols = c;
-      proc.rows = r;
-      try {
-        if (refit) {
-          proc.p.resize(c, r > 5 ? r - 1 : r + 1);
-          setTimeout(() => { try { proc.p.resize(c, r); } catch {} }, 60);
-        } else proc.p.resize(c, r);
-      } catch {}
-    };
-    // The newest viewer sets the size; a step and back makes Codex redraw for it.
-    resize(cols || proc.cols, rows || proc.rows, true);
-    return {
-      write: (s) => { if (proc.alive) proc.p.write(s); },
-      resize,
-      close: () => { proc.viewers.delete(v); },
-    };
-  }
-
-  stopAll() {
-    for (const proc of [...this.procs.values(), ...this.starting]) this.kill(proc);
   }
 }
 

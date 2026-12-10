@@ -22,6 +22,7 @@ import {
   accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
+import { claudeRuntime } from './lib/claude.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -563,6 +564,7 @@ codexRuntime.on('renamed', ({ from, to }) => {
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
 });
+claudeRuntime.on('exit', () => registry.refresh().catch(() => {}));
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -650,7 +652,9 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
-  if (agent.agentKind === 'codex') return codexTerm(ws, agent, { cols, rows }, pending, (t) => { p = t; });
+  if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
+  const own = claudeRuntime.find(agent);
+  if (own) return runtimeTerm(claudeRuntime, own.id, ws, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
@@ -663,11 +667,12 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a Codex session: it shares the PTY Real runs the session in, and closing the view leaves it running.
-function codexTerm(ws, agent, size, pending, setTerm) {
-  const view = codexRuntime.attach(agent.id, {
+// A viewer of a session Real runs (Codex, or Claude in claudeRuntime): it shares that PTY, and closing the view leaves
+// the session running.
+function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
+  const view = runtime.attach(id, {
     send: (d) => { if (ws.readyState === 1) ws.send(d); },
-    exited: () => { if (ws.readyState === 1) ws.close(1000, 'codex exited'); },
+    exited: () => { if (ws.readyState === 1) ws.close(1000, 'session exited'); },
   }, size);
   if (!view) {
     if (ws.readyState === 1) ws.close(4409, 'not_running');
@@ -752,6 +757,7 @@ function shutdown() {
   closeAllSenders();
   stopAllLogins();
   codexRuntime.stopAll();
+  claudeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

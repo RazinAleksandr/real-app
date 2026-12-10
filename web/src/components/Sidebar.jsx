@@ -10,7 +10,7 @@ import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, byTitle,
+  AGENT_DND, sortChats, splitOlder, byTitle, withBranches,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
@@ -104,7 +104,9 @@ function agentTooltip(a, space) {
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
   const kind = a.agentKind === 'codex' ? ' · Codex' : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  const from = a.branchOf && getState().agents.find((x) => x.id === a.branchOf);
+  const branch = from ? `\nBranch of ${from.name}` : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
 }
 
 function SpaceView() {
@@ -144,7 +146,7 @@ function SpaceView() {
     const chatRows = (list, key, depth, extra) => {
       const { shown, older } = f ? { shown: list, older: [] } : splitOlder(list, Date.now());
       const all = expanded[key];
-      const rows = (all ? list : shown).map((a) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth, ...extra }));
+      const rows = withBranches(all ? list : shown).map(({ agent: a, depth: d }) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth: depth + d, ...extra }));
       if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length });
       return rows;
     };

@@ -61,7 +61,7 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `takeover`, `topics`, `term-size` |
+| server units | the module changed | `node test/<name>.mjs`: `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `takeover`, `topics`, `term-size` |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |

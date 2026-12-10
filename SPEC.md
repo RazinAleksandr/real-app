@@ -25,6 +25,12 @@ which the existing `ctx` tool already handles.
   `startedAt` (ms), `sessionId`, `name`, `status` (`busy`|`waiting`|`idle`, only while the process is alive),
   `state` (`working`|`blocked`|`done`|`failed`|`stopped`, background only), and `waitingFor`.
 - `claude --resume <sessionId> --bg -n <name>` continues a stored session in the background under the same id.
+- `/branch` inside a session copies the conversation into a new session (each copied transcript line carries
+  `forkedFrom: {sessionId, messageUuid}`), and the background job goes on with the branch under its old id. That id
+  then no longer reaches the first session: `claude --resume <first> --bg` only starts a copy under a new id ("is already
+  running in the background, so this started a copy"), and no flag picks the job id (`--session-id` is ignored with
+  `--bg`). Real then runs the first chat as `claude --resume <first>` in a PTY of its own (`claudeRuntime`, the same
+  shared-PTY viewer as Codex) and leaves the branch alone. It runs while Real runs; Stop ends that process.
 - `claude stop <id8>` stops it, `claude rm <id8>` removes it from the list (the transcript stays), `claude logs <id8>` prints recent output.
 - Idle background sessions stop by themselves about an hour after nobody is attached. After a reboot they show as `failed`.
   In both cases the transcript stays and `--resume --bg` brings them back.
@@ -77,12 +83,15 @@ Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
-            parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
+            parent: string|null,  // the chat that started it (`orbit new` from inside a chat), else branchOf
+            branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`); the
+                                    // sidebar shows it right under that chat, one step in
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
-            job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear or
-                                      // compaction gives the session a new id); null unless attachable
+            job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
+                                      // compaction or /branch gives the job a new session); null unless attachable,
+                                      // and null for a chat Real runs in its own PTY
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
             pinned: boolean, archived: boolean }
 ```
@@ -126,7 +135,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
 | POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
-| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal |
+| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`; when its job runs another session (after `/branch`), `claude --resume <id>` in Real's PTY instead. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", when the user opens the chat (any open action: list, Map, palette, notification) or picks Move Here. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |

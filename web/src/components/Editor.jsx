@@ -614,10 +614,10 @@ function TerminalView({ agent, active, mobile }) {
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
                     ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
-                    : codex
-                      ? info?.reason === 'codex exited'
-                        ? 'Codex exited. Reconnect to resume the chat.'
-                        : info?.reason || 'Reconnect to resume the chat.'
+                    : info?.reason === 'session exited'
+                      ? `${codex ? 'Codex' : 'Claude'} exited. Reconnect to resume the chat.`
+                      : codex
+                        ? info?.reason || 'Reconnect to resume the chat.'
                       : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
             <div className="btn-row">

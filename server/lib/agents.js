@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, resumeBackground, stopSession } from './claude.js';
+import { claudeRuntime, createBackground, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -110,6 +110,13 @@ export class Agents {
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      if (this.registry.jobTakenBy(a)) {
+        // After /branch its job runs the branch: `--bg` would start a copy under another id. Run it in Real's PTY;
+        // the branch goes on where it is.
+        await claudeRuntime.resume({ id: a.id, cwd, configDir, args: this.config.claudeArgs });
+        await this.registry.refresh(true);
+        return this.require(a.id);
+      }
       await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
       await this.registry.refresh(true);
       return this.require(a.id);
@@ -176,7 +183,7 @@ export class Agents {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
     }
     const meta = this.registry.meta.get(a.id);
-    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed') return a;
+    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed' && !this.registry.jobTakenBy(a)) return a;
     return this.resume(a.id);
   }
 
@@ -200,6 +207,12 @@ export class Agents {
     }
     if (a.agentKind === 'codex') {
       const r = await codexRuntime.stop(a.id);
+      await this.registry.refresh(true);
+      return r;
+    }
+    const proc = claudeRuntime.find(a);
+    if (proc) {
+      const r = await claudeRuntime.stop(proc.id);
       await this.registry.refresh(true);
       return r;
     }
@@ -241,7 +254,9 @@ export class Agents {
       via = cur.attachable ? 'attach' : 'resume';
       // A stopped background session is woken by the attach PTY itself.
       a = await this.ensureAttachable(id);
-      await sendText(a, text, !!submit);
+      const proc = claudeRuntime.find(a);
+      if (proc) await claudeRuntime.send(proc.id, text, !!submit);
+      else await sendText(a, text, !!submit);
     }
     if (from) {
       const r = this.registry.resolve(from);
