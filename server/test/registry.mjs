@@ -6,7 +6,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
-process.env.ORBIT_HOME = path.join(tmp, 'home');
+process.env.HOME = tmp;
+const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
+process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
@@ -53,6 +55,27 @@ const cases = [
     build([], [sessionFile({ pid: LIVE1, jobId: '5555eeee', status: 'busy', configDir: A }), sessionFile({ pid: LIVE2, jobId: '6666ffff', status: 'idle', configDir: B, startedAt: 2000 })]),
     { status: 'working', configDir: A, job: '5555eeee' }],
 ];
+
+// Give this registry synthetic sessions in its own test workspace, its router, a different test run,
+// the former smoke cache and an ordinary user project. Only visible sessions can produce a notification.
+{
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  const folders = {
+    own: path.join(process.env.ORBIT_HOME, 'workspaces', 'demo', 'alpha'),
+    router: path.join(process.env.ORBIT_HOME, 'router'),
+    peer: path.join(testHomes, 'peer', 'workspaces', 'demo'),
+    former: path.join(tmp, '.cache', 'real', 'smoke', 'another-checkout', 'demo'),
+    user: path.join(tmp, 'projects', 'demo'),
+  };
+  const records = Object.entries(folders).map(([sessionId, cwd]) => ({ ...working, cwd, sessionId, name: 'smoke-example' }));
+  const notifications = [];
+  reg.on('notify', (msg) => notifications.push(msg.agentId));
+  reg.build(records, [], new Map());
+  reg.build(records.map((a) => ({ ...a, status: 'idle', state: 'done' })), [], new Map());
+  cases.push(['only personal chats and this test server’s own test chats are listed and can notify',
+    { listed: reg.list({ all: true }).map((a) => a.id).sort().join(), notified: notifications.sort().join() },
+    { listed: 'own,user', notified: 'own,user' }]);
+}
 
 // Pin order: the saved flag keeps the time of pinning; pinning again keeps it, unpinning clears it.
 const idle = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A });

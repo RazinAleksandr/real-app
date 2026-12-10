@@ -53,6 +53,8 @@ The card shows the last prompt and reply with Markdown formatting.
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+  If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
+  chat that has already disappeared also clears its row.
 - **Branches**: a chat made with `/branch` in Claude Code shows right under the chat it came from, one step in. Both
   keep working: the branch stays in its background session, and opening the first chat runs it in Real (until you
   stop it or quit Real).

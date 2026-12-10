@@ -106,6 +106,9 @@ Status mapping:
 - A transcript with no running process gives `dormant`. By default only agents active within `activeDays` are listed,
   plus pinned agents; `?all=1` lists everything.
 - Ignore transcripts with fewer than 2 user messages (empty sessions), and anything under `~/.config/orbit`.
+  A smoke-test server includes the sessions in its own `workspaces/` directory under
+  `~/.config/orbit/smoke-tests/<checkout>/`. The regular app excludes those sessions and the former
+  `~/.cache/real/smoke/` directory from its registry and notifications.
 
 ## HTTP API (server on 127.0.0.1:47800; JSON)
 
@@ -246,6 +249,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 
   Filter box. Context menu: Open, Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
+  Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
+  If Archive finds that the chat has already disappeared, the sidebar drops its row.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
