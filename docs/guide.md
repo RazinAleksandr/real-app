@@ -211,20 +211,19 @@ the right, laid out like Apple's Journal.
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
   chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (Codex needs one; Claude Code can start empty), a name (left empty, it is made from the message), Claude
+  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (left empty, it is made from the message), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
   the project's). **Start** starts it on the Mac and opens it.
-- **A Space**: its projects by name, General last. In a project, pinned chats stand on top (a pin mark), then the
+- **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
   newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
   it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
   or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
-- **New Space**: **+ New Space** under the Spaces on the home. Type a name: the folder fills in by itself next to your
-  other Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran;
-  tap one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac
-  says no (the folder is too broad, or already a Space), the sheet says why.
-- **New project**: in a Space, **+ New project** after its projects. Type a name and **Create**: the Mac makes the
-  folder in the Space's folder, and New chat opens in the new project. Projects without chats wait at the end of the
-  Space, behind **Show N empty projects**; tap one to start a chat in it.
+- **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
+  Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
+  one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
+  no (the folder is too broad, or already a Space), the sheet says why.
+- **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
+  Space's folder, and the project shows open in the list with **New chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
   names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.

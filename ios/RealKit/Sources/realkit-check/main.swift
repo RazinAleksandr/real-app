@@ -165,6 +165,12 @@ func offline() throws {
   check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
   let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
   check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
+  // a Space's projects as the sidebar lists them: with chats by name, then the empty ones by name, General last
+  let listed = ChatOrder.spaceProjects(["z", "docs", "b", "api"], withChats: ["z", nil, "b", "b"]) { $0 }
+  check("a Space: projects with chats, then the empty ones, General last", listed == ["b", "z", "api", "docs", nil], "\(listed)")
+  check("an empty project starts folded, a new one opens",
+    ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
+      && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))
   check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
   check("search: the prompt when the names miss, nothing when a word is missing",
     ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)

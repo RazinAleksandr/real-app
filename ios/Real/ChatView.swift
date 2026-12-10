@@ -351,6 +351,12 @@ struct ChatView: View {
     draft = ""
     withAnimation(.snappy) { attached = [] }
     sent += 1
+    if model.isDemo, agentId.hasPrefix("codex-new-") {
+      Task {
+        try? await Task.sleep(for: .seconds(1))
+        model.demoFirstMessage(agentId, text)
+      }
+    }
     if termOpen, term.submit(text, files: sending) { return }
     Task {
       if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: model.api)) {
