@@ -69,7 +69,7 @@ enum Fixtures {
        {"id":"a2","name":"billing-retries","spaceId":"northwind","projectId":"billing","status":"working","agentKind":"claude","attachable":true,
         "lastActive":\(ago(0.2)),"lastPrompt":"Retry failed invoices with exponential backoff and a dead-letter queue"},
        {"id":"a3","name":"atlas-tests","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"codex","attachable":true,
-        "lastActive":\(ago(48)),"lastPrompt":"Make the flaky session-expiry test deterministic"},
+        "lastActive":\(ago(48)),"lastPrompt":"Make the **session-expiry** test deterministic","lastReply":"The `session-expiry` test now passes."},
        {"id":"a4","name":"eval-harness","spaceId":"research","projectId":"evals","status":"idle","agentKind":"claude","attachable":true,
         "lastActive":\(ago(190)),"lastPrompt":"Compare the three retrieval setups on the held-out questions"},
        {"id":"a5","name":"reading-notes","spaceId":"research","projectId":null,"status":"dormant","agentKind":"claude",

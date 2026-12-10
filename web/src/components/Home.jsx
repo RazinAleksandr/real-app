@@ -1,6 +1,7 @@
 // The Home screen: what needs you across all Spaces, then one card per Space (its colour, counts and latest chat).
 // An empty editor group shows it, and so does the Home tab (the Real mark in the title bar). Before the first Space it
 // is the welcome: the start keys and the guide.
+import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
@@ -134,7 +135,7 @@ function InboxCard({ item: { agent: a, kind, ts }, space, accent, now }) {
         <span className="hc-time">{relTime(ts, now)}</span>
       </div>
       <div className="hc-kind">{needs ? 'Needs you' : 'Finished'}</div>
-      {text && <div className="hc-text">{text}</div>}
+      {text && <div className="hc-text"><MessagePreview text={text} /></div>}
       <div className="hc-where" style={{ '--space': accent }}>
         <span className="hc-space" />
         <span className="hc-where-text">
@@ -215,7 +216,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
         <button type="button" className="hs-latest" onClick={() => openAgent(latest.id)} title={`Open ${latest.name}`}>
           <StatusDot agent={latest} />
           <span className="hs-latest-name">{latest.name}</span>
-          <span className="hs-latest-text">{latest.lastPrompt || ''}</span>
+          <span className="hs-latest-text"><MessagePreview text={latest.lastPrompt} /></span>
           <span className="hc-time">{relTime(latest.lastActive, now)}</span>
         </button>
       ) : (

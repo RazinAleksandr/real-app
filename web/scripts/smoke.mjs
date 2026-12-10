@@ -90,6 +90,9 @@ try {
     const badge = Number(await page.locator('.ab-item[title^="Inbox"] .ab-badge').innerText());
     expect((await page.locator('.home .home-count').innerText()) === String(badge), 'the Needs you count differs from the Inbox badge');
     expect((await page.locator('.home .hc-inbox').count()) === Math.min(badge, 6), 'not one card per chat in the Inbox (up to six)');
+    const preview = page.locator('.hc-inbox:has-text("atlas-evals") .hc-text');
+    expect(await preview.locator('code:text-is("0.81")').count() === 1, 'Home renders the last reply');
+    expect((await preview.innerText()).includes('old system prompt') && await preview.locator('a').count() === 0, 'the link label stays part of the card button');
     const marks = await page.locator('.ab-space').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
     const cards = await page.locator('.home .hs-card').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
     expect(JSON.stringify(cards) === JSON.stringify(marks), `Space cards ${JSON.stringify(cards)}, left bar ${JSON.stringify(marks)}`);
@@ -927,9 +930,13 @@ try {
     await page.mouse.move(p.x, p.y);
     await page.waitForSelector('.map-tip:has-text("atlas-evals")');
     const tip = await page.locator('.map-tip').innerText();
+    expect(await page.locator('.tip-v strong:text-is("eval suite")').count() === 1, 'tooltip formats the prompt');
     expect(tip.includes('northwind/') && tip.includes('Atlas (automatic)'), `tooltip: ${tip}`);
     await page.mouse.click(p.x, p.y);
     await page.waitForSelector('.map-card:has-text("atlas-evals")');
+    expect(await page.locator('.map-card .mc-block strong:text-is("eval suite")').count() === 1, 'last prompt renders bold');
+    expect(await page.locator('.map-card .mc-block code:text-is("0.81")').count() === 1, 'last reply renders inline code');
+    expect(await page.locator('.mc-block a:text-is("system prompt")').getAttribute('href') === 'https://docs.example/prompt', 'the detail link keeps its destination');
     await page.fill('.mc-send input', 'rerun with the old prompt');
     await page.click('.mc-send button[type="submit"]');
     await page.waitForSelector('.toast:has-text("Sent to atlas-evals")');

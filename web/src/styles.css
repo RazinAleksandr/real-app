@@ -2095,7 +2095,7 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   border-top: 1px solid var(--border);
 }
 .last-prompt {
-  white-space: pre-wrap;
+  min-width: 0;
 }
 
 .legend-item {
@@ -2982,7 +2982,7 @@ button.sb-item:hover {
   font-size: 17px;
 }
 .c-md a {
-  color: var(--c-link);
+  color: var(--c-link, var(--accent));
   text-decoration: none;
 }
 /* a file path that exists (filelinks.js): quiet until pointed at, like a terminal link */
@@ -4220,8 +4220,8 @@ button.crumb:hover {
   color: var(--fg-faint);
 }
 .mc-v {
+  min-width: 0;
   color: var(--fg);
-  white-space: pre-wrap;
   display: -webkit-box;
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
