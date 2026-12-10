@@ -746,7 +746,7 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too).' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too). [View report](report.html) · [Earlier report](previous.htm)' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
@@ -1330,7 +1330,7 @@ export async function fixtureRequest(method, rawPath, body) {
       const [, file, line, col] = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
       const ln = line ? Number(line) : null;
       const at = { text, line: ln, col: col ? Number(col) : null, space: a.spaceId !== 'other' };
-      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(file) && !file.includes('missing')) {
+      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs|html?)$/.test(file) && !file.includes('missing')) {
         links.push({ ...at, path: file.startsWith('/') ? file : `${a.cwd}/${file.replace(/^\.\//, '')}`, code: at.space, dir: false });
         continue;
       }
@@ -1341,8 +1341,12 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
-  // The Markdown viewer reads a file's text; every .md in the fixture world is this one document.
-  if (path === '/api/files' && method === 'GET') return { text: FIXTURE_MD.replace('{name}', (q.get('path') || '').split('/').pop()) };
+  if (path === '/api/files' && method === 'GET') {
+    const name = (q.get('path') || '').split('/').pop();
+    if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
+    if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
+    return { text: FIXTURE_MD.replace('{name}', name) };
+  }
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);

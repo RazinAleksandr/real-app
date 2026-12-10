@@ -157,7 +157,7 @@ A file or folder path in a chat, in the terminal or in the Chat view, is a link 
 relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
 folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
 bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
-clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself.
+clip_A.mp4, clip_B.mp4"). Real opens files; it shows only Markdown and HTML itself, read-only.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder
@@ -167,6 +167,9 @@ clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself
 - **Markdown** (`.md`) opens in Real's own viewer, as in VS Code: **Preview** shows it formatted (headings, lists,
   tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
   ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
+- **HTML** (`.html` and `.htm`) opens as a page inside Real. **Raw** shows the source. The preview displays inline
+  styles and embedded images. Scripts are disabled. Select **Close** or press **Esc** to return to the chat,
+  including when the file cannot be opened.
 
 A click on a web link in the terminal opens one browser tab, including when the chat handles mouse clicks.
 

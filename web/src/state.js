@@ -133,7 +133,7 @@ let state = {
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
-  fileView: null, // { path, line, space, code, nonce }: the Markdown viewer (components/FileViewer.jsx)
+  fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
