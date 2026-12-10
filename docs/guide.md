@@ -165,6 +165,8 @@ clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself
   tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
   ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
 
+A click on a web link in the terminal opens one browser tab, including when the chat handles mouse clicks.
+
 ## VS Code
 
 Right-click a chat → **Open in VS Code**: the same session opens in a terminal of the Space's VS Code window, so you
