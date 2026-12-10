@@ -258,9 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft):
+        case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft)
+            openAgent(id, draft: draft, viewOnly: viewOnly)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
@@ -330,9 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil) {
+    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
     }
 
     private func showMainWindow() {

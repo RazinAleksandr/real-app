@@ -102,12 +102,14 @@ Type a request. The router suggests the chat that already has the context.
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
-  messages mention it; Enter opens the first.
+- *session where I fixed the empty cart* / *найди сессию, где я исправил корзину* searches earlier prompts
+  and replies in local Claude and Codex chats, including older sessions outside the recent list. The palette
+  shows a matching passage. Enter opens the selected session. Use *open the last chat about billing* to order
+  matches by date. For a release number such as 4.1, results for an unconfirmed version are labelled separately.
 
 The same palette opens over any app with ⌥Space.
 

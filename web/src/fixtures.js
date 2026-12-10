@@ -1,6 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -1111,6 +1112,12 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
+  if (method === 'POST' && path === '/api/agents/search') {
+    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
+      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
+    }));
+    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
+  }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
     return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
@@ -1352,6 +1359,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {

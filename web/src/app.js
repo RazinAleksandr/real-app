@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -166,8 +166,9 @@ async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
   closePalette(); // an open in-window palette would keep the focus away from the terminal
-  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
-  await jumpToAgent(agentId, draft);
+  if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
+  if (opts?.viewOnly) openAgent(agentId);
+  else await jumpToAgent(agentId, draft);
 }
 
 async function selectSpaceFromApp(spaceId) {
@@ -182,11 +183,13 @@ function openFromUrl() {
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
+  const viewOnly = params.get('viewOnly') === '1';
+  params.delete('viewOnly');
   params.delete('agent');
   params.delete('draft');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  jumpToAgent(agentId, draft);
+  openAgentFromApp(agentId, { draft, viewOnly });
 }
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
