@@ -1,0 +1,254 @@
+// Creating from the narrow window (and the phone's browser): New Space as a screen of its own, New project as a
+// name field in the Space's list, and the New chat form as a screen. The rules match the iPhone app (SPEC.md,
+// "Phone navigation"): the folder follows the name until edited, the server's refusal shows under the fields.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Icon from '../icons.jsx';
+import { useApp, getState, setState, createSpace, createProject, openNewForm, closeNewForm } from '../state.js';
+import { suggestSpaceFolders, defaultSpaceFolder, folderTitle, shortPath, projectTitle } from '../lib.js';
+import { Spinner } from './common.jsx';
+import NewAgentForm from './NewAgentForm.jsx';
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const setMobile = (patch) => setState({ mobile: { ...getState().mobile, ...patch } });
+
+export const openNewSpaceScreen = () => setMobile({ newSpace: true });
+const closeNewSpaceScreen = () => setMobile({ newSpace: false });
+
+// The header of a create screen: Cancel, the title, the action.
+function CreateTop({ title, sub, onCancel, action }) {
+  return (
+    <header className="m-create-top">
+      <button type="button" className="m-switcher-cancel" onClick={onCancel}>
+        Cancel
+      </button>
+      <div className="m-create-title">
+        <div>{title}</div>
+        {sub && <div className="m-create-sub">{sub}</div>}
+      </div>
+      {action || <span className="m-create-gap" />}
+    </header>
+  );
+}
+
+// New Space: Name, then Folder, which follows the name (<the usual parent>/<name-slug>) until it is edited by hand;
+// emptied, it follows again. Below, the folders chats outside Spaces ran in; a tap puts one in Folder.
+export function NewSpaceScreen() {
+  const open = useApp((s) => !!s.mobile.newSpace);
+  if (!open) return null;
+  return <NewSpaceInner />;
+}
+
+function NewSpaceInner() {
+  const spaces = useApp((s) => s.spaces);
+  const agents = useApp((s) => s.agents);
+  const suggestions = useMemo(() => suggestSpaceFolders(agents, spaces), [agents, spaces]);
+  const [title, setTitle] = useState('');
+  const [typed, setTyped] = useState(''); // the folder as edited by hand; '' = it follows the name
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null); // {message, spaceId?}
+  const nameRef = useRef(null);
+  const folder = typed || defaultSpaceFolder(spaces, title);
+  useEffect(() => nameRef.current?.focus(), []);
+  useEffect(() => {
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      closeNewSpaceScreen();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
+  const ready = !!title.trim() && !!folder.trim() && !busy;
+  const submit = async () => {
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const space = await createSpace({ title: title.trim(), root: folder.trim() });
+      setMobile({ newSpace: false, screen: 'space', spaceId: space.id });
+    } catch (e) {
+      setError({ message: e?.message || String(e), spaceId: e?.code === 'exists' ? e.body?.spaceId : null });
+      setBusy(false);
+    }
+  };
+  const onKey = (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+  const existing = error?.spaceId ? spaces.find((x) => x.id === error.spaceId) : null;
+  return (
+    <div className="m-switcher m-create" role="dialog" aria-label="New Space" onKeyDown={onKey}>
+      <CreateTop
+        title="New Space"
+        onCancel={closeNewSpaceScreen}
+        action={
+          <button type="button" className="m-create-go" disabled={!ready} onClick={submit}>
+            {busy ? <Spinner size={12} /> : 'Create'}
+          </button>
+        }
+      />
+      <div className="m-create-body">
+        <p className="m-create-hint">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
+        <label className="m-field">
+          <span className="m-field-label">Name</span>
+          <input
+            ref={nameRef}
+            className="m-input m-ns-name"
+            placeholder="Acme"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setError(null);
+            }}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </label>
+        <label className="m-field">
+          <span className="m-field-label">Folder</span>
+          <input
+            className="m-input m-ns-folder"
+            placeholder="~/work/acme"
+            value={folder}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setError(null);
+            }}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+          />
+        </label>
+        {error && (
+          <div className="m-create-error" role="alert">
+            {error.message}
+            {existing && (
+              <button type="button" className="m-create-link" onClick={() => setMobile({ newSpace: false, screen: 'space', spaceId: existing.id })}>
+                Open {existing.title}
+              </button>
+            )}
+          </div>
+        )}
+        <p className="m-create-hint">A folder that does not exist yet is created.</p>
+        {suggestions.length > 0 && (
+          <>
+            <div className="m-section">Folders of chats outside your Spaces</div>
+            {suggestions.map((f) => (
+              <button
+                key={f.path}
+                type="button"
+                className="m-row m-ns-sugg"
+                onClick={() => {
+                  setTyped(shortPath(f.path));
+                  if (!title.trim()) setTitle(folderTitle(f.path));
+                  setError(null);
+                }}
+              >
+                <Icon name="folder" size={16} className="m-chev" />
+                <div className="m-row-main">
+                  <div className="m-row-name">{shortPath(f.path)}</div>
+                  <div className="m-row-sub">
+                    {plural(f.chats, 'chat')}
+                    {f.projects ? ` · ${plural(f.projects, 'project')}` : ''}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// "+ New project" in a Space's list: a tap turns it into a name field. Created, the New chat form opens in it.
+export function NewProjectRow({ space }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const ref = useRef(null);
+  useEffect(() => {
+    if (editing) ref.current?.focus();
+  }, [editing]);
+  if (!space.root || space.virtual) return null;
+  const cancel = () => {
+    setEditing(false);
+    setName('');
+    setError('');
+  };
+  const submit = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const project = await createProject(space.id, name.trim());
+      cancel();
+      openNewForm({ spaceId: space.id, projectId: project.id });
+    } catch (e) {
+      setError(e?.message || String(e));
+    }
+    setBusy(false);
+  };
+  if (!editing)
+    return (
+      <button type="button" className="m-more m-add" onClick={() => setEditing(true)}>
+        <Icon name="plus" size={13} /> New project
+      </button>
+    );
+  return (
+    <div className="m-np">
+      <div className="m-np-line">
+        <input
+          ref={ref}
+          className="m-input m-np-name"
+          placeholder="project name, e.g. website"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              submit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              cancel();
+            }
+          }}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="off"
+        />
+        <button type="button" className="btn" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn primary m-np-go" disabled={!name.trim() || busy} onClick={submit}>
+          {busy ? <Spinner size={10} /> : 'Create'}
+        </button>
+      </div>
+      <div className={error ? 'm-create-error' : 'm-create-hint'} role={error ? 'alert' : undefined}>
+        {error || `A new folder in ${shortPath(space.root)}`}
+      </div>
+    </div>
+  );
+}
+
+// The New chat form as a screen of its own (the desktop shows it in the sidebar).
+export function NewChatScreen() {
+  const form = useApp((s) => s.newForm);
+  const space = useApp((s) => (s.newForm ? s.spaces.find((x) => x.id === s.newForm.spaceId) : null));
+  if (!form || !space) return null;
+  return (
+    <div className="m-switcher m-create m-new-chat" role="dialog" aria-label="New chat">
+      <CreateTop title="New chat" sub={form.projectId ? `${space.title} › ${projectTitle(space, form.projectId)}` : space.title} onCancel={closeNewForm} />
+      <div className="m-create-body">
+        <NewAgentForm key={form.nonce} form={form} space={space} />
+      </div>
+    </div>
+  );
+}

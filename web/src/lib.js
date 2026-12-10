@@ -223,6 +223,27 @@ export function folderTitle(p) {
   return words ? words[0].toUpperCase() + words.slice(1) : '';
 }
 
+// "My App" → "my-app": a folder name from a Space name, as the server makes a Space id (lib/spaces.js slug; "" when
+// nothing in it is a-z or 0-9).
+export const folderSlug = (name) =>
+  String(name || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
+
+// The folder New Space offers for a name: the parent most Space folders share (a tie: A–Z), else ~/work, plus the
+// name's slug, as ~/… ("" when the name has no slug).
+export function defaultSpaceFolder(spaces, name) {
+  const slug = folderSlug(name);
+  if (!slug) return '';
+  const n = new Map();
+  for (const sp of spaces) {
+    if (sp.virtual || !sp.root) continue;
+    const r = shortPath(sp.root).replace(/\/+$/, '');
+    const up = r.slice(0, r.lastIndexOf('/'));
+    if (up) n.set(up, (n.get(up) || 0) + 1);
+  }
+  const best = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+  return `${best ? best[0] : '~/work'}/${slug}`;
+}
+
 export function debounce(fn, ms) {
   let t;
   const d = (...args) => {

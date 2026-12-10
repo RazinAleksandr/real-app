@@ -2806,6 +2806,90 @@ try {
     }
   });
 
+  await check('narrow window: + New Space (the folder follows the name, the server’s refusal shows, the new Space opens); + New project before General (refusal, then New chat in it); empty projects behind Show N, A–Z', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
+    await ctx.addInitScript(appBridge);
+    const m = await ctx.newPage();
+    watch(m);
+    const folder = () => m.locator('.m-ns-folder').inputValue();
+    const posts = (path) => m.evaluate((pth) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === pth).map((r) => r.body), path);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-group[data-group="needs"]');
+      // the row is a visible button right after the Spaces
+      const after = await m.locator('.m-new-space').evaluate((b) => b.previousElementSibling?.querySelector('.m-row-name')?.textContent);
+      expect(after === 'Personal', `+ New Space follows ${after}`);
+      await m.click('.m-new-space');
+      await m.waitForSelector('.m-create[aria-label="New Space"]');
+      await m.keyboard.type('Contoso Labs');
+      expect((await folder()) === '~/work/contoso-labs', `folder: ${await folder()}`);
+      // edited by hand it stays; a taken folder is refused with the server's words and a way to the Space
+      await m.click('.m-ns-folder', { clickCount: 3 });
+      await m.keyboard.type('~/work/northwind');
+      await m.click('.m-ns-name');
+      await m.keyboard.type(' 2');
+      expect((await folder()) === '~/work/northwind', `edited folder changed: ${await folder()}`);
+      await m.click('.m-create-go');
+      await m.waitForSelector('.m-create-error');
+      const err = await m.locator('.m-create-error').textContent();
+      expect(/already the Space Northwind/.test(err) && /Open Northwind/.test(err), `error: ${err}`);
+      // emptied, it follows the name again
+      await m.locator('.m-ns-folder').fill('');
+      expect((await folder()) === '~/work/contoso-labs-2', `cleared folder: ${await folder()}`);
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-create', { state: 'detached' });
+      await m.waitForSelector('.m-top:has-text("Contoso Labs 2")');
+      const sent = (await posts('/api/spaces')).pop();
+      expect(sent?.title === 'Contoso Labs 2' && sent?.root === '~/work/contoso-labs-2', `POST /api/spaces ${JSON.stringify(sent)}`);
+      expect((await m.locator('.toast:has-text("is ready")').count()) === 0, 'a desktop toast after New Space');
+
+      // Research: + New project sits after the last project, right before General
+      await m.click('.m-top .m-back');
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      await m.waitForSelector('.m-group-head:has-text("General")');
+      const order = await m.locator('.m-scroll > *').evaluateAll((l) => l.map((x) => (x.classList.contains('m-add') ? '+' : x.querySelector('.m-group-title')?.textContent || '')));
+      const plus = order.indexOf('+');
+      expect(plus > 0 && order[plus + 1] === 'General' && order[plus - 1] !== 'General', `order: ${order}`);
+      await m.click('.m-scroll .m-add');
+      await m.keyboard.type('wiki');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-np .m-create-error');
+      expect(/wiki already exists/.test(await m.locator('.m-np .m-create-error').textContent()), 'no refusal for a taken project');
+      await m.locator('.m-np-name').fill('');
+      await m.keyboard.type('field-notes');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-new-chat');
+      expect(/Research › field-notes/.test(await m.locator('.m-create-sub').textContent()), 'New chat is not in the new project');
+      expect((await m.locator('.m-new-chat .nf-project').inputValue()) === 'field-notes', 'the form has another project');
+      await m.click('.m-new-chat .m-switcher-cancel');
+      await m.waitForSelector('.m-new-chat', { state: 'detached' });
+
+      // the new project has no chats: it waits behind Show 1 empty project; a tap starts a chat in it
+      await m.click('.m-empty-more');
+      expect((await m.locator('.m-empty-project .m-row-name').allTextContents()).join() === 'field-notes', 'empty projects in Research');
+      await m.click('.m-empty-project');
+      await m.waitForSelector('.m-new-chat');
+      expect((await m.locator('.m-new-chat .nf-project').inputValue()) === 'field-notes', 'tap on an empty project');
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.m-new-chat', { state: 'detached' });
+
+      // Personal: a new project joins its empty ones, A–Z
+      await m.click('.m-top .m-back');
+      await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
+      await m.click('.m-scroll .m-add');
+      await m.keyboard.type('Atlas-notes');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-new-chat');
+      await m.keyboard.press('Escape');
+      await m.click('.m-empty-more');
+      const names = await m.locator('.m-empty-project .m-row-name').allTextContents();
+      const az = [...names].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
+      expect(names.length >= 2 && names.join() === az.join(), `empty projects: ${names}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('phone Home: rows hold their place while touched (+2 s); the dot changes in place, then the row moves', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();

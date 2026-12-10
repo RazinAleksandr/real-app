@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -16,6 +16,7 @@ import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
 import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
+import { NewSpaceScreen, NewProjectRow, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -44,6 +45,8 @@ export default function Mobile() {
     <>
       <MobileScreen />
       <Switcher />
+      <NewSpaceScreen />
+      <NewChatScreen />
       <NoteSheet />
     </>
   );
@@ -277,6 +280,9 @@ function MobileHome() {
             </button>
           );
         })}
+        <button type="button" className="m-more m-add m-new-space" onClick={openNewSpaceScreen}>
+          <Icon name="plus" size={13} /> New Space
+        </button>
         {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
         {!isApp() && (
           <>
@@ -368,6 +374,7 @@ function MobileSpace({ id }) {
   const spaces = useApp((s) => s.spaces);
   const collapsed = useApp((s) => s.collapsed);
   const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
+  const [showEmpty, setShowEmpty] = useState(false);
   const now = useNow();
   const scroll = useRef(null);
   const mine = space ? agents.filter((a) => a.spaceId === id && !a.archived) : [];
@@ -381,6 +388,8 @@ function MobileSpace({ id }) {
   const general = sortChats(mine.filter((a) => !a.projectId));
   if (general.length) sorted.push({ key: `sec:${id}:chats`, title: 'General', items: general });
   const groups = useStableGroups(sorted, scroll);
+  // Projects with no chats yet: at the end, folded away, A–Z, so a new one is still found; a tap starts a chat in it.
+  const empty = space ? space.projects.filter((p) => !mine.some((a) => a.projectId === p.id)).sort((x, y) => byTitle(x.title, y.title)) : [];
   useFlip(scroll);
   if (!space) return <MobileHome />;
   return (
@@ -401,8 +410,10 @@ function MobileSpace({ id }) {
       <div className="m-scroll" ref={scroll}>
         {groups.map((g) => {
           const folded = !!collapsed[g.key];
+          const addHere = g.key === `sec:${id}:chats` && <NewProjectRow key="new-project" space={space} />;
           const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
-          return (
+          return [
+            addHere,
             <section key={g.key} className="m-group">
               <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
                 <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
@@ -421,10 +432,31 @@ function MobileSpace({ id }) {
                   )}
                 </>
               )}
-            </section>
-          );
+            </section>,
+          ];
         })}
+        {!groups.some((g) => g.key === `sec:${id}:chats`) && <NewProjectRow space={space} />}
         {!mine.length && <div className="pane-empty muted">No chats in this Space.</div>}
+        {empty.length > 0 && !showEmpty && (
+          <button type="button" className="m-more m-empty-more" onClick={() => setShowEmpty(true)}>
+            Show {empty.length} empty project{empty.length === 1 ? '' : 's'}
+          </button>
+        )}
+        {showEmpty && empty.length > 0 && (
+          <section className="m-group m-empty-projects">
+            <div className="m-section">Empty projects</div>
+            {empty.map((p) => (
+              <button type="button" key={p.id} className="m-row m-empty-project" onClick={() => openNewForm({ spaceId: id, projectId: p.id })}>
+                <Icon name="folder" size={16} className="m-chev" />
+                <div className="m-row-main">
+                  <div className="m-row-name">{p.title}</div>
+                  <div className="m-row-sub">No chats yet: tap to start one</div>
+                </div>
+                <Icon name="plus" size={14} className="m-chev" />
+              </button>
+            ))}
+          </section>
+        )}
       </div>
     </div>
   );

@@ -1115,8 +1115,9 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
-  if (state.isMobile) return;
   const spaceId = form.spaceId || state.selectedSpaceId;
+  // the narrow window shows the form as a screen of its own (Mobile.jsx NewChatScreen)
+  if (state.isMobile) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
   wls.set('sidebarVisible', true);
   setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
@@ -1147,6 +1148,8 @@ export async function createSpace({ title, root }) {
   setState({ spaceDialog: null });
   await refresh();
   selectSpace(space.id);
+  // the narrow window opens the new Space's screen, which says the same
+  if (state.isMobile) return space;
   const chats = state.agents.filter((a) => a.spaceId === space.id && !a.archived).length;
   toast({
     title: `Space ${space.title} is ready`,
