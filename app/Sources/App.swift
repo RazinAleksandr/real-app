@@ -277,6 +277,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.preview(path)
         case .openFile(let path):
             FilePreview.shared.open(path)
+        case .openFolder(let path):
+            FilePreview.shared.openFolder(path)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {

@@ -10,7 +10,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
-import { findPaths, checkLinks, openFileLink, showFileLinkMenu } from './filelinks.js';
+import { findPaths, checkLinks, namedFolders, shownLink, openFileLink, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -283,9 +283,11 @@ class TermSession {
   }
 
   // The file links on buffer line y (1-based). Cells, not characters, give the columns: a wide character (CJK,
-  // emoji) takes two cells.
+  // emoji) takes two cells. A bare file name is also looked for in the folders named in the same block of lines (up
+  // to an empty line), as an agent writes "results/examples/ … (clip_A.mp4, clip_B.mp4)".
   fileLinks(y, done) {
-    const line = this.term.buffer.active.getLine(y - 1);
+    const buf = this.term.buffer.active;
+    const line = buf.getLine(y - 1);
     if (!line) return done(undefined);
     let text = '';
     const col = []; // character index → cell
@@ -299,9 +301,17 @@ class TermSession {
     col.push(line.length);
     const found = findPaths(text);
     if (!found.length) return done(undefined);
-    checkLinks(this.agentId, found.map((f) => f.text)).then((ok) => {
+    let bases = [];
+    if (found.some((f) => !f.text.includes('/'))) {
+      const block = [];
+      const lineText = (i) => buf.getLine(i)?.translateToString(true) ?? '';
+      for (let i = y - 2, n = 0; i >= 0 && n < 30 && lineText(i).trim(); i--, n++) block.push(lineText(i));
+      for (let i = y, n = 0; i < buf.length && n < 30 && lineText(i).trim(); i++, n++) block.push(lineText(i));
+      bases = namedFolders([...found, ...block.flatMap((l) => findPaths(l))]);
+    }
+    checkLinks(this.agentId, found.map((f) => f.text), bases).then((ok) => {
       const links = found
-        .filter((f) => ok.get(f.text))
+        .filter((f) => shownLink(ok.get(f.text)))
         .map((f) => {
           const link = ok.get(f.text);
           return {

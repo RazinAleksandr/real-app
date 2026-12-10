@@ -188,6 +188,11 @@ final class SelfTest {
               BridgeMessage(body: ["type": "previewFile", "path": "/Users/dev/work/acme/README.md"]) == .previewFile(path: "/Users/dev/work/acme/README.md")
               && BridgeMessage(body: ["type": "openFile", "path": "/tmp/a.png"]) == .openFile(path: "/tmp/a.png")
               && BridgeMessage(body: ["type": "previewFile", "path": ""]) == nil && BridgeMessage(body: ["type": "openFile"]) == nil)
+        check("openFolder parses (a path is required); only a folder that exists counts",
+              BridgeMessage(body: ["type": "openFolder", "path": "/Users/dev/work/acme/results/"]) == .openFolder(path: "/Users/dev/work/acme/results/")
+              && BridgeMessage(body: ["type": "openFolder"]) == nil
+              && FilePreview.existingFolder(NSTemporaryDirectory()) != nil
+              && FilePreview.existingFolder("/no/such/folder") == nil && FilePreview.existingFile(NSTemporaryDirectory()) == nil)
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)

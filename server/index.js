@@ -29,7 +29,7 @@ import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubsc
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { Journal } from './lib/journal.js';
-import { checkPaths, openInVscode, spaceFile } from './lib/files.js';
+import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
 
@@ -330,10 +330,12 @@ async function api(req, res, url, auth = {}) {
     const q = url.searchParams;
     return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
-  // Paths in a chat as links (lib/files.js): which are files that exist, relative ones from the chat's folder
+  // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
+  // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/paths$/))) {
     const a = agents.require(decodeURIComponent(mm[1]));
-    return { links: checkPaths((await readBody(req)).paths, a.cwd) };
+    const body = await readBody(req);
+    return { links: checkPaths(body.paths, a.cwd, { fallback: fallbackDirs(a), named: body.bases || [] }) };
   }
   if (m === 'POST' && p === '/api/files/vscode') {
     if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });

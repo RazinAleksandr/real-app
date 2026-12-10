@@ -170,7 +170,7 @@ export async function fileBlob(path) {
 export const api = {
   health: () => request('GET', '/api/health'),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
-  filePaths: (agentId, paths) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths }),
+  filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
