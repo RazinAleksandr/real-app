@@ -161,8 +161,7 @@ project, not to one chat: every chat of the project can use it. ⌘J or the book
 the right, laid out like Apple's Journal.
 
 - The home, the same as in the iPhone app: **Insights** (three numbers side by side: weeks in a row with a note,
-  entries and days this year), **Places** (a ball per Space in its colour, as large as its share of notes; click one
-  to open it) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
+  entries and days this year) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
 - A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
   entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
   as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
