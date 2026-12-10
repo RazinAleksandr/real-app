@@ -28,6 +28,8 @@ enum Fixtures {
     static var newSpace: String? { UserDefaults.standard.string(forKey: "RealNewSpace") }
     static var newProject: String? { UserDefaults.standard.string(forKey: "RealNewProject") }
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
+    /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
+    static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).

@@ -116,6 +116,31 @@ final class AppModel {
   /// The chats opened on this iPhone, the last one first: the switcher's Recent and "Back to".
   private(set) var opened: [String] = UserDefaults.standard.stringArray(forKey: "recentChats") ?? []
 
+  /// The last chat whose id changed (`agent_renamed`): a Codex chat started without a message gets its real id with
+  /// its first message. The tabs move their screens to it (`followsRenames`).
+  struct Rename: Equatable { let from, to: String }
+  private(set) var renamed: Rename?
+
+  func rename(from: String, to: String) {
+    opened = opened.map { $0 == from ? to : $0 }
+    UserDefaults.standard.set(opened, forKey: "recentChats")
+    if opening == from { opening = to }
+    renamed = Rename(from: from, to: to)
+  }
+
+  /// The demo's Codex chat started without a message gets its real id with the first one, as the Mac's does.
+  func demoFirstMessage(_ id: String, _ text: String) {
+    guard isDemo, id.hasPrefix("codex-new-"), let i = agents.firstIndex(where: { $0.id == id }),
+      var a = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(agents[i]))) as? [String: Any]
+    else { return }
+    let to = id.replacingOccurrences(of: "codex-new-", with: "codex-")
+    (a["id"], a["status"], a["lastPrompt"]) = (to, "working", text)
+    guard let real = try? JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: a)) else { return }
+    Fixtures.started[to] = text
+    agents[i] = real
+    rename(from: id, to: to)
+  }
+
   func open(_ id: String) {
     seen(id)
     opened = [id] + opened.filter { $0 != id }.prefix(19)
@@ -136,10 +161,13 @@ final class AppModel {
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
-      let id = "new-\(agents.count + 1)"
+      // a Codex chat without a message has a stand-in id until its first one, as on the Mac
+      let codexWaits = body["agentKind"] as? String == "codex" && (body["prompt"] as? String ?? "").isEmpty
+      let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
       var a = body
       a["id"] = id
-      a["status"] = "working"
+      // with a message it works on it; without, it waits for you (open)
+      a["status"] = (body["prompt"] as? String ?? "").isEmpty ? "idle" : "working"
       a["attachable"] = true
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       a["lastPrompt"] = body["prompt"] ?? ""
@@ -378,6 +406,8 @@ final class AppModel {
     let note: Note?
     let id: String?
     let deleted: Bool?
+    let from: String?
+    let to: String?
   }
 
   private func openEvents() {
@@ -387,6 +417,7 @@ final class AppModel {
       guard let self, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
       switch e.type {
       case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
+      case "agent_renamed": if let from = e.from, let to = e.to { self.rename(from: from, to: to) }
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
       // a Space or project made on the Mac or on another phone
       case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }

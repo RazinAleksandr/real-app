@@ -15,6 +15,26 @@ extension [Route] {
   }
 }
 
+extension View {
+  /// Keeps a tab's screens on a chat whose id changed: a Codex chat started without a message has a stand-in id
+  /// until its first message, then the Mac gives the real one (`agent_renamed`).
+  func followsRenames(_ path: Binding<[Route]>) -> some View {
+    modifier(FollowRenames(path: path))
+  }
+}
+
+private struct FollowRenames: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @Binding var path: [Route]
+
+  func body(content: Content) -> some View {
+    content.onChange(of: model.renamed) { _, r in
+      guard let r, path.contains(.chat(r.from)) else { return }
+      path = path.map { $0 == .chat(r.from) ? .chat(r.to) : $0 }
+    }
+  }
+}
+
 /// Opens a chat in the current tab's navigation (the switcher, "Next", neighbours).
 struct OpenChat {
   var go: (String) -> Void = { _ in }

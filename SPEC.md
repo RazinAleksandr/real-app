@@ -337,18 +337,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
     before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
-  - *New Space* (decided 2026-12-10): on Home, under the Space rows, a visible row **+ New Space** opens a sheet:
-    **Name**, **Folder**. The folder follows the name as `<parent>/<slug of the name>` (the parent most Spaces' roots
-    share, ties by name, else `~/work`; the slug as the server's: NFKD, lowercase, `[^a-z0-9]+` → "-", trimmed, 32
-    chars) until the user types in it; emptied, it follows again. Below, **Folders of chats outside your Spaces**
-    (`suggestSpaceFolders`, the iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is
-    empty. **Create** posts `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with
-    `exists`, also **Open <Space>**). On success the new Space opens.
-  - *New project*: in a Space with a root, a visible row **+ New project** after the last named project, before
-    General, turns into a name field with **Create** (and ✕). `POST /api/spaces/:id/projects {name}`; a refusal shows
-    under the field in the server's words. On success New chat opens with that Space and project.
-  - *Empty projects* (in `space.projects`, no chats): at the end of the Space, behind **Show N empty projects**, A–Z; a
-    tap on one opens New chat in it. A new project is found there later.
+  - *New Space* (decided 2026-12-10, simplified the same day to match the desktop): a **+** in the header of Home's
+    Spaces section (with no Spaces, a New Space button in the empty Home) opens a sheet: **Name**, **Folder**. The
+    folder follows the name as `<parent>/<slug of the name>` (the parent most Spaces' roots share, ties by name, else
+    `~/work`; the slug as the server's: NFKD, lowercase, `[^a-z0-9]+` → "-", trimmed, 32 chars) until the user types
+    in it; emptied, it follows again. Below, **Folders of chats outside your Spaces** (`suggestSpaceFolders`, the
+    iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is empty. **Create** posts
+    `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with `exists`, also **Open
+    <Space>**). On success the new Space opens, and nothing else.
+  - *New project*: a Space's screen has a **Projects** header with a **+** (when the Space has a root). It puts a name
+    field at the top of Projects, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
+    {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
+    the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
+    projects also shows a **New project** row under the header.
+  - *Projects in a Space*, as the sidebar: the ones with chats A–Z, then the empty ones (in `space.projects`, no chats)
+    A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
+    it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
   - On the web phone page and the narrow window these three are `MobileCreate.jsx` (`NewSpaceScreen`,
     `NewProjectRow`, `NewChatScreen`: the sidebar's New chat form as a screen of its own); the folder rule is
     `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen opens.
@@ -378,9 +382,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a project left empty shows its 3 newest). A tap on a project's header folds it (`UserDefaults` `collapsedProjects`);
   folded, it shows ●needs ●working ●open counts, and new activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
-  order comes in animated. **+ New Space** (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in
-  `NewSpace`), **+ New project** (`NewProjectRow`) and the empty projects as in "Phone navigation"; in the demo they
-  change only the demo, with the server's messages (`AppModel.demoCheck`).
+  order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
+  New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
+  `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
+  demo, with the server's messages (`AppModel.demoCheck`). New chat needs no first message for Claude Code or Codex;
+  a refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex chat
+  started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
+  follows; the demo does the same with its own Codex chats.
 - **iPhone app switcher** (`ChatSwitcher`, `SwitcherList` in `SpacesView.swift`): a tap on a chat's title (its
   name, status · project and a chevron; ⌘K with a keyboard) opens a sheet: Back to <the chat opened before>, the
   chat's project's other chats, Needs you, Recent (the last 8 opened on this iPhone, `UserDefaults` `recentChats`).

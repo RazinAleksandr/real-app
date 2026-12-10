@@ -77,6 +77,22 @@ public enum ChatOrder {
     return named + (ids.contains(nil) ? [nil] : [])
   }
 
+  /// A Space's projects as the desktop sidebar lists them: the ones with chats by name, then the Space's projects
+  /// without chats by name, General (nil) last.
+  public static func spaceProjects(_ known: [String], withChats: [String?], title: (String) -> String) -> [String?] {
+    let byTitle = { (x: String, y: String) in title(x).localizedStandardCompare(title(y)) == .orderedAscending }
+    let full = Set(withChats.compactMap { $0 })
+    var seen = full
+    let empty = known.filter { seen.insert($0).inserted }
+    return full.sorted(by: byTitle) + empty.sorted(by: byTitle) + (withChats.contains(nil) ? [nil] : [])
+  }
+
+  /// A project is folded when its header was tapped shut; one without chats starts folded (the sidebar's default)
+  /// until it is opened, as a new project is.
+  public static func folded(_ key: String, empty: Bool, collapsed: Set<String>, opened: Set<String>) -> Bool {
+    collapsed.contains(key) || (empty && !opened.contains(key))
+  }
+
   /// "northwind atlas pass": every word in the chat's Space, project or name; failing that, in its prompt or reply.
   /// 2 = a name match, 1 = a text match, 0 = none.
   public static func match(_ query: String, names: [String], text: [String]) -> Int {

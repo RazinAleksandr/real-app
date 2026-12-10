@@ -129,81 +129,73 @@ struct NewSpaceSheet: View {
   }
 }
 
-/// "+ New project" at the end of a Space's projects: a name, Create. The Mac makes the project's folder in the
-/// Space's folder; then New chat opens in it.
-struct NewProjectRow: View {
+/// New project: a name field at the top of Projects (the sidebar's), opened by the "+" of Projects. Create (or
+/// Return) makes the folder in the Space's folder; the project then stands open in the list, nothing else opens.
+/// ✕, or Return with no name, puts it away; the Mac's refusal shows under it.
+struct NewProjectField: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
-  @State private var adding = false
+  /// The new project's id, or nil when it was put away.
+  let done: (String?) -> Void
   @State private var name = ""
   @State private var busy = false
   @State private var error: String?
   @FocusState private var focused: Bool
 
+  private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
   var body: some View {
-    if adding {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 10) {
-          TextField("Project name", text: $name)
-            .focused($focused)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.done)
-            .onSubmit(create)
-            .onChange(of: name) { error = nil }
-          if busy {
-            ProgressView()
-          } else {
-            Button("Create", action: create)
-              .font(.body.weight(.semibold))
-              .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            Button("Cancel", systemImage: "xmark.circle.fill") { withAnimation(.snappy) { reset() } }
-              .labelStyle(.iconOnly)
-              .foregroundStyle(.secondary)
-          }
-        }
-        .buttonStyle(.borderless)
-        .onAppear {
-          focused = true
-          #if DEBUG
-            if Fixtures.create {
-              focused = false  // the keyboard would hide the answer
-              create()
-            }
-          #endif
-        }
-        if let error {
-          Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Theme.failed)
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        Image(systemName: "folder").foregroundStyle(.secondary)
+        TextField("Project name", text: $name)
+          .focused($focused)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .submitLabel(.done)
+          .onSubmit(create)
+          .onChange(of: name) { error = nil }
+        if busy {
+          ProgressView()
+        } else {
+          Button("Create", action: create)
+            .font(.body.weight(.semibold))
+            .disabled(trimmed.isEmpty)
+          Button("Cancel", systemImage: "xmark.circle.fill") { done(nil) }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.secondary)
         }
       }
-    } else {
-      Button {
-        withAnimation(.snappy) { adding = true }
-      } label: {
-        Label("New project", systemImage: "plus")
+      .buttonStyle(.borderless)
+      if let error {
+        Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Theme.failed)
+      } else if let root = shortPath(model.space(spaceId)?.root) {
+        Text("\(root)/\(trimmed.isEmpty ? "…" : trimmed)").font(.footnote.monospaced()).foregroundStyle(.secondary)
       }
+    }
+    .onAppear {
+      focused = true
       #if DEBUG
-        .onAppear {
-          if let n = Fixtures.newProject, name.isEmpty { (name, adding) = (n, true) }
+        if let n = Fixtures.newProject, name.isEmpty { name = n }
+        if Fixtures.create {
+          focused = false  // the keyboard would hide the answer
+          create()
         }
       #endif
     }
   }
 
-  private func reset() { (adding, name, error) = (false, "", nil) }
-
   private func create() {
-    guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !busy else { return }
+    guard !trimmed.isEmpty else { return done(nil) }
+    guard !busy else { return }
     busy = true
     Task {
       do {
-        let id = try await model.createProject(spaceId: spaceId, name: name)
-        reset()
-        model.newChat = .init(spaceId: spaceId, projectId: id)
+        done(try await model.createProject(spaceId: spaceId, name: name))
       } catch {
         self.error = error.localizedDescription
+        busy = false
       }
-      busy = false
     }
   }
 }

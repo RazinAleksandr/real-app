@@ -27,22 +27,19 @@ struct SpacesTab: View {
           group("Recent", home.recent)
           if !model.visibleSpaces.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-              SectionTitle(text: "Spaces")
+              HStack {
+                SectionTitle(text: "Spaces")
+                Spacer()
+                Button("New Space", systemImage: "plus") { newSpace = true }
+                  .labelStyle(.iconOnly)
+                  .font(.title3.weight(.semibold))
+                  .padding(.horizontal, 4)
+                  .disabled(!model.isReady)
+              }
               ForEach(model.visibleSpaces) { sp in
                 NavigationLink(value: Route.space(sp.id)) { SpaceCard(space: sp) }
                   .buttonStyle(.plain)
               }
-              Button { newSpace = true } label: {
-                Label("New Space", systemImage: "plus")
-                  .font(.body.weight(.semibold))
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                  .padding(16)
-                  .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-                  .contentShape(.rect(cornerRadius: 22))
-              }
-              .buttonStyle(.plain)
-              .foregroundStyle(.tint)
-              .disabled(!model.isReady)
             }
           }
         }
@@ -59,9 +56,13 @@ struct SpacesTab: View {
       .overlay {
         if model.visibleSpaces.isEmpty {
           if model.loaded {
-            ContentUnavailableView(
-              "No chats yet", systemImage: "bubble.left.and.text.bubble.right",
-              description: Text("Start one with the pencil above, or on your Mac."))
+            ContentUnavailableView {
+              Label("No Spaces yet", systemImage: "square.stack.3d.up")
+            } description: {
+              Text("A Space is a folder on your Mac; its folders are its projects.")
+            } actions: {
+              Button("New Space") { newSpace = true }.disabled(!model.isReady)
+            }
           } else {
             ProgressView()
           }
@@ -85,12 +86,14 @@ struct SpacesTab: View {
       .routes()
     }
     .environment(\.openChat, OpenChat { path.open($0) })
+    .followsRenames($path)
     .sheet(isPresented: $newSpace) {
       NewSpaceSheet { id in path = [.space(id)] }
     }
     #if DEBUG
       .onAppear {
         if Fixtures.newSpace != nil { newSpace = true }
+        if let s = Fixtures.newChat { model.newChat = .init(spaceId: s, projectId: nil) }
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
         if let r = Fixtures.route, r.hasPrefix("space:"), path.isEmpty { path = [.space(String(r.dropFirst(6)))] }
       }
@@ -319,66 +322,62 @@ struct SpaceView: View {
   let spaceId: String
   /// Folded projects, "<space>/<project or general>", one per line.
   @AppStorage("collapsedProjects") private var collapsedRaw = ""
+  /// Projects without chats that were opened (they start folded, as in the sidebar), one per line.
+  @AppStorage("openedProjects") private var openedRaw = ""
   /// Projects whose older chats are shown, until the screen closes.
   @State private var older: Set<String> = []
-  /// The projects without chats are listed (after "Show N empty projects"), until the screen closes.
-  @State private var showEmpty = false
+  /// The New project field is out, at the top of Projects.
+  @State private var addingProject = false
 
   var body: some View {
     let space = model.space(spaceId)
     let chats = model.ordering.filter { $0.spaceId == spaceId }
     let byProject = Dictionary(grouping: chats) { $0.projectId }
-    let projects = ChatOrder.projects(Array(byProject.keys)) { model.projectTitle(space, $0) }
-    let collapsed = Set(collapsedRaw.split(separator: "\n").map(String.init))
-    let empty = (space?.projects ?? []).filter { byProject[$0.id] == nil }
-      .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    let projects = ChatOrder.spaceProjects((space?.projects ?? []).map(\.id), withChats: Array(byProject.keys)) {
+      model.projectTitle(space, $0)
+    }
     List {
-      #if DEBUG
-        let _ = Fixtures.bottom && !showEmpty ? DispatchQueue.main.async { showEmpty = true } : ()
-      #endif
       if chats.isEmpty {
         Section {
-          Text("No chats here yet. Start one with the pencil above, or make a project for it.")
+          Text("No chats here yet. Start one with the pencil above.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
       }
-      ForEach(projects.filter { $0 != nil }, id: \.self) { pid in projectSection(space, pid, byProject[pid] ?? [], collapsed) }
-      if space?.root != nil {
+      if space?.isOther == false {
         Section {
-          NewProjectRow(spaceId: spaceId)
-        } footer: {
-          if let root = shortPath(space?.root) { Text("A folder in \(root).") }
-        }
-      }
-      if projects.contains(nil) { projectSection(space, nil, byProject[nil] ?? [], collapsed) }
-      if !empty.isEmpty {
-        Section {
-          if showEmpty {
-            ForEach(empty) { p in
-              Button { model.newChat = .init(spaceId: spaceId, projectId: p.id) } label: {
-                HStack {
-                  Text(p.title).foregroundStyle(Color.primary)
-                  Spacer()
-                  Label("New Chat", systemImage: "square.and.pencil").labelStyle(.iconOnly).foregroundStyle(.tint)
-                }
+          if addingProject {
+            NewProjectField(spaceId: spaceId) { id in
+              withAnimation(.snappy) {
+                if let id { setFolded("\(spaceId)/\(id)", false) }
+                addingProject = false
               }
-              .accessibilityHint("Starts a new chat in this project.")
             }
-          } else {
-            Button("Show \(empty.count) empty \(empty.count == 1 ? "project" : "projects")") {
-              withAnimation(.snappy) { showEmpty = true }
-            }
+          } else if projects.allSatisfy({ $0 == nil }) && space?.root != nil {
+            Button { withAnimation(.snappy) { addingProject = true } } label: { Label("New project", systemImage: "plus") }
           }
         } header: {
-          if showEmpty { Text("Empty projects") }
+          HStack {
+            Text("Projects")
+            Spacer()
+            if space?.root != nil {
+              Button("New project", systemImage: "plus") { withAnimation(.snappy) { addingProject = true } }
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .disabled(addingProject || !model.isReady)
+                .accessibilityHint("A folder in \(shortPath(space?.root) ?? "the Space's folder").")
+            }
+          }
+          .font(.footnote.weight(.semibold))
         }
       }
+      ForEach(projects, id: \.self) { pid in projectSection(space, pid, byProject[pid] ?? []) }
     }
     .listStyle(.insetGrouped)
     .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
     #if DEBUG
       .defaultScrollAnchor(Fixtures.bottom ? .bottom : nil)
+      .onAppear { if Fixtures.newProject != nil { addingProject = true } }
     #endif
     .refreshable { await model.refresh() }
     .navigationTitle(space?.title ?? "Space")
@@ -395,13 +394,29 @@ struct SpaceView: View {
     }
   }
 
-  /// A project's chats (nil: General) under its header, which folds it.
-  private func projectSection(_ space: Space?, _ pid: String?, _ list: [Agent], _ collapsed: Set<String>) -> some View {
+  private func lines(_ raw: String) -> Set<String> { Set(raw.split(separator: "\n").map(String.init)) }
+
+  /// Folds or opens a project, remembered on this iPhone.
+  private func setFolded(_ key: String, _ fold: Bool) {
+    var (c, o) = (lines(collapsedRaw), lines(openedRaw))
+    if fold { (c, o) = (c.union([key]), o.subtracting([key])) } else { (c, o) = (c.subtracting([key]), o.union([key])) }
+    collapsedRaw = c.sorted().joined(separator: "\n")
+    openedRaw = o.sorted().joined(separator: "\n")
+  }
+
+  /// A project's chats (nil: General) under its header, which folds it; one without chats has a New chat row.
+  private func projectSection(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
     let key = "\(spaceId)/\(pid ?? "general")"
-    let folded = collapsed.contains(key)
+    let folded = ChatOrder.folded(key, empty: list.isEmpty, collapsed: lines(collapsedRaw), opened: lines(openedRaw))
     let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
     return Section {
       if !folded {
+        if list.isEmpty {
+          Button { model.newChat = .init(spaceId: spaceId, projectId: pid) } label: {
+            Label("New chat", systemImage: "square.and.pencil")
+          }
+          .accessibilityHint("Starts a chat in \(model.projectTitle(space, pid)).")
+        }
         ForEach(order.shown) { a in row(a) }
         if older.contains(key) {
           ForEach(order.older) { a in row(a) }
@@ -411,9 +426,7 @@ struct SpaceView: View {
       }
     } header: {
       ProjectHeader(title: model.projectTitle(space, pid), chats: list.map(model.current), folded: folded) {
-        withAnimation(.snappy) {
-          collapsedRaw = (folded ? collapsed.subtracting([key]) : collapsed.union([key])).sorted().joined(separator: "\n")
-        }
+        withAnimation(.snappy) { setFolded(key, !folded) }
       }
     }
   }
@@ -468,6 +481,7 @@ struct SearchTab: View {
         .routes()
     }
     .environment(\.openChat, OpenChat { path.open($0) })
+    .followsRenames($path)
   }
 }
 

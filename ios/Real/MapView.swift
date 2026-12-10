@@ -11,6 +11,7 @@ struct MapTab: View {
       MapScreen(path: $path)
         .routes()
     }
+    .followsRenames($path)
   }
 }
 
