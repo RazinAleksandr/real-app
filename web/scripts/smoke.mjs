@@ -758,7 +758,8 @@ try {
     const before = await calls();
     await page.click('.row-agent:has-text("evals-swebench")', { button: 'right' });
     await page.click('.cm-item:has-text("Archive")');
-    await page.waitForSelector('.modal:has-text("It is working right now")');
+    // working, or waiting for an answer: the fixture world's simulation may have moved it on by now
+    await page.waitForSelector('.modal:has-text("Archiving stops it")');
     await page.click('.modal .btn:has-text("Cancel")');
     await page.waitForSelector('.modal', { state: 'detached' });
     expect((await calls()) === before, 'Cancel still archived the chat');
@@ -812,6 +813,7 @@ try {
       });
       await p.goto(`http://127.0.0.1:${PORT}/`);
       const row = (name) => p.locator('.row-agent').filter({ hasText: name });
+      await p.locator('.row-more:has-text("Show 1 older")').click(); // chats asleep over 2 days wait behind it
       await row('older-chat').waitFor();
       await row('archive-me').click({ button: 'right' });
       chats.splice(0, 1);
