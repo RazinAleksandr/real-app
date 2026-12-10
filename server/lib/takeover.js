@@ -35,9 +35,11 @@ export async function claudeProcess(sessionId, configDirs) {
   const s = readSessionFiles(configDirs).find((x) => x.sessionId === sessionId && x.kind !== 'bg' && x.pid && pidAlive(x.pid));
   if (!s) return null;
   if (s.procStart) {
-    const r = await run('ps', ['-o', 'lstart=', '-p', String(s.pid)], { timeout: 3000 });
+    // Claude Code records it in UTC; ps prints local time unless told otherwise.
     const norm = (t) => String(t).trim().replace(/\s+/g, ' ');
-    if (norm(r.stdout) !== norm(s.procStart)) return null;
+    const started = async (tz) => norm((await run('ps', ['-o', 'lstart=', '-p', String(s.pid)], { timeout: 3000, env: tz ? { ...process.env, TZ: tz } : undefined })).stdout);
+    const want = norm(s.procStart);
+    if ((await started('UTC')) !== want && (await started(null)) !== want) return null;
   }
   return s.pid;
 }

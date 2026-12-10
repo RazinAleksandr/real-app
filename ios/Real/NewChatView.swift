@@ -29,18 +29,18 @@ struct NewChatSheet: View {
     return typed.isEmpty ? Self.slug(trimmedPrompt) : typed
   }
   private var canStart: Bool {
-    space != nil && !finalName.isEmpty && (kind == "claude" || !trimmedPrompt.isEmpty) && !busy
+    space != nil && !finalName.isEmpty && !busy
   }
 
   var body: some View {
     NavigationStack {
       Form {
         Section {
-          TextField(kind == "codex" ? "What should it do?" : "What should it do? (optional)", text: $prompt, axis: .vertical)
+          TextField("What should it do? (optional)", text: $prompt, axis: .vertical)
             .lineLimit(3...10)
             .focused($promptFocused)
         } footer: {
-          Text(kind == "codex" ? "Codex starts with this message." : "Claude Code starts with it, or waits for you if it is empty.")
+          Text("\(kind == "codex" ? "Codex" : "Claude Code") starts with it, or waits for you if it is empty.")
         }
 
         Section {
@@ -112,6 +112,14 @@ struct NewChatSheet: View {
       projectId = start.projectId
       promptFocused = true
     }
+    #if DEBUG
+      .task {
+        guard Fixtures.newChat != nil, Fixtures.create else { return }
+        if name.isEmpty && prompt.isEmpty { name = "try-codex" }
+        try? await Task.sleep(for: .seconds(1.5))
+        await create()
+      }
+    #endif
     .interactiveDismissDisabled(busy || !prompt.isEmpty)
   }
 

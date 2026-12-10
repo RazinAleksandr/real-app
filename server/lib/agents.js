@@ -34,7 +34,7 @@ export class Agents {
   }
 
   // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null, persistEmpty = false }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -70,7 +70,10 @@ export class Agents {
     if (agentKind === 'codex') {
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
-      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') });
+      // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
+      const r = persistEmpty || String(prompt ?? '').trim()
+        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
+        : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,
@@ -250,10 +253,10 @@ export class Agents {
   // The chat view: transcript messages plus how a message would reach the session.
   async messages(id, query = {}) {
     const a = this.require(id);
-    const file = this.registry.meta.get(a.id)?.transcript || transcriptPath(a);
+    const codex = a.agentKind === 'codex';
+    const file = this.registry.meta.get(a.id)?.transcript || (codex ? null : transcriptPath(a));
     let sendVia = null;
     let reason = null;
-    const codex = a.agentKind === 'codex';
     if (a.attachable) sendVia = 'attach';
     else if (codex && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
     else if (a.status === 'live_elsewhere') {
@@ -268,7 +271,9 @@ export class Agents {
   async patch(id, body) {
     const a = this.require(id);
     const patch = {};
-    if ('pinned' in body) patch.pinned = !!body.pinned;
+    // The pin keeps when it was made (pinned chats stand at the top of their project in pin order); pinning a pinned chat
+    // again keeps its place.
+    if ('pinned' in body) patch.pinned = body.pinned ? (a.pinned ? undefined : Date.now()) : null;
     if ('archived' in body) patch.archived = !!body.archived;
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.

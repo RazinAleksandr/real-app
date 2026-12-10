@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MarkdownIt from 'markdown-it';
 import Icon from '../icons.jsx';
-import { api } from '../api.js';
-import { deliverText, noteForChat } from '../state.js';
+import { api, uploadFile } from '../api.js';
+import { deliverText, noteForChat, errorToast } from '../state.js';
+import { quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
@@ -275,6 +276,102 @@ function Question({ q, answered, chosen, disabled, onPick }) {
   );
 }
 
+// What is typed and not sent yet, per chat: it is still there after leaving the chat (and after a reload).
+const draftKey = (id) => `orbit.chatDraft.${id}`;
+function readDraft(id) {
+  try {
+    return localStorage.getItem(draftKey(id)) || '';
+  } catch {
+    return '';
+  }
+}
+function saveDraft(id, text) {
+  try {
+    if (text) localStorage.setItem(draftKey(id), text);
+    else localStorage.removeItem(draftKey(id));
+  } catch {}
+}
+
+// "/" in the message: the chat's commands and skills, narrowed as you type (the iPhone's SlashList). Names that start
+// with the query (or a plugin's name part does), then names that contain it, then, from three letters on, the ones
+// that say it in their description.
+export function slashMatches(all, query) {
+  const q = query.toLowerCase();
+  if (!q) return all;
+  const seen = new Set();
+  const pass = (test) => all.filter((c) => !seen.has(c.name) && test(c) && seen.add(c.name));
+  const starts = pass((c) => c.name.toLowerCase().startsWith(q) || c.name.toLowerCase().includes(':' + q));
+  const inName = pass((c) => c.name.toLowerCase().includes(q));
+  const inText = q.length < 3 ? [] : pass((c) => (c.description || '').toLowerCase().includes(q));
+  return [...starts, ...inName, ...inText];
+}
+// Nothing typed after "/": Skills, Commands, Built-in under their names. Typed: one list, best match first.
+function slashSections(all, query) {
+  const list = slashMatches(all, query);
+  if (query) return list.length ? [{ title: null, items: list }] : [];
+  return [
+    { title: 'Skills', items: list.filter((c) => c.kind === 'skill') },
+    { title: 'Commands', items: list.filter((c) => c.kind !== 'skill' && c.kind !== 'builtin') },
+    { title: 'Built-in', items: list.filter((c) => c.kind === 'builtin') },
+  ].filter((x) => x.items.length);
+}
+const tokenOf = (c) => (c.trigger || '/') + c.name;
+// Where it comes from, for all but the agent's own commands: a skill, the project's, yours, a plugin's.
+function slashBadge(c) {
+  const plugin = c.source && !['user', 'project', 'builtin'].includes(c.source) ? c.source : null;
+  if (c.kind === 'builtin') return null;
+  if (c.kind === 'skill') return plugin || 'skill';
+  if (c.kind === 'prompt') return 'prompt';
+  return plugin || (c.source === 'project' ? 'project' : 'custom');
+}
+// "/Compact now" → "/compact now" when the keyboard capitalized a known command.
+function canonical(text, commands) {
+  if (!text.startsWith('/') || !commands) return text;
+  const word = text.slice(1).split(/\s/)[0];
+  const c = commands.find((x) => x.name.toLowerCase() === word.toLowerCase());
+  return c && c.name !== word ? '/' + c.name + text.slice(1 + word.length) : text;
+}
+
+function SlashList({ sections, sel, onPick }) {
+  let i = -1;
+  return (
+    <div className="c-slash" role="listbox" aria-label="Commands and skills">
+      {sections.map((s) => (
+        <div key={s.title || 'all'}>
+          {s.title && <div className="c-slash-title">{s.title}</div>}
+          {s.items.map((c) => {
+            i++;
+            const badge = slashBadge(c);
+            const n = i;
+            return (
+              <button
+                key={c.name}
+                type="button"
+                role="option"
+                aria-selected={sel === n}
+                className={cx('c-slash-row', sel === n && 'sel')}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => onPick(c)}
+              >
+                <span className="c-slash-main">
+                  <span className="c-slash-line">
+                    <span className="c-slash-name">{tokenOf(c)}</span>
+                    {c.args && <span className="c-slash-args">{c.args}</span>}
+                  </span>
+                  {c.description && <span className="c-slash-desc">{c.description}</span>}
+                </span>
+                {badge && <span className="c-slash-badge">{badge}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const COMPOSER_MAX = 6 * 22 + 14 + 2; // 6 lines of 22 px, padding and border (.c-text)
+
 export function ChatView({ agent, chat }) {
   const id = agent.id;
   const list = useRef(null);
@@ -285,19 +382,69 @@ export function ChatView({ agent, chat }) {
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(false);
   const [openSteps, setOpenSteps] = useState(() => new Set());
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => readDraft(id));
+  useEffect(() => saveDraft(id, text), [id, text]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const notesFor = useNotesFor(agent);
+  const root = useRef(null);
+  // Files into the message as their paths, after the text, as the terminal takes them (Claude Code and Codex attach
+  // an image path): dropped from Finder on the chat in Real.app (terminals.js dropPaths → 'orbit-paths'), or an
+  // image pasted with ⌘V, saved on the Mac first.
+  const addPaths = (paths) => {
+    setText((t) => [t.trimEnd(), ...paths.map(quotePath)].filter(Boolean).join(' ') + ' ');
+    setTimeout(() => input.current?.focus(), 50);
+  };
+  useEffect(() => {
+    const el = root.current;
+    const onPaths = (e) => addPaths(e.detail);
+    el.addEventListener('orbit-paths', onPaths);
+    return () => el.removeEventListener('orbit-paths', onPaths);
+  }, []);
+  const onPaste = async (e) => {
+    const cd = e.clipboardData;
+    if (!cd || cd.getData('text/plain')) return;
+    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    if (!files.length) return;
+    e.preventDefault();
+    try {
+      const paths = [];
+      for (const f of files) paths.push((await uploadFile(f, uploadName(f))).path);
+      addPaths(paths);
+    } catch (err) {
+      errorToast(err, files.length > 1 ? 'Could not attach the files' : 'Could not attach the file');
+    }
+  };
   // Notes into the message, after what is typed (the text and the paths of its files, which the agent can open).
   const addNotes = (list) => {
     setNotesOpen(false);
     const block = list.map((n) => noteForChat(n, { withImages: true })).join('\n\n');
     setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${block}` : block));
     setTimeout(() => input.current?.focus(), 50);
+  };
+
+  // "/" (or "$" for a Codex skill) while the message is still a bare name: the list of commands and skills
+  const [commands, setCommands] = useState(null);
+  const [slashSel, setSlashSel] = useState(0);
+  const slashQuery = /^[/$]\S*$/.test(text) ? text.slice(1) : null;
+  useEffect(() => {
+    if (slashQuery == null || commands) return;
+    let gone = false;
+    api.commands(id).then((r) => !gone && setCommands(r.commands || []), () => !gone && setCommands([]));
+    return () => {
+      gone = true;
+    };
+  }, [slashQuery != null, id]);
+  useEffect(() => setSlashSel(0), [slashQuery]);
+  const listed = commands && (text.startsWith('$') ? commands.filter((c) => c.trigger === '$') : commands);
+  const slash = slashQuery != null && listed ? slashSections(listed, slashQuery) : [];
+  const slashItems = slash.flatMap((x) => x.items);
+  const pickSlash = (c) => {
+    setText(tokenOf(c) + ' ');
+    setTimeout(() => input.current?.focus(), 0);
   };
 
   const working = agent.status === 'working';
@@ -341,12 +488,16 @@ export function ChatView({ agent, chat }) {
     return () => ro.disconnect();
   }, []);
 
-  // the composer grows with its text up to ~5 lines
+  // The composer grows with its text up to 6 lines, and only then scrolls. scrollHeight leaves out the border, and the
+  // box is border-box: without adding it the field is always 2 px short, and an empty one shows a scroll bar.
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+    const border = el.offsetHeight - el.clientHeight;
+    const want = el.scrollHeight + border;
+    el.style.height = `${Math.min(want, COMPOSER_MAX)}px`;
+    el.style.overflowY = want > COMPOSER_MAX ? 'auto' : 'hidden';
   }, [text]);
 
   const loadEarlier = async () => {
@@ -364,7 +515,7 @@ export function ChatView({ agent, chat }) {
   };
 
   const submit = async () => {
-    const t = text.replace(/\s+$/, '');
+    const t = canonical(text.replace(/\s+$/, ''), commands);
     if (!t.trim() || readOnly) return;
     setText('');
     setError(null);
@@ -449,7 +600,7 @@ export function ChatView({ agent, chat }) {
   }
 
   return (
-    <div className="c-chat">
+    <div className="c-chat" ref={root} data-path-drop>
       <div className="c-list-wrap">
         <div className="c-list" ref={list} onScroll={onScroll}>
           {chat.hasMore && (
@@ -524,6 +675,7 @@ export function ChatView({ agent, chat }) {
             ))}
           </div>
         )}
+        {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
         <div className="c-input-row">
           <button
             type="button"
@@ -556,7 +708,19 @@ export function ChatView({ agent, chat }) {
             value={text}
             disabled={readOnly}
             onChange={(e) => setText(e.target.value)}
+            onPaste={onPaste}
             onKeyDown={(e) => {
+              // the "/" list from a keyboard: ↑ ↓ choose, Enter or Tab takes it
+              if (slashItems.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault();
+                setSlashSel((n) => (n + (e.key === 'ArrowDown' ? 1 : slashItems.length - 1)) % slashItems.length);
+                return;
+              }
+              if (slashItems.length && (e.key === 'Tab' || (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey))) {
+                e.preventDefault();
+                pickSlash(slashItems[Math.min(slashSel, slashItems.length - 1)]);
+                return;
+              }
               // Enter is a new line (phone); Cmd/Ctrl+Enter sends from a hardware keyboard
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();

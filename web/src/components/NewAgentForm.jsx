@@ -35,7 +35,7 @@ export default function NewAgentForm({ form, space }) {
     try {
       const options = {
         spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn,
-        name: name.trim(), prompt: prompt.trim(), agentKind, account,
+        name: name.trim(), prompt: prompt.trim(), agentKind, account, persistEmpty: isCodex && !prompt.trim(),
       };
       let agent;
       if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
