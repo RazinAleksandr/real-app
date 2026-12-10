@@ -121,7 +121,11 @@ export class Registry extends EventEmitter {
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
       const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
-      const displayName = isCodex ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t, cwd, short });
+      // Claude: the name Real kept for it > its own. A chat run with `claude --resume` while its job id runs a branch
+      // gets the branch's name written into its transcript by Claude: then the name it had before counts.
+      const other = !isCodex && jobs.get(short) !== id ? jobNames.get(short) : null;
+      const own = other && t?.name === other && t.prevName ? { ...t, name: t.prevName } : t;
+      const displayName = isCodex ? name : f.name || pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t: own, cwd, short });
       // projectId is the logical project: manual choice > the folder it runs in > inferred from files it touched.
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
@@ -172,7 +176,12 @@ export class Registry extends EventEmitter {
     // session it started with) and runs the branch, so that id no longer reaches the first session, even once the
     // job is stopped. A running entry wins over a stopped one (later entries rank higher).
     const jobs = new Map();
-    for (const e of live) if (e.kind !== 'interactive' && e.id && e.sessionId) jobs.set(e.id, e.sessionId);
+    const jobNames = new Map();
+    for (const e of live) {
+      if (e.kind === 'interactive' || !e.id || !e.sessionId) continue;
+      jobs.set(e.id, e.sessionId);
+      jobNames.set(e.id, e.name || transcripts.get(e.sessionId)?.name || null);
+    }
     for (const s of sessions) if (s.kind === 'bg' && s.jobId && s.sessionId && isAlive(s.pid) && !jobs.has(s.jobId)) jobs.set(s.jobId, s.sessionId);
     this.jobs = jobs;
     const inReal = (e) => claudeRuntime.find({ id: e.sessionId, pid: e.pid });

@@ -113,6 +113,8 @@ export class Agents {
       if (this.registry.jobTakenBy(a)) {
         // After /branch its job runs the branch: `--bg` would start a copy under another id. Run it in Real's PTY;
         // the branch goes on where it is.
+        // Claude names it after the job (the branch's name): keep the name it has.
+        if (!this.registry.state.agents[a.id]?.name) this.registry.setFlags(a.id, { name: a.name });
         await claudeRuntime.resume({ id: a.id, cwd, configDir, args: this.config.claudeArgs });
         await this.registry.refresh(true);
         return this.require(a.id);
