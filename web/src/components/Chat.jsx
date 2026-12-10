@@ -5,7 +5,7 @@ import MarkdownIt from 'markdown-it';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
 import { deliverText, noteForChat, errorToast } from '../state.js';
-import { quotePath, uploadName } from '../terminals.js';
+import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
@@ -405,9 +405,7 @@ export function ChatView({ agent, chat }) {
     return () => el.removeEventListener('orbit-paths', onPaths);
   }, []);
   const onPaste = async (e) => {
-    const cd = e.clipboardData;
-    if (!cd || cd.getData('text/plain')) return;
-    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    const files = pastedFiles(e.clipboardData);
     if (!files.length) return;
     e.preventDefault();
     try {

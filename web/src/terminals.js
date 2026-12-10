@@ -86,24 +86,52 @@ export function uploadName(file) {
   return `pasted-${stamp}.${IMAGE_EXT[file.type] || 'png'}`;
 }
 
+// The files a ⌘V should attach: the clipboard holds files and no text of its own. Copying a file (in Finder, or Copy
+// on the screenshot thumbnail) puts its name or path beside it as text; that text alone would paste a bare name.
+export function pastedFiles(cd) {
+  const files = [...(cd?.files || [])].filter((f) => f.size > 0);
+  if (!files.length) return [];
+  const text = (cd.getData('text/plain') || '').trim();
+  if (!text) return files;
+  const names = new Set(files.map((f) => f.name));
+  const nameOf = (line) => {
+    const last = line.replace(/\/+$/, '').split('/').pop();
+    try {
+      return decodeURIComponent(last);
+    } catch {
+      return last;
+    }
+  };
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.every((l) => names.has(nameOf(l))) ? files : [];
+}
+
 // Real.app: files dragged in from Finder or another app (orbitApp.dropFiles), with the point in page pixels. They go
-// to the chat under the pointer, else to the chat on screen: the focused tab, or the narrow window's open chat.
+// to the chat under the pointer, else to the chat on screen: the focused tab, or the narrow window's open chat (its
+// Chat view's message, else its terminal). What lies over the chat at that point (a toast in the corner, where the
+// screenshot thumbnail is dragged from) does not take the drop: every element under the point is asked, top first.
 export function dropPaths(paths, at) {
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
   if (!list.length) return;
-  const el = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementFromPoint(at.x, at.y) : null;
-  // Over AJournal: the files go to the entry under the pointer, else to the note being written, else a new note.
-  const journal = el?.closest?.('[data-path-drop]');
-  if (journal) {
-    const into = journal.matches('.journal-panel') ? journal.querySelector('.jn-sheet [data-path-drop]') : journal;
-    (into || journal).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
-    return;
+  const under = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementsFromPoint(at.x, at.y) : [];
+  let target = null;
+  let pathDrop = null; // AJournal, or the Chat view's message
+  for (const el of under) {
+    target = [...sessions.values()].find((s) => s.container && s.host.contains(el));
+    pathDrop = target ? null : el.closest('[data-path-drop]');
+    if (target || pathDrop) break;
   }
-  let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
-  if (!target) {
+  if (!target && !pathDrop) {
     const m = getState().mobile;
     const ids = [activeAgent()?.id, m?.screen === 'agent' ? m.agentId : null];
     target = ids.map((id) => id && sessions.get(id)).find((s) => s?.container && document.contains(s.host));
+    if (!target) pathDrop = document.querySelector('.c-chat[data-path-drop]');
+  }
+  // AJournal: the files go to the entry under the pointer, else to the note being written, else a new note.
+  if (pathDrop) {
+    const into = pathDrop.matches('.journal-panel') ? pathDrop.querySelector('.jn-sheet [data-path-drop]') : pathDrop;
+    (into || pathDrop).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
+    return;
   }
   if (!target) {
     toast({ kind: 'warn', title: 'Drop files on a chat', body: 'Open a chat and drop them on its terminal: each goes in as its path, an image as an attachment.' });
@@ -338,9 +366,7 @@ class TermSession {
 
   // ⌘V with an image and no text on the clipboard (a screenshot, "Copy Image"): xterm alone would paste nothing.
   onPaste(e) {
-    const cd = e.clipboardData;
-    if (!cd || cd.getData('text/plain')) return;
-    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    const files = pastedFiles(e.clipboardData);
     if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();

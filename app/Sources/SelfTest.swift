@@ -231,9 +231,77 @@ final class SelfTest {
               && NSFilePromiseReceiver.readableDraggedTypes.allSatisfy { dropView.registeredDraggedTypes.contains(NSPasteboard.PasteboardType($0)) },
               "\(dropView.registeredDraggedTypes.count) types")
         promised.releaseGlobally()
+        checkScreenshotThumbnailDrop()
         check("a drop point in page pixels", FileDropWebView.pagePoint(CGPoint(x: 250, y: 100), height: 800, flipped: true, zoom: 1.25)
               == CGPoint(x: 200, y: 80)
               && FileDropWebView.pagePoint(CGPoint(x: 100, y: 700), height: 800, flipped: false, zoom: 1) == CGPoint(x: 100, y: 100))
+    }
+
+    /// The screenshot thumbnail's drag, as macOS makes it: a file URL into a temporary folder
+    /// (…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png) and the image itself, a file macOS removes as soon
+    /// as the drop ends. The path the page gets must still be there after that.
+    private func checkScreenshotThumbnailDrop() {
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("real-selftest-drop-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let staged = scratch.appendingPathComponent("NSIRD_screencaptureui_SelfTest", isDirectory: true)
+        let shot = staged.appendingPathComponent("Screenshot 2026-12-10 at 2.15.43 PM.png")
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        let png = rep?.representation(using: .png, properties: [:]) ?? Data()
+        try? fm.createDirectory(at: staged, withIntermediateDirectories: true)
+        try? png.write(to: shot)
+        let dropView = FileDropWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        dropView.uploadsFolder = scratch.appendingPathComponent("uploads", isDirectory: true)
+        let uploads = dropView.uploadsFolder.path + "/"
+
+        let thumbnail = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { thumbnail.releaseGlobally() }
+        thumbnail.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(shot.absoluteString, forType: .fileURL)
+        item.setData(png, forType: .png)
+        thumbnail.writeObjects([item])
+        var got: [String] = []
+        let taken = FileDropWebView.carriesFiles(thumbnail, external: true)
+            && dropView.takeFiles(from: thumbnail, external: true) { got = $0 }
+        try? fm.removeItem(at: staged) // what macOS does when the drop ends
+        let kept = got.first.map { fm.contents(atPath: $0) == png } ?? false
+        check("the screenshot thumbnail's temporary file is copied into uploads before macOS removes it",
+              taken && got.count == 1 && got[0].hasPrefix(uploads) && got[0].hasSuffix("/Screenshot 2026-12-10 at 2.15.43 PM.png") && kept,
+              "got \(got)")
+        check("a temporary path is told from the user's own files",
+              FileDropWebView.isTransient(URL(fileURLWithPath: "/private/var/folders/zz/abc/T/TemporaryItems/NSIRD_screencaptureui_AbC/Screenshot.png"))
+              && FileDropWebView.isTransient(shot)
+              && !FileDropWebView.isTransient(URL(fileURLWithPath: "/Users/dev/Desktop/Screenshot.png")))
+
+        // The temporary file cannot be read (gone, or not ours to read): the image the drag carries beside it.
+        let unreadable = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { unreadable.releaseGlobally() }
+        unreadable.clearContents()
+        let gone = NSPasteboardItem()
+        gone.setString(shot.absoluteString, forType: .fileURL) // removed above
+        gone.setData(png, forType: .png)
+        unreadable.writeObjects([gone])
+        var goneGot: [String] = []
+        let goneTaken = dropView.takeFiles(from: unreadable, external: true) { goneGot = $0 }
+        check("a temporary file that cannot be copied goes in as the image the drag carries",
+              goneTaken && goneGot.count == 1 && goneGot[0].hasPrefix(uploads) && goneGot[0].hasSuffix("/Screenshot 2026-12-10 at 2.15.43 PM.png")
+              && fm.contents(atPath: goneGot[0]) == png,
+              "got \(goneGot)")
+
+        // Bare image data (TIFF, no file): saved as a PNG; from inside the page it stays WebKit's.
+        let bare = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { bare.releaseGlobally() }
+        bare.clearContents()
+        bare.setData(rep?.tiffRepresentation ?? Data(), forType: .tiff)
+        var bareGot: [String] = []
+        let bareTaken = FileDropWebView.carriesFiles(bare, external: true) && !FileDropWebView.carriesFiles(bare, external: false)
+            && dropView.takeFiles(from: bare, external: true) { bareGot = $0 }
+        check("a dragged image without a file is saved as a PNG in uploads",
+              bareTaken && bareGot.count == 1 && bareGot[0].hasPrefix(uploads) && bareGot[0].hasSuffix(".png")
+              && NSBitmapImageRep(data: fm.contents(atPath: bareGot[0]) ?? Data())?.pixelsWide == 2,
+              "got \(bareGot)")
     }
 
     private func testBridgeRoundTrip() async {

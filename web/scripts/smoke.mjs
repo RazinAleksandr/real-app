@@ -2163,6 +2163,14 @@ try {
       let v = await p.locator('.c-chat .c-text').inputValue();
       expect(v === "look at /Users/dev/shot.png '/Users/dev/My shot.png' ", `composer after drop: ${JSON.stringify(v)}`);
       expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat"');
+      // Dropped on a "… finished" toast over the message (the corner the screenshot thumbnail is dragged from)
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
+      await p.waitForSelector('.toast:has-text("atlas-main finished")');
+      await drop('.toast', ['/Users/dev/toast.png']);
+      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('toast.png'), null, { timeout: 3000 }).catch(() => {});
+      v = await p.locator('.c-chat .c-text').inputValue();
+      expect(v.endsWith(' /Users/dev/toast.png '), `composer after a drop on a toast: ${JSON.stringify(v)}`);
+      expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat" after a drop on a toast');
       // ⌘V of an image in the composer: saved on the Mac, its path added
       await p.evaluate(() => {
         const dt = new DataTransfer();
@@ -2293,6 +2301,26 @@ try {
       await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/b.png'], { x, y }), { x: tabs.x + tabs.width - 120, y: tabs.y + 10 });
       await waitPastes(7, 'a drop beside the terminal');
       expect((await pastes())[6] === '/Users/dev/b.png', `beside → ${(await pastes())[6]}`);
+      // The screenshot thumbnail is dragged from the corner where "… finished" toasts sit: a drop on a toast over
+      // the terminal still goes into it.
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-evals'));
+      const toastBox = await p.locator('.toast:has-text("atlas-evals finished")').boundingBox();
+      await p.evaluate(({ x, y }) => window.orbitApp.dropFiles(['/Users/dev/.config/orbit/uploads/2026-12-10-ab12cd34/Screenshot 2026-12-10 at 2.15.43 PM.png'], { x, y }),
+        { x: toastBox.x + 40, y: toastBox.y + toastBox.height / 2 });
+      await waitPastes(8, 'a drop on a toast');
+      expect((await pastes())[7] === "'/Users/dev/.config/orbit/uploads/2026-12-10-ab12cd34/Screenshot 2026-12-10 at 2.15.43 PM.png'",
+        `on a toast → ${(await pastes())[7]}`);
+      // ⌘V after Copy on a file (Finder, the screenshot thumbnail): the file with its name as text beside it is
+      // attached, not the name typed.
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'Screenshot 2026-12-10 at 2.15.43 PM.png', { type: 'image/png' }));
+        dt.setData('text/plain', 'Screenshot 2026-12-10 at 2.15.43 PM.png');
+        document.querySelector('.term-host .xterm-helper-textarea')
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await waitPastes(9, '⌘V of a copied file');
+      expect((await pastes())[8] === `'${UP}Screenshot 2026-12-10 at 2.15.43 PM.png'`, `copied file → ${(await pastes())[8]}`);
     } finally {
       await ctx.close();
     }
