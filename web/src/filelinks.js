@@ -1,8 +1,9 @@
 // File paths in a chat as links, in the terminal (terminals.js) and in the Chat view (Chat.jsx). findPaths picks what
-// looks like a path; the server says which are files that exist (POST /api/agents/:id/paths, relative ones from the
-// chat's folder), and only those become links. Real opens a file but never shows or edits it itself: in Real.app a
-// click is Quick Look and ⌘-click opens it in its app; a browser or the phone gets it read-only from the server
-// (GET /api/files, inside a Space only).
+// looks like a path; the server says which are files or folders that exist (POST /api/agents/:id/paths: relative
+// ones from the chat's folder, then its project's and its Space's; a bare file name also in the folders named in the
+// same message or block of lines), and only those become links. Real opens a file but never shows or edits it
+// itself: in Real.app a click is Quick Look and ⌘-click opens it in its app, a folder opens in Finder; a browser or
+// the phone gets a file read-only from the server (GET /api/files, inside a Space only) and no folder links.
 import { api, fileUrl, fileBlob, RELAY_MODE } from './api.js';
 import { getState, openContextMenu, toast, errorToast } from './state.js';
 import { isApp, post } from './app.js';
@@ -13,7 +14,8 @@ const TRAIL = /[.:!?]+$/;
 const LINE = /(?::\d+){0,2}$/;
 const EXT = /\.[A-Za-z][\w-]{0,11}$/;
 
-// → [{ text, start, end }] (end exclusive): a token with a "/" or a file extension, with an optional :line:col.
+// → [{ text, start, end }] (end exclusive): a token with a "/" (a folder may end with one) or a file extension, with
+// an optional :line:col.
 export function findPaths(s) {
   const out = [];
   for (const m of String(s).matchAll(TOKEN)) {
@@ -21,50 +23,66 @@ export function findPaths(s) {
     while (TRAIL.test(t) && !/:\d+$/.test(t)) t = t.replace(TRAIL, '');
     if (t.length < 3 || t.length > 512 || t.includes('://') || t.startsWith('www.') || /[*?$=]/.test(t)) continue;
     const file = t.replace(LINE, '');
-    if (!file || file.endsWith('/') || !(file.includes('/') || EXT.test(file))) continue;
+    if (!file || file === '/' || !(file.includes('/') || EXT.test(file))) continue;
     out.push({ text: t, start: m.index, end: m.index + t.length });
   }
   return out;
 }
 
-// text → link | null per chat, asked in batches (a screenful of terminal lines at once).
-const known = new Map(); // `${agentId}\n${text}` → link | null
-const waiting = new Map(); // agentId → { texts: Set, resolvers: [] }
-const key = (agentId, text) => `${agentId}\n${text}`;
+// The folders among found paths (no extension, or a "/" at the end): where the bare file names next to them may be.
+// "results/examples/ … (clip_A.mp4, clip_B.mp4)": the server looks for clip_A.mp4 in results/examples too.
+const LINE_AT = /:\d+$/;
+export function namedFolders(found) {
+  return [...new Set(found.map((f) => f.text).filter((t) => t.includes('/') && !LINE_AT.test(t) && (t.endsWith('/') || !EXT.test(t))))].sort().slice(0, 20);
+}
+const isBare = (t) => !t.replace(LINE, '').includes('/');
 
-export function checkLinks(agentId, texts) {
-  const need = texts.filter((t) => !known.has(key(agentId, t)));
-  const answer = () => new Map(texts.map((t) => [t, known.get(key(agentId, t)) || null]));
+// text → link | null per chat, asked in batches (a screenful of terminal lines at once). A bare file name's answer
+// depends on the folders named next to it (bases), so it is remembered per set of bases.
+const known = new Map(); // `${agentId}\n${bases}\n${text}` → link | null
+const waiting = new Map(); // `${agentId}\n${bases}` → { agentId, bases, texts: Set, resolvers: [] }
+const key = (agentId, basesKey, text) => `${agentId}\n${isBare(text) ? basesKey : ''}\n${text}`;
+
+export function checkLinks(agentId, texts, bases = []) {
+  const basesKey = bases.join('\n');
+  const need = texts.filter((t) => !known.has(key(agentId, basesKey, t)));
+  const answer = () => new Map(texts.map((t) => [t, known.get(key(agentId, basesKey, t)) || null]));
   if (!need.length) return Promise.resolve(answer());
   return new Promise((resolve) => {
-    let w = waiting.get(agentId);
+    const wk = `${agentId}\n${basesKey}`;
+    let w = waiting.get(wk);
     if (!w) {
-      w = { texts: new Set(), resolvers: [] };
-      waiting.set(agentId, w);
-      setTimeout(() => flush(agentId), 30);
+      w = { agentId, bases, basesKey, texts: new Set(), resolvers: [] };
+      waiting.set(wk, w);
+      setTimeout(() => flush(wk), 30);
     }
     need.forEach((t) => w.texts.add(t));
     w.resolvers.push(() => resolve(answer()));
   });
 }
 
-async function flush(agentId) {
-  const w = waiting.get(agentId);
-  waiting.delete(agentId);
+async function flush(wk) {
+  const w = waiting.get(wk);
+  waiting.delete(wk);
   const texts = [...w.texts];
   try {
-    const { links } = await api.filePaths(agentId, texts);
+    const { links } = await api.filePaths(w.agentId, texts, w.bases);
     if (known.size > 5000) known.clear();
-    for (const t of texts) known.set(key(agentId, t), null);
-    for (const l of links || []) known.set(key(agentId, l.text), l);
+    for (const t of texts) known.set(key(w.agentId, w.basesKey, t), null);
+    for (const l of links || []) known.set(key(w.agentId, w.basesKey, l.text), l);
   } catch {
     // Not now (offline, the chat gone): no links, and asked again next time.
   }
   w.resolvers.forEach((r) => r());
 }
 
-// A click: Quick Look in Real.app (⌘: the file's own app); elsewhere the file read-only from the server.
+// A folder is a link only in Real.app, which opens it in Finder; a browser or the phone has nothing to show for it.
+export const shownLink = (link) => !!link && (!link.dir || isApp());
+
+// A click: Quick Look in Real.app (⌘: the file's own app), a folder in Finder; elsewhere the file read-only from the
+// server.
 export function openFileLink(link, { meta = false } = {}) {
+  if (link.dir) return isApp() && post('openFolder', { path: link.path });
   if (isApp()) return post(meta ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
 }
@@ -115,6 +133,13 @@ async function copyPath(link) {
 // The link's right-click menu.
 export function fileLinkMenu(link) {
   const app = isApp();
+  if (link.dir) {
+    return [
+      app && { label: 'Open in Finder', run: () => post('openFolder', { path: link.path }), hint: 'Click' },
+      { separator: true },
+      { label: 'Copy Path', run: () => copyPath(link) },
+    ].filter(Boolean);
+  }
   return [
     app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: '⌘-click' },
@@ -142,10 +167,11 @@ export async function linkifyElement(el, agentId) {
     if (found.length) nodes.push({ n, found });
   }
   if (!nodes.length) return;
-  const ok = await checkLinks(agentId, nodes.flatMap((x) => x.found.map((f) => f.text)));
+  const all = nodes.flatMap((x) => x.found);
+  const ok = await checkLinks(agentId, all.map((f) => f.text), namedFolders(all));
   for (const { n, found } of nodes) {
     if (!n.parentNode || !el.contains(n)) continue;
-    const hits = found.filter((f) => ok.get(f.text));
+    const hits = found.filter((f) => shownLink(ok.get(f.text)));
     if (!hits.length) continue;
     const frag = document.createDocumentFragment();
     let at = 0;
@@ -155,8 +181,9 @@ export async function linkifyElement(el, agentId) {
       a.className = 'file-link';
       a.href = '#';
       a.textContent = f.text;
-      a.title = `${ok.get(f.text).path}\n${isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
-      linkOf.set(a, ok.get(f.text));
+      const link = ok.get(f.text);
+      a.title = `${link.path}\n${link.dir ? 'Click: open in Finder' : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
+      linkOf.set(a, link);
       frag.append(a);
       at = f.end;
     }

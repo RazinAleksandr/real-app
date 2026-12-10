@@ -24,6 +24,8 @@ enum BridgeMessage: Equatable, Sendable {
     /// A file link in a chat (FilePreview.swift): a click shows it in Quick Look, ⌘-click opens it in its app.
     case previewFile(path: String)
     case openFile(path: String)
+    /// A folder link in a chat: a click opens it in Finder.
+    case openFolder(path: String)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -61,6 +63,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "openFile":
             guard let path = text("path") else { return nil }
             self = .openFile(path: path)
+        case "openFolder":
+            guard let path = text("path") else { return nil }
+            self = .openFolder(path: path)
         case "ready":
             self = .ready(page: text("page"))
         default:

@@ -699,6 +699,38 @@ const DEMO_CHATS = {
 };
 
 const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+// A reply that names a folder from the Space root (the chat runs in its project's folder) and bare file names inside
+// it, as agents write them: the file links' test of where a path is looked for (FIXTURE_TREE below).
+const EXAMPLES_REPLY =
+  '6 examples: voice-agents/baselines/echo/results/examples/ — two scenes from EXP-003 (exp003_s00_tavern.mp4, ' +
+  'exp003_s07_park.mp4), the forge in all three conditions (exp005_forge_A.mp4, _B, _C) and tavern B.';
+const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY };
+// Files and folders that exist in the fixture world, for file links: path → 'file' | 'dir'. Every Space root and
+// project folder is a folder; Research has the results folder the reply above names.
+const EXAMPLE_FILES = ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', 'exp005_forge_B.mp4', 'exp005_forge_C.mp4', 'exp005_tavern_B.mp4'];
+function fixtureTree(d) {
+  const tree = new Map();
+  const addFile = (root, p) => {
+    tree.set(p, 'file');
+    for (let i = p.lastIndexOf('/'); i > root.length; i = p.lastIndexOf('/', i - 1)) tree.set(p.slice(0, i), 'dir');
+  };
+  for (const s of d.spaces) {
+    if (!s.root) continue;
+    tree.set(s.root, 'dir');
+    for (const p of s.projects || []) tree.set(p.path || `${s.root}/${p.id}`, 'dir');
+    if (s.id === 'research') EXAMPLE_FILES.forEach((f) => addFile(s.root, `${s.root}/voice-agents/baselines/echo/results/examples/${f}`));
+  }
+  return tree;
+}
+// "/a/b/../c/./d/" → "/a/c/d"
+function normPath(p) {
+  const out = [];
+  for (const part of p.split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return `/${out.join('/')}`;
+}
 function genericChat(a) {
   if (!a.lastPrompt) return [];
   const out = [{ role: 'user', text: a.lastPrompt }];
@@ -714,6 +746,7 @@ function genericChat(a) {
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
     );
   }
+  if (!DEMO && EXTRA_REPLY[a.name]) out.push({ role: 'assistant', text: EXTRA_REPLY[a.name] });
   if (a.lastReply) out.push({ role: 'assistant', text: a.lastReply });
   return out;
 }
@@ -1247,15 +1280,31 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
-  // File links (server lib/files.js): a path is a file when it names a source file and not "missing".
+  // File links (server lib/files.js): a path is a file when it names a source file and not "missing", or a file or a
+  // folder of FIXTURE_TREE. Relative paths are looked for from the chat's folder, its project's, then its Space root;
+  // a bare file name also in the folders named in the same message (bases).
   m = path.match(/^\/api\/agents\/([^/]+)\/paths$/);
   if (m && method === 'POST') {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
-    const links = (body?.paths || [])
-      .map((text) => [text, /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text)])
-      .filter(([, x]) => /^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(x[1]) && !x[1].includes('missing'))
-      .map(([text, x]) => ({ text, path: x[1].startsWith('/') ? x[1] : `${a.cwd}/${x[1].replace(/^\.\//, '')}`, line: x[2] ? Number(x[2]) : null, col: x[3] ? Number(x[3]) : null, space: a.spaceId !== 'other', code: a.spaceId !== 'other' }));
+    const space = d.spaces.find((x) => x.id === a.spaceId);
+    const places = [a.cwd, space && a.projectId && `${space.root}/${a.projectId}`, space?.root].filter(Boolean);
+    const tree = fixtureTree(d);
+    const find = (file) => (file.startsWith('/') ? [normPath(file)] : places.map((b) => normPath(`${b}/${file}`))).find((p) => tree.has(p));
+    const named = (body?.bases || []).map(find).filter((p) => tree.get(p) === 'dir');
+    const links = [];
+    for (const text of body?.paths || []) {
+      const [, file, line, col] = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
+      const ln = line ? Number(line) : null;
+      const at = { text, line: ln, col: col ? Number(col) : null, space: a.spaceId !== 'other' };
+      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(file) && !file.includes('missing')) {
+        links.push({ ...at, path: file.startsWith('/') ? file : `${a.cwd}/${file.replace(/^\.\//, '')}`, code: at.space, dir: false });
+        continue;
+      }
+      const hit = find(file) || (!file.includes('/') && named.map((dir) => `${dir}/${file}`).find((p) => tree.get(p) === 'file'));
+      if (!hit || (tree.get(hit) === 'dir' && ln)) continue;
+      links.push({ ...at, path: hit, space: true, code: false, dir: tree.get(hit) === 'dir', ...(tree.get(hit) === 'dir' ? { line: null, col: null } : {}) });
+    }
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
@@ -1488,6 +1537,7 @@ function transcript(agent, cols) {
   L.push(`${GREEN}⏺${RESET} ${BOLD}Update${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Updated src/index.ts with 6 additions and 2 removals${RESET}`);
   L.push('');
+  if (EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_REPLY[agent.name], w), '');
   if (agent.status === 'needs_input') {
     const bw = Math.max(24, Math.min(cols - 1, 60));
     L.push(

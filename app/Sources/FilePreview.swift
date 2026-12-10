@@ -1,5 +1,5 @@
-// Files from a chat's links (web/src/filelinks.js, bridge messages previewFile and openFile): Quick Look shows one,
-// NSWorkspace opens it in its app. Real never shows or edits a file itself.
+// Files from a chat's links (web/src/filelinks.js, bridge messages previewFile, openFile and openFolder): Quick Look
+// shows one, NSWorkspace opens it in its app, a folder opens in Finder. Real never shows or edits a file itself.
 import AppKit
 import Quartz
 
@@ -18,6 +18,16 @@ final class FilePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDeleg
         return URL(fileURLWithPath: expanded).standardizedFileURL
     }
 
+    /// An absolute path (or ~/…) to a folder that exists, else nil.
+    nonisolated static func existingFolder(_ path: String) -> URL? {
+        let expanded = (path as NSString).expandingTildeInPath
+        var isDirectory: ObjCBool = false
+        guard expanded.hasPrefix("/"),
+              FileManager.default.fileExists(atPath: expanded, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+    }
+
     /// Quick Look, over the window; a second file replaces the first. Space or Esc closes it.
     func preview(_ path: String) {
         guard let url = Self.existingFile(path) else { return Log.bridge.error("previewFile: no such file") }
@@ -34,6 +44,17 @@ final class FilePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDeleg
     func open(_ path: String) {
         guard let url = Self.existingFile(path) else { return Log.bridge.error("openFile: no such file") }
         NSWorkspace.shared.open(url)
+    }
+
+    /// The folder in Finder. A package (an .app, a .bundle) is selected in its parent rather than opened: opening one
+    /// would launch the app.
+    func openFolder(_ path: String) {
+        guard let url = Self.existingFolder(path) else { return Log.bridge.error("openFolder: no such folder") }
+        if NSWorkspace.shared.isFilePackage(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     // MARK: QLPreviewPanelDataSource (called on the main thread)

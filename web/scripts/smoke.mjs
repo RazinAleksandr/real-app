@@ -2735,6 +2735,104 @@ try {
       await ctx.close();
     }
   });
+  // An agent's reply that names a folder from the Space root (the chat runs in its project folder, lab-dashboard) and
+  // bare file names inside it (fixtures EXAMPLES_REPLY): the folder and the names become links; "_B" does not.
+  const EX = 'voice-agents/baselines/echo/results/examples';
+  const EX_NAMES = ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4'];
+  const stubApp = (ctx) => ctx.addInitScript(() => {
+    window.__posted = [];
+    window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+  });
+  await check('File links, Chat view in Real.app: a folder from the Space root and bare file names named next to it are links; a click opens the folder in Finder, a file in Quick Look', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 860 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      await m.click('.m-row:has-text("dash-gpu-usage")');
+      await m.waitForSelector(`.c-md a.file-link:text-is("${EX}/")`, { timeout: 5000 });
+      await m.waitForSelector('.c-md a.file-link:text-is("exp005_forge_A.mp4")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("6 examples") a.file-link').allTextContents();
+      expect(links.join('|') === [`${EX}/`, ...EX_NAMES].join('|'), `links: ${links.join('|')}`);
+      const asked = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/paths$/.test(r.path)).flatMap((r) => r.body.bases || []));
+      expect(asked.includes(`${EX}/`), `bases: ${asked}`);
+      await m.click(`.c-md a.file-link:text-is("${EX}/")`);
+      await m.click('.c-md a.file-link:text-is("exp003_s07_park.mp4")');
+      const sent = await m.evaluate(() => window.__posted.filter((x) => /^(openFolder|previewFile|openFile)$/.test(x.type)));
+      expect(sent.length === 2 && sent[0].type === 'openFolder' && sent[0].path === `/Users/dev/work/fabrikam/${EX}` && sent[1].type === 'previewFile' && sent[1].path === `/Users/dev/work/fabrikam/${EX}/exp003_s07_park.mp4`, `posted: ${JSON.stringify(sent)}`);
+      await m.click(`.c-md a.file-link:text-is("${EX}/")`, { button: 'right' });
+      await m.waitForSelector('.cm-item:has-text("Open in Finder")');
+      const items = (await m.locator('.cm-item').allTextContents()).map((t) => t.replace(/Click$/, '').trim());
+      expect(items.join('|') === 'Open in Finder|Copy Path', `menu: ${items}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links, Chat view on the phone (no Real.app): the bare file names are links and open read-only; the folder is not a link', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      await m.click('.m-row:has-text("dash-gpu-usage")');
+      await m.waitForSelector('.c-md a.file-link:text-is("exp003_s00_tavern.mp4")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("6 examples") a.file-link').allTextContents();
+      expect(links.join('|') === EX_NAMES.join('|'), `links: ${links.join('|')}`);
+      await m.tap('.c-md a.file-link:text-is("exp005_forge_A.mp4")');
+      const opened = await m.evaluate(() => window.__opened);
+      expect(opened.length === 1 && opened[0] === `/api/files?path=${encodeURIComponent(`/Users/dev/work/fabrikam/${EX}/exp005_forge_A.mp4`)}`, `opened: ${opened}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links in the terminal (Real.app): the folder from the Space root and a bare file name in the same block of lines are links', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="research"]');
+      await p.waitForSelector('.row-agent:has-text("dash-gpu-usage")');
+      await p.click('.row-agent:has-text("dash-gpu-usage")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('exp003_s00_tavern.mp4'));
+      // The middle of a text on screen: a Range over its characters in xterm's DOM rows.
+      const at = (needle) => p.evaluate((needle) => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf(needle);
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 2);
+          r.setEnd(n, i + 6);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      }, needle);
+      const pointer = '.xterm-screen.xterm-cursor-pointer, .xterm .xterm-cursor-pointer';
+      for (const [needle, want] of [['voice-agents/baselines', { type: 'openFolder', path: `/Users/dev/work/fabrikam/${EX}` }], ['exp003_s00_tavern.mp4', { type: 'previewFile', path: `/Users/dev/work/fabrikam/${EX}/exp003_s00_tavern.mp4` }]]) {
+        const xy = await at(needle);
+        expect(xy, `${needle} on screen`);
+        await p.mouse.move(xy.x, xy.y);
+        await p.waitForSelector(pointer, { timeout: 4000 });
+        await p.mouse.click(xy.x, xy.y);
+        const last = await p.evaluate(() => window.__posted.filter((x) => /^(openFolder|previewFile|openFile)$/.test(x.type)).at(-1));
+        expect(last?.type === want.type && last.path === want.path, `${needle}: ${JSON.stringify(last)}`);
+        await p.mouse.move(5, 5);
+        await p.waitForSelector(pointer, { state: 'detached', timeout: 4000 });
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
   // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.

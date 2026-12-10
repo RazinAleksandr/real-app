@@ -141,13 +141,17 @@ Space header → account chip, or "…" → *Claude account…*.
 
 ## Files in a chat
 
-A file path in a chat, in the terminal or in the Chat view, is a link when the file exists (absolute paths, `~/…`,
-paths relative to the chat's folder, with or without `:line`). Real opens files; it does not show or edit them itself.
+A file or folder path in a chat, in the terminal or in the Chat view, is a link when it exists (absolute paths, `~/…`,
+relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
+folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
+bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
+clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
-  Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path.
+  Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder
+  inside a Space opens in Finder.
 - In a browser or on the phone: a click opens the file read-only in a new tab, and only a file inside a Space's
-  folders; anything else stays on the Mac.
+  folders; anything else stays on the Mac. Folders are not links there.
 
 ## VS Code
 
