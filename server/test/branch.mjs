@@ -18,9 +18,10 @@ const JOB = FIRST.slice(0, 8);
 const projects = path.join(tmp, '.claude', 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'));
 fs.mkdirSync(projects, { recursive: true });
 const line = (sid, text, extra = {}) => JSON.stringify({ type: 'user', sessionId: sid, cwd: CWD, timestamp: new Date().toISOString(), message: { role: 'user', content: text }, ...extra });
-const transcript = (sid, extra) => fs.writeFileSync(path.join(projects, `${sid}.jsonl`), [line(sid, 'plan the work', extra), line(sid, 'go on', extra)].join('\n') + '\n');
-transcript(FIRST);
-transcript(BRANCH, { forkedFrom: { sessionId: FIRST, messageUuid: 'm1' } });
+const named = (sid, name) => [JSON.stringify({ type: 'custom-title', customTitle: name, sessionId: sid }), JSON.stringify({ type: 'agent-name', agentName: name, sessionId: sid })];
+const transcript = (sid, extra, name) => fs.writeFileSync(path.join(projects, `${sid}.jsonl`), [line(sid, 'plan the work', extra), line(sid, 'go on', extra), ...(name ? named(sid, name) : [])].join('\n') + '\n');
+transcript(FIRST, {}, 'first-chat');
+transcript(BRANCH, { forkedFrom: { sessionId: FIRST, messageUuid: 'm1' } }, 'branch');
 transcript(GONE);
 
 const fake = path.join(tmp, 'claude');
@@ -40,7 +41,8 @@ if (argv[0] === 'agents') {
   console.log('note: session ' + argv[1].slice(0, 8) + ' is already running in the background, so this started a copy as 9999eeee.');
   console.log('backgrounded · 9999eeee (idle — send a prompt to start)');
 } else if (argv[0] === '--resume') {
-  // interactive: the TUI's prompt, then whatever is typed
+  // interactive: as Claude does, it names the chat after the job with that id (the branch), then shows its prompt
+  fs.appendFileSync(${JSON.stringify(projects)} + '/' + argv[1] + '.jsonl', ${JSON.stringify(named('ID', 'branch').join('\n') + '\n')}.replaceAll('ID', argv[1]));
   process.stdin.setRawMode(true);
   process.stdin.on('data', (d) => log('input ' + JSON.stringify(String(d))));
   process.on('SIGHUP', () => { log('exit ' + argv[1]); process.exit(0); });
@@ -79,6 +81,7 @@ try {
   const branch = registry.agents.get(BRANCH);
   check('the branch names the chat it was branched from', branch?.parent === FIRST && branch?.branchOf === FIRST, JSON.stringify({ parent: branch?.parent, branchOf: branch?.branchOf }));
   check('the branch attaches by the job that runs it', branch?.job === JOB && branch?.attachable, JSON.stringify({ job: branch?.job }));
+  check('the first chat has its own name', first?.name === 'first-chat', first?.name);
   check('the first chat is not running and has no job', first && !first.attachable && first.job === null, JSON.stringify(first));
   check('the registry knows the job runs the branch now', first && registry.jobTakenBy?.(first) === BRANCH, String(first && registry.jobTakenBy?.(first)));
 
@@ -91,6 +94,14 @@ try {
   check('no --bg copy is started or removed', !made.some((c) => c.includes('--bg') || /^(stop|rm) /.test(c)), made.join(' | '));
   check('it runs as claude --resume <id> in a PTY', made.some((c) => c.startsWith(`--resume ${FIRST} `) && !c.includes('--bg')), made.join(' | '));
   check('it is not given the branch\'s job', back?.job === null, String(back?.job));
+  await registry.refresh(true);
+  const tail = fs.readFileSync(path.join(projects, `${FIRST}.jsonl`), 'utf8').trim().split('\n').pop();
+  check('Claude wrote the branch\'s name into it (the fake does as Claude does)', tail.includes('"branch"'), tail);
+  check('it keeps its own name, not the branch\'s', registry.agents.get(FIRST)?.name === 'first-chat', registry.agents.get(FIRST)?.name);
+  // A Real that never saw it before the rename (no name kept): the name before the branch's still counts.
+  const fresh = new Registry({ config, state: { agents: {}, links: {} } });
+  await fresh.refresh(true);
+  check('with nothing kept, the name before the branch\'s counts', fresh.agents.get(FIRST)?.name === 'first-chat', fresh.agents.get(FIRST)?.name);
 
   // A message from the chat view is typed into that PTY.
   if (back) {
