@@ -4,7 +4,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, removeSpace, loadRelay, setRelayOn,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -281,6 +281,7 @@ function SpaceView() {
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
       !space.virtual && { separator: true },
+      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
       !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
     ]);
 

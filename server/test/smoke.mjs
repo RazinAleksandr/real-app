@@ -169,6 +169,21 @@ async function main() {
   check('POST /api/spaces refuses: a folder that is a Space already, the home folder, /, a relative path, no name',
     refusals.map((r) => `${r.status}:${r.data.error}`).join(' ') === '409:exists 400:too_broad 400:too_broad 400:bad_root 400:title_required'
       && !fs.existsSync(path.join(SANDBOX, 'nameless')), refusals.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const duplicateRoot = path.join(SANDBOX, 'duplicate-space');
+  const duplicateTitle = await api('POST', '/api/spaces', { title: '  FRESH (sandbox)  ', root: duplicateRoot });
+  const renameDuplicate = await api('PATCH', '/api/spaces/fresh-sandbox', { title: demo.title });
+  check('Space names are unique on create and rename (ignoring case and surrounding spaces)',
+    duplicateTitle.status === 409 && duplicateTitle.data.error === 'title_exists' && !fs.existsSync(duplicateRoot)
+      && renameDuplicate.status === 409 && renameDuplicate.data.error === 'title_exists'
+      && JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'].title === 'Fresh (sandbox)');
+  const renamed = await api('PATCH', '/api/spaces/fresh-sandbox', { title: '  Fresh renamed  ' });
+  const sameTitle = await api('PATCH', '/api/spaces/fresh-sandbox', { title: 'Fresh renamed' });
+  const missingSpace = await api('PATCH', '/api/spaces/no-such-space', { title: 'Missing' });
+  const renamedEntry = JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'];
+  check('PATCH /api/spaces/:id renames without changing its id or folder; the same name is accepted',
+    renamed.status === 200 && renamed.data.space.id === 'fresh-sandbox' && renamed.data.space.title === 'Fresh renamed'
+      && renamed.data.space.root === FRESH && renamedEntry.title === 'Fresh renamed'
+      && JSON.stringify(renamedEntry.folders) === JSON.stringify(entry.folders) && sameTitle.status === 200 && missingSpace.status === 404);
   const newProject = await api('POST', '/api/spaces/fresh-sandbox/projects', { name: 'api' });
   const withProject = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
   const badProjects = await Promise.all(['api', '../escape', '.hidden', ''].map((name) => api('POST', '/api/spaces/fresh-sandbox/projects', { name })));
@@ -315,7 +330,9 @@ const SMOKE_AGENT = (process.env.SMOKE_AGENT || 'auto').toLowerCase();
 const SERVER_LOG = path.join(SANDBOX, 'smoke-server.log');
 let liveAgent = null; // what the live checks ran on, for the summary
 const liveNotes = [];
-const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|usage limit|rate limit|limit reached|credit balance|overloaded/i;
+// What an agent says when it will not work. Narrow on purpose: Codex's banner "You have 2 usage limit resets
+// available" is not a refusal.
+const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|hit your (usage )?limit|usage limit reached|limit reached|rate limit exceeded|credit balance is too low|overloaded_error/i;
 
 function skip(name, reason) {
   results.push({ name, ok: true, skipped: true, evidence: reason });
@@ -500,6 +517,15 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   term.send(JSON.stringify({ type: 'resize', cols: 110, rows: 32 }));
   const tui = await waitFor(() => TUI.test(strip(term.text)) && strip(term.text), 20000);
   check('/ws/term shows the TUI', !!tui, tui ? strip(term.text).replace(/\s+/g, ' ').slice(0, 140) : strip(term.text).slice(-140));
+  // Codex asks once per folder whether to trust it (the sandbox of a new checkout); answer it as a user would
+  // (Real answers Claude's through /api/trust). It remembers the answer in its config.toml.
+  const TRUST_Q = /Do you trust the contents of this directory/;
+  if (cx && (TRUST_Q.test(strip(term.text)) || await waitFor(() => TRUST_Q.test(strip(term.text)), 3000))) {
+    const at = strip(term.text).length;
+    term.send('\r');
+    await waitFor(() => /Ask Codex/.test(strip(term.text).slice(at)), 15000);
+    await sleep(700);
+  }
   const before = strip(term.text).length;
   const send = await api('POST', `/api/agents/${worker.id}/send`, { text: 'Reply with exactly PONG', submit: true });
   check('POST /api/agents/:id/send', send.status === 200 && send.data.ok, JSON.stringify(send.data));

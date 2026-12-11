@@ -120,7 +120,7 @@ let state = {
   noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }
+  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -909,8 +909,7 @@ export function openMapAt(spaceId = null, projectId = null) {
 
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
-  // A chat open in another terminal moves here as it opens: it closes there and continues in Real.
-  if (a && !a.attachable && a.status === 'live_elsewhere') takeOverAgent(a.id, { open: false });
+  // Opening a chat leaves its other terminal running; only Move here takes it over.
   // A chat opens on its Space's screen: a chat of another Space switches to that Space first.
   if (a && a.spaceId !== state.selectedSpaceId) {
     setState(screenPatch(a.spaceId));
@@ -1161,6 +1160,19 @@ export function closeNewSpace() {
   if (state.spaceDialog) setState({ spaceDialog: null });
 }
 
+export function openRenameSpace(id) {
+  const sp = state.spaces.find((s) => s.id === id);
+  if (!sp || sp.virtual) return;
+  setState({ spaceDialog: { id, title: sp.title, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+
+export async function renameSpace(id, title) {
+  const { space } = await api.renameSpace(id, title);
+  setState({ spaceDialog: null });
+  await refresh();
+  return space;
+}
+
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
 // The chats that ran in it leave Other for it. Errors are thrown to the dialog.
 export async function createSpace({ title, root }) {
@@ -1363,14 +1375,18 @@ export async function resumeAgent(id, { free = false } = {}) {
   }
 }
 
-// "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
-// not sent is lost) and continues it under the same session id, then opens its tab.
-// Move here: the chat closes in the terminal it runs in and continues in Real (state.moving while it does).
-// open: false when its tab or screen is open already.
+// Move here: after confirmation, close the chat in its other terminal and continue it under the same session id.
+// state.moving tracks the transfer; open: false when its tab or screen is open already.
 export async function takeOverAgent(id, { open = true } = {}) {
   if (state.moving[id]) return null;
   const a = agentById(id);
   const name = a?.name || id.slice(0, 8);
+  const yes = await confirmDialog({
+    title: `Move ${name} here?`,
+    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
+    ok: 'Move here',
+  });
+  if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
     const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
