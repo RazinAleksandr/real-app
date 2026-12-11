@@ -97,11 +97,15 @@ Space   = { id, title, root, chromeProfile, folders: string[], projects: Project
             autosave: { everySec: number },  // 0 = autosave off
             account: SpaceAccount,                           // the Claude account (older clients read only this)
             accounts: { claude: SpaceAccount, codex: SpaceAccount } }
-SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, label, loggedIn: boolean|null, email, orgName,
-            plan, problem: null|"expired"|"not_installed" }
+SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
+            orgName, plan, problem: null|"expired"|"not_installed" }
 Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
-            email, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
-// label: Claude orgName || email, Codex email; two accounts of one agent with the same label show their email
+            email, orgId, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
+// Accounts: the default, the config dirs Spaces name, and every folder in ~/.claude-accounts (CLAUDE_ACCOUNTS_DIR) and
+// ~/.codex-accounts, used by a Space or not (spaces: []). Ids are folder names ("codex-<name>" for Codex).
+// Identity: agent + email + orgId (`claude auth status --json`: orgId; one login can be in several organizations, and
+// organization names are not unique). label: Claude orgName || email, Codex email; different logins with the same label
+// show their email, one login in two organizations of the same name adds "· org <first 8 of orgId>"
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
@@ -194,7 +198,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
-| GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account: config dirs logged in with the same email and organisation (say, two Spaces with their own login to one team) are one entry, its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
+| GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
@@ -211,7 +215,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background) |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
-| POST | `/api/accounts/:id/login` | `{email?, sso?}` | `{loginId}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login |
+| POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
@@ -345,6 +349,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Looking for a past session by description searches conversation history and displays matching passages. Enter opens the session with an empty draft.
     On hold (`features.sessionSearch`); off, "the last chat about X" is answered from the chat list.
   - Choosing a non-top suggestion posts `/api/route/feedback`.
+- **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
+  also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
+  opens the sign-in dialog without a Space: Claude Code or Codex, then `POST /api/accounts/new/login`; a hint says that
+  one login in several organizations or teams gets an account for each, the organization chosen on the sign-in page. A
+  signed-out card's *Sign in* opens the sign-in dialog for that account (its first Space's, or none). The page reloads
+  when a sign-in closes or an account comes or goes.
 - **Inbox**: agents with `needs_input` or just `done`, sorted by time; click to jump. A toast appears on each `notify` event.
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).

@@ -134,7 +134,7 @@ let state = {
   moving: {}, // chat id -> true while Move here closes it in its other terminal
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
-  signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
+  signIn: null, // { spaceId (null: no Space), accountId ('new': add one), agent, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
   fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
   done: {}, // agentId -> ts of the last "done" notify
@@ -1735,16 +1735,21 @@ export function closeWhatsNew() {
 export function closeAccountDialog() {
   if (state.accountDialog) setState({ accountDialog: null });
 }
-// Sign-in dialog for a Space's account (default: the account the Space uses now). resolve(signedIn) runs once
-// when it closes.
-export function openSignIn(spaceId, accountId, { resolve } = {}) {
+// Sign-in dialog for an account: a Space's (default: the one the Space uses now), any account by id (spaceId null,
+// from Usage), or accountId 'new' to add an account (agent: the one to start with). resolve(signedIn) runs once when
+// it closes.
+export function openSignIn(spaceId, accountId, { resolve, agent } = {}) {
   const acc = accountId || state.spaces.find((s) => s.id === spaceId)?.account?.id;
-  if (!spaceId || !acc) {
+  if (!acc) {
     resolve?.(false);
     return;
   }
   state.signIn?.resolve?.(false);
-  setState({ signIn: { spaceId, accountId: acc, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
+  setState({ signIn: { spaceId: spaceId || null, accountId: acc, agent: agent || null, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
+}
+// Add Account…: sign in to another Claude (or Codex) account in a folder of its own, without a Space.
+export function openAddAccount(agent = 'claude') {
+  openSignIn(null, 'new', { agent });
 }
 export function closeSignIn(signedIn = false) {
   const si = state.signIn;

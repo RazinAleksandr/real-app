@@ -413,7 +413,8 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/accounts\/([^/]+)\/login$/))) {
     const b = await readBody(req);
-    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso });
+    // "new": add an account (a new folder in the accounts dir of b.agent) and sign it in
+    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso, agent: b.agent });
   }
   if ((mm = p.match(/^\/api\/logins\/([^/]+)(\/code)?$/))) {
     const id = decodeURIComponent(mm[1]);
