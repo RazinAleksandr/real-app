@@ -3,6 +3,7 @@
 // ones opened last on this device. Typing searches Space, project and chat names together, then prompts and replies.
 // Picking one opens it on top of the current chat, so Back leads through the chats before.
 import { useEffect, useRef, useState } from 'react';
+import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { useApp, getState, setState, openAgent, agentById, findTab } from '../state.js';
 import { peekSession } from '../terminals.js';
@@ -70,6 +71,7 @@ function neighbours(agents, current, now) {
 }
 
 function Row({ a, now, spaces, onPick, where = true }) {
+  const event = a.lastReply || a.lastPrompt;
   const space = spaces.find((s) => s.id === a.spaceId);
   return (
     <button type="button" className="m-row m-row-home" onClick={() => onPick(a.id)}>
@@ -85,7 +87,7 @@ function Row({ a, now, spaces, onPick, where = true }) {
             {a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}
           </div>
         )}
-        <div className="m-row-sub">{a.lastReply || a.lastPrompt || STATUS_LABEL[a.status]}</div>
+        <div className="m-row-sub">{event ? <MessagePreview text={event} /> : STATUS_LABEL[a.status]}</div>
       </div>
     </button>
   );

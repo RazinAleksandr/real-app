@@ -26,11 +26,26 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   merged into `deploy` with a merge commit, and both are pushed: through a pull request into `deploy`, which CI must
   pass (collaborators always go this way), or, for the owner, `git merge --no-ff <branch>`. Never squash or rebase
   `deploy`, and never force-push `deploy` or `main`.
+- **Every branch that reaches `deploy` has a pull request into `deploy`**, also when it is merged locally (open it
+  before the merge: `gh pr create --base deploy`; GitHub marks it merged once its head is in `deploy`). The pull request
+  carries the branch's status label.
 - **Testing** happens in the test build from `deploy`. A problem found there is fixed on a new branch (or the same
   one) and merged into `deploy` again.
-- **To `main`**: when a batch in `deploy` is tested (usually 3–5 branches), a pull request `deploy` → `main` lists what
-  is in it and the checks that passed. The owner approves and merges it (a merge commit, so `main` and `deploy` keep
-  the same history).
+- **Status labels** on those pull requests say what may go to `main`:
+
+  | Label | Means | Set by |
+  |---|---|---|
+  | `on-deploy` | merged into `deploy`, being tested in the test build | whoever merges it into `deploy` |
+  | `ready-for-main` | tested on `deploy` and fine: goes to `main` with the next `deploy` → `main` | the owner (or an agent on the owner's word) |
+  | `hold` | must not reach `main` yet: more work first (usually a large feature) | the owner (or an agent on the owner's word) |
+
+  One label per pull request; change it, don't add a second. `is:pr label:ready-for-main` lists what is ready.
+- **To `main`**: when a batch in `deploy` is tested, a pull request `deploy` → `main` lists the `ready-for-main` pull
+  requests and the checks that passed; the owner approves and merges it (a merge commit, so `main` and `deploy` keep
+  the same history), and their labels are removed. `deploy` → `main` takes all of `deploy`, so a `hold` change must be
+  off in `main`: a large feature is built behind a setting or flag that is off by default until the owner lifts the
+  hold, or, if it has none, it is reverted on a branch into `deploy` before the pull request (and brought back after).
+  Branch from `main` (not from `deploy`) whenever you can, so that a change can also be taken to `main` on its own.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
   bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json`, both lockfiles and the
   version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's New
@@ -84,8 +99,8 @@ or `git stash pop`.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
-- The server smoke test starts its own short Claude sessions in `.sandbox/` and removes them after. A run that is cut
-  short leaves `smoke-*` chats behind: archive them.
+- The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
+  Only the test server lists those chats. It removes its test sessions and transcripts after the run.
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
   self-test against a scratch home and another port, not against the installed app:
   `env -u ORBIT_PARENT_PID ORBIT_HOME=<scratch> ORBIT_CONTEXTS_FILE=<scratch>/contexts.json ORBIT_NO_AUTOSAVE=1 build/Real.app/Contents/MacOS/Real --self-test --port 47803`

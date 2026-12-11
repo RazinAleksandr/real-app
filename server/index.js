@@ -11,6 +11,7 @@ import {
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
+import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
   OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
@@ -317,13 +318,14 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
+  if (m === 'POST' && p === '/api/agents/search') return searchSessions(registry, await readBody(req));
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
-      agentKind: b.agentKind || 'claude', account: b.account || null,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {

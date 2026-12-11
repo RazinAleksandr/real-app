@@ -143,6 +143,9 @@ try {
     const badge = Number(await page.locator('.ab-item[title^="Inbox"] .ab-badge').innerText());
     expect((await page.locator('.home .home-count').innerText()) === String(badge), 'the Needs you count differs from the Inbox badge');
     expect((await page.locator('.home .hc-inbox').count()) === Math.min(badge, 6), 'not one card per chat in the Inbox (up to six)');
+    const preview = page.locator('.hc-inbox:has-text("atlas-evals") .hc-text');
+    expect(await preview.locator('code:text-is("0.81")').count() === 1, 'Home renders the last reply');
+    expect((await preview.innerText()).includes('old system prompt') && await preview.locator('a').count() === 0, 'the link label stays part of the card button');
     const marks = await page.locator('.ab-space').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
     const cards = await page.locator('.home .hs-card').evaluateAll((els) => els.map((e) => [e.dataset.space, e.style.getPropertyValue('--space')]));
     expect(JSON.stringify(cards) === JSON.stringify(marks), `Space cards ${JSON.stringify(cards)}, left bar ${JSON.stringify(marks)}`);
@@ -345,7 +348,12 @@ try {
     expect(picked === 'northwind', `account list starts on the Space's account: ${picked}`);
     await page.fill('.new-form input', 'acct-first-chat');
     await page.keyboard.press('Enter');
-    // POST /api/agents → 401 not_signed_in → the sign-in dialog for Northwind's account
+    const draft = page.locator('.first-message textarea');
+    await draft.waitFor();
+    expect(await draft.evaluate(el => el === document.activeElement), 'the signed-out account can draft in the chat');
+    await page.keyboard.type('Review the test report');
+    await page.keyboard.press('Enter');
+    // Sending the first message asks for the account’s sign-in and then retries.
     await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     await page.fill('.si-email', 'me@northwind.example');
     await page.click('.si-start');
@@ -573,6 +581,67 @@ try {
     expect(r.opened.length === 1 && r.opened[0] === 'https://docs.example/', `window.open: ${JSON.stringify(r.opened)}`);
   });
 
+  await check('one link click is handled once when a terminal chat also handles mouse clicks', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.addInitScript(() => {
+      window.__orbitFixtureMouseTracking = true;
+      window.__opened = [];
+      window.open = url => (window.__opened.push(url), null);
+    });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      const link = p.locator('.xterm-rows span:has-text("Docs")').last();
+      const box = await link.boundingBox();
+      const x = box.x + 4, y = box.y + box.height / 2;
+      await p.mouse.move(x, y);
+      await p.waitForSelector('.xterm-cursor-pointer');
+      await p.mouse.click(x, y);
+      await p.waitForFunction(() => window.__opened.length);
+      const reports = await p.evaluate(() => window.__orbitFakeMouse || []);
+      expect(!reports.length, `the terminal program received the link click too: ${JSON.stringify(reports)}`);
+      expect(await p.evaluate(() => window.__opened.join() === 'https://docs.example/'), 'one browser open');
+      await p.mouse.click(x, y + 25);
+      await p.waitForFunction(() => window.__orbitFakeMouse?.length === 2);
+    } finally {
+      await p.close();
+    }
+  });
+
+  await check('Rename a chat from its menu and keep the open terminal', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = p.locator('.row-agent:has-text("atlas-main")').first();
+      await row.click();
+      const terminal = await p.locator('.term-host').first().elementHandle();
+      const rename = async () => {
+        await row.click({ button: 'right' });
+        await p.getByText('Rename…', { exact: true }).click({ timeout: 2000 });
+      };
+      await rename();
+      const input = p.getByRole('textbox', { name: 'Chat name' });
+      expect(await input.inputValue() === 'atlas-main', 'the current name is selected');
+      await p.keyboard.type('Discard this name');
+      await p.keyboard.press('Escape');
+      await rename();
+      await p.keyboard.press('Backspace');
+      expect(!await p.getByRole('button', { name: 'Rename', exact: true }).isEnabled(), 'empty names cannot be saved');
+      await p.keyboard.type('atlas-evals');
+      await p.keyboard.press('Enter');
+      await p.getByRole('alert').filter({ hasText: 'already' }).waitFor();
+      await input.focus();
+      await input.press('ControlOrMeta+a');
+      await p.keyboard.type('Evaluation notes');
+      await p.keyboard.press('Enter');
+      await p.locator('.tab.active:has-text("Evaluation notes")').waitFor();
+      await p.locator('.row-agent:has-text("Evaluation notes")').first().waitFor();
+      expect(await terminal.evaluate(el => el.isConnected), 'the same terminal remains mounted');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+K works while xterm has focus', async () => {
     await page.click('.term-container');
     const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
@@ -706,6 +775,24 @@ try {
     await page.keyboard.press('Escape');
   });
 
+  await check('history lookup opens the chat from an earlier reply without drafting the search', async () => {
+    const p = await browser.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('session where I fixed the empty cart');
+      const match = p.locator('.pal-answer .pal-item').first();
+      await match.waitFor();
+      expect((await match.locator('.pal-label').innerText()) === 'write-tests', 'missed the earlier API test');
+      expect(/empty cart/i.test(await match.locator('.pal-reason').innerText()), 'missing matching passage');
+      expect(!(await p.locator('.pal-item.route').count()), 'search was routed as a message');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("write-tests")');
+      expect(!/session where I fixed/i.test(await p.locator('.xterm-rows').innerText()), 'drafted the search query');
+    } finally { await p.close(); }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
@@ -748,7 +835,8 @@ try {
     const before = await calls();
     await page.click('.row-agent:has-text("evals-swebench")', { button: 'right' });
     await page.click('.cm-item:has-text("Archive")');
-    await page.waitForSelector('.modal:has-text("It is working right now")');
+    // working, or waiting for an answer: the fixture world's simulation may have moved it on by now
+    await page.waitForSelector('.modal:has-text("Archiving stops it")');
     await page.click('.modal .btn:has-text("Cancel")');
     await page.waitForSelector('.modal', { state: 'detached' });
     expect((await calls()) === before, 'Cancel still archived the chat');
@@ -764,6 +852,70 @@ try {
     await wait(300);
     expect((await page.locator('.modal').count()) === 0, 'an idle chat asked before archiving');
     expect((await calls()) === before + 2, `PATCH archived calls: ${(await calls()) - before}, want 2`);
+  });
+
+  await check('Archive dismisses a missing chat and live updates keep only existing older chats', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const p = await ctx.newPage();
+      await p.addInitScript(() => {
+        localStorage.setItem('orbit.settings', JSON.stringify({ showAll: true }));
+        localStorage.setItem('orbit.collapsed', JSON.stringify({ 'sec:home:archived': false }));
+      });
+      const chats = ['archive-me', 'removed-elsewhere', 'still-here', 'older-chat'].map((name) => ({
+        id: name, name, spaceId: 'home', status: 'dormant', archived: false,
+        lastActive: Date.now() - (name === 'older-chat' ? 30 : 1) * 86400000,
+      }));
+      const recent = () => chats.filter((a) => a.id !== 'older-chat');
+      let events;
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => {
+        events = ws;
+        ws.send(JSON.stringify({ type: 'agents', agents: recent() }));
+      });
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body, status = 200) => route.fulfill({ status, json: body });
+        if (u.pathname === '/api/health') return json({ ok: true });
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', projects: [] }]);
+        if (u.pathname === '/api/agents') return json(u.searchParams.has('all') ? chats : recent());
+        if (route.request().method() === 'PATCH' && u.pathname === '/api/agents/archive-me') {
+          return json({ error: 'not_found', message: 'unknown agent archive-me' }, 404);
+        }
+        if (route.request().method() === 'PATCH' && u.pathname === '/api/agents/still-here') {
+          return json({ error: 'stop_failed', message: 'Could not stop the chat' }, 500);
+        }
+        if (u.pathname === '/api/accounts') return json({ accounts: [] });
+        if (u.pathname === '/api/notes') return json([]);
+        return json({});
+      });
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      const row = (name) => p.locator('.row-agent').filter({ hasText: name });
+      await p.locator('.row-more:has-text("Show 1 older")').click(); // chats asleep over 2 days wait behind it
+      await row('older-chat').waitFor();
+      await row('archive-me').click({ button: 'right' });
+      chats.splice(0, 1);
+      await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith('/api/agents/archive-me') && r.status() === 404),
+        p.locator('.cm-item:has-text("Archive")').click(),
+      ]);
+      await row('archive-me').waitFor({ state: 'detached', timeout: 3000 });
+      // Another registry change delivers only the recent chats on the socket.
+      chats.splice(0, 1);
+      chats[0].name = 'updated-chat';
+      events.send(JSON.stringify({ type: 'agents', agents: recent() }));
+      await row('updated-chat').waitFor();
+      expect(!(await p.locator('.toast:has-text("Update failed")').count()), 'Archive reported an error for an already missing chat');
+      expect(!(await row('archive-me').count()), 'the archived stale row returned');
+      expect(!(await row('removed-elsewhere').count()), 'a removed chat survived a registry update');
+      expect(await row('older-chat').isVisible(), 'an existing older chat disappeared');
+      await row('updated-chat').click({ button: 'right' });
+      await p.locator('.cm-item:has-text("Archive")').click();
+      await p.locator('.toast:has-text("Could not stop the chat")').waitFor();
+      expect(await row('updated-chat').isVisible(), 'a genuine archive failure hid the chat');
+      expect(!(await p.locator('.row-section:has-text("Archived")').count()), 'a failed archive left the chat in Archived');
+    } finally {
+      await ctx.close();
+    }
   });
 
   await check('a stopped Codex chat: Copy resume command gives codex resume, not claude', async () => {
@@ -985,9 +1137,13 @@ try {
     await page.mouse.move(p.x, p.y);
     await page.waitForSelector('.map-tip:has-text("atlas-evals")');
     const tip = await page.locator('.map-tip').innerText();
+    expect(await page.locator('.tip-v strong:text-is("eval suite")').count() === 1, 'tooltip formats the prompt');
     expect(tip.includes('northwind/') && tip.includes('Atlas (automatic)'), `tooltip: ${tip}`);
     await page.mouse.click(p.x, p.y);
     await page.waitForSelector('.map-card:has-text("atlas-evals")');
+    expect(await page.locator('.map-card .mc-block strong:text-is("eval suite")').count() === 1, 'last prompt renders bold');
+    expect(await page.locator('.map-card .mc-block code:text-is("0.81")').count() === 1, 'last reply renders inline code');
+    expect(await page.locator('.mc-block a:text-is("system prompt")').getAttribute('href') === 'https://docs.example/prompt', 'the detail link keeps its destination');
     await page.fill('.mc-send input', 'rerun with the old prompt');
     await page.click('.mc-send button[type="submit"]');
     await page.waitForSelector('.toast:has-text("Sent to atlas-evals")');
@@ -1970,6 +2126,32 @@ try {
     }
   });
 
+  await check('Open to the Side puts an already-open chat in the opposite pane', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = p.locator('.row-agent:has-text("atlas-main")').first();
+      await row.click();
+      const groups = p.locator('.editor .group');
+      const openSide = async () => {
+        await row.click({ button: 'right' });
+        await p.getByText('Open to the Side', { exact: true }).click();
+      };
+      await openSide();
+      await groups.nth(1).locator('.tab.active:has-text("atlas-main")').waitFor({ timeout: 2500 });
+      expect(await groups.nth(0).locator('.tab.active:has-text("Map")').count(), 'left pane stays open');
+      expect(await p.locator('.tab:has-text("atlas-main")').count() === 1, 'one tab for the chat');
+      await groups.nth(0).locator('.tab.active').click();
+      await openSide();
+      expect(await groups.nth(1).evaluate(el => el.classList.contains('active')), 'focus the chat already on the other side');
+      await openSide();
+      await groups.nth(0).locator('.tab.active:has-text("atlas-main")').waitFor();
+      expect(await groups.nth(1).locator('.tab.active:has-text("Map")').count(), 'both panes remain usable');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('a restart keeps the layout: tabs, split and its focused side, sidebar view, "Show N more", folded rows', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -2183,6 +2365,15 @@ try {
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.home');
+      const name = p.locator('.space-chip[data-space="northwind"] .space-chip-name');
+      const foldButton = p.locator('.space-chip[data-space="northwind"]').getByRole('button');
+      await open('atlas-main');
+      expect(await foldButton.count() === 0, 'one visible tab: the Space name is a label');
+      await name.click();
+      expect(await p.locator('.space-chip.folded').count() === 0, 'clicking the label stored a fold');
+      await p.keyboard.press('Meta+w');
+      await want('Northwind:', 'no open tabs');
+      expect(await foldButton.count() === 0, 'empty Space: the name is a label');
       await open('atlas-main');
       await open('atlas-evals'); // needs input in the fixtures
       await p.click('.ab-space[data-space="research"]', { modifiers: ['Alt'] });
@@ -2481,6 +2672,23 @@ try {
     }
   });
 
+  await check('New Chat opens an empty Claude chat without a name or first message', async () => {
+    const p = await browser.newPage({viewport: {width: 1440, height: 900}});
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="research"]');
+      await p.keyboard.press('Meta+n');
+      const create = p.locator('.new-form .btn.primary');
+      await create.waitFor();
+      expect(await create.isEnabled(), 'Create requires typing in the empty form');
+      await create.click();
+      await p.waitForSelector('.tab.active:has-text("New chat")');
+      const requests = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter(r => r.method === 'POST' && r.path === '/api/agents'));
+      expect(requests.length === 1 && !requests[0].body.prompt, 'an empty chat must not send a prompt');
+      await p.waitForSelector('.xterm-helper-textarea');
+    } finally { await p.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -2508,24 +2716,26 @@ try {
       await p.waitForFunction(() => document.querySelector('.space-meta .acct-chip[data-agent="codex"]')?.title.includes('~/.codex-accounts/northwind'));
       await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out'); // the Claude account did not change
 
-      // The new chat form: pick Codex; no first message needed: Enter in the name creates it
+      // A new empty Codex chat opens the regular terminal immediately.
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form .nf-agent');
       await p.click('.nf-agent [data-agent="codex"]');
       await p.click('.new-form input.input');
       await p.keyboard.type('codex-smoke');
-      expect(!(await p.locator('.new-form .btn.primary').isDisabled()), 'Create waits for a first prompt');
+      expect(await p.locator('.new-form .btn.primary').isEnabled(), 'an empty Codex chat can open');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.tab.active:has-text("codex-smoke")');
-      const sentNew = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').pop()?.body);
-      expect(sentNew?.agentKind === 'codex' && !sentNew.prompt, `POST /api/agents ${JSON.stringify(sentNew)}`);
-      // Its first message (typed in the terminal) gives it its real id: the tab moves to it and stays open
-      const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'List the files here'));
-      await p.waitForTimeout(400);
-      expect(/^[0-9a-f-]{36}$/.test(realId || ''), `real id: ${realId}`);
-      expect((await p.locator('.tab:has-text("codex-smoke")').count()) === 1 && (await p.locator('.tab.active:has-text("codex-smoke")').count()) === 1, 'the tab did not follow the real id');
+      expect(!(await p.locator('.group .first-message').count()), 'Create opened a draft form instead of the Codex terminal');
       await p.waitForSelector('.row-agent:has-text("codex-smoke") .chat-agent.codex');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
+      await p.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stand-in id until its first message)');
+      // Its first message gives it the real id: the same tab stays, now on that id (agent_renamed)
+      const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'hello'));
+      expect(realId && !realId.startsWith('codex-new-'), `the first message gave a real id: ${realId}`);
+      await p.waitForFunction((id) => document.querySelector(`.tab.active[data-key="agent:${id}"], .tab.active`)?.textContent.includes('codex-smoke'), realId);
+      expect((await p.locator('.tab:has-text("codex-smoke")').count()) === 1, 'one codex-smoke tab after the rename');
 
       // Its menu: no VS Code, a codex resume command
       await p.click('.row-agent:has-text("codex-smoke")', { button: 'right' });
@@ -2536,7 +2746,11 @@ try {
       // The form remembers Codex for this Space
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.nf-agent [data-agent="codex"][aria-checked="true"]');
-      await p.keyboard.press('Escape');
+      await p.locator('.new-form .btn.primary').click();
+      await p.locator('.tab.active:has-text("New chat")').waitFor();
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex') && document.activeElement?.classList.contains('xterm-helper-textarea'));
+      expect(!(await p.locator('.first-message').count()), 'an unnamed chat also opens directly in Codex');
+      expect(!(await p.locator('.xterm-rows').innerText()).includes('rg --files'), 'the empty terminal contains an earlier command');
     } finally {
       await ctx.close();
     }
@@ -3454,6 +3668,38 @@ try {
       await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.path === '/api/files/vscode' && /setup\.md$/.test(r.body.path)));
       await p.click('.fv button:text-is("Open")');
       expect(await p.evaluate(() => window.__posted.some((m) => m.type === 'openFile' && /setup\.md$/.test(m.path))), 'Open hands it to the Mac');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('HTML report links show the page inside Real and preview errors can be closed', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const p = await ctx.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-row:has-text("atlas-evals")');
+      const report = p.getByRole('link', { name: 'View report', exact: true });
+      await report.click();
+      const frame = p.frameLocator('.fv iframe');
+      const title = frame.getByRole('heading', { name: 'Evaluation report' });
+      await title.waitFor({ timeout: 3000 });
+      expect(await title.evaluate(el => getComputedStyle(el).color) === 'rgb(0, 128, 128)', 'the page keeps its style');
+      await title.click();
+      await p.keyboard.press('Escape');
+      await p.locator('.fv').waitFor({ state: 'detached' });
+      await report.click();
+      await p.getByRole('button', { name: 'Close', exact: true }).click();
+      for (const close of ['button', 'Escape']) {
+        await p.getByRole('link', { name: 'Earlier report' }).click();
+        await p.getByRole('alert').filter({ hasText: 'No such file' }).waitFor();
+        if (close === 'button') await p.locator('.fv-close').click();
+        else await p.keyboard.press('Escape');
+        await p.locator('.fv').waitFor({ state: 'detached' });
+        expect(await report.isVisible(), 'the same chat is visible after dismissing the error');
+      }
+      expect(ctx.pages().length === 1, 'the preview stays in the chat window');
     } finally {
       await ctx.close();
     }

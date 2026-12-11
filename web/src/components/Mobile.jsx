@@ -1,3 +1,4 @@
+import { MessagePreview } from './Markdown.jsx';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
@@ -165,7 +166,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
         )}
         <div className="m-row-sub">
           {finished && <span className="m-finished">Finished · </span>}
-          {event || STATUS_LABEL[a.status]}
+          {event ? <MessagePreview text={event} /> : STATUS_LABEL[a.status]}
         </div>
       </div>
     </button>

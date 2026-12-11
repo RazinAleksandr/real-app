@@ -33,8 +33,13 @@ export class Agents {
     return a;
   }
 
+  checkName(name, spaceId, exceptId) {
+    const clash = this.registry.list({ space: spaceId, all: true }).find(a => a.id !== exceptId && a.name === name && !a.archived);
+    if (clash) throw new HttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.`, id: clash.id });
+  }
+
   // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null, persistEmpty = false }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -52,8 +57,7 @@ export class Agents {
     }
     if (runIn && runIn !== 'root' && runIn !== 'project') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "root" or "project"' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: `Space root ${cwd} does not exist` });
-    const clash = this.registry.list({ space: space.id, all: true }).find((a) => a.name === name && !a.archived);
-    if (clash) throw new HttpError(409, { error: 'name_taken', message: `agent "${name}" already exists in ${space.id}`, id: clash.id });
+    this.checkName(name, space.id);
 
     let acc = null;
     if (account) {
@@ -71,8 +75,8 @@ export class Agents {
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
       // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
-      const r = prompt && String(prompt).trim()
-        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) })
+      const r = persistEmpty || String(prompt ?? '').trim()
+        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
         : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
         name,
@@ -343,6 +347,13 @@ export class Agents {
         if (!r.agent) throw new HttpError(400, { error: 'bad_parent' });
         patch.parent = r.agent.id;
       }
+    }
+    if ('name' in body) {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name) throw new HttpError(400, { error: 'bad_name', message: 'Enter a chat name.' });
+      const space = 'spaceSet' in patch ? patch.spaceSet || a.folderSpaceId : a.spaceId;
+      if (name !== a.name || space !== a.spaceId) this.checkName(name, space, a.id);
+      patch.displayName = name;
     }
     // Archive stops a chat Real runs (a background session, or a Codex chat it started), so nothing keeps working out of
     // sight. If it can't be stopped, it isn't archived. Unarchive starts nothing: opening the chat wakes it.

@@ -85,7 +85,7 @@ if (savedPair) {
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -97,6 +97,7 @@ let state = {
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -119,6 +120,8 @@ let state = {
   journalAt: null,
   noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
+  chatDrafts: wls.get('chatDrafts', {}),
+  startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
@@ -131,7 +134,7 @@ let state = {
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
   signIn: null, // { spaceId (null: no Space), accountId ('new': add one), agent, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
-  fileView: null, // { path, line, space, code, nonce }: the Markdown viewer (components/FileViewer.jsx)
+  fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
@@ -189,7 +192,12 @@ export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || s.journalChats?.[id] || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -411,12 +419,15 @@ export async function pairWithCode(code) {
   await loadAll(false);
 }
 
+// Ignore an older list response if a newer event, settings change or Archive already superseded it.
+let agentListVersion = 0;
+
 export async function refresh() {
+  const version = ++agentListVersion;
   const [spaces, agents] = await Promise.all([api.spaces(), api.agents(state.settings.showAll)]);
   let selected = state.selectedSpaceId;
   const vis = spaces.filter((sp) => sp.id !== 'other' || state.settings.showOther);
   if (!vis.some((sp) => sp.id === selected)) selected = vis[0]?.id || null;
-  allSnapshot = state.settings.showAll ? agents : null;
   // A Space that is gone (or hidden) hands its screen to the one shown instead, unless that one has a screen of its own.
   // Side by side, the other side stays.
   const shown = (id) => vis.some((sp) => sp.id === id);
@@ -430,7 +441,8 @@ export async function refresh() {
     const gone = !shown(state.selectedSpaceId);
     patch = gone && !state.screens[selected] ? { selectedSpaceId: selected } : screenPatch(selected);
   }
-  setState({ spaces, agents, ...patch });
+  if (version === agentListVersion) patch.agents = agents;
+  setState({ spaces, ...patch });
   saveSelected(state.selectedSpaceId);
   if (!state.paletteMode) {
     loadAccounts();
@@ -446,7 +458,27 @@ export async function refreshSpaces() {
   }
 }
 
-let allSnapshot = null;
+async function updateAgentList(agents) {
+  const version = ++agentListVersion;
+  if (!agents || state.settings.showAll) {
+    // The socket sends the recent list. Only the full list distinguishes an older chat from a removed chat.
+    try {
+      agents = await api.agents(state.settings.showAll);
+    } catch {
+      return; // Keep the last complete list until the next update or refresh.
+    }
+    if (version !== agentListVersion) return;
+  }
+  const done = { ...state.done };
+  let changed = false;
+  for (const a of agents) {
+    if (done[a.id] && (a.status === 'working' || a.status === 'needs_input')) {
+      delete done[a.id];
+      changed = true;
+    }
+  }
+  setState(changed ? { agents, done } : { agents });
+}
 
 function startEvents() {
   if (stopEvents) stopEvents();
@@ -457,22 +489,7 @@ function startEvents() {
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
-        let agents = msg.agents;
-        if (state.settings.showAll && allSnapshot) {
-          const byId = new Map(allSnapshot.map((a) => [a.id, a]));
-          for (const a of agents) byId.set(a.id, a);
-          agents = [...byId.values()];
-          allSnapshot = agents;
-        }
-        const done = { ...state.done };
-        let changed = false;
-        for (const a of agents) {
-          if (done[a.id] && (a.status === 'working' || a.status === 'needs_input')) {
-            delete done[a.id];
-            changed = true;
-          }
-        }
-        setState(changed ? { agents, done } : { agents });
+        updateAgentList(msg.agents);
       } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
         renameAgent(msg.from, msg.to);
       } else if (msg.type === 'notify') {
@@ -935,7 +952,12 @@ export function openAgent(id, opts = {}) {
   }
   let group = opts.group;
   if (isPair(state)) group = state.activeGroup; // its Space's side (focused by the switch above)
-  else if (opts.side) group = state.groups.length === 2 ? 1 - state.activeGroup : 1;
+  else if (opts.side) {
+    group = 1 - state.activeGroup;
+    const key = `agent:${id}`;
+    const from = findTab(key);
+    if (from >= 0 && from !== group) moveTab(from, key, group, undefined, true);
+  }
   openTab(`agent:${id}`, { group });
 }
 
@@ -948,9 +970,25 @@ export function focusGroup(gi) {
   if (gi !== state.activeGroup && gi < state.groups.length) setState({ activeGroup: gi });
 }
 
-let onTabClosed = () => {};
+let onSessionTabClosed = () => {};
+function onTabClosed(key) {
+  if (state.chatDrafts[key]) {
+    const drafts = { ...state.chatDrafts };
+    delete drafts[key];
+    setState({ chatDrafts: drafts });
+  }
+  onSessionTabClosed(key);
+}
 export function setOnTabClosed(fn) {
-  onTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
@@ -994,7 +1032,7 @@ export function closeActiveTab() {
 const stayOnItsSpace = () =>
   toast({ title: 'A chat stays on its Space’s side', body: 'Two Spaces side by side keep their own tabs. Drag within a side to reorder.' });
 
-export function moveTab(fromGi, key, toGi, index) {
+export function moveTab(fromGi, key, toGi, index, keepSplit = false) {
   if (isPair(state) && fromGi !== toGi) return stayOnItsSpace();
   const groups = state.groups.map((g) => ({ ...g, tabs: [...g.tabs] }));
   if (toGi >= groups.length) {
@@ -1008,6 +1046,13 @@ export function moveTab(fromGi, key, toGi, index) {
   if (idx < 0) return;
   from.tabs.splice(idx, 1);
   if (from.active === key) from.active = from.tabs[Math.min(idx, from.tabs.length - 1)] || null;
+  if (keepSplit && !from.tabs.length) {
+    // Keep the split visible. Swap the previous destination tab back, or show the Map in a new split.
+    const replacement = to.active || 'map';
+    if (to.active) to.tabs.splice(to.tabs.indexOf(to.active), 1);
+    from.tabs.push(replacement);
+    from.active = replacement;
+  }
   const at = index == null ? to.tabs.length : Math.min(index, to.tabs.length);
   to.tabs.splice(at, 0, key);
   to.active = key;
@@ -1339,10 +1384,60 @@ export function resolveDialog(value) {
   else setState({ dialog: null });
 }
 
+// An omitted name gets a readable default. The server also checks names from other windows.
+export async function createFromForm(options) {
+  if (options.name) return createAgent(options);
+  const base = options.prompt?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 48).trim() || 'New chat';
+  const names = new Set(state.agents.filter(a => a.spaceId === options.spaceId && !a.archived).map(a => a.name));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base} ${n}`;
+    if (names.has(name)) continue;
+    try { return await createAgent({ ...options, name }); }
+    catch (e) { if (e.code !== 'name_taken') throw e; }
+  }
+}
+
+// Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
+export function openChatDraft(options) {
+  const key = `draft:${Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-')}`;
+  setState({ chatDrafts: { ...state.chatDrafts, [key]: { ...options, prompt: '' } } });
+  openTab(key);
+}
+
+export function editChatDraft(key, patch) {
+  setState({ chatDrafts: { ...state.chatDrafts, [key]: { ...state.chatDrafts[key], ...patch } } });
+}
+
+export async function sendChatDraft(key) {
+  const draft = state.chatDrafts[key];
+  if (!draft?.prompt.trim() || state.startingDrafts[key]) return;
+  setState({ startingDrafts: { ...state.startingDrafts, [key]: true } });
+  try {
+    const a = await createFromForm({ ...draft, prompt: draft.prompt.trim() });
+    if (!state.chatDrafts[key]) return; // closed while starting: the chat is in its Space's list
+    const tab = `agent:${a.id}`;
+    const replace = g => g.tabs.includes(key) ? { ...g, tabs: g.tabs.map(k => k === key ? tab : k), active: g.active === key ? tab : g.active } : g;
+    const screens = { ...state.screens };
+    const screen = screens[draft.spaceId];
+    if (screen) screens[draft.spaceId] = { ...screen, groups: screen.groups.map(replace) };
+    const drafts = { ...state.chatDrafts };
+    delete drafts[key];
+    setState({ groups: state.groups.map(replace), screens, chatDrafts: drafts });
+  } catch (e) {
+    if (e.code === 'name_taken' && state.chatDrafts[key]) editChatDraft(key, { nameTaken: true });
+    errorToast(e, 'Could not start chat');
+  } finally {
+    const starting = { ...state.startingDrafts };
+    delete starting[key];
+    setState({ startingDrafts: starting });
+  }
+}
+
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account }) {
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
   const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
   if (prompt) body.prompt = prompt;
+  if (persistEmpty) body.persistEmpty = true;
   if (agentKind !== 'claude') body.agentKind = agentKind;
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
@@ -1451,6 +1546,15 @@ export async function archiveAgent(id) {
   await patchAgent(id, { archived: true });
 }
 
+export function openRenameChat(agent) {
+  setState({ dialog: { kind: 'rename', id: agent.id, name: agent.name }, contextMenu: null });
+}
+
+export async function renameChat(id, name) {
+  const agent = await api.patch(id, { name });
+  upsertAgent(agent);
+}
+
 export async function patchAgent(id, patch) {
   const before = agentById(id);
   // optimistic; a new pin is the newest, so it stands below the older pins right away (as the server will say)
@@ -1459,6 +1563,11 @@ export async function patchAgent(id, patch) {
     const agent = await api.patch(id, patch);
     if (agent && agent.id) upsertAgent(agent);
   } catch (e) {
+    if (patch.archived === true && e instanceof ApiError && e.status === 404 && e.code === 'not_found') {
+      setState({ agents: state.agents.filter((a) => a.id !== id) });
+      await updateAgentList(); // The same cleanup may have removed other chats from this window.
+      return;
+    }
     if (before) upsertAgent(before);
     errorToast(e, 'Update failed');
   }

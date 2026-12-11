@@ -1,6 +1,7 @@
 // The Map: Orbit's home screen. Machine → Spaces (soft regions) → projects (sub-regions) → chats.
 // Each block shows its newest chats as label chips (name + age) and the older ones as a grid of dots.
 // Layout is deterministic (map/layout.js); live updates move only what changed, with an animation.
+import { Markdown, MessagePreview } from './Markdown.jsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
@@ -1354,13 +1355,13 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       {a.lastPrompt && (
         <div className="tip-block">
           <span className="tip-k">You</span>
-          <span className="tip-v">{a.lastPrompt}</span>
+          <span className="tip-v"><MessagePreview text={a.lastPrompt} /></span>
         </div>
       )}
       {a.lastReply && (
         <div className="tip-block">
           <span className="tip-k">Claude</span>
-          <span className="tip-v">{a.lastReply}</span>
+          <span className="tip-v"><MessagePreview text={a.lastReply} /></span>
         </div>
       )}
     </div>
@@ -1440,13 +1441,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
       {a.lastPrompt && (
         <div className="mc-block">
           <div className="mc-k">Last prompt</div>
-          <div className="mc-v">{a.lastPrompt}</div>
+          <Markdown className="mc-v" text={a.lastPrompt} />
         </div>
       )}
       {a.lastReply && (
         <div className="mc-block">
           <div className="mc-k">Last reply</div>
-          <div className="mc-v">{a.lastReply}</div>
+          <Markdown className="mc-v" text={a.lastReply} />
         </div>
       )}
       <div className="mc-actions">

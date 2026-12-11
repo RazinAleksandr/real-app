@@ -11,7 +11,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
-import { findPaths, checkLinks, namedFolders, shownLink, openFileLink, showFileLinkMenu } from './filelinks.js';
+import { findPaths, checkLinks, namedFolders, shownLink, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -237,7 +237,11 @@ class TermSession {
       macOptionClickForcesSelection: true,
       // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
-      linkHandler: { activate: (_e, uri) => window.open(uri, '_blank', 'noopener') },
+      linkHandler: { activate: (e, uri) => {
+        const path = localHtmlPath(uri);
+        if (path) openChatPage(agentId, path, e.metaKey);
+        else window.open(uri, '_blank', 'noopener');
+      } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
     });
     this.fit = new FitAddon();
@@ -470,6 +474,15 @@ class TermSession {
     if (!this.opened) {
       this.term.open(this.host);
       this.watchMouseSelection();
+      // xterm activates a link on its screen, then reports mouse presses from the enclosing terminal to the CLI.
+      // Let the link receive the gesture once. A click anywhere else still belongs to the terminal program.
+      const screen = this.host.querySelector('.xterm-screen');
+      screen.addEventListener('mousedown', e => {
+        if (e.button === 0 && this.term.modes.mouseTrackingMode !== 'none' && screen.classList.contains('xterm-cursor-pointer')) {
+          e.stopPropagation();
+          this.term.focus();
+        }
+      });
       this.opened = true;
     }
     this.applyOptions();

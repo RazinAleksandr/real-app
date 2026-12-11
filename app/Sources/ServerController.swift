@@ -1,5 +1,5 @@
 // Supervises the Orbit server (APP.md "Bundle layout"):
-// - a healthy server already on the port (a dev server run from the repo) is used and never managed;
+// - a healthy server already on the port (another copy of Real or a dev server) is used and never managed;
 // - otherwise the bundled `Resources/node Resources/server/index.js` is started, restarted with backoff when it
 //   exits, and stopped with SIGTERM (then SIGKILL after 3 s) when the app quits.
 import Darwin
@@ -9,7 +9,7 @@ import Foundation
 final class ServerController {
     enum State: Equatable {
         case checking
-        /// Someone else's server answers on the port (dev mode): used, never started or stopped by the app.
+        /// Another server answers on the port. This app uses it and only watches its health.
         case external
         /// The external server stopped answering; the bundled one starts if it stays away.
         case externalMissing
@@ -27,7 +27,7 @@ final class ServerController {
             switch self {
             case .external, .running: return nil
             case .checking: return "Connecting to the Real server…"
-            case .externalMissing: return "The dev server stopped answering"
+            case .externalMissing: return "The shared server stopped answering"
             case .starting: return "Starting the Real server…"
             case .restarting(let seconds): return "Server stopped, restarting in \(seconds) s"
             case .failed(let message): return message
@@ -95,16 +95,12 @@ final class ServerController {
             await stopChild(grace: 3) // ours, but not answering: replace it
         }
         if await client.health() != nil {
-            guard let stale = ServerPidFile.read(paths.serverPidFile), ServerPidFile.isBundledServer(stale) else {
-                state = .external
-                watchExternal()
-                onReachable?()
-                return true
-            }
-            // A server that an earlier run of the app started and could not stop (crash, force quit).
-            Log.server.info("stopping the bundled server left by an earlier run (pid \(stale))")
-            await terminate(pid: stale, grace: 3) { kill(stale, 0) == 0 }
-            ServerPidFile.remove(paths.serverPidFile)
+            // The owning app watches its child. The child watches its parent and exits if that app crashes.
+            Log.server.info("sharing the healthy server on port \(self.client.endpoint.port)")
+            state = .external
+            watchExternal()
+            onReachable?()
+            return true
         }
         guard paths.hasBundledServer else {
             state = .failed("No Real server answers on port \(client.endpoint.port), and this build has no bundled server.")
@@ -139,7 +135,6 @@ final class ServerController {
         }
         child = process
         childStartedAt = Date()
-        ServerPidFile.write(process.processIdentifier, to: paths.serverPidFile)
         Log.server.info("bundled server started (pid \(process.processIdentifier))")
 
         let deadline = Date().addingTimeInterval(30)
@@ -162,7 +157,6 @@ final class ServerController {
     private func stopChild(grace: TimeInterval) async {
         guard let process = child else { return }
         child = nil
-        ServerPidFile.remove(paths.serverPidFile)
         Log.server.info("stopping the bundled server (pid \(process.processIdentifier))")
         await terminate(pid: process.processIdentifier, grace: grace) { process.isRunning }
     }
@@ -198,7 +192,6 @@ final class ServerController {
     private func childExited(pid: pid_t, status: Int32) {
         guard let process = child, process.processIdentifier == pid else { return }
         child = nil
-        ServerPidFile.remove(paths.serverPidFile)
         let uptime = Date().timeIntervalSince(childStartedAt)
         Log.server.error("bundled server exited with status \(status) after \(Int(uptime)) s")
         guard !isStopping else { return }
@@ -392,29 +385,5 @@ enum ServerLog {
     static func note(_ handle: FileHandle, _ text: String) {
         let stamp = ISO8601DateFormatter().string(from: Date())
         try? handle.write(contentsOf: Data("[orbit-app] \(stamp) \(text)\n".utf8))
-    }
-}
-
-enum ServerPidFile {
-    static func write(_ pid: pid_t, to url: URL) {
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data("\(pid)\n".utf8).write(to: url, options: .atomic)
-    }
-
-    static func read(_ url: URL) -> pid_t? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    static func remove(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    /// Alive and running some Orbit.app's bundled node (guards against a reused pid).
-    static func isBundledServer(_ pid: pid_t) -> Bool {
-        guard pid > 0, kill(pid, 0) == 0 else { return false }
-        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
-        return String(cString: buffer).hasSuffix(".app/Contents/Resources/node")
     }
 }

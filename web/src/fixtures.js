@@ -1,6 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -53,7 +54,7 @@ const D = 24 * 60;
 const AGENT_DEFS = [
   // Northwind: most chats run in the root and are about atlas; a few run inside atlas/.
   ['northwind', 'atlas', 'atlas-main', 'working', 2, 'Wire the new doc-search tool into the atlas tool router and add tests', { pinned: true, uc: 64, reply: 'Router tests pass locally. Now adding the schema snapshot for doc_search and checking the streaming path.' }],
-  ['northwind', 'atlas', 'atlas-evals', 'needs_input', 6, 'Run the eval suite against the staging model and compare with last week', { run: 'root', uc: 31, reply: 'Staging scores 0.81 vs 0.84 last week; the drop is all in multi-tool questions. Should I rerun with the old system prompt to confirm?' }],
+  ['northwind', 'atlas', 'atlas-evals', 'needs_input', 6, 'Run the **eval suite** against the staging model and compare with last week', { run: 'root', uc: 31, reply: 'Staging scores `0.81` vs 0.84 last week; the drop is all in multi-tool questions. Should I rerun with the old [system prompt](https://docs.example/prompt) to confirm?' }],
   ['northwind', 'atlas', 'atlas-ui-polish', 'idle', 95, 'Make the chat panel scroll position stick when new messages stream in', { run: 'root', src: 'manual', uc: 18, reply: 'Done. Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.' }],
   ['northwind', 'atlas', 'query-helper', 'working', 3, 'Explain and fix errors in user SQL queries before sending them to the model', { run: 'root', uc: 55, reply: 'Collected 40 real query errors from the logs; grouping them by cause before writing the fixer prompt.' }],
   ['northwind', 'atlas', 'doc-search-tool', 'idle', 5 * H, 'Design the doc_search tool: inputs, ranking, how to rank near-duplicate pages', { run: 'root', uc: 40, reply: 'Spec is in docs/tools/doc_search.md: recency-aware ranking, returns top 5 with snippets.' }],
@@ -790,7 +791,7 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too).' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too). [View report](report.html) · [Earlier report](previous.htm)' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
@@ -1186,6 +1187,12 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
+  if (method === 'POST' && path === '/api/agents/search') {
+    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
+      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
+    }));
+    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
+  }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
     return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
@@ -1380,8 +1387,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
-      throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
+    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
@@ -1394,7 +1401,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
@@ -1423,7 +1430,7 @@ export async function fixtureRequest(method, rawPath, body) {
       const [, file, line, col] = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
       const ln = line ? Number(line) : null;
       const at = { text, line: ln, col: col ? Number(col) : null, space: a.spaceId !== 'other' };
-      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(file) && !file.includes('missing')) {
+      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs|html?)$/.test(file) && !file.includes('missing')) {
         links.push({ ...at, path: file.startsWith('/') ? file : `${a.cwd}/${file.replace(/^\.\//, '')}`, code: at.space, dir: false });
         continue;
       }
@@ -1434,8 +1441,12 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
-  // The Markdown viewer reads a file's text; every .md in the fixture world is this one document.
-  if (path === '/api/files' && method === 'GET') return { text: FIXTURE_MD.replace('{name}', (q.get('path') || '').split('/').pop()) };
+  if (path === '/api/files' && method === 'GET') {
+    const name = (q.get('path') || '').split('/').pop();
+    if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
+    if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
+    return { text: FIXTURE_MD.replace('{name}', name) };
+  }
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
@@ -1445,6 +1456,14 @@ export async function fixtureRequest(method, rawPath, body) {
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
+      if (body && 'name' in body) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!name) throw new FixtureHttpError(400, { error: 'bad_name', message: 'Enter a chat name.' });
+        if (name !== a.name && d.agents.some(other => other.id !== a.id && other.spaceId === a.spaceId && !other.archived && other.name === name)) {
+          throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
+        }
+        a.name = name;
+      }
       if (body?.archived && !a.archived && a.attachable) {
         // like the server: Archive stops a running chat
         a.status = 'dormant';
@@ -1735,6 +1754,7 @@ function codexBanner(agent, cols) {
   ].join('\r\n');
 }
 function codexTranscript(agent, cols) {
+  if (!agent.userCount && !agent.lastPrompt && !agent.lastReply) return '';
   const w = Math.max(30, cols - 4);
   const L = [];
   if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));
@@ -1793,7 +1813,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (codex ? `${ESC}?1002h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1818,7 +1838,11 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) return; // SGR mouse report
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
+      (globalThis.__orbitFakeMouse ||= []).push(s);
+      return;
+    }
     // test hook: lets scripts/smoke.mjs check what was pasted (bracketed, as the real TUIs ask for)
     for (const m of s.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)) (globalThis.__orbitFakePastes ||= []).push({ agent: this.agent.name, text: m[1] });
     // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
