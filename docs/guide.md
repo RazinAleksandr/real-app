@@ -371,7 +371,9 @@ each is used and when it resets, and what the chats used today and in the last 7
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
 - Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
-  `~/.codex-accounts` (Codex).
+  `~/.codex-accounts` (Codex). Hidden and `*.lock` folders there are not accounts.
+- `/login` typed in a chat signs in that chat's account folder (its Space's), not a new one: to add another login
+  use **Add Account…**.
 - One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
   folder's part. The same email in another organization or team is another account with a card of its own.

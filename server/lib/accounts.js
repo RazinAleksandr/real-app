@@ -65,7 +65,9 @@ const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
 const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
 
-// Folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name.
+// The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
+// entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
+// and the lock could not be released.
 function accountFolders(root) {
   let list;
   try {
@@ -74,8 +76,9 @@ function accountFolders(root) {
     return [];
   }
   return list
-    .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(root, e.name)))))
+    .filter((e) => !e.name.startsWith('.') && !/\.lock$/i.test(e.name))
     .map((e) => path.join(root, e.name))
+    .filter(isDir)
     .sort();
 }
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };

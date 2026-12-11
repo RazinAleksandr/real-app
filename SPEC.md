@@ -109,7 +109,9 @@ SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, labe
 Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
             email, orgId, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = ~/.claude or ~/.codex
 // Accounts: the default, the config dirs Spaces name, and every folder in ~/.claude-accounts (CLAUDE_ACCOUNTS_DIR) and
-// ~/.codex-accounts, used by a Space or not (spaces: []). Ids are folder names ("codex-<name>" for Codex).
+// ~/.codex-accounts, used by a Space or not (spaces: []). Ids are folder names ("codex-<name>" for Codex). Not
+// accounts, and never run claude/codex with: hidden entries, files and `*.lock` folders (Claude Code
+// makes `<config dir>.lock` next to a config dir while it writes to it; claude run there would fill it and keep it).
 // Identity: agent + email + orgId (`claude auth status --json`: orgId; one login can be in several organizations, and
 // organization names are not unique). label: Claude orgName || email, Codex email; different logins with the same label
 // show their email, one login in two organizations of the same name adds "· org <first 8 of orgId>"
