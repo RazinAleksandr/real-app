@@ -189,7 +189,7 @@ export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.journalChats?.[id] || null;
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -553,10 +553,11 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
+  if (window.webkit?.messageHandlers?.orbit) import('./app.js').then(({ journalReminder }) => journalReminder('remove', id)).catch(() => {});
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
@@ -571,6 +572,8 @@ export function setJournalAt(at) {
 // that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
 // from Finder to attach (Real.app).
 export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  const saved = state.toasts.find((t) => t.key === 'journal-saved-' + id);
+  if (saved) dismissToast(saved.id);
   setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
@@ -905,6 +908,12 @@ export function openMapAt(spaceId = null, projectId = null) {
   }
   setState({ mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
   openTab('map');
+}
+
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
 }
 
 export function openAgent(id, opts = {}) {

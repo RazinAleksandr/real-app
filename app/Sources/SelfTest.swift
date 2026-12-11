@@ -196,6 +196,12 @@ final class SelfTest {
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)
+        check("Journal reminders require a date to schedule and carry the note id on open",
+              BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"])
+                  == .journalReminder(request: "r", id: "n", action: "get", due: nil, title: "", place: "")
+              && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#)
+              && JournalReminders.identifier("n") == "journal.n")
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import MarkdownIt from 'markdown-it';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast } from '../state.js';
+import { journalAction } from './JournalActions.jsx';
+import { openContextMenu, deliverText, noteForChat, errorToast } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
@@ -556,6 +557,13 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
+  const remember = (e, m) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const selection = window.getSelection();
+    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
+    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => journalAction('remember', { source: { agentId: id, messageId: m.id, role: m.role, quote } }) }]);
+  };
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
@@ -569,13 +577,13 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user">
+        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
           <div className="c-bubble">{it.msg.text}</div>
         </div>,
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant">
+        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
