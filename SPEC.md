@@ -108,6 +108,11 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             pinned: boolean, archived: boolean }
 ```
 
+`lastActive` is the time of the chat's last message (a prompt, a tool result or a reply; for Codex its response items
+and events), never when its process started: opening (resuming) a chat does not move it up its project. A chat with no
+messages yet counts from its start. A chat created without a project (New chat in General) is marked General by hand
+(`projectSource: "manual"`), so Real never guesses a project for it.
+
 Status mapping:
 - Background session: `status:"busy"` gives `working`, unless its session file (`~/.claude/sessions/<pid>.json`) says
   `status:"shell"` (the turn is over; only a shell it left, a dev server or a watcher, still runs): then `idle`. `status:"waiting"`, or `state:"blocked"` while not idle, gives `needs_input`.
