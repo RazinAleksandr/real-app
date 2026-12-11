@@ -15,7 +15,7 @@ Claude Code и Codex одновременно. Оно раскладывает �
 
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Скачать для macOS</b></a> ·
-  <a href="https://razinaleksandr.github.io/real-app/ru/">Сайт</a> ·
+  <a href="https://real-agents.dev/ru/">Сайт</a> ·
   <a href="#демо-за-40-секунд">Демо за 40 секунд</a> ·
   <a href="docs/guide.md">Руководство</a>
 </p>
@@ -54,19 +54,19 @@ Real — инструмент, который я сделал для этого.
 ## Демо за 40 секунд
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-ru.mp4"><img src="site/static/readme/demo-ru.webp" width="100%" alt="Смотреть 40-секундное демо Real"></a>
+  <a href="https://real-agents.dev/media/guide-ru.mp4"><img src="site/static/readme/demo-ru.webp" width="100%" alt="Смотреть 40-секундное демо Real"></a>
 </p>
 
 ## Сценарии
 
 Страницы на английском:
 
-- [Много сессий Claude Code и Codex одновременно](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/): какая сессия работает, какая ждёт
+- [Много сессий Claude Code и Codex одновременно](https://real-agents.dev/use-cases/many-sessions/): какая сессия работает, какая ждёт
   вас, во всех проектах сразу, и переход в неё одним кликом.
-- [Отдельные аккаунты Claude Code для работы и личных проектов](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/): свой аккаунт у
+- [Отдельные аккаунты Claude Code для работы и личных проектов](https://real-agents.dev/use-cases/separate-accounts/): свой аккаунт у
   каждого пространства, рядом, без выхода из другого.
-- [Приложения для Claude Code и Codex: сравнение](https://razinaleksandr.github.io/real-app/compare/): Real рядом с другими, с датой и источниками.
-- [Как Real сделан в Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): неделя по логам — ведущий чат пишет задачи, чаты-исполнители работают в своих ветках, и что ломалось.
+- [Приложения для Claude Code и Codex: сравнение](https://real-agents.dev/compare/): Real рядом с другими, с датой и источниками.
+- [Как Real сделан в Real](https://real-agents.dev/blog/built-real-in-real/): неделя по логам — ведущий чат пишет задачи, чаты-исполнители работают в своих ветках, и что ломалось.
 
 ## Установка
 
@@ -187,7 +187,7 @@ flowchart LR
 - Сервер слушает только `127.0.0.1`. Когда вы включаете Remote, он слушает и локальную сеть, и каждому устройству
   нужен токен, который выдаётся при связывании. По умолчанию Remote выключен.
 - Real для iPhone работает без аккаунта и не собирает данные (метка в App Store: Data Not Collected). Он хранит
-  сопряжение в Keychain и общается только с вашим Маком. Подробнее — в [политике конфиденциальности](https://razinaleksandr.github.io/real-app/ru/privacy/).
+  сопряжение в Keychain и общается только с вашим Маком. Подробнее — в [политике конфиденциальности](https://real-agents.dev/ru/privacy/).
 - Пуш-уведомления идут через push-сервис браузера на телефоне и только после того, как вы их включите.
 - Заметки AJournal лежат в `~/.config/orbit/journal`. Заметку с местом Auto один раз читает Claude haiku на вашем
   основном аккаунте, чтобы выбрать место; `"classifyNotes": false` в `~/.config/orbit/config.json` это отключает.
@@ -227,7 +227,7 @@ ChatGPT — товарные знаки OpenAI.
 - [Полное руководство](docs/guide.md) (на английском): все экраны, сочетания клавиш, CLI
 - [CONTRIBUTING.md](CONTRIBUTING.md): сборка из исходников, ветки, проверки
 - [SPEC.md](SPEC.md) (API сервера и модель данных) · [APP.md](APP.md) (нативное приложение) · [ios/README.md](ios/README.md) (Real для iPhone)
-- [Поддержка](https://razinaleksandr.github.io/real-app/ru/support/) · [Политика конфиденциальности](https://razinaleksandr.github.io/real-app/ru/privacy/)
+- [Поддержка](https://real-agents.dev/ru/support/) · [Политика конфиденциальности](https://real-agents.dev/ru/privacy/)
 
 ## Лицензия
 
