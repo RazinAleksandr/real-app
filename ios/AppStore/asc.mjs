@@ -24,7 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ios = path.resolve(here, '..');
 const repo = path.resolve(ios, '..');
 const ASC = process.env.REAL_ASC_DIR || path.join(os.homedir(), '.config', 'real', 'asc');
-const SITE = 'https://razinaleksandr.github.io/real-app/';
+const SITE = 'https://real-agents.dev/';
 // metadata folder → App Store Connect locale
 const LOCALES = { 'en-US': 'en-US', ru: 'ru' };
 const PRIMARY = 'en-US';
