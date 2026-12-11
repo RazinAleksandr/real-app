@@ -124,6 +124,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-newChatAgent
   codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
   first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
+  `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
   `-RealChatFile <name>` and a file.

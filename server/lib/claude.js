@@ -110,9 +110,10 @@ function positional(prompt) {
   return prompt.startsWith('-') ? ['--', prompt] : [prompt];
 }
 
-// claude --bg -n <name> [...args] [--append-system-prompt-file F] [prompt]; returns the agents-list entry.
+// claude --bg [-n <name>] [...args] [--append-system-prompt-file F] [prompt]; returns the agents-list entry. With no
+// name Claude names the chat itself (from its first message; until then its id8).
 export async function createBackground({ cwd, name, args = [], promptFile, prompt, configDir = null }) {
-  const argv = ['--bg', '-n', name, ...args];
+  const argv = ['--bg', ...(name ? ['-n', name] : []), ...args];
   if (promptFile) argv.push('--append-system-prompt-file', promptFile);
   if (prompt) argv.push(...positional(prompt));
   const r = await claude(argv, { configDir, cwd, timeout: 30000 });
@@ -121,6 +122,25 @@ export async function createBackground({ cwd, name, args = [], promptFile, promp
   if (/not logged in|please run \/login|log in to/i.test(output) && !parseBackgrounded(output)) throw notSignedIn(output);
   const id8 = parseBackgrounded(output);
   if (!id8) throw new HttpError(500, { error: 'create_failed', message: 'claude --bg did not report a session id', output: output.trim().slice(0, 1000) });
+  const entry = await waitForSession((e) => e.id === id8 || (e.sessionId || '').startsWith(id8), configDir);
+  if (!entry) throw new HttpError(504, { error: 'create_timeout', message: `session ${id8} did not appear in claude agents`, id8 });
+  return entry;
+}
+
+// Branch: claude --resume <sessionId> --fork-session --bg [-n <name>] [...args]. Claude copies the conversation into
+// a new session with a new job of its own, so the first chat keeps its id and its job (unlike /branch inside a job,
+// see SPEC). With no name the copy keeps the first chat's name, as Claude does. Returns the new agents-list entry.
+export async function forkBackground({ sessionId, cwd, name, args = [], configDir = null }) {
+  const argv = ['--resume', sessionId, '--fork-session', '--bg', ...(name ? ['-n', name] : []), ...args];
+  const r = await claude(argv, { configDir, cwd, timeout: 30000 });
+  const output = r.stdout + r.stderr;
+  if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
+  const id8 = parseBackgrounded(output);
+  if (!id8 || id8 === sessionId.slice(0, 8)) {
+    if (/not logged in|please run \/login|log in to/i.test(output)) throw notSignedIn(output);
+    const said = output.split('\n').map((l) => l.trim()).find(Boolean);
+    throw new HttpError(500, { error: 'branch_failed', message: said ? `Claude could not branch ${sessionId.slice(0, 8)}: ${said.slice(0, 300)}` : 'claude --fork-session did not report a new session', output: output.trim().slice(0, 1000) });
+  }
   const entry = await waitForSession((e) => e.id === id8 || (e.sessionId || '').startsWith(id8), configDir);
   if (!entry) throw new HttpError(504, { error: 'create_timeout', message: `session ${id8} did not appear in claude agents`, id8 });
   return entry;

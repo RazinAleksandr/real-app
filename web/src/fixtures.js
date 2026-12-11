@@ -1108,6 +1108,15 @@ function spaceTitle(value, exceptId) {
   return title;
 }
 
+// The name an agent gives a chat started without one: Claude a few words of the first message, Codex the message;
+// with no message yet, the folder-id8 stand-in (Codex: "codex").
+function agentsName(kind, prompt, cwd, short) {
+  const p = String(prompt || '').replace(/\s+/g, ' ').trim();
+  if (!p) return kind === 'codex' ? 'codex' : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
+  if (kind === 'codex') return p.length > 48 ? p.slice(0, 47) + '…' : p;
+  return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1339,14 +1348,14 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, output: out };
   }
   if (method === 'POST' && path === '/api/agents') {
-    const { spaceId, projectId = null, name, prompt } = body || {};
+    const { spaceId, projectId = null, prompt } = body || {};
+    const name = String(body?.name || '').trim();
     const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
     const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
-    if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+    if (name && d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
     // body.account: the New chat form picked another account than the Space's
@@ -1361,8 +1370,9 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
     const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
-      id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
+      id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
       status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: acc.id, agentKind: kind,
       lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
@@ -1370,6 +1380,27 @@ export async function fixtureRequest(method, rawPath, body) {
     d.agents.push(a);
     emitAgents();
     if (prompt) finishLater(a);
+    return { ...a };
+  }
+  // Branch… (server Agents.branch): a new running chat with the conversation, in the same place; the agent names it
+  // (Claude keeps the first chat's name, Codex its thread name or first message) unless a name is given.
+  m = path.match(/^\/api\/agents\/([^/]+)\/branch$/);
+  if (m && method === 'POST') {
+    const src = d.agents.find((a) => a.id === decodeURIComponent(m[1]));
+    if (!src) throw new FixtureHttpError(404, { error: 'not_found', message: `unknown agent ${m[1]}` });
+    const name = String(body?.name || '').trim();
+    if (name && d.agents.some((a) => a.name === name && a.spaceId === src.spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
+    }
+    if (!src.userCount && !src.lastPrompt) throw new FixtureHttpError(409, { error: 'nothing_to_branch', message: `${src.name} has no messages yet. Send one first, then branch it.` });
+    const id = uuid();
+    const short = src.agentKind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
+    const a = {
+      ...src, id, short, name: name || (src.agentKind === 'codex' ? agentsName('codex', src.lastPrompt, src.cwd, short) : src.name), branchOf: src.id,
+      status: 'idle', attachable: true, job: src.agentKind === 'codex' ? null : short, pid: 40000 + Math.floor(rnd() * 20000), lastActive: Date.now(), pinned: false, pinnedAt: null, archived: false,
+    };
+    d.agents.push(a);
+    emitAgents();
     return { ...a };
   }
   // File links (server lib/files.js): a path is a file when it names a source file and not "missing", or a file or a

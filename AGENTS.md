@@ -94,7 +94,9 @@ or `git stash pop`.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).
   It prints `live agent: <claude|codex>`; write that in the pull request with the count. A check only one agent has
-  shows as SKIP with its reason; no signed-in agent fails the run. Codex runs on its cheapest model, in the sandbox,
+  shows as SKIP with its reason; no signed-in agent fails the run. Run it from a shell without `CLAUDE_CONFIG_DIR`
+  (`env -u CLAUDE_CONFIG_DIR node test/smoke.mjs`): Real's server drops it and uses `~/.claude`, but the test's own
+  `orbit tail` would read another account and fail; `branch-live.mjs` drops it itself. Codex runs on its cheapest model, in the sandbox,
   and its test sessions are deleted after the run.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in

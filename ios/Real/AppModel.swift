@@ -183,6 +183,7 @@ final class AppModel {
       a["attachable"] = true
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       a["lastPrompt"] = body["prompt"] ?? ""
+      if (body["name"] as? String ?? "").isEmpty { a["name"] = Self.demoName(body, id: id) }
       let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
       if let p = body["prompt"] as? String, !p.isEmpty { Fixtures.started[id] = p }
       withAnimation(.snappy) { agents.append(agent) }
@@ -190,6 +191,40 @@ final class AppModel {
     }
     guard let api else { throw NotConnected() }
     let agent = try await api.createAgent(body)
+    if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
+    Task { await refresh() }
+    return agent.id
+  }
+
+  /// The demo's stand-in for the agent's own name of a chat started without one: Claude Code a few words of the first
+  /// message, Codex the message; with none yet, "codex" or the id.
+  private static func demoName(_ body: [String: Any], id: String) -> String {
+    let prompt = (body["prompt"] as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    if prompt.isEmpty { return body["agentKind"] as? String == "codex" ? "codex" : id }
+    if body["agentKind"] as? String == "codex" { return String(prompt.prefix(48)) }
+    let words = prompt.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    return words.prefix(4).joined(separator: "-")
+  }
+
+  /// Branch… (`POST /api/agents/:id/branch`): a new chat with this one's conversation so far; returns its id. No name:
+  /// the agent's (it keeps the first chat's). The demo makes the copy itself.
+  func branchChat(_ id: String, name: String) async throws -> String {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isDemo {
+      guard let src = agent(id) else { throw NotConnected() }
+      var a = (try JSONSerialization.jsonObject(with: try JSONEncoder().encode(src))) as? [String: Any] ?? [:]
+      let newId = "branch-\(agents.count + 1)"
+      a["id"] = newId
+      a["short"] = String(newId.prefix(8))
+      if !name.isEmpty { a["name"] = name }
+      (a["status"], a["attachable"], a["pinned"], a["pinnedAt"]) = ("idle", true, false, NSNull())
+      a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
+      let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
+      withAnimation(.snappy) { agents.append(agent) }
+      return newId
+    }
+    guard let api else { throw NotConnected() }
+    let agent = try await api.branchAgent(id, name: name)
     if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
     Task { await refresh() }
     return agent.id

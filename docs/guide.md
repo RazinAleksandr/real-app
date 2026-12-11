@@ -59,6 +59,11 @@ The card shows the last prompt and reply with Markdown formatting.
   it came from). The branch goes on in the first chat's background session, which keeps that chat's id, so the first
   chat cannot run beside it as it is. *Resume* on the first chat says so and, once you confirm, restarts the branch
   as a background session of its own and resumes the first chat under its own id: both run, each with its name.
+- **Branch a chat**: right-click it, choose **Branch…**, and press **Enter**. A new chat starts with the
+  conversation so far, next to the first one, which goes on as it was: try another way without losing the first.
+  Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
+  chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
+  starts at the branch; its terminal shows the whole conversation.
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
@@ -66,7 +71,9 @@ The card shows the last prompt and reply with Markdown formatting.
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. Leave the name and first prompt empty to start writing in the chat.
+  where it runs: the Space root or the project folder. The name is optional: left empty, the agent names the chat
+  (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
+  writing in the chat.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
@@ -248,9 +255,10 @@ the right, laid out like Apple's Journal.
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
   chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (left empty, it is made from the message), Claude
+  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
-  the project's). **Start** starts it on the Mac and opens it.
+  the project's). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
+  with its conversation so far, as on the Mac.
 - **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
   newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
   it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin

@@ -1396,16 +1396,9 @@ export function resolveDialog(value) {
 }
 
 // An omitted name gets a readable default. The server also checks names from other windows.
+// No name: the agent names the chat (Claude Code from its first message, Codex its thread name or first message).
 export async function createFromForm(options) {
-  if (options.name) return createAgent(options);
-  const base = options.prompt?.trim().split(/\s+/).slice(0, 5).join(' ').slice(0, 48).trim() || 'New chat';
-  const names = new Set(state.agents.filter(a => a.spaceId === options.spaceId && !a.archived).map(a => a.name));
-  for (let n = 1; ; n++) {
-    const name = n === 1 ? base : `${base} ${n}`;
-    if (names.has(name)) continue;
-    try { return await createAgent({ ...options, name }); }
-    catch (e) { if (e.code !== 'name_taken') throw e; }
-  }
+  return createAgent({ ...options, name: options.name?.trim() || undefined });
 }
 
 // Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
@@ -1446,7 +1439,8 @@ export async function sendChatDraft(key) {
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
 export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
-  const body = { spaceId, projectId, name, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+  const body = { spaceId, projectId, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+  if (name) body.name = name;
   if (prompt) body.prompt = prompt;
   if (persistEmpty) body.persistEmpty = true;
   if (agentKind !== 'claude') body.agentKind = agentKind;
@@ -1555,6 +1549,18 @@ export async function archiveAgent(id) {
     if (!yes) return;
   }
   await patchAgent(id, { archived: true });
+}
+
+// Branch…: a new chat with this one's conversation so far; this one goes on as it was. The name is optional.
+export function openBranchChat(agent) {
+  setState({ dialog: { kind: 'branch', id: agent.id, name: '', from: agent.name }, contextMenu: null });
+}
+
+export async function branchChat(id, name) {
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  upsertAgent(agent);
+  openAgent(agent.id);
+  return agent;
 }
 
 export function openRenameChat(agent) {

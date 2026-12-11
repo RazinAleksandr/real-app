@@ -18,7 +18,14 @@ which the existing `ctx` tool already handles.
 ## Runtime facts (verified on this machine, Claude Code 2.1.337)
 
 - `claude --bg -n <name> [--append-system-prompt-file F] [prompt]` (run with cwd = the agent's folder) prints
-  `backgrounded · <id8> · <name> (...)`. `<id8>` is the first 8 hex digits of the sessionId.
+  `backgrounded · <id8> · <name> (...)`. `<id8>` is the first 8 hex digits of the sessionId. Without `-n` Claude names
+  it itself: from the first prompt (an `agent-name` like `fix-flaky-login`), or, with no prompt, nothing yet (`claude
+  agents` lists the id8; Real shows `<folder>-<id8>` until a name comes).
+- `claude --resume <sessionId> --fork-session --bg [-n <name>] [args]` (Branch… in Real) starts a copy of the stored
+  conversation under a new session id and a new job (`backgrounded · <new id8>`); the first session and its job are
+  untouched and can run beside it. The copy writes its transcript (the history, with its own `sessionId`, no
+  `forkedFrom`) at its first message. Without `-n` it keeps the first chat's name. Observed with Claude Code 2.1.345
+  (`server/test/branch-live.mjs` checks it). Claude's own `/branch` names a copy `<name> (Branch)`; Real does not.
 - `claude attach <id8>` in a PTY shows the live TUI. Two attaches at once both work. Killing the attach
   process leaves the session running.
 - `claude agents --json [--all]` is a JSON array; fields include `id`, `pid`, `cwd`, `kind` (`background`|`interactive`),
@@ -107,7 +114,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
-            branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`). Lists
+            branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
+                                    // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
                                     // show it as any chat (no nesting); its tooltip names that chat
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
@@ -164,7 +172,8 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
@@ -279,7 +288,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - General (chats with no project; ordered and trimmed like a project);
   - Archived (collapsed).
 
-  Filter box. Context menu: Open, Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
+  Filter box. Context menu: Open, Branch… (a small dialog with an optional name; off before the chat's first message), Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.
