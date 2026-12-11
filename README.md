@@ -64,7 +64,7 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - [Separate Claude Code accounts for work and personal projects](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/): one account per
   Space, side by side, without signing out of the other.
 - [Desktop apps for Claude Code and Codex, compared](https://razinaleksandr.github.io/real-app/compare/): Real next to the other apps, dated and sourced.
-- [How Real was built with Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): 7 days, 8 releases, about 40 Claude Code chats.
+- [Building Real in Real: one week, from the logs](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): a lead chat writing briefs, task chats in their own branches, and what broke.
 
 ## Install
 

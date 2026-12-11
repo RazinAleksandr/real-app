@@ -56,7 +56,7 @@ const PAGES = [
   { id: 'uc-separate-accounts', path: 'use-cases/separate-accounts/', title: 'ucAccTitle', description: 'ucAccDescription', langs: ['en'] },
   { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'] },
   { id: 'blog', path: 'blog/', title: 'blogTitle', description: 'blogDescription', langs: ['en'] },
-  { id: 'blog-built-real-in-real', path: 'blog/built-real-in-real/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-11' },
+  { id: 'blog-built-real-in-real', path: 'blog/built-real-in-real/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12' },
 ];
 const inLang = (page, lang) => !page.langs || page.langs.includes(lang);
 // The app's version, for the JSON-LD (softwareVersion)

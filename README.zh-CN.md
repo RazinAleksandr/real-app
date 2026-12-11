@@ -55,7 +55,7 @@
 - [同时运行许多 Claude Code 和 Codex 会话](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/)：在所有项目中看到哪个会话在工作、哪个在等你，并直接进入。
 - [工作和个人项目使用不同的 Claude Code 账号](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/)：每个空间一个账号，并行使用，互不登出。
 - [Claude Code 和 Codex 桌面应用对比](https://razinaleksandr.github.io/real-app/compare/)：Real 与其他应用并列，注明日期和来源。
-- [用 Real 开发 Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/)：7 天、8 个版本、约 40 个 Claude Code 对话。
+- [用 Real 开发 Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/)：根据日志回顾一周——主对话写任务，各任务对话在自己的分支里工作，以及出过的问题。
 
 ## 安装
 

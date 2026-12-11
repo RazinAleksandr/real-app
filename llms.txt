@@ -84,7 +84,7 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 
 ## Blog
 
-- [I built an app for running coding agents, using the app](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): Real went from an empty folder to version 0.7.0 in 7 days: 404 commits, 8 releases, about 40 Claude Code chats. One chat leads, the others do one thing each.
+- [Building Real in Real: one week, from the logs](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): One lead chat writing briefs, task chats in their own branches, a lost CSS brace, a fix Codex finished after Claude ran out, and 784 messages across three Spaces: a week of building Real, from the transcripts and git.
 
 ## Pages
 
