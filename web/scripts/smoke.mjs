@@ -45,6 +45,59 @@ try {
   };
   const crumbs = () => page.locator('.map-crumbs').innerText();
 
+  await check('Codex terminal: the Journal shortcut edits an ordinary selection and saves it once', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("ledger-csv-import")');
+      const quote = 'CSV import';
+      const row = p.locator('.xterm-rows > div').filter({ hasText: 'Make the CSV import' }).first();
+      await row.waitFor();
+      const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+      const saveKey = mac ? 'Meta+Shift+KeyJ' : 'Control+Shift+KeyJ';
+      const entries = () => p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/notes'));
+      await p.keyboard.press(saveKey);
+      expect((await entries()).length === 0, 'shortcut created an empty note');
+      const pos = await row.evaluate((el, text) => {
+        const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+          const i = n.textContent.indexOf(text);
+          if (i < 0) continue;
+          const range = document.createRange();
+          range.setStart(n, i);
+          range.setEnd(n, i + text.length);
+          const rect = range.getBoundingClientRect();
+          return { left: rect.left + 1, right: rect.right - 1, y: rect.y + rect.height / 2 };
+        }
+      }, quote);
+      await p.locator('.xterm.enable-mouse-events').waitFor();
+      await p.mouse.move(pos.left, pos.y);
+      await p.mouse.down();
+      await p.mouse.move(pos.right, pos.y, { steps: 10 });
+      await p.mouse.up();
+      expect(!await p.getByRole('button', { name: 'Remember This…', exact: true }).isVisible(), 'selection still shows a terminal button');
+      await p.keyboard.press(saveKey);
+      const dialog = p.getByRole('dialog', { name: 'Remember this' });
+      await dialog.waitFor();
+      expect(await dialog.locator('blockquote').textContent() === quote, 'wrong selection in editor');
+      await dialog.getByLabel('Your note', { exact: true }).press('Escape');
+      expect((await entries()).length === 0, 'cancelling saved an entry');
+      await p.locator('.xterm-helper-textarea').focus();
+      await p.keyboard.press(saveKey);
+      await dialog.getByLabel('Your note', { exact: true }).fill('Check both delimiters. #csv');
+      await dialog.getByRole('button', { name: 'Save entry' }).waitFor();
+      await p.keyboard.press(mac ? 'Meta+Enter' : 'Control+Enter');
+      await p.getByText('Saved to AJournal', { exact: true }).waitFor();
+      expect(!await p.locator('.journal-panel').count(), 'saving opened the Journal panel');
+      const saved = await entries();
+      expect(saved.length === 1, 'shortcut did not save exactly once');
+      const entry = saved[0].body;
+      expect(entry.text.includes('#csv'), 'configured text was lost');
+      expect(entry?.source.quote === quote && entry.source.role === 'user' && entry.source.messageId, 'saved quote lost its original turn');
+    } finally { await p.close(); }
+  });
+
   await check('main screen at launch (no saved tabs): Home, the guide open beside it', async () => {
     await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
     expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
@@ -451,6 +504,28 @@ try {
     expect(b < parent, `order: ${rows.map((r) => r.name).join(', ')}`);
     expect(rows[b].pad === rows[parent].pad, `indent ${rows[parent].pad} vs ${rows[b].pad}`);
     expect(rows[b].title.includes('Branch of voice-latency'), `tooltip: ${rows[b].title}`);
+  });
+
+  await check('a chat whose job runs its /branch copy: Resume asks first (Cancel starts nothing), then resumes it as itself', async () => {
+    await showSpace('research', 'Research');
+    const resumes = () => page.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path.endsWith('/resume')).map((r) => !!r.body?.free));
+    const r0 = (await resumes()).length;
+    await page.fill('.filter-box input', 'voice-dataset-clean'); // it is older than 2 days: behind "Show older"
+    await page.click('.row-agent:has-text("voice-dataset-clean")');
+    await page.fill('.filter-box input', '');
+    await page.waitForSelector('.agent-panel:has-text("voice-dataset-clean is not running")');
+    await page.click('.agent-panel .btn.primary');
+    await page.waitForSelector('.modal:has-text("Resume voice-dataset-clean?")');
+    const body = await page.locator('.modal').innerText();
+    expect(body.includes('vad-threshold-sweep') && body.includes('/branch'), `confirm: ${body}`);
+    await page.click('.modal .btn:has-text("Cancel")');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    expect(JSON.stringify((await resumes()).slice(r0)) === '[false]', `after Cancel: ${JSON.stringify((await resumes()).slice(r0))}`);
+    await page.click('.agent-panel .btn.primary');
+    await page.click('.modal .btn.primary:has-text("Resume")');
+    await page.waitForSelector('.xterm-rows', { timeout: 4000 });
+    expect(JSON.stringify((await resumes()).slice(r0)) === '[false,false,true]', `resume calls (free?): ${JSON.stringify((await resumes()).slice(r0))}`);
+    expect((await page.evaluate(() => globalThis.__orbitFixtureFreed)).length === 1, 'not freed');
   });
 
   await check('account: chats on another account say so (sidebar, Map); the Map header names the account', async () => {
@@ -860,15 +935,21 @@ try {
     await page.waitForSelector('.xterm-rows', { timeout: 4000 });
   });
 
-  await check('a chat open in another terminal moves here when you open it: no question, it closes there and attaches here', async () => {
+  await check('a chat open in another terminal (tmux…) stays there when you open it; Move here asks, then moves it', async () => {
     await page.click('.row-agent:has-text("ledger-filters")', { button: 'right' });
     await page.waitForSelector('.cm-item:has-text("Move Here (close it there)")');
     await page.keyboard.press('Escape');
-    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'moved before it was opened');
     await page.click('.row-agent:has-text("ledger-filters")');
-    await page.waitForSelector('.agent-panel:has-text("Moving ledger-filters here")');
-    expect((await page.locator('.modal').count()) === 0, 'asked before moving');
-    await page.waitForSelector('.tab.active:has-text("ledger-filters")');
+    await page.waitForSelector('.agent-panel:has-text("ledger-filters is running in another terminal")');
+    await wait(600);
+    expect((await page.locator('.modal').count()) === 0, 'opening it asked to move it');
+    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'opening it moved it here');
+    await page.click('.agent-panel .btn:has-text("Move here")');
+    await page.waitForSelector('.modal:has-text("Move ledger-filters here?")');
+    await page.click('.modal .btn:has-text("Cancel")');
+    expect(!(await page.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'Cancel moved it');
+    await page.click('.agent-panel .btn:has-text("Move here")');
+    await page.click('.modal .btn.primary:has-text("Move here")');
     await page.waitForSelector('.xterm-rows', { timeout: 4000 });
     await page.waitForSelector('.toast:has-text("ledger-filters moved here")');
     await page.waitForSelector('.row-agent:has-text("ledger-filters") .dot-elsewhere', { state: 'detached' });
@@ -1750,7 +1831,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,reminderResult,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2424,7 +2505,7 @@ try {
     }
   });
 
-  await check('narrow window: a chat open in another terminal moves here when you open it', async () => {
+  await check('narrow window: opening a chat leaves it in its other terminal; Move Here in its menu asks before moving it', async () => {
     const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2432,6 +2513,18 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.click('.m-row-name:text-is("Personal")');
       await p.click('.m-row-name:has-text("orbit-server")');
+      await p.waitForSelector('.m-seg-btn:has-text("Chat")');
+      await wait(600);
+      expect((await p.locator('.modal').count()) === 0, 'opening it asked to move it');
+      expect(!(await p.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'opening it moved it here');
+      await p.click('button[aria-label="Actions"]');
+      await p.click('.cm-item:has-text("Move Here (close it there)")');
+      await p.waitForSelector('.modal:has-text("Move orbit-server here?")');
+      await p.click('.modal .btn:has-text("Cancel")');
+      expect(!(await p.evaluate(() => globalThis.__orbitFixtureTakeOvers?.length)), 'Cancel moved it');
+      await p.click('button[aria-label="Actions"]');
+      await p.click('.cm-item:has-text("Move Here (close it there)")');
+      await p.click('.modal .btn.primary:has-text("Move here")');
       await p.waitForSelector('.toast:has-text("orbit-server moved here")', { timeout: 4000 });
       await p.click('.m-seg-btn:has-text("Terminal")');
       await p.waitForSelector('.m-term .xterm-rows', { timeout: 4000 });
@@ -2785,6 +2878,8 @@ try {
     const lines = () => p.locator(`${menu} [data-place]`).evaluateAll((l) => l.map((x) => `${x.dataset.place}${x.classList.contains('on') ? '*' : ''}`));
     const sections = () => p.locator('.jn-sheet .jn-attach-sec').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')).join('|'));
     try {
+      // Fixed date: the 40-day-old fixture note belongs to October, regardless of when the test runs.
+      await p.clock.setFixedTime(new Date('2026-11-15T12:00:00Z'));
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-evals")');
@@ -3687,6 +3782,71 @@ try {
       await ctx.close();
     }
   });
+  for (const scheme of ['dark', 'light']) {
+    await check(`Space names (${scheme}): rename keeps its chats; Cancel does nothing; create and rename reject duplicates`, async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+      const p = await ctx.newPage();
+      watch(p);
+      const name = async (text) => {
+        await p.click('#ns-title-input');
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(text);
+      };
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.click('.row-agent:has-text("atlas-main")');
+        await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+        await p.click('.cm-item:has-text("Rename Space")');
+        await p.waitForSelector('.ns-dialog:has-text("Rename Space")');
+        expect(await p.inputValue('#ns-title-input') === 'Northwind', 'the current name was not prefilled');
+        expect(await p.locator('#ns-root').count() === 0, 'rename offers to change the folder');
+        await name('Cancelled name');
+        await p.click('.ns-dialog .btn:has-text("Cancel")');
+        expect(!(await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'PATCH' && r.path === '/api/spaces/northwind'))), 'Cancel renamed the Space');
+        await p.click('.space-menu-btn');
+        await p.click('.cm-item:has-text("Rename Space")');
+        await name('  RESEARCH  ');
+        await p.click('.ns-create');
+        await p.waitForSelector('.ns-error:has-text("already exists")');
+        await name('Northwind Studio');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.ns-dialog', { state: 'detached' });
+        await p.waitForSelector('.space-view .pane-title:text-is("Northwind Studio")');
+        await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
+        await p.waitForSelector('.tab.active:has-text("atlas-main")');
+        await p.click('.ab-add');
+        await p.fill('#ns-root', '~/work/duplicate-space');
+        await name('  NORTHWIND STUDIO  ');
+        await p.click('.ns-create');
+        await p.waitForSelector('.ns-error:has-text("already exists")');
+        expect(await p.locator('.ab-space').count() === 3, 'a duplicate Space was created');
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+  await check('narrow window: Rename Space rejects an existing name and saves a unique name', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 480, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row-name:text-is("Northwind")');
+      await p.click('button[aria-label="Space actions"]');
+      await p.click('.cm-item:has-text("Rename Space")');
+      await p.fill('#ns-title-input', ' personal ');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-error:has-text("already exists")');
+      await p.fill('#ns-title-input', 'Northwind Studio');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      await p.waitForSelector('.m-top:has-text("Northwind Studio")');
+      await p.click('.m-top .m-back[aria-label="Back"]');
+      await p.waitForSelector('.m-row-name:text-is("Northwind Studio")');
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
   // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.
@@ -3834,6 +3994,60 @@ try {
       await ctx.close();
     }
   }
+  await check('Journal quotation, reminder tap, editable work draft and independent turn links', async () => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.addInitScript(() => {
+        const times = {};
+        window.webkit = { messageHandlers: { orbit: { postMessage(m) {
+          if (m.type !== 'journalReminder') return;
+          if (m.action === 'set') times[m.noteId] = m.due;
+          if (m.action === 'remove') delete times[m.noteId];
+          window.orbitApp.reminderResult(m.requestId, times[m.noteId] || null, null);
+        } } } };
+      });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-row:has-text("atlas-evals")');
+      const bubble = p.locator('.c-bubble').first();
+      const quote = await bubble.innerText();
+      await bubble.click({ button: 'right' });
+      await p.getByText('Remember This…', { exact: true }).click();
+      const capture = p.getByRole('dialog', { name: 'Remember this' });
+      await capture.getByLabel('Title', { exact: true }).fill('Follow up on the decision');
+      await capture.getByLabel('Your note', { exact: true }).fill('Review this with the team. #followup');
+      await capture.getByLabel('Reminder', { exact: true }).selectOption('hour');
+      expect(!await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/notes')), 'changing reminder saved before confirmation');
+      await capture.getByRole('button', { name: 'Save entry', exact: true }).click();
+      await capture.waitFor({ state: 'detached' });
+      const entry = await p.evaluate(() => window.__orbitFixtureRequests.find((r) => r.method === 'POST' && r.path === '/api/notes').body);
+      expect(entry.source.quote === quote && entry.source.role === 'user', 'quotation and speaker');
+      expect(entry.title === 'Follow up on the decision' && entry.text === quote + '\n\nReview this with the team. #followup', 'annotation or tag missing');
+      const reopen = () => p.evaluate((id) => window.orbitApp.openNote(id), entry.id);
+      await reopen();
+      await p.getByRole('button', { name: /· Mac$/ }).waitFor();
+      await p.getByRole('button', { name: 'Work on this', exact: true }).click();
+      const draft = p.getByRole('textbox', { name: 'Message draft' });
+      expect((await draft.inputValue()).includes(quote), 'entry missing from draft');
+      await draft.press('End');
+      await p.keyboard.type(' Continue from this entry.');
+      expect(!await p.evaluate(() => window.__orbitFixtureRequests.some((r) => r.method === 'POST' && r.path.endsWith('/work'))), 'sent before Send');
+      await p.getByRole('button', { name: 'Change', exact: true }).click();
+      const picker = p.getByLabel('Which chat?');
+      const next = await picker.locator('option').evaluateAll((opts, original) => opts.find((o) => o.value && !['new', original].includes(o.value))?.value, entry.source.agentId);
+      await picker.selectOption(next);
+      await p.getByRole('button', { name: 'Send', exact: true }).last().click();
+      await p.waitForSelector('.jn-action', { state: 'detached' });
+      await reopen();
+      await p.getByRole('button', { name: 'Open conversation', exact: true }).click();
+      expect((await p.locator('.jn-anchor').innerText()).includes('Continue from this entry.'), 'wrong work turn');
+      await p.locator('.jn-action').getByRole('button', { name: 'Close', exact: true }).click();
+      await p.getByRole('button', { name: /Original message/ }).click();
+      expect((await p.locator('.jn-anchor .jn-record > div').innerText()) === quote, 'wrong original turn');
+    } finally { await p.close(); }
+  });
+
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

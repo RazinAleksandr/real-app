@@ -178,6 +178,9 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
+  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
+  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
@@ -187,14 +190,16 @@ export const api = {
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
   searchSessions: (topic, latest, includeOther) => request('POST', '/api/agents/search', { topic, latest, includeOther }),
-  agent: (id) => request('GET', `/api/agents/${encodeURIComponent(id)}`),
+  agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
-  resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
+  // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
+  resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),

@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { claudeRuntime, createBackground, resumeBackground, stopSession } from './claude.js';
+import { createBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -98,8 +98,9 @@ export class Agents {
     return this.require(entry.sessionId);
   }
 
-  // Bring a non-running agent back as a background session (no-op if it already runs).
-  async resume(id) {
+  // Bring a non-running agent back as a background session (no-op if it already runs). `free`: the user confirmed
+  // that a job holding its id (see freeJob) may be restarted.
+  async resume(id, { free = false } = {}) {
     const a = this.require(id);
     if (a.attachable) return a;
     if (a.status === 'live_elsewhere') {
@@ -114,14 +115,16 @@ export class Agents {
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
-      if (this.registry.jobTakenBy(a)) {
-        // After /branch its job runs the branch: `--bg` would start a copy under another id. Run it in Real's PTY;
-        // the branch goes on where it is.
-        // Claude names it after the job (the branch's name): keep the name it has.
-        if (!this.registry.state.agents[a.id]?.name) this.registry.setFlags(a.id, { name: a.name });
-        await claudeRuntime.resume({ id: a.id, cwd, configDir, args: this.config.claudeArgs });
-        await this.registry.refresh(true);
-        return this.require(a.id);
+      const held = this.registry.heldBy(a);
+      if (held) {
+        const other = held.agent?.name || held.job;
+        if (!free) {
+          throw new HttpError(409, {
+            error: 'job_taken', other: held.agent?.id || null, running: !!held.agent?.attachable,
+            message: `${a.name}'s background job now runs ${other} (after /branch or /clear in it), so ${a.name} cannot start under its own id. Resume it to give each its own background session: Real restarts ${other} and removes the job they share; both conversations stay.`,
+          });
+        }
+        return this.freeJob(a, held, cwd);
       }
       await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
       await this.registry.refresh(true);
@@ -129,6 +132,34 @@ export class Agents {
     })().finally(() => this.resuming.delete(a.id));
     this.resuming.set(a.id, job);
     return job;
+  }
+
+  // After /branch (or /clear) in a background job, the job keeps this chat's id and runs the other session; waking it
+  // always continues that one, and `claude --resume <id> --bg` only starts a copy. The id is freed by removing the job
+  // (`claude rm`: its conversations stay, its job folder goes): then this chat starts under its own id, and the other
+  // one, if it was running, under its own. Both with the job's options and their own names.
+  async freeJob(a, held, cwd) {
+    const { job, configDir } = held;
+    const other = held.agent;
+    const args = jobArgs(job, configDir) || this.config.claudeArgs;
+    const wasRunning = !!other?.attachable;
+    if (wasRunning) {
+      closeSenderFor(other.id);
+      await stopSession(job, other.pid, configDir);
+    }
+    const rm = await removeSession(job, configDir);
+    if (!rm.ok) {
+      await this.registry.refresh(true);
+      throw new HttpError(409, { error: 'job_not_removed', message: `Claude did not remove job ${job}${wasRunning ? ` (${other.name} is stopped now)` : ''}: ${rm.output.split('\n')[0] || 'no reason given'}` });
+    }
+    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known: false, configDir });
+    if (wasRunning) {
+      const otherCwd = other.cwd && fs.existsSync(other.cwd) ? other.cwd : HOME;
+      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args, known: false, configDir })
+        .catch((e) => console.error(`[orbit] ${other.name} did not start again: ${e.message}`));
+    }
+    await this.registry.refresh(true);
+    return this.require(a.id);
   }
 
   // `codex resume` in a PTY of Real's, under the account whose sessions folder has the rollout. A prompt is sent as
@@ -189,7 +220,7 @@ export class Agents {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
     }
     const meta = this.registry.meta.get(a.id);
-    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed' && !this.registry.jobTakenBy(a)) return a;
+    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed') return a;
     return this.resume(a.id);
   }
 
@@ -213,12 +244,6 @@ export class Agents {
     }
     if (a.agentKind === 'codex') {
       const r = await codexRuntime.stop(a.id);
-      await this.registry.refresh(true);
-      return r;
-    }
-    const proc = claudeRuntime.find(a);
-    if (proc) {
-      const r = await claudeRuntime.stop(proc.id);
       await this.registry.refresh(true);
       return r;
     }
@@ -260,9 +285,7 @@ export class Agents {
       via = cur.attachable ? 'attach' : 'resume';
       // A stopped background session is woken by the attach PTY itself.
       a = await this.ensureAttachable(id);
-      const proc = claudeRuntime.find(a);
-      if (proc) await claudeRuntime.send(proc.id, text, !!submit);
-      else await sendText(a, text, !!submit);
+      await sendText(a, text, !!submit);
     }
     if (from) {
       const r = this.registry.resolve(from);

@@ -123,7 +123,7 @@ let state = {
   chatDrafts: wls.get('chatDrafts', {}),
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }
+  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -192,7 +192,7 @@ export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
 }
 
 export function rememberHistoryAgent(agent) {
@@ -570,10 +570,11 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
+  if (window.webkit?.messageHandlers?.orbit) import('./app.js').then(({ journalReminder }) => journalReminder('remove', id)).catch(() => {});
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
@@ -588,6 +589,8 @@ export function setJournalAt(at) {
 // that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
 // from Finder to attach (Real.app).
 export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  const saved = state.toasts.find((t) => t.key === 'journal-saved-' + id);
+  if (saved) dismissToast(saved.id);
   setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
@@ -924,10 +927,15 @@ export function openMapAt(spaceId = null, projectId = null) {
   openTab('map');
 }
 
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
+}
+
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
-  // A chat open in another terminal moves here as it opens: it closes there and continues in Real.
-  if (a && !a.attachable && a.status === 'live_elsewhere') takeOverAgent(a.id, { open: false });
+  // Opening a chat leaves its other terminal running; only Move here takes it over.
   // A chat opens on its Space's screen: a chat of another Space switches to that Space first.
   if (a && a.spaceId !== state.selectedSpaceId) {
     setState(screenPatch(a.spaceId));
@@ -1206,6 +1214,19 @@ export function closeNewSpace() {
   if (state.spaceDialog) setState({ spaceDialog: null });
 }
 
+export function openRenameSpace(id) {
+  const sp = state.spaces.find((s) => s.id === id);
+  if (!sp || sp.virtual) return;
+  setState({ spaceDialog: { id, title: sp.title, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+
+export async function renameSpace(id, title) {
+  const { space } = await api.renameSpace(id, title);
+  setState({ spaceDialog: null });
+  await refresh();
+  return space;
+}
+
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
 // The chats that ran in it leave Other for it. Errors are thrown to the dialog.
 export async function createSpace({ title, root }) {
@@ -1424,12 +1445,26 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   return agent;
 }
 
-export async function resumeAgent(id) {
+export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
     upsertAgent(agent);
     return agent;
   } catch (e) {
+    // After /branch (or /clear) in its background job, the job runs the other chat under this one's id: Real can give
+    // each its own background session, once the user agrees to restart the other one.
+    if (e instanceof ApiError && e.code === 'job_taken' && !free) {
+      const name = agentById(id)?.name || id.slice(0, 8);
+      const other = agentById(e.body?.other)?.name || 'the other chat';
+      const ok = await confirmDialog({
+        title: `Resume ${name}?`,
+        body: e.body.running
+          ? `Its background job runs ${other} now (after /branch in it). Real stops ${other}, removes the job they share and starts each as a background session of its own. Both conversations stay; a turn ${other} is working on stops, and the job's temporary files go.`
+          : `Its stopped background job belongs to ${other} now (after /branch in it). Real removes that job and starts ${name} under its own id; ${other} starts under its own when you open it. Both conversations stay; the job's temporary files go.`,
+        ok: 'Resume',
+      });
+      return ok ? resumeAgent(id, { free: true }) : null;
+    }
     if (e instanceof ApiError && e.code === 'live_elsewhere') {
       const name = agentById(id)?.name || id.slice(0, 8);
       toast({
@@ -1444,14 +1479,18 @@ export async function resumeAgent(id) {
   }
 }
 
-// "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
-// not sent is lost) and continues it under the same session id, then opens its tab.
-// Move here: the chat closes in the terminal it runs in and continues in Real (state.moving while it does).
-// open: false when its tab or screen is open already.
+// Move here: after confirmation, close the chat in its other terminal and continue it under the same session id.
+// state.moving tracks the transfer; open: false when its tab or screen is open already.
 export async function takeOverAgent(id, { open = true } = {}) {
   if (state.moving[id]) return null;
   const a = agentById(id);
   const name = a?.name || id.slice(0, 8);
+  const yes = await confirmDialog({
+    title: `Move ${name} here?`,
+    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
+    ok: 'Move here',
+  });
+  if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
     const agent = await withTrust(() => api.takeOver(id), a?.spaceId);

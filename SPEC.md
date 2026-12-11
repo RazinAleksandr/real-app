@@ -25,15 +25,25 @@ which the existing `ctx` tool already handles.
   `startedAt` (ms), `sessionId`, `name`, `status` (`busy`|`waiting`|`idle`, only while the process is alive),
   `state` (`working`|`blocked`|`done`|`failed`|`stopped`, background only), and `waitingFor`.
 - `claude --resume <sessionId> --bg -n <name>` continues a stored session in the background under the same id.
-- `/branch` inside a session copies the conversation into a new session (each copied transcript line carries
-  `forkedFrom: {sessionId, messageUuid}`), and the background job goes on with the branch under its old id. That id
-  then no longer reaches the first session: `claude --resume <first> --bg` only starts a copy under a new id ("is already
-  running in the background, so this started a copy"), and no flag picks the job id (`--session-id` is ignored with
-  `--bg`). Real then runs the first chat as `claude --resume <first>` in a PTY of its own (`claudeRuntime`, the same
-  shared-PTY viewer as Codex) and leaves the branch alone. It runs while Real runs; Stop ends that process.
-  Claude then writes the job's name (the branch's) into the first chat's transcript. Real keeps the chat's name: it
-  saves it as the chat's `name` flag before the resume, and a transcript whose last name is that job's name counts
-  the name before it.
+- `/branch` inside a background session copies the conversation into a new session (each copied transcript line
+  carries `forkedFrom: {sessionId, messageUuid}`) and switches the job to it: the job keeps its id (the first session's
+  id8) and its listed `sessionId` and `name` become the branch's. Observed with Claude Code 2.1.341
+  (`server/test/branch-live.mjs` checks it):
+  - while the job runs the branch, `claude --resume <first> --bg` starts a copy under a new id, and an interactive
+    `claude --resume <first>` runs the first session but names it after the job ("peer" name), writing the branch's
+    name into its transcript (with `-n` too);
+  - stopped, the job is listed under the first session again, but waking it (`claude attach`, `--resume <first> --bg`)
+    continues `resumeSessionId` from `<config dir>/jobs/<id8>/state.json`: the branch once it has had a turn. Real
+    lists a stopped job under that session (`listAgents`);
+  - `claude rm <id8>` frees the id: then `claude --resume <first> --bg -n <name> …` continues the first session under
+    its own id, and `claude --resume <branch> --bg -n <name> …` the branch under its own (passing options to a job that
+    still exists only starts a copy: "keeps its own saved options").
+
+  So the first chat cannot run while the job has its id. Real shows it as not running; resuming it answers 409
+  `job_taken` until the user confirms, then Real stops the job if it runs, removes it and starts the first chat, and the
+  branch if it was running, each under its own id with its own name and the job's options (`respawnFlags` without
+  `-n`). It never starts a copy or runs Claude in a PTY of its own. A chat's name never comes from its branch: when the
+  last name in its transcript is a branch's name, the one before it counts.
 - `claude stop <id8>` stops it, `claude rm <id8>` removes it from the list (the transcript stays), `claude logs <id8>` prints recent output.
 - Idle background sessions stop by themselves about an hour after nobody is attached. After a reboot they show as `failed`.
   In both cases the transcript stays and `--resume --bg` brings them back.
@@ -58,7 +68,7 @@ which the existing `ctx` tool already handles.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? } }, settings: {...}, routerExamples: [...] }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
@@ -86,15 +96,14 @@ Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
-            parent: string|null,  // the chat that started it (`orbit new` from inside a chat), else branchOf
+            parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`). Lists
                                     // show it as any chat (no nesting); its tooltip names that chat
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
             job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
-                                      // compaction or /branch gives the job a new session); null unless attachable,
-                                      // and null for a chat Real runs in its own PTY
+                                      // compaction or /branch gives the job a new session); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
             pinned: boolean, archived: boolean }
 ```
@@ -146,8 +155,8 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
 | POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
-| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`; when its job runs another session (after `/branch`), `claude --resume <id>` in Real's PTY instead. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
-| POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", when the user opens the chat (any open action: list, Map, palette, notification) or picks Move Here. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
+| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
+| POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | POST | `/api/agents/:id/paths` | `{paths: [text], bases?: [text]}` (≤ 200 paths, ≤ 20 bases) | `{links: [{text, path, line, col, space, code, dir}]}`: which of the texts the page found in the chat are files or folders that exist (`server/lib/files.js`). A text is a path, absolute, `~/…` or relative, with an optional `:line` or `:line:col` (a file only). A relative path is looked for in the chat's folder, then its project's folder, then its Space's root and other folders; the first hit wins, and a hit outside the chat's own folder counts only inside a Space. `bases`: folders named in the same message (or block of terminal lines), looked for the same way; a bare file name (no `/`) is also looked for in each of them that is a folder inside a Space. `dir`: a folder, only inside a Space. Missing files are left out. `space`: inside a Space's folders (its real path, so a symlink out of the Space does not count). `code`: a text file in a Space, and VS Code's `code` command is installed. 400 `bad_paths` when `paths` or `bases` is not a list |
@@ -159,15 +168,19 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/agents/search` | `{topic, latest?, includeOther?}` | Up to eight `{agent, detail, related?}` results from registered sessions, including older history. Searches local user and assistant messages in a worker. Orders by relevance, or by time for an explicit latest request. A version is a whole token. If only broader matches exist they carry `related: true`. |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
+| GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path}]}` |
-| POST | `/api/notes` | `{title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?}` | `Note`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some text: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
+| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?}` | `Note`. An optional client UUID makes offline replays idempotent. A quotation can include an immutable `source` with `agentId`, `messageId`, `role` and `quote`. Invalid values return 400 `bad_note_id` or `bad_source`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some text: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
 | GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place` |
+| GET | `/api/notes/:id/work` | `?link=1` for the sent turn | Returns `{matches, draft}` by default. Tied project chats remain choices. The link returns `{agentId, messageId}` after the harness records the turn, or 409 `turn_pending` while it is being written. |
+| POST | `/api/notes/:id/work` | `{agentId?, agentKind?, text}` | Sends the reviewed draft. With no chat ID, creates a chat in the entry’s project. Returns the entry with its work link. Replaying a completed send returns the existing link. A simultaneous send returns 409 `work_sending`. |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/files?name=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`) |
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
-| POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
+| POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
+| PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
@@ -274,6 +287,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
+- **AJournal keyboard capture**: select terminal text and press ⇧⌘J (Ctrl+Shift+J on other platforms) to open the capture editor. The original quotation remains visible while you add a title, annotation, searchable #tags and an optional local reminder. Save entry or ⌘Enter confirms. Esc cancels. A unique matching turn supplies the speaker and message link. With multiple matches you may choose the turn. An empty selection shows a hint.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
   Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
   Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map

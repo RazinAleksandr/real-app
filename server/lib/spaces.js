@@ -126,20 +126,30 @@ function writeContexts(raw) {
   loadSpaces();
 }
 
+// Names are unique even when their case or surrounding whitespace differs. Keep the saved spelling.
+function spaceTitle(value, raw, exceptId) {
+  const title = String(value || '').trim();
+  if (!title) throw new HttpError(400, { error: 'title_required', message: 'Name the Space' });
+  if (title.length > 60) throw new HttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
+  const key = (name) => String(name).trim().normalize('NFKC').toLowerCase();
+  const same = Object.entries({ ...raw.contexts, [OTHER_SPACE]: { title: 'Other' } })
+    .find(([id, c]) => id !== exceptId && key(c.title || id) === key(title));
+  if (same) throw new HttpError(409, { error: 'title_exists', spaceId: same[0], message: `A Space named ${title} already exists. Choose another name.` });
+  return title;
+}
+
 // A Space is a folder: { title, folders: [root] } in contexts.json (ctx reads the same entry). The folder is created
 // when it does not exist. Refused: the home folder or / (every chat would land there), a folder that is already
 // a Space's root. → the new Space's id.
 export function createSpace({ title, root } = {}) {
-  title = String(title || '').trim();
+  const raw = readContexts();
+  title = spaceTitle(title, raw);
   const where = String(root || '').trim();
-  if (!title) throw new HttpError(400, { error: 'title_required', message: 'Name the Space' });
-  if (title.length > 60) throw new HttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
   if (!where || !(where.startsWith('/') || where === '~' || where.startsWith('~/')))
     throw new HttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
   const dir = expandHome(where);
   if (dir === path.parse(dir).root || dir === HOME || isUnder(HOME, dir))
     throw new HttpError(400, { error: 'too_broad', message: `${tilde(dir)} holds every other folder: pick one inside it, such as ~/work` });
-  const raw = readContexts();
   const same = loadSpaces().find((s) => s.root === dir);
   if (same) throw new HttpError(409, { error: 'exists', spaceId: same.id, message: `${tilde(dir)} is already the Space ${same.title}` });
   let stat = null;
@@ -152,6 +162,15 @@ export function createSpace({ title, root } = {}) {
   raw.contexts[id] = { title, folders: [tilde(dir)] };
   writeContexts(raw);
   return { id, created: !stat };
+}
+
+// Change only the title: the id keeps chats, accounts and saved windows attached to the same Space.
+export function renameSpace(id, title) {
+  const raw = readContexts();
+  if (id === OTHER_SPACE || !Object.hasOwn(raw.contexts, id)) throw new HttpError(404, { error: 'not_found', message: `no Space ${id}` });
+  raw.contexts[id].title = spaceTitle(title, raw, id);
+  writeContexts(raw);
+  return { id };
 }
 
 // Removes the Space from contexts.json (Real and ctx forget it). Its folder, chats and window snapshots stay.

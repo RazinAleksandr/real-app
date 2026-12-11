@@ -11,6 +11,7 @@ enum UpdateAction: String, Sendable {
 
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
+    case journalReminder(request: String, id: String, action: String, due: Double?, title: String, place: String)
     case enterSpace(spaceId: String)
     case closeSpace(spaceId: String)
     case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
@@ -37,6 +38,13 @@ enum BridgeMessage: Equatable, Sendable {
             return value
         }
         switch type {
+        case "journalReminder":
+            guard let request = text("requestId"), let id = text("noteId"), let action = text("action"),
+                  ["get", "set", "remove"].contains(action) else { return nil }
+            let due = fields["due"] as? Double
+            guard action != "set" || due?.isFinite == true else { return nil }
+            self = .journalReminder(request: request, id: id, action: action, due: due,
+                                    title: text("title") ?? "", place: text("place") ?? "")
         case "enterSpace":
             guard let id = text("spaceId") else { return nil }
             self = .enterSpace(spaceId: id)
@@ -97,6 +105,12 @@ struct BridgeCall: Equatable, Sendable {
             let viewOnly: Bool?
         }
         return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
+    }
+
+    static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+
+    static func reminderResult(_ request: String, due: Double?, error: String?) -> BridgeCall {
+        BridgeCall("reminderResult", [json(request), json(due), json(error)])
     }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {

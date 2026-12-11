@@ -171,6 +171,21 @@ async function main() {
   check('POST /api/spaces refuses: a folder that is a Space already, the home folder, /, a relative path, no name',
     refusals.map((r) => `${r.status}:${r.data.error}`).join(' ') === '409:exists 400:too_broad 400:too_broad 400:bad_root 400:title_required'
       && !fs.existsSync(path.join(SANDBOX, 'nameless')), refusals.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const duplicateRoot = path.join(SANDBOX, 'duplicate-space');
+  const duplicateTitle = await api('POST', '/api/spaces', { title: '  FRESH (sandbox)  ', root: duplicateRoot });
+  const renameDuplicate = await api('PATCH', '/api/spaces/fresh-sandbox', { title: demo.title });
+  check('Space names are unique on create and rename (ignoring case and surrounding spaces)',
+    duplicateTitle.status === 409 && duplicateTitle.data.error === 'title_exists' && !fs.existsSync(duplicateRoot)
+      && renameDuplicate.status === 409 && renameDuplicate.data.error === 'title_exists'
+      && JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'].title === 'Fresh (sandbox)');
+  const renamed = await api('PATCH', '/api/spaces/fresh-sandbox', { title: '  Fresh renamed  ' });
+  const sameTitle = await api('PATCH', '/api/spaces/fresh-sandbox', { title: 'Fresh renamed' });
+  const missingSpace = await api('PATCH', '/api/spaces/no-such-space', { title: 'Missing' });
+  const renamedEntry = JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'];
+  check('PATCH /api/spaces/:id renames without changing its id or folder; the same name is accepted',
+    renamed.status === 200 && renamed.data.space.id === 'fresh-sandbox' && renamed.data.space.title === 'Fresh renamed'
+      && renamed.data.space.root === FRESH && renamedEntry.title === 'Fresh renamed'
+      && JSON.stringify(renamedEntry.folders) === JSON.stringify(entry.folders) && sameTitle.status === 200 && missingSpace.status === 404);
   const newProject = await api('POST', '/api/spaces/fresh-sandbox/projects', { name: 'api' });
   const withProject = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
   const badProjects = await Promise.all(['api', '../escape', '.hidden', ''].map((name) => api('POST', '/api/spaces/fresh-sandbox/projects', { name })));
@@ -539,6 +554,25 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   const tail = cx ? JSON.stringify((await api('GET', `/api/agents/${workerId}/messages`)).data.messages || []) : cli('tail', workerName);
   check(cx ? 'GET /api/agents/:id/messages (the rollout) has PONG' : 'orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
+  // A real turn in one chat supplies the quote. The entry starts a distinct chat in that project.
+  const sourceTurn = (await api('GET', `/api/agents/${workerId}/messages`)).data.messages?.find((m) => m.role === 'assistant' && m.text.includes('PONG'));
+  if (sourceTurn) {
+    const source = { agentId: workerId, messageId: sourceTurn.id, role: sourceTurn.role, quote: 'PONG' };
+    const entry = (await api('POST', '/api/notes', { title: `smoke-journal-${stamp}`, text: source.quote, source, spaceId: 'demo', projectId: 'alpha' })).data;
+    const endpoint = '/api/notes/' + entry.id + '/work';
+    const prompt = 'Reply with exactly READY.';
+    const saved = await api('POST', endpoint, { agentKind: kind, text: prompt });
+    if (saved.data.work?.agentId) created.add(saved.data.work.agentId);
+    const link = saved.status === 200 && await waitFor(async () => {
+      const r = await api('GET', endpoint + '?link=1');
+      return r.data.messageId && r.data;
+    }, 25000);
+    const sentTurn = link && (await api('GET', `/api/agents/${link.agentId}/messages?at=${link.messageId}`)).data.messages[0];
+    const original = (await api('GET', `/api/agents/${workerId}/messages?at=${sourceTurn.id}`)).data.messages[0];
+    check('Journal opens both the saved reply and the sent turn in a fresh project chat', link && link.agentId !== workerId && sentTurn?.text === prompt && original?.id === sourceTurn.id,
+      saved.status === 200 ? `source=${!!original} work=${!!sentTurn}` : saved.data.message);
+    await api('DELETE', '/api/notes/' + entry.id);
+  } else check('Journal has the real reply to remember', false);
   // ---- route ----
   if (routerOk) {
     const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });

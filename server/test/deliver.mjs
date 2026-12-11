@@ -61,7 +61,14 @@ async function main() {
   shell.onData((d) => { screen += d; if (screen.length > 200000) screen = screen.slice(-100000); });
   await sleep(500);
   shell.write('claude --model haiku --dangerously-skip-permissions\r');
-  const ready = await waitFor(() => /bypass permissions|❯/.test(strip(screen)), 40000);
+  let ready = await waitFor(() => /bypass permissions|❯/.test(strip(screen)), 40000);
+  // The sandbox is inside this repository, whose CLAUDE.md imports AGENTS.md: after AGENTS.md changes, Claude asks
+  // once whether to allow that import. Enter keeps the default (No); then its prompt shows.
+  if (ready && /externalCLAUDE\.mdfileimports/i.test(strip(screen).replace(/\s+/g, ''))) {
+    screen = '';
+    shell.write('\r');
+    ready = await waitFor(() => /bypass permissions/.test(strip(screen)), 40000);
+  }
   check('interactive claude started in the test terminal', !!ready, strip(screen).replace(/\s+/g, ' ').slice(-100));
 
   // The Contexts extension with a mocked vscode: one terminal, whose shell pid is ours.

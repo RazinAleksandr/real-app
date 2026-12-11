@@ -104,7 +104,8 @@ const AGENT_DEFS = [
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
   ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
   ['research', 'voice-agents', 'streaming-vocoder', 'working', 2, 'Try the streaming vocoder on the A100 node', { run: 'root', branch: 'voice-latency', uc: 22, reply: 'Streaming vocoder runs; TTS is down to 70 ms, measuring the whole chain now.' }],
-  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
+  // a branch whose background job still has its source's id (/branch in it): resuming voice-dataset-clean asks first
+  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', branch: 'voice-dataset-clean', holds: true, uc: 9 }],
   ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
   ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
   ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
@@ -226,6 +227,7 @@ function buildState() {
       archived: !!extra.archived,
       _parentName: extra.parent || null,
       _branchName: extra.branch || null, // a /branch copy of that chat
+      _holds: !!extra.holds, // ...whose background job has that chat's id
     };
     if (root && projectId) inferred.set(id, projectId);
     byName[name] = a;
@@ -242,11 +244,14 @@ function buildState() {
       makeAgent([sp.id, proj, `${proj || 'misc'}-${w}-${i}`, 'dormant', Math.floor(rnd() * 20 * D), `Look into ${w} for ${proj || sp.title}`, { run: rnd() < 0.75 ? 'root' : undefined, uc: 2 + Math.floor(rnd() * rnd() * 120) }]),
     );
   }
+  heldBy.clear();
   agents.forEach((a) => {
     if (a._parentName) a.parent = byName[a._parentName].id;
-    if (a._branchName) a.parent = a.branchOf = byName[a._branchName].id;
+    if (a._branchName) a.branchOf = byName[a._branchName].id;
+    if (a._holds) heldBy.set(a.branchOf, a.id);
     delete a._parentName;
     delete a._branchName;
+    delete a._holds;
   });
   return {
     spaces,
@@ -287,6 +292,7 @@ function buildState() {
 }
 
 let db = null;
+const heldBy = new Map(); // chat id -> the branch whose background job has its id (after /branch in it)
 function getDb() {
   if (!db) db = buildState();
   return db;
@@ -784,6 +790,7 @@ function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
   const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -974,18 +981,39 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
+  }
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      if (q.has('link')) return n.work;
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && a.projectId === n.projectId &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((word) => word.length > 2 && (n.title + ' ' + n.text).toLowerCase().includes(word.toLowerCase()))));
+      return { matches: matches.map((a) => a.id), draft: [n.title, n.text, ...noteView(d,n).attachments.map((f) => f.path)].filter(Boolean).join('\n\n') };
+    }
+    if (method === 'POST') return (async () => {
+      if (n.work) return noteView(d, n);
+      const a = body.agentId ? d.agents.find((a) => a.id === body.agentId) : await fixtureRequest('POST', '/api/agents', {
+        spaceId: n.spaceId, projectId: n.projectId, agentKind: body.agentKind, name: n.title || 'Journal entry',
+      });
+      await fixtureRequest('POST', '/api/agents/' + a.id + '/send', { text: body.text, submit: true });
+      n.work = { agentId: a.id, messageId: chatOf(a).findLast((m) => m.role === 'user' && m.text === body.text).id };
+      emitNote(d, n);
+      return noteView(d, n);
+    })();
   }
   let m = path.match(/^\/api\/notes\/([^/]+)$/);
   if (m) {
@@ -1063,6 +1091,16 @@ npm run eval -- --model staging --compare last-week
 - [ ] rerun with the old system prompt
 `;
 
+function spaceTitle(value, exceptId) {
+  const title = String(value || '').trim();
+  if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
+  if (title.length > 60) throw new FixtureHttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
+  const key = (name) => String(name).trim().normalize('NFKC').toLowerCase();
+  const same = [...getDb().spaces, { id: 'other', title: 'Other' }].find((s) => s.id !== exceptId && key(s.title) === key(title));
+  if (same) throw new FixtureHttpError(409, { error: 'title_exists', spaceId: same.id, message: `A Space named ${title} already exists. Choose another name.` });
+  return title;
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1090,9 +1128,8 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'GET' && path === '/api/spaces') return spacesView();
   // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
   if (method === 'POST' && path === '/api/spaces') {
-    const title = String(body?.title || '').trim();
+    const title = spaceTitle(body?.title);
     const where = String(body?.root || '').trim();
-    if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
     if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
     const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
     if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
@@ -1248,6 +1285,13 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   // Remove Space: its chats go back to Other; New Project: a folder in the root
   m = path.match(/^\/api\/spaces\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    const s = d.spaces.find((x) => x.id === decodeURIComponent(m[1]));
+    if (!s || s.virtual) throw new FixtureHttpError(404, { error: 'not_found', message: 'unknown Space' });
+    s.title = spaceTitle(body?.title, s.id);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { space: spacesView().find((x) => x.id === s.id) };
+  }
   if (m && method === 'DELETE') {
     const i = d.spaces.findIndex((x) => x.id === m[1]);
     if (i < 0) throw new FixtureHttpError(404, { error: 'not_found', message: `no Space ${m[1]}` });
@@ -1422,6 +1466,15 @@ export async function fixtureRequest(method, rawPath, body) {
       a.lastActive = Date.now();
       emitAgents();
       return { ...a };
+    }
+    // A chat whose job runs its branch (after /branch): the user confirms, then both run under their own ids.
+    if (method === 'POST' && action === 'resume' && heldBy.has(a.id)) {
+      const other = d.agents.find((x) => x.id === heldBy.get(a.id));
+      if (!body?.free) {
+        throw new FixtureHttpError(409, { error: 'job_taken', other: other?.id || null, running: !!other?.attachable, message: `${a.name}'s background job now runs ${other?.name} (after /branch or /clear in it).` });
+      }
+      (globalThis.__orbitFixtureFreed ||= []).push(a.id);
+      heldBy.delete(a.id);
     }
     if (method === 'POST' && action === 'resume') {
       requireSignedIn(a.spaceId, a.agentKind);
@@ -1711,7 +1764,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1736,8 +1789,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }
