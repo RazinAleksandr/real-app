@@ -529,6 +529,21 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .doc .doc-card { display: grid; gap: 4px; padding: 18px 20px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font-size: 15px; line-height: 1.45; transition: border-color 0.2s; }
 .doc .doc-card:hover { text-decoration: none; border-color: var(--blue); }
 .doc-card b { color: var(--blue); font-size: 17px; overflow-wrap: anywhere; }
+/* Use cases, the comparison and the blog: screenshots, lists of pages, a table that scrolls on a phone */
+.doc-fig { margin: 28px 0 0; }
+.doc-fig img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line-2); }
+.doc-fig figcaption { margin-top: 10px; font-size: 13.5px; color: var(--dim); text-align: center; }
+.doc .doc-list { list-style: none; padding: 0; margin-top: 28px; }
+.doc-list li { display: grid; gap: 4px; padding: 16px 0; border-top: 1px solid var(--line); }
+.doc-list li + li { margin-top: 0; }
+.doc-list b { color: var(--blue); }
+.doc-table { width: min(1120px, 100vw - 40px); position: relative; left: 50%; transform: translateX(-50%); margin-top: 28px; overflow-x: auto; border: 1px solid var(--line-2); border-radius: 12px; }
+.doc-table table { width: 100%; min-width: 860px; border-collapse: collapse; font-size: 14px; line-height: 1.45; }
+.doc-table th, .doc-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); color: var(--muted); }
+.doc-table thead th { border-top: 0; color: var(--fg); font-weight: 600; background: var(--bg-2); }
+.doc-table tbody th { color: var(--fg); font-weight: 600; white-space: nowrap; }
+.doc-table .us th, .doc-table .us td { background: var(--card); }
+.doc-src { font-size: 14px; }
 
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1000px) {

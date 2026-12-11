@@ -9,6 +9,10 @@
   Все coding-агенты в одном месте.
 </p>
 
+<p align="center">Real: Agent Spaces — бесплатное приложение для Mac с открытым кодом для тех, кто ведёт много сессий
+Claude Code и Codex одновременно. Оно раскладывает их по пространствам, проектам и чатам, показывает, какая сессия
+работает и какая ждёт вас, даёт каждому пространству свой аккаунт и позволяет отвечать с iPhone.</p>
+
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Скачать для macOS</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/ru/">Сайт</a> ·
@@ -52,6 +56,17 @@ Real — инструмент, который я сделал для этого.
 <p align="center">
   <a href="https://razinaleksandr.github.io/real-app/media/guide-ru.mp4"><img src="site/static/readme/demo-ru.webp" width="100%" alt="Смотреть 40-секундное демо Real"></a>
 </p>
+
+## Сценарии
+
+Страницы на английском:
+
+- [Много сессий Claude Code и Codex одновременно](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/): какая сессия работает, какая ждёт
+  вас, во всех проектах сразу, и переход в неё одним кликом.
+- [Отдельные аккаунты Claude Code для работы и личных проектов](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/): свой аккаунт у
+  каждого пространства, рядом, без выхода из другого.
+- [Приложения для Claude Code и Codex: сравнение](https://razinaleksandr.github.io/real-app/compare/): Real рядом с другими, с датой и источниками.
+- [Как Real сделан в Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): 7 дней, 8 релизов, около 40 чатов Claude Code.
 
 ## Установка
 

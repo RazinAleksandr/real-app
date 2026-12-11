@@ -1,7 +1,8 @@
 # Real website
 
 A static website: the landing page (`/` English, `/ru/` Russian) and, in both languages, Real for iPhone
-(`/iphone/`), the Privacy Policy (`/privacy/`) and Support (`/support/`). It is plain HTML, CSS and a little JS, with no framework
+(`/iphone/`), the Privacy Policy (`/privacy/`) and Support (`/support/`). In English only: use cases (`/use-cases/`,
+one page per question people ask), the comparison (`/compare/`) and the blog (`/blog/`). It is plain HTML, CSS and a little JS, with no framework
 and no web fonts. Every fact is in the HTML text itself, so search engines and AI search can read it.
 
 ```sh
@@ -18,7 +19,8 @@ node site/tools/make-media.mjs --only ajournal # AJournal on the Mac, beside the
 | `src/page.html` | The landing page, in the product's order: hero → Space, project, chat → the Space's desktop → a chat's session → ⌥Space → Map → AJournal → iPhone → details → FAQ. `{{key}}` placeholders are filled from `src/i18n.mjs`, `{{>foot}}` is `src/foot.html`. |
 | `src/layout.html` | The other pages' frame (nav, footer). They follow the system's light or dark look; the landing page is dark. |
 | `src/iphone.html` | Real for iPhone, in the app's order: Spaces → projects → chat → Map → AJournal → pairing → privacy. `{{phone <screen> <alt key>}}` is a phone with `media/iphone-<screen>-*.webp`. |
-| `src/pages/<page>.<lang>.html` | The Privacy Policy and Support, one file per language (long prose is easier to keep as HTML). The policy is written from the code it links to: change both together, and `POLICY_DATE` in `build.mjs`. |
+| `src/pages/<page>.<lang>.html` | The Privacy Policy and Support, one file per language (long prose is easier to keep as HTML). The policy is written from the code it links to: change both together, and `POLICY_DATE` in `build.mjs`. The English-only pages (`use-cases`, `uc-*`, `compare`, `blog`, `blog-*`) are here too, with `langs: ['en']` in `build.mjs` `PAGES`; their titles and descriptions are in `i18n.mjs` (en). `{{href use-cases/many-sessions/}}` links to another page and fails the build if it does not exist. Facts on these pages come from the guide, the README and git; the comparison's from each product's own pages, linked under its table, with the date it was checked. |
+| `../llms.txt` | A copy of the site's `llms.txt`, written by the build, for tools that read the repository (GitMCP, an agent that cloned it). Commit it with the change that made it differ. |
 | `src/i18n.mjs` | Every other visible word, in EN and RU. |
 | `static/` | CSS, JS, media, icons and `og.png`, copied to `dist/` as they are. |
 | `site.config.json` | `siteUrl` (absolute, ends with `/`), `repoUrl` (the source code: nav, hero, end, footer, FAQ), `downloadUrl` (empty shows "Coming soon"), `downloadCounter` (true shows the real number of Real.dmg downloads from GitHub Releases as the first item of the grey line under the hero; false = off), `downloadsMin` (it shows from this many), `googleVerification` (the Search Console HTML-tag token), `gaMeasurementId` (Google Analytics 4, `G-…`; empty = no analytics. Strict consent: gtag.js loads only after Allow in the banner; events `download_click`, `demo_open`, `demo_complete`, `source_click`, `iphone_store_click`), `iosBetaUrl` (a TestFlight public link: the iPhone page shows "Join the TestFlight beta"), `iosAppUrl` (the App Store page: Apple's badge instead), `supportEmail` (empty = the author's address). With neither iOS link the page says "Coming soon to the App Store". |
