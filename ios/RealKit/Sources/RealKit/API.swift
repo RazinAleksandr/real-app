@@ -238,6 +238,15 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
+  /// The Mac's server: its version, and the features on hold it has on (config.json "features" on the Mac).
+  public struct Health: Decodable, Sendable {
+    public struct Features: Decodable, Sendable { public let journalActions: Bool; public let sessionSearch: Bool }
+    public let ok: Bool
+    public let version: String?
+    public let features: Features?
+  }
+  public func health() async throws -> Health { try await get("/api/health") }
+
   public func agents() async throws -> [Agent] { try await get("/api/agents") }
   public func spaces() async throws -> [Space] { try await get("/api/spaces") }
 

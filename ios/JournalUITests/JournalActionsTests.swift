@@ -1,10 +1,11 @@
-// Exercise the native entry actions using the app's fixture world and the simulator's notification center.
+// Exercise the native entry actions using the app's fixture world and the simulator's notification center. They are on
+// hold, off unless the Mac turns them on: `-RealJournalActions YES` turns them on in the demo.
 import XCTest
 
 final class JournalActionsTests: XCTestCase {
   @MainActor func testRememberAndSchedule() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
     app.launch()
     let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
     XCTAssertTrue(message.waitForExistence(timeout: 10))
@@ -24,9 +25,28 @@ final class JournalActionsTests: XCTestCase {
     XCTAssertTrue(save.waitForNonExistence(timeout: 12))
   }
 
+  @MainActor func testOffByDefaultOffersNoEntryActions() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launch()
+    let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 10))
+    if !message.isHittable { app.swipeDown() }
+    message.press(forDuration: 1.0)
+    XCTAssertFalse(app.buttons["Remember This…"].waitForExistence(timeout: 2))
+    app.terminate()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n1", "-chatMode", "chat"]
+    app.launch()
+    XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Work on this"].exists)
+    app.buttons["More"].tap()
+    XCTAssertTrue(app.buttons["Copy Text"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Set Reminder…"].exists)
+  }
+
   @MainActor func testWorkFromEntryOpensDraftAndRequiresSend() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n1", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealTab", "journal", "-RealRoute", "note:n1", "-chatMode", "chat"]
     app.launch()
     let work = app.buttons["Work on this"]
     XCTAssertTrue(work.waitForExistence(timeout: 10))

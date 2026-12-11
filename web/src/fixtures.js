@@ -9,6 +9,12 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
+const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch') };
+function requireFeature(name) {
+  if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
+}
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -997,6 +1003,7 @@ function notesRoute(d, method, path, q, body) {
   }
   const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
   if (work) {
+    requireFeature('journalActions');
     const n = requireNote(d, work[1]);
     if (method === 'GET') {
       if (q.has('link')) return n.work;
@@ -1118,7 +1125,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES };
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1150,6 +1157,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
   if (method === 'POST' && path === '/api/agents/search') {
+    requireFeature('sessionSearch');
     const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
       agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
     }));

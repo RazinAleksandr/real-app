@@ -254,6 +254,23 @@ async function serverChecks() {
   const placed = await waitFor(() => frames.find((f) => f.type === 'note' && f.note?.id === id && !f.note.placing), 5000);
   check('an event brings the placed note to every page', placed?.note.projectId === 'beta' && placed.note.placedBy === 'auto', JSON.stringify(placed?.note || frames.at(-1)).slice(0, 160));
 
+  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  // and an entry saved with a quotation while they were on still opens as a note.
+  const health = await api('GET', '/api/health');
+  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+    health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
+  const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
+    source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
+  const off = await Promise.all([
+    api('GET', `/api/notes/${quoted.data.id}/work`), api('GET', `/api/notes/${quoted.data.id}/work?link=1`),
+    api('POST', `/api/notes/${quoted.data.id}/work`, { text: 'Start here.' }), api('POST', '/api/agents/search', { topic: 'keep this' }),
+  ]);
+  check('off: Work on this and session search answer 404 feature_off', off.every((r) => r.status === 404 && r.data.error === 'feature_off'),
+    off.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const reopened = await api('GET', `/api/notes/${quoted.data.id}`);
+  check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
+  await api('DELETE', `/api/notes/${quoted.data.id}`);
+
   const audio = Buffer.from('0123456789');
   const up = await api('POST', `/api/notes/${id}/files?name=${encodeURIComponent('voice note.m4a')}`, audio, { 'content-type': 'audio/mp4' });
   check('POST …/files?name= → an attachment', up.status === 200 && up.data.attachments?.[0]?.name === 'voice note.m4a' && up.data.attachments[0].kind === 'audio', JSON.stringify(up.data).slice(0, 160));

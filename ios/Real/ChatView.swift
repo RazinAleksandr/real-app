@@ -217,7 +217,9 @@ struct ChatView: View {
             Group {
               if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
             }
-            .contextMenu { Button("Remember This…", systemImage: "bookmark") { remember = m } }
+            .contextMenu {
+              if model.journalActions { Button("Remember This…", systemImage: "bookmark") { remember = m } }
+            }
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
