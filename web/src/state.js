@@ -507,6 +507,11 @@ function startEvents() {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
+      } else if (msg.type === 'account_login_changed') {
+        showLoginChange(msg.change);
+      } else if (msg.type === 'account_login_resolved') {
+        const t = state.toasts.find((x) => x.key === `login-change:${msg.id}`);
+        if (t) dismissToast(t.id);
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
@@ -1706,11 +1711,34 @@ export async function loadAccounts() {
     const res = await api.accounts();
     const accounts = Array.isArray(res?.accounts) ? res.accounts : [];
     setState({ accounts });
+    (res?.loginChanges || []).forEach(showLoginChange);
     return accounts;
   } catch {
     return state.accounts; // non-fatal: the chips still come from /api/spaces
   }
 }
+// A Claude account folder signed in to another login outside Real (e.g. /login in a chat): say so once per change, with
+// the way back (Sign In Again for that folder) and Keep.
+function showLoginChange(c) {
+  if (!c?.id) return;
+  const seen = ls.get('loginChangesShown', []);
+  if (seen.includes(c.id)) return;
+  ls.set('loginChangesShown', [...seen, c.id].slice(-50));
+  const who = (w) => w?.orgName || w?.email || 'another login';
+  const spaces = (c.spaces || []).map((id) => state.spaces.find((s) => s.id === id)?.title || id);
+  toast({
+    key: `login-change:${c.id}`,
+    kind: 'warn',
+    title: `${spaces.length ? spaces.join(', ') : c.label || 'An account'}: Claude account is now ${who(c.to)} (was ${who(c.from)})`,
+    body: 'It was signed in again, e.g. with /login in a chat.',
+    timeout: 0,
+    actions: [
+      { label: `Sign in to ${who(c.from)} again`, run: () => openSignIn(c.spaces?.[0] || null, c.accountId) },
+      { label: 'Keep', run: () => api.keepLoginChange(c.id).catch((e) => errorToast(e, 'Could not keep the new login')) },
+    ],
+  });
+}
+
 export function refreshAccounts() {
   return Promise.all([refreshSpaces(), loadAccounts()]);
 }

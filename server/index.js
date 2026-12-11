@@ -20,7 +20,7 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
@@ -405,7 +405,9 @@ async function api(req, res, url, auth = {}) {
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
     return ctxAction(space.id, mm[2]);
   }
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts() };
+  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
+  if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
@@ -575,6 +577,8 @@ onRelayChange(() => {
   relayTick = setTimeout(() => broadcast({ type: 'relay' }), 150);
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
+accountEvents.on('login_changed', (change) => broadcast({ type: 'account_login_changed', change }));
+accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_resolved', id }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
