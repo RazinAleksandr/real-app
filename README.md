@@ -9,6 +9,10 @@
   All your coding agents in one place.
 </p>
 
+<p align="center">Real: Agent Spaces is a free, open-source Mac app for people who run many Claude Code and Codex
+sessions at once. It groups them by Space, project and chat, shows which one is working and which one waits for you,
+gives each Space its own account, and lets you answer from your iPhone.</p>
+
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Download for macOS</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/">Website</a> ·
@@ -52,6 +56,15 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 <p align="center">
   <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-en.webp" width="100%" alt="Watch the 40-second demo of Real"></a>
 </p>
+
+## Use cases
+
+- [Run many Claude Code and Codex sessions at once](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/): see which session is working and
+  which one waits for you, across all your projects, and jump straight to it.
+- [Separate Claude Code accounts for work and personal projects](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/): one account per
+  Space, side by side, without signing out of the other.
+- [Desktop apps for Claude Code and Codex, compared](https://razinaleksandr.github.io/real-app/compare/): Real next to the other apps, dated and sourced.
+- [How Real was built with Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): 7 days, 8 releases, about 40 Claude Code chats.
 
 ## Install
 
