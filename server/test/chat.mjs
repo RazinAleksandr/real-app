@@ -58,6 +58,10 @@ check('the line is read once complete', done.messages.length === 1 && done.messa
 
 const older = await readMessages(file, { before: first.messages[2].id, limit: 50 });
 check('before: older page, cursor null', older.messages.map((m) => m.role).join(',') === 'user,assistant' && older.cursor === null && !older.hasMore, `${older.messages.length} msgs hasMore=${older.hasMore}`);
+const anchor = await readMessages(file, { at: first.messages[1].id });
+check('exact turn is independent of page size, including a content block id', anchor.messages.length === 1 && anchor.messages[0].text === first.messages[1].text && anchor.cursor === null);
+const absent = await readMessages(file, { at: 'm9999999' });
+check('missing turn does not open a different message', !absent.messages.length);
 const reset = await readMessages(file, { after: String(10 ** 9) });
 check('cursor past the end → reset with the newest page', reset.reset === true && reset.messages.length > 0);
 const none = await readMessages(path.join(dir, 'missing.jsonl'), {});
@@ -69,6 +73,13 @@ fs.writeFileSync(big, user(1, 'start') + user(2, [{ type: 'tool_result', tool_us
 const t = Date.now();
 const b = await readMessages(big, { limit: 10 });
 check('a >1 MB record is skipped quickly, paging still reaches the start', b.messages.map((m) => m.text).join('|') === 'start|after the big one' && Date.now() - t < 2000, `${Date.now() - t} ms`);
+
+// Claude Code wraps pasted text in <pasted_content id="…"> tags: the chat shows what was pasted, so it matches the
+// message Real sent (else the sent bubble stays as a second copy).
+const pasted = path.join(dir, 'pasted.jsonl');
+fs.writeFileSync(pasted, user(1, '\n\n<pasted_content id="e9b4">\nfirst line\nsecond line\n</pasted_content id="e9b4">') + user(2, 'see <pasted_content id="7">x</pasted_content> ok'));
+const pm = (await readMessages(pasted, {})).messages.map((m) => m.text);
+check('pasted text shows without its <pasted_content> tags', pm[0] === 'first line\nsecond line' && pm[1] === 'see x ok', JSON.stringify(pm));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed`);

@@ -178,6 +178,9 @@ final class SelfTest {
 
     private func testBridgeEncoding() {
         section("bridge messages")
+        check("opening a session from search preserves view-only mode",
+              BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
+              && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
@@ -188,9 +191,30 @@ final class SelfTest {
               BridgeMessage(body: ["type": "previewFile", "path": "/Users/dev/work/acme/README.md"]) == .previewFile(path: "/Users/dev/work/acme/README.md")
               && BridgeMessage(body: ["type": "openFile", "path": "/tmp/a.png"]) == .openFile(path: "/tmp/a.png")
               && BridgeMessage(body: ["type": "previewFile", "path": ""]) == nil && BridgeMessage(body: ["type": "openFile"]) == nil)
+        check("openFolder parses (a path is required); only a folder that exists counts",
+              BridgeMessage(body: ["type": "openFolder", "path": "/Users/dev/work/acme/results/"]) == .openFolder(path: "/Users/dev/work/acme/results/")
+              && BridgeMessage(body: ["type": "openFolder"]) == nil
+              && FilePreview.existingFolder(NSTemporaryDirectory()) != nil
+              && FilePreview.existingFolder("/no/such/folder") == nil && FilePreview.existingFile(NSTemporaryDirectory()) == nil)
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)
+        check("Journal reminders require a date to schedule and carry the note id on open",
+              BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"])
+                  == .journalReminder(request: "r", id: "n", action: "get", due: nil, title: "", place: "")
+              && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#)
+              && JournalReminders.identifier("n") == "journal.n")
+        let featureDir = FileManager.default.temporaryDirectory.appendingPathComponent("real-features-\(UUID().uuidString)")
+        let featureConfig = featureDir.appendingPathComponent("config.json")
+        try? FileManager.default.createDirectory(at: featureDir, withIntermediateDirectories: true)
+        let offByDefault = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"port":47800,"features":{"journalActions":1}}"#.utf8).write(to: featureConfig)
+        let onlyTrue = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"features":{"journalActions":true}}"#.utf8).write(to: featureConfig)
+        let turnedOn = HeldFeature.journalActions.isOn(configFile: featureConfig) && !HeldFeature.sessionSearch.isOn(configFile: featureConfig)
+        try? FileManager.default.removeItem(at: featureDir)
+        check("features on hold (reminders) are off unless config.json sets them to true", offByDefault && onlyTrue && turnedOn)
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -217,9 +241,86 @@ final class SelfTest {
               && MediaCapture.decision(scheme: "https", host: "example.com", port: 0, microphoneOnly: true, endpoint: own) == .deny
               && MediaCapture.decision(scheme: "http", host: "127.0.0.1", port: 47803, microphoneOnly: false, endpoint: own) == .deny)
         check("Info.plist explains the microphone", (Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)?.isEmpty == false)
+        let promised = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        promised.clearContents()
+        promised.writeObjects([NSFilePromiseProvider(fileType: "public.png", delegate: SelfTestPromise.shared)])
+        let dropView = FileDropWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        check("a screenshot thumbnail (a file promise) is taken as a file drop",
+              FileDropWebView.promises(in: promised).count == 1 && FileDropWebView.fileURLs(in: promised).isEmpty
+              && NSFilePromiseReceiver.readableDraggedTypes.allSatisfy { dropView.registeredDraggedTypes.contains(NSPasteboard.PasteboardType($0)) },
+              "\(dropView.registeredDraggedTypes.count) types")
+        promised.releaseGlobally()
+        checkScreenshotThumbnailDrop()
         check("a drop point in page pixels", FileDropWebView.pagePoint(CGPoint(x: 250, y: 100), height: 800, flipped: true, zoom: 1.25)
               == CGPoint(x: 200, y: 80)
               && FileDropWebView.pagePoint(CGPoint(x: 100, y: 700), height: 800, flipped: false, zoom: 1) == CGPoint(x: 100, y: 100))
+    }
+
+    /// The screenshot thumbnail's drag, as macOS makes it: a file URL into a temporary folder
+    /// (…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png) and the image itself, a file macOS removes as soon
+    /// as the drop ends. The path the page gets must still be there after that.
+    private func checkScreenshotThumbnailDrop() {
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("real-selftest-drop-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let staged = scratch.appendingPathComponent("NSIRD_screencaptureui_SelfTest", isDirectory: true)
+        let shot = staged.appendingPathComponent("Screenshot 2026-12-10 at 2.15.43 PM.png")
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        let png = rep?.representation(using: .png, properties: [:]) ?? Data()
+        try? fm.createDirectory(at: staged, withIntermediateDirectories: true)
+        try? png.write(to: shot)
+        let dropView = FileDropWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        dropView.uploadsFolder = scratch.appendingPathComponent("uploads", isDirectory: true)
+        let uploads = dropView.uploadsFolder.path + "/"
+
+        let thumbnail = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { thumbnail.releaseGlobally() }
+        thumbnail.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(shot.absoluteString, forType: .fileURL)
+        item.setData(png, forType: .png)
+        thumbnail.writeObjects([item])
+        var got: [String] = []
+        let taken = FileDropWebView.carriesFiles(thumbnail, external: true)
+            && dropView.takeFiles(from: thumbnail, external: true) { got = $0 }
+        try? fm.removeItem(at: staged) // what macOS does when the drop ends
+        let kept = got.first.map { fm.contents(atPath: $0) == png } ?? false
+        check("the screenshot thumbnail's temporary file is copied into uploads before macOS removes it",
+              taken && got.count == 1 && got[0].hasPrefix(uploads) && got[0].hasSuffix("/Screenshot 2026-12-10 at 2.15.43 PM.png") && kept,
+              "got \(got)")
+        check("a temporary path is told from the user's own files",
+              FileDropWebView.isTransient(URL(fileURLWithPath: "/private/var/folders/zz/abc/T/TemporaryItems/NSIRD_screencaptureui_AbC/Screenshot.png"))
+              && FileDropWebView.isTransient(shot)
+              && !FileDropWebView.isTransient(URL(fileURLWithPath: "/Users/dev/Desktop/Screenshot.png")))
+
+        // The temporary file cannot be read (gone, or not ours to read): the image the drag carries beside it.
+        let unreadable = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { unreadable.releaseGlobally() }
+        unreadable.clearContents()
+        let gone = NSPasteboardItem()
+        gone.setString(shot.absoluteString, forType: .fileURL) // removed above
+        gone.setData(png, forType: .png)
+        unreadable.writeObjects([gone])
+        var goneGot: [String] = []
+        let goneTaken = dropView.takeFiles(from: unreadable, external: true) { goneGot = $0 }
+        check("a temporary file that cannot be copied goes in as the image the drag carries",
+              goneTaken && goneGot.count == 1 && goneGot[0].hasPrefix(uploads) && goneGot[0].hasSuffix("/Screenshot 2026-12-10 at 2.15.43 PM.png")
+              && fm.contents(atPath: goneGot[0]) == png,
+              "got \(goneGot)")
+
+        // Bare image data (TIFF, no file): saved as a PNG; from inside the page it stays WebKit's.
+        let bare = NSPasteboard(name: NSPasteboard.Name("real-selftest-\(UUID().uuidString)"))
+        defer { bare.releaseGlobally() }
+        bare.clearContents()
+        bare.setData(rep?.tiffRepresentation ?? Data(), forType: .tiff)
+        var bareGot: [String] = []
+        let bareTaken = FileDropWebView.carriesFiles(bare, external: true) && !FileDropWebView.carriesFiles(bare, external: false)
+            && dropView.takeFiles(from: bare, external: true) { bareGot = $0 }
+        check("a dragged image without a file is saved as a PNG in uploads",
+              bareTaken && bareGot.count == 1 && bareGot[0].hasPrefix(uploads) && bareGot[0].hasSuffix(".png")
+              && NSBitmapImageRep(data: fm.contents(atPath: bareGot[0]) ?? Data())?.pixelsWide == 2,
+              "got \(bareGot)")
     }
 
     private func testBridgeRoundTrip() async {
@@ -635,12 +736,6 @@ final class SelfTest {
         section("server on port \(endpoint.port) (\(devServer ? "a server is running: attach only" : "none running: bundled"))")
         info("ORBIT_HOME", paths.orbitHome.path)
 
-        var stale: Process?
-        if !devServer {
-            guard paths.hasBundledServer else { return check("bundled server present", false, paths.resources.path) }
-            stale = await startStaleServer(paths: paths, endpoint: endpoint, client: client)
-        }
-
         let server = ServerController(client: client, paths: paths)
         let states = Box<[ServerController.State]>([])
         server.onStateChange = { states.value.append($0) }
@@ -649,19 +744,24 @@ final class SelfTest {
         check("server reachable", ok)
 
         if devServer {
-            check("dev mode: attached, nothing spawned", server.state == .external && !server.managesProcess
-                  && ServerPidFile.read(paths.serverPidFile) == nil)
+            check("existing server: attached, nothing spawned", server.state == .external && !server.managesProcess)
         } else {
-            let pid = server.childPid ?? 0
-            check("bundled server spawned and healthy", server.state == .running && server.managesProcess, "pid \(pid)")
-            check("left-over server of a crashed run was stopped first", stale.map { !$0.isRunning } ?? false
-                  && stale?.processIdentifier != pid)
-            check("pid file names the bundled node", ServerPidFile.read(paths.serverPidFile) == pid
-                  && ServerPidFile.isBundledServer(pid) && !ServerPidFile.isBundledServer(getpid()))
+            guard let pid = server.childPid, server.state == .running else {
+                await server.stop()
+                return check("bundled server spawned and healthy", false)
+            }
+            check("bundled server spawned and healthy", true, "pid \(pid)")
+            await testSharedServer(client: client, pid: pid)
             checkServerEnvironment(pid: pid, paths: paths)
         }
 
-        if let health = await client.health() { info("health", "version \(health.version ?? "?")") }
+        if let health = await client.health() {
+            info("health", "version \(health.version ?? "?")")
+            if !devServer {
+                check("the bundled server keeps the features on hold off (scratch config)",
+                      health.features.map { !$0.journalActions && !$0.sessionSearch } == true)
+            }
+        }
         do {
             let spaces = try await client.spaces()
             check("GET /api/spaces decodes", true, "\(spaces.count) Spaces: \(spaces.map(\.id).joined(separator: ", "))")
@@ -689,35 +789,35 @@ final class SelfTest {
 
         if !devServer {
             checkCtxWrapper(paths)
-            let pid = server.childPid ?? 0
+            guard let pid = server.childPid else { return check("server still owned before stop", false) }
             let started = Date()
             await server.stop(grace: 3)
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             let gone = kill(pid, 0) != 0
             let answering = await client.health() != nil
-            check("stop: SIGTERM, process gone, port free, pid file removed", server.state == .stopped && gone && !answering
-                  && ServerPidFile.read(paths.serverPidFile) == nil, "\(ms) ms")
+            check("stop: SIGTERM, process gone, port free", server.state == .stopped && gone && !answering, "\(ms) ms")
         }
     }
 
-    /// Starts the bundled server by hand and records it in the pid file, like a run that crashed.
-    private func startStaleServer(paths: AppPaths, endpoint: ServerEndpoint, client: OrbitClient) async -> Process? {
-        let process = Process()
-        process.executableURL = paths.node
-        process.arguments = [paths.serverEntry.path]
-        process.currentDirectoryURL = paths.serverDirectory
-        var env = ProcessInfo.processInfo.environment
-        env["ORBIT_PORT"] = String(endpoint.port)
-        env["ORBIT_WEB_DIST"] = paths.webDist.path
-        env["ORBIT_NO_OSNOTIFY"] = "1"
-        process.environment = env
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        ServerPidFile.write(process.processIdentifier, to: paths.serverPidFile)
-        let up = await Self.waitUntil(seconds: 20) { await client.health() != nil }
-        info("simulated left-over server", "pid \(process.processIdentifier), up: \(up)")
-        return process
+    /// Opening a second build used to kill the first one's server when this legacy file existed.
+    private func testSharedServer(client: OrbitClient, pid: pid_t) async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("real-peer-\(UUID().uuidString)")
+        let paths = AppPaths(environment: ["ORBIT_HOME": dir.path])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let legacyFile = dir.appendingPathComponent("app-server.pid")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("\(pid)\n".utf8).write(to: legacyFile)
+        } catch {
+            return check("prepare the older build’s pid file", false, error.localizedDescription)
+        }
+        let peer = ServerController(client: client, paths: paths)
+        let up = await peer.start()
+        check("a second build shares a healthy server recorded by an older build",
+              up && peer.state == .external && !peer.managesProcess && kill(pid, 0) == 0)
+        await peer.stop()
+        let healthy = await client.health() != nil
+        check("quitting the second build preserves the same server", healthy && kill(pid, 0) == 0)
     }
 
     /// The child's environment, read with `ps -E` (same user, no special rights).
@@ -866,5 +966,14 @@ private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
             log.append("remove:\(id)")
             existing.remove(id)
         }
+    }
+}
+
+/// A file promise for the drop check: never fulfilled, only put on a scratch pasteboard.
+final class SelfTestPromise: NSObject, NSFilePromiseProviderDelegate, Sendable {
+    static let shared = SelfTestPromise()
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String { "shot.png" }
+    func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+        completionHandler(nil)
     }
 }

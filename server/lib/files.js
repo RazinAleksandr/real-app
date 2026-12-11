@@ -1,11 +1,12 @@
 // File paths in a chat (the terminal and the Chat view) as links. The page finds what looks like a path; this module
-// says which are files that exist (relative ones from the chat's folder, with an optional :line or :line:col). Real
-// opens files but never shows or edits them itself: Real.app hands them to Quick Look or their app, a page without
-// the app (a browser, the phone) gets the file read-only from GET /api/files, and only from inside a Space's folders.
+// says which are files or folders that exist (relative ones from the chat's folder, then its project's folder, then
+// its Space's folders; a file can have an optional :line or :line:col). Real opens files but never shows or edits
+// them itself: Real.app hands them to Quick Look or their app (a folder to Finder), a page without the app (a browser,
+// the phone) gets the file read-only from GET /api/files, and only from inside a Space's folders.
 import fs from 'node:fs';
 import path from 'node:path';
 import { HOME, HttpError, isUnder, run } from './util.js';
-import { OTHER_SPACE, loadSpaces } from './spaces.js';
+import { OTHER_SPACE, getSpace, loadSpaces, projectPath } from './spaces.js';
 
 const MAX_PATHS = 200;
 const MAX_SERVE = 30 * 1024 * 1024;
@@ -61,33 +62,79 @@ function resolve(file, cwd) {
   return cwd ? path.resolve(cwd, file) : null;
 }
 
-// Which of the texts are files that exist. → [{ text, path, line, col, space, code }]: space = inside a Space's
-// folders (the phone and a browser can read it), code = a text file in a Space, and VS Code's `code` is installed.
-export function checkPaths(texts, cwd) {
+const MAX_NAMED = 20;
+const exists = (abs) => {
+  try {
+    return { st: fs.statSync(abs), real: fs.realpathSync(abs) };
+  } catch {
+    return null;
+  }
+};
+
+// Which of the texts are files or folders that exist. → [{ text, path, line, col, space, code, dir }]: space = inside
+// a Space's folders (the phone and a browser can read it), code = a text file in a Space, and VS Code's `code` is
+// installed, dir = a folder (only inside a Space).
+//   cwd: the chat's folder, where a relative path is looked for first.
+//   fallback: further folders for a relative path, in order (the chat's project, its Space's folders).
+//   named: folders named in the same message (texts as the page found them, relative ones looked for like any path).
+//          A bare file name (no "/") is also looked for in each of them: "results/examples/ … clip_A.mp4".
+export function checkPaths(texts, cwd, { fallback = [], named = [] } = {}) {
   if (!Array.isArray(texts)) throw new HttpError(400, { error: 'bad_paths', message: 'paths must be a list' });
+  if (!Array.isArray(named)) throw new HttpError(400, { error: 'bad_paths', message: 'bases must be a list' });
   const dirs = spaceDirs();
   const bin = codeBin();
+  const bases = [...new Set([cwd, ...fallback].filter(Boolean))];
+  // Where a text may be, in order: [absolute path, counts only inside a Space]. Only the chat's own folder (and an
+  // absolute path) may name a file outside every Space, as before the other places were looked at.
+  const places = (file) => {
+    if (file === '~' || file.startsWith('~/') || path.isAbsolute(file)) return [[resolve(file, null), false]];
+    return bases.map((b) => [path.resolve(b, file), b !== cwd]);
+  };
+  const folders = [];
+  for (const t of [...new Set(named.filter((t) => typeof t === 'string' && t && t.length < 1024))].slice(0, MAX_NAMED)) {
+    for (const [abs] of places(t)) {
+      const hit = exists(abs);
+      if (hit?.st.isDirectory() && inSpace(hit.real, dirs)) {
+        folders.push(abs);
+        break;
+      }
+    }
+  }
   const out = [];
   for (const text of [...new Set(texts.filter((t) => typeof t === 'string' && t && t.length < 1024))].slice(0, MAX_PATHS)) {
     const { file, line, col } = splitLine(text);
-    const abs = resolve(file, cwd);
-    if (!abs) continue;
-    let st, real;
-    try {
-      st = fs.statSync(abs);
-      real = fs.realpathSync(abs);
-    } catch {
-      continue;
+    if (!file) continue;
+    const tries = places(file);
+    if (!file.includes('/')) tries.push(...folders.map((d) => [path.join(d, file), true]));
+    for (const [abs, spaceOnly] of tries) {
+      const hit = abs && exists(abs);
+      if (!hit) continue;
+      const space = inSpace(hit.real, dirs);
+      if (spaceOnly && !space) continue;
+      if (hit.st.isDirectory()) {
+        if (!space || line) continue;
+        out.push({ text, path: abs, line: null, col: null, space, code: false, dir: true });
+        break;
+      }
+      if (!hit.st.isFile()) continue;
+      out.push({ text, path: abs, line, col, space, code: space && !!bin && !VIEW[ext(abs)] && hit.st.size <= MAX_SERVE && isText(abs), dir: false });
+      break;
     }
-    if (!st.isFile()) continue;
-    const space = inSpace(real, dirs);
-    out.push({ text, path: abs, line, col, space, code: space && !!bin && !VIEW[ext(abs)] && st.size <= MAX_SERVE && isText(abs) });
   }
   return out;
 }
 
-// A file for GET /api/files: it must exist and be inside a Space's folders.
-export function spaceFile(p) {
+// The folders a chat's relative paths are looked for in after its own: its project's, then its Space's.
+export function fallbackDirs(agent) {
+  const space = agent?.spaceId && agent.spaceId !== OTHER_SPACE ? getSpace(agent.spaceId) : null;
+  if (!space) return [];
+  const project = agent.projectId ? projectPath(space, agent.projectId) : null;
+  return [...new Set([project, space.root, ...(space.folders || [])].filter(Boolean))];
+}
+
+// A file for GET /api/files: it must exist and be inside a Space's folders. anywhere: a page on this Mac (Real.app's
+// Markdown preview), which may read what Quick Look could show anyway.
+export function spaceFile(p, { anywhere = false } = {}) {
   const abs = resolve(String(p || ''), null);
   let st, real;
   try {
@@ -97,7 +144,7 @@ export function spaceFile(p) {
     throw new HttpError(404, { error: 'not_found', message: 'No such file.' });
   }
   if (!st.isFile()) throw new HttpError(404, { error: 'not_found', message: 'No such file.' });
-  if (!inSpace(real)) throw new HttpError(403, { error: 'outside_space', message: 'Only files inside a Space’s folders can be opened from here.' });
+  if (!anywhere && !inSpace(real)) throw new HttpError(403, { error: 'outside_space', message: 'Only files inside a Space’s folders can be opened from here.' });
   if (st.size > MAX_SERVE) throw new HttpError(413, { error: 'too_large', message: 'The file is larger than 30 MB: open it on the Mac.' });
   const view = VIEW[ext(real)];
   const name = path.basename(real);

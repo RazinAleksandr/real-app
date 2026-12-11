@@ -147,6 +147,14 @@ export function fileUrl(path) {
   const u = `/api/files?path=${encodeURIComponent(path)}`;
   return token ? `${u}&token=${encodeURIComponent(token)}` : u;
 }
+// A text file (the Markdown viewer): the fixture world, the relay, or the server on this origin.
+export async function fileText(path) {
+  if (fixtures) return (await fixtureRequest('GET', `/api/files?path=${encodeURIComponent(path)}`)).text;
+  if (RELAY_MODE) return (await fileBlob(path)).text();
+  const r = await fetch(fileUrl(path), { cache: 'no-store' });
+  if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
+  return r.text();
+}
 export async function fileBlob(path) {
   const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
   if (r.status !== 200) {
@@ -162,7 +170,7 @@ export async function fileBlob(path) {
 export const api = {
   health: () => request('GET', '/api/health'),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
-  filePaths: (agentId, paths) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths }),
+  filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
@@ -170,6 +178,9 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
+  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
+  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
@@ -179,12 +190,16 @@ export const api = {
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
+  searchSessions: (topic, latest, includeOther) => request('POST', '/api/agents/search', { topic, latest, includeOther }),
+  agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
-  resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
+  // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
+  resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),
@@ -195,6 +210,8 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/agents/${encodeURIComponent(id)}/messages${qs.size ? '?' + qs : ''}`);
   },
+  // what "/" lists in a chat: its commands and skills (server lib/commands.js)
+  commands: (id) => request('GET', `/api/agents/${encodeURIComponent(id)}/commands`),
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
@@ -234,7 +251,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, features: data.features } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

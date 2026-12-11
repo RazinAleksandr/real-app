@@ -25,6 +25,18 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
+  var journalDraft: Note?
+  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
+  /// `-RealJournalActions YES` (UI tests).
+  private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
+  private static let journalActionsKey = "features.journalActions"
+  private var linkedChats: [String: Agent] = [:]
+  func showJournalChat(_ agent: Agent) {
+    linkedChats[agent.id] = agent
+    tab = .spaces
+    opening = agent.id
+  }
 
   struct NewChat: Identifiable {
     let id = UUID()
@@ -32,7 +44,7 @@ final class AppModel {
     var projectId: String?
   }
   var mapFocus: String?
-  /// Chats that finished while the phone watched (working → open): the Inbox shows them until they are opened.
+  /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
   private(set) var done: [String: Date] = [:]
   /// The Journal's notes, and the ones written here while the Mac was away. The demo has its own, kept in memory only,
   /// so nothing written there reaches a Mac later.
@@ -63,20 +75,39 @@ final class AppModel {
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
   var live: [Agent] { agents.filter { $0.archived != true } }
 
-  /// Needs you, then the ones that just finished: newest first (web inboxItems).
-  var inbox: [Agent] {
-    func when(_ a: Agent) -> Double {
-      if let d = done[a.id] { return d.timeIntervalSince1970 * 1000 }
-      return a.lastActive ?? 0
+  /// While a finger is on a list (and 2 s after), the lists keep the order they had when it came down: a row's status
+  /// changes in place, and the new order comes in with an animation once the list is let go.
+  private(set) var held: [String: Agent]?
+  @ObservationIgnored private var release: Task<Void, Never>?
+
+  func holdOrder(_ touching: Bool) {
+    release?.cancel()
+    if touching {
+      if held == nil { held = Dictionary(agents.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+      return
     }
-    return live.filter { $0.status == "needs_input" || done[$0.id] != nil }.sorted { when($0) > when($1) }
+    guard held != nil else { return }
+    release = Task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
+      withAnimation(.snappy) { held = nil }
+    }
   }
+
+  /// The chats the lists are ordered by: while held, each as it was when the finger came down. Rows show `current`.
+  var ordering: [Agent] {
+    guard let held else { return live }
+    return live.map { held[$0.id] ?? $0 }
+  }
+
+  /// A chat as it is now, for a row placed by `ordering`.
+  func current(_ a: Agent) -> Agent { held == nil ? a : agent(a.id) ?? a }
 
   /// Spaces on the home screen: "Other" only when it has chats.
   var visibleSpaces: [Space] {
@@ -94,6 +125,45 @@ final class AppModel {
 
   func seen(_ id: String) { done[id] = nil }
 
+  /// The chats opened on this iPhone, the last one first: the switcher's Recent and "Back to".
+  private(set) var opened: [String] = UserDefaults.standard.stringArray(forKey: "recentChats") ?? []
+
+  /// The last chat whose id changed (`agent_renamed`): a Codex chat started without a message gets its real id with
+  /// its first message. The tabs move their screens to it (`followsRenames`).
+  struct Rename: Equatable { let from, to: String }
+  private(set) var renamed: Rename?
+
+  func rename(from: String, to: String) {
+    opened = opened.map { $0 == from ? to : $0 }
+    UserDefaults.standard.set(opened, forKey: "recentChats")
+    if opening == from { opening = to }
+    renamed = Rename(from: from, to: to)
+  }
+
+  /// The demo's Codex chat started without a message gets its real id with the first one, as the Mac's does.
+  func demoFirstMessage(_ id: String, _ text: String) {
+    guard isDemo, id.hasPrefix("codex-new-"), let i = agents.firstIndex(where: { $0.id == id }),
+      var a = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(agents[i]))) as? [String: Any]
+    else { return }
+    let to = id.replacingOccurrences(of: "codex-new-", with: "codex-")
+    (a["id"], a["status"], a["lastPrompt"]) = (to, "working", text)
+    guard let real = try? JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: a)) else { return }
+    Fixtures.started[to] = text
+    agents[i] = real
+    rename(from: id, to: to)
+  }
+
+  func open(_ id: String) {
+    seen(id)
+    opened = [id] + opened.filter { $0 != id }.prefix(19)
+    UserDefaults.standard.set(opened, forKey: "recentChats")
+  }
+
+  /// The chat opened before this one, if it is still there.
+  func previous(before id: String) -> Agent? {
+    opened.lazy.filter { $0 != id }.compactMap { self.agent($0) }.first { $0.archived != true }
+  }
+
   private func setAgents(_ list: [Agent]) {
     let before = Dictionary(agents.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
     for a in list where before[a.id] == "working" && a.status != "working" && a.status != "needs_input" { done[a.id] = .now }
@@ -103,10 +173,13 @@ final class AppModel {
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
-      let id = "new-\(agents.count + 1)"
+      // a Codex chat without a message has a stand-in id until its first one, as on the Mac
+      let codexWaits = body["agentKind"] as? String == "codex" && (body["prompt"] as? String ?? "").isEmpty
+      let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
       var a = body
       a["id"] = id
-      a["status"] = "working"
+      // with a message it works on it; without, it waits for you (open)
+      a["status"] = (body["prompt"] as? String ?? "").isEmpty ? "idle" : "working"
       a["attachable"] = true
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       a["lastPrompt"] = body["prompt"] ?? ""
@@ -122,6 +195,70 @@ final class AppModel {
     return agent.id
   }
 
+  /// New Space (`POST /api/spaces`): its id. The Mac's refusal comes back as its `APIError`; the demo answers as the
+  /// Mac would, and keeps the Space on screen only.
+  func createSpace(title: String, root: String) async throws -> String {
+    let title = title.trimmingCharacters(in: .whitespaces), root = root.trimmingCharacters(in: .whitespaces)
+    if isDemo {
+      try Self.demoCheck(title: title, root: root, spaces: spaces)
+      let base = NewSpace.slug(title).isEmpty ? "space" : NewSpace.slug(title)
+      var id = base
+      var n = 2
+      while spaces.contains(where: { $0.id == id }) || id == "other" { (id, n) = ("\(base)-\(n)", n + 1) }
+      let space = Space(id: id, title: title, root: NewSpace.tilde(root), projects: [], virtual: nil, accounts: nil)
+      withAnimation(.snappy) { spaces.insert(space, at: spaces.firstIndex { $0.isOther } ?? spaces.count) }
+      return id
+    }
+    guard let api else { throw NotConnected() }
+    let space = try await api.createSpace(title: title, root: root)
+    if !spaces.contains(where: { $0.id == space.id }) { spaces.append(space) }
+    await refresh()  // chats in that folder move in from Other
+    return space.id
+  }
+
+  /// New project (`POST /api/spaces/:id/projects`): its id, once the Space's projects list it (New chat picks it).
+  func createProject(spaceId: String, name: String) async throws -> String {
+    let name = name.trimmingCharacters(in: .whitespaces)
+    if isDemo {
+      guard let k = spaces.firstIndex(where: { $0.id == spaceId }), let root = spaces[k].root else {
+        throw APIError(status: 400, code: "no_root", message: "\(space(spaceId)?.title ?? "This Space") has no folder")
+      }
+      if name.isEmpty { throw APIError(status: 400, code: "name_required", message: "Name the project") }
+      if name.count > 80 || name.contains(where: { "/\\:".contains($0) }) || name.hasPrefix(".") {
+        throw APIError(status: 400, code: "bad_name", message: "A project name is a folder name: no / or :, and not starting with a dot")
+      }
+      if spaces[k].projects?.contains(where: { $0.id == name }) == true {
+        throw APIError(status: 409, code: "exists", message: "\(root)/\(name) already exists")
+      }
+      let p = Project(id: name, title: name, agentCount: 0, lastActive: nil)
+      let sp = spaces[k]
+      withAnimation(.snappy) {
+        spaces[k] = Space(id: sp.id, title: sp.title, root: sp.root, projects: (sp.projects ?? []) + [p], virtual: sp.virtual, accounts: sp.accounts)
+      }
+      return name
+    }
+    guard let api else { throw NotConnected() }
+    let p = try await api.createProject(spaceId: spaceId, name: name)
+    if let list = try? await api.spaces() { spaces = list }
+    return p.id
+  }
+
+  /// The Mac's checks of a new Space (server/lib/spaces.js createSpace), for the demo.
+  private static func demoCheck(title: String, root: String, spaces: [Space]) throws {
+    if title.isEmpty { throw APIError(status: 400, code: "title_required", message: "Name the Space") }
+    if title.count > 60 { throw APIError(status: 400, code: "bad_title", message: "The name is too long (60 characters at most)") }
+    guard root.hasPrefix("/") || root == "~" || root.hasPrefix("~/") else {
+      throw APIError(status: 400, code: "bad_root", message: "Pick a folder: a full path such as ~/work/acme")
+    }
+    let dir = NewSpace.tilde(root)
+    if dir == "~" || dir == "/" || dir == "/Users" || dir == "/home" {
+      throw APIError(status: 400, code: "too_broad", message: "\(dir) holds every other folder: pick one inside it, such as ~/work")
+    }
+    if let same = spaces.first(where: { $0.root.map(NewSpace.tilde) == dir }) {
+      throw APIError(status: 409, code: "exists", message: "\(dir) is already the Space \(same.title)", spaceId: same.id)
+    }
+  }
+
   struct NotConnected: LocalizedError {
     var errorDescription: String? { "The Mac isn’t connected." }
   }
@@ -129,6 +266,8 @@ final class AppModel {
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
   func patch(_ id: String, _ body: [String: Any]) async {
     if isDemo {
+      var body = body
+      if let pin = body["pinned"] as? Bool { body["pinnedAt"] = pin ? Date.now.timeIntervalSince1970 * 1000 : NSNull() }
       withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(body) : $0 } }
       return
     }
@@ -147,6 +286,9 @@ final class AppModel {
     stop()
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
+    Fixtures.journalTurns = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -155,6 +297,8 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
@@ -189,6 +333,7 @@ final class AppModel {
     stop()
     Keychain.delete()
     pairing = nil
+    linkedChats = [:]
     agents = []
     spaces = []
     loaded = false
@@ -255,8 +400,13 @@ final class AppModel {
 
   func refresh() async {
     guard let api else { return }
+    async let h = api.health()
     async let a = api.agents()
     async let s = api.spaces()
+    if let features = (try? await h)?.features {
+      journalActions = features.journalActions
+      UserDefaults.standard.set(journalActions, forKey: Self.journalActionsKey)
+    }
     var got = false
     if let a = try? await a {
       setAgents(a)
@@ -279,6 +429,8 @@ final class AppModel {
     let note: Note?
     let id: String?
     let deleted: Bool?
+    let from: String?
+    let to: String?
   }
 
   private func openEvents() {
@@ -288,7 +440,10 @@ final class AppModel {
       guard let self, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
       switch e.type {
       case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
+      case "agent_renamed": if let from = e.from, let to = e.to { self.rename(from: from, to: to) }
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      // a Space or project made on the Mac or on another phone
+      case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
       default: break
       }
     }

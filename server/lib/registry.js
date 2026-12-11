@@ -9,10 +9,19 @@ import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
-import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './util.js';
+import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
 const DAY = 86400000;
+// The installed app excludes its whole internal folder. A smoke server sees only its own test workspaces inside it.
+const smokeWorkspaces = isUnder(ORBIT_HOME, SMOKE_TEST_HOMES) ? path.join(ORBIT_HOME, 'workspaces') : null;
+const formerSmokeCache = path.join(HOME, '.cache', 'real', 'smoke');
+
+// A /branch copy: every line copied into it names the session it came from.
+const branchOf = (id, t) => (t?.forkedFrom && t.forkedFrom !== id ? t.forkedFrom : null);
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
+
+// Saved flags keep `pinned` as the time of pinning (older saves: true, no time).
+const pinnedAtOf = (f) => (typeof f.pinned === 'number' ? f.pinned : null);
 
 function bgStatus(status, state) {
   if (status === 'busy') return 'working';
@@ -34,6 +43,7 @@ export class Registry extends EventEmitter {
     this.live = new Map(); // configDir|'' -> last good `claude agents` list of that account
     this.agents = new Map(); // sessionId -> Agent (API shape)
     this.meta = new Map(); // sessionId -> internal details
+    this.jobs = new Map(); // background job id -> {sessionId (it runs, or continues when woken), configDir}
     this.prev = new Map(); // sessionId -> {status, workingSince}
     this.snapshot = '';
     this.inflight = null;
@@ -98,7 +108,8 @@ export class Registry extends EventEmitter {
     };
     const sessByld = new Map([...sessions].sort(byRank).map((s) => [s.sessionId, s]));
     live = [...live].sort(byRank);
-    const excluded = (cwd) => cwd && (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME));
+    const excluded = (cwd) => !isUnder(cwd, smokeWorkspaces) &&
+      (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME) || isUnder(cwd, formerSmokeCache));
 
     const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, t: tx }) => {
       if (excluded(cwd)) return;
@@ -114,7 +125,10 @@ export class Registry extends EventEmitter {
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
       const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
-      const displayName = isCodex ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t, cwd, short });
+      // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
+      // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
+      const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
+      const displayName = isCodex ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t: own, cwd, short });
       // projectId is the logical project: manual choice > the folder it runs in > inferred from files it touched.
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
@@ -130,7 +144,7 @@ export class Registry extends EventEmitter {
       agents.set(id, {
         id,
         short,
-        name: displayName,
+        name: f.displayName || displayName,
         spaceId: loc.spaceId,
         spaceSource: moved ? 'manual' : 'folder',
         folderSpaceId: folderLoc.spaceId,
@@ -138,18 +152,22 @@ export class Registry extends EventEmitter {
         runsIn,
         projectSource,
         cwd: cwd || null,
+        branchOf: branchOf(id, t),
         parent: f.parent || null,
         status,
         attachable,
         // The id `claude attach` and `claude stop` take: the job's, which stays when the session id changes (/clear,
-        // compaction); null for a plain transcript.
+        // compaction, /branch); null for a plain transcript.
         job: attachable && !isCodex ? job || short : null,
         pid: pid || null,
-        lastActive: Math.max(t?.lastActive || 0, startedAt || 0, (pid && s?.statusUpdatedAt) || 0),
+        // The last message, not when its process started: opening (resuming) a chat does not move it up. A chat with
+        // no messages yet counts from its start.
+        lastActive: t?.lastActive || startedAt || 0,
         lastPrompt: t?.lastPrompt || null,
         lastReply: t?.lastReply ? t.lastReply.slice(0, 300) : null,
         userCount: t?.userCount ?? 0,
         pinned: !!f.pinned,
+        pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
         account: known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
@@ -157,6 +175,22 @@ export class Registry extends EventEmitter {
       });
       meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
+
+    // Which session each background job runs: after /branch (or /clear) the job keeps its id (the first 8 characters
+    // of the session it started with) and runs the new session, stopped or not (listAgents). That id then no longer
+    // reaches the first session (heldBy). A running entry wins over a stopped one (later entries rank higher).
+    const jobs = new Map();
+    for (const e of live) if (e.kind !== 'interactive' && e.id && e.sessionId) jobs.set(e.id, { sessionId: e.sessionId, configDir: e.configDir ?? null });
+    for (const s of sessions) if (s.kind === 'bg' && s.jobId && s.sessionId && isAlive(s.pid) && !jobs.has(s.jobId)) jobs.set(s.jobId, { sessionId: s.sessionId, configDir: s.configDir ?? null });
+    this.jobs = jobs;
+    // The names of each chat's branches.
+    const branchNames = new Map();
+    for (const b of transcripts.values()) {
+      const from = branchOf(b.sessionId, b);
+      if (!from || !b.name) continue;
+      if (!branchNames.has(from)) branchNames.set(from, new Set());
+      branchNames.get(from).add(b.name);
+    }
 
     for (const e of live) {
       if (!e.sessionId) continue;
@@ -197,6 +231,13 @@ export class Registry extends EventEmitter {
       add(t.sessionId, {
         cwd: t.cwd, name, ...st, startedAt: t.startedAt, kind: 'codex', configDir: t.home,
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount },
+      });
+    }
+    // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.
+    for (const proc of codexRuntime.pending()) {
+      add(proc.id, {
+        cwd: proc.cwd, name: flags[proc.id]?.name || 'codex', status: 'idle', attachable: true, pid: proc.pid, startedAt: proc.startedAt, kind: 'codex', configDir: proc.home,
+        t: { file: null, lastActive: proc.startedAt, lastPrompt: null, lastReply: null, userCount: 0 },
       });
     }
 
@@ -240,6 +281,15 @@ export class Registry extends EventEmitter {
       } catch { /* keep what the scan had */ }
     }
     this.emit('notify', { type: 'notify', agentId: a.id, kind, name: a.name, workedMs, prompt, reply: reply ? reply.slice(0, 400) : null });
+  }
+
+  // The chat whose background job has this chat's id (it started as this chat) and runs another session now, after
+  // /branch or /clear in it; null when the id is free. While it does, `claude --resume <id> --bg` only starts a copy.
+  // Returns {job, configDir, agent} (agent: that chat, if listed).
+  heldBy(a) {
+    if (a.agentKind === 'codex' || a.attachable) return null;
+    const j = this.jobs.get(a.short);
+    return j && j.sessionId !== a.id ? { job: a.short, configDir: j.configDir, agent: this.agents.get(j.sessionId) || null } : null;
   }
 
   isListed(a, now = Date.now()) {
@@ -305,6 +355,16 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
+  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
+  // with it (to = null).
+  moveFlags(from, to) {
+    const cur = this.state.agents[from];
+    if (!cur) return;
+    delete this.state.agents[from];
+    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    saveState(this.state);
+  }
+
   setFlags(id, patch) {
     const cur = { ...(this.state.agents[id] || {}) };
     for (const [k, v] of Object.entries(patch)) {
@@ -317,7 +377,9 @@ export class Registry extends EventEmitter {
     saveState(this.state);
     const a = this.agents.get(id);
     if (a) {
+      if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
+      a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
       a.parent = cur.parent || null;
       const list = this.list();

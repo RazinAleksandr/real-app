@@ -1,6 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -8,6 +9,12 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
+const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch') };
+function requireFeature(name) {
+  if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
+}
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -53,7 +60,7 @@ const D = 24 * 60;
 const AGENT_DEFS = [
   // Northwind: most chats run in the root and are about atlas; a few run inside atlas/.
   ['northwind', 'atlas', 'atlas-main', 'working', 2, 'Wire the new doc-search tool into the atlas tool router and add tests', { pinned: true, uc: 64, reply: 'Router tests pass locally. Now adding the schema snapshot for doc_search and checking the streaming path.' }],
-  ['northwind', 'atlas', 'atlas-evals', 'needs_input', 6, 'Run the eval suite against the staging model and compare with last week', { run: 'root', uc: 31, reply: 'Staging scores 0.81 vs 0.84 last week; the drop is all in multi-tool questions. Should I rerun with the old system prompt to confirm?' }],
+  ['northwind', 'atlas', 'atlas-evals', 'needs_input', 6, 'Run the **eval suite** against the staging model and compare with last week', { run: 'root', uc: 31, reply: 'Staging scores `0.81` vs 0.84 last week; the drop is all in multi-tool questions. Should I rerun with the old [system prompt](https://docs.example/prompt) to confirm?' }],
   ['northwind', 'atlas', 'atlas-ui-polish', 'idle', 95, 'Make the chat panel scroll position stick when new messages stream in', { run: 'root', src: 'manual', uc: 18, reply: 'Done. Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.' }],
   ['northwind', 'atlas', 'query-helper', 'working', 3, 'Explain and fix errors in user SQL queries before sending them to the model', { run: 'root', uc: 55, reply: 'Collected 40 real query errors from the logs; grouping them by cause before writing the fixer prompt.' }],
   ['northwind', 'atlas', 'doc-search-tool', 'idle', 5 * H, 'Design the doc_search tool: inputs, ranking, how to rank near-duplicate pages', { run: 'root', uc: 40, reply: 'Spec is in docs/tools/doc_search.md: recency-aware ranking, returns top 5 with snippets.' }],
@@ -102,7 +109,9 @@ const AGENT_DEFS = [
   ['research', null, 'research-planning', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
   ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
-  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
+  ['research', 'voice-agents', 'streaming-vocoder', 'working', 2, 'Try the streaming vocoder on the A100 node', { run: 'root', branch: 'voice-latency', uc: 22, reply: 'Streaming vocoder runs; TTS is down to 70 ms, measuring the whole chain now.' }],
+  // a branch whose background job still has its source's id (/branch in it): resuming voice-dataset-clean asks first
+  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', branch: 'voice-dataset-clean', holds: true, uc: 9 }],
   ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
   ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
   ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
@@ -207,6 +216,7 @@ function buildState() {
       projectSource: !projectId ? null : root ? extra.src || 'inferred' : 'folder',
       cwd: root ? space.root : `${space.root}/${projectId}`,
       parent: null,
+      branchOf: null,
       status,
       attachable: !['live_elsewhere', 'dormant'].includes(status),
       pid: status === 'dormant' ? null : extra.pid || 40000 + Math.floor(rnd() * 20000),
@@ -219,8 +229,11 @@ function buildState() {
       lastReply: extra.reply || defaultReply(status, lastPrompt),
       userCount: extra.uc ?? 2 + Math.floor(rnd() * 20),
       pinned: !!extra.pinned,
+      pinnedAt: extra.pinned ? now - (extra.pinnedAgo ?? 3 * D) * MIN : null,
       archived: !!extra.archived,
       _parentName: extra.parent || null,
+      _branchName: extra.branch || null, // a /branch copy of that chat
+      _holds: !!extra.holds, // ...whose background job has that chat's id
     };
     if (root && projectId) inferred.set(id, projectId);
     byName[name] = a;
@@ -237,9 +250,14 @@ function buildState() {
       makeAgent([sp.id, proj, `${proj || 'misc'}-${w}-${i}`, 'dormant', Math.floor(rnd() * 20 * D), `Look into ${w} for ${proj || sp.title}`, { run: rnd() < 0.75 ? 'root' : undefined, uc: 2 + Math.floor(rnd() * rnd() * 120) }]),
     );
   }
+  heldBy.clear();
   agents.forEach((a) => {
     if (a._parentName) a.parent = byName[a._parentName].id;
+    if (a._branchName) a.branchOf = byName[a._branchName].id;
+    if (a._holds) heldBy.set(a.branchOf, a.id);
     delete a._parentName;
+    delete a._branchName;
+    delete a._holds;
   });
   return {
     spaces,
@@ -280,6 +298,7 @@ function buildState() {
 }
 
 let db = null;
+const heldBy = new Map(); // chat id -> the branch whose background job has its id (after /branch in it)
 function getDb() {
   if (!db) db = buildState();
   return db;
@@ -699,6 +718,38 @@ const DEMO_CHATS = {
 };
 
 const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+// A reply that names a folder from the Space root (the chat runs in its project's folder) and bare file names inside
+// it, as agents write them: the file links' test of where a path is looked for (FIXTURE_TREE below).
+const EXAMPLES_REPLY =
+  '6 examples: voice-agents/baselines/echo/results/examples/ — two scenes from EXP-003 (exp003_s00_tavern.mp4, ' +
+  'exp003_s07_park.mp4), the forge in all three conditions (exp005_forge_A.mp4, _B, _C) and tavern B.';
+const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY };
+// Files and folders that exist in the fixture world, for file links: path → 'file' | 'dir'. Every Space root and
+// project folder is a folder; Research has the results folder the reply above names.
+const EXAMPLE_FILES = ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', 'exp005_forge_B.mp4', 'exp005_forge_C.mp4', 'exp005_tavern_B.mp4'];
+function fixtureTree(d) {
+  const tree = new Map();
+  const addFile = (root, p) => {
+    tree.set(p, 'file');
+    for (let i = p.lastIndexOf('/'); i > root.length; i = p.lastIndexOf('/', i - 1)) tree.set(p.slice(0, i), 'dir');
+  };
+  for (const s of d.spaces) {
+    if (!s.root) continue;
+    tree.set(s.root, 'dir');
+    for (const p of s.projects || []) tree.set(p.path || `${s.root}/${p.id}`, 'dir');
+    if (s.id === 'research') EXAMPLE_FILES.forEach((f) => addFile(s.root, `${s.root}/voice-agents/baselines/echo/results/examples/${f}`));
+  }
+  return tree;
+}
+// "/a/b/../c/./d/" → "/a/c/d"
+function normPath(p) {
+  const out = [];
+  for (const part of p.split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return `/${out.join('/')}`;
+}
 function genericChat(a) {
   if (!a.lastPrompt) return [];
   const out = [{ role: 'user', text: a.lastPrompt }];
@@ -708,12 +759,13 @@ function genericChat(a) {
   } else {
     const failed = a.status === 'failed';
     out.push(
-      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts` and the current test status (see src/missing.ts too).' },
+      { role: 'assistant', text: 'I’ll start by looking at `src/index.ts`, the plan in README.md and the current test status (see src/missing.ts too). [View report](report.html) · [Earlier report](previous.htm)' },
       step('Read', 'src/index.ts', 'ok', 'Read 214 lines'),
       step('Bash', 'npm test -- --reporter=dot', failed ? 'error' : 'ok', failed ? '128 passing (4s)\n2 failing' : '128 passing (4s)'),
       step('Update', 'src/index.ts', 'ok', 'Updated src/index.ts with 6 additions and 2 removals'),
     );
   }
+  if (!DEMO && EXTRA_REPLY[a.name]) out.push({ role: 'assistant', text: EXTRA_REPLY[a.name] });
   if (a.lastReply) out.push({ role: 'assistant', text: a.lastReply });
   return out;
 }
@@ -744,6 +796,7 @@ function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
   const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -934,18 +987,40 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
+  }
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    requireFeature('journalActions');
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      if (q.has('link')) return n.work;
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && a.projectId === n.projectId &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((word) => word.length > 2 && (n.title + ' ' + n.text).toLowerCase().includes(word.toLowerCase()))));
+      return { matches: matches.map((a) => a.id), draft: [n.title, n.text, ...noteView(d,n).attachments.map((f) => f.path)].filter(Boolean).join('\n\n') };
+    }
+    if (method === 'POST') return (async () => {
+      if (n.work) return noteView(d, n);
+      const a = body.agentId ? d.agents.find((a) => a.id === body.agentId) : await fixtureRequest('POST', '/api/agents', {
+        spaceId: n.spaceId, projectId: n.projectId, agentKind: body.agentKind, name: n.title || 'Journal entry',
+      });
+      await fixtureRequest('POST', '/api/agents/' + a.id + '/send', { text: body.text, submit: true });
+      n.work = { agentId: a.id, messageId: chatOf(a).findLast((m) => m.role === 'user' && m.text === body.text).id };
+      emitNote(d, n);
+      return noteView(d, n);
+    })();
   }
   let m = path.match(/^\/api\/notes\/([^/]+)$/);
   if (m) {
@@ -996,6 +1071,43 @@ function notesRoute(d, method, path, q, body) {
   return undefined;
 }
 
+const FIXTURE_MD = `# Eval suite
+
+Runs the **staging** model against the eval set and compares it with last week ({name}).
+
+## Steps
+
+1. Build the cases: \`npm run cases\`
+2. Run them, then read the [report](#report).
+3. See [setup](docs/setup.md) for keys.
+
+\`\`\`bash
+npm run eval -- --model staging --compare last-week
+\`\`\`
+
+> Multi-tool questions are the slow part.
+
+## Report
+
+| Suite | Last week | Staging |
+|---|---:|---:|
+| single-tool | 0.91 | 0.90 |
+| multi-tool | 0.77 | 0.71 |
+
+- [x] baseline saved
+- [ ] rerun with the old system prompt
+`;
+
+function spaceTitle(value, exceptId) {
+  const title = String(value || '').trim();
+  if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
+  if (title.length > 60) throw new FixtureHttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
+  const key = (name) => String(name).trim().normalize('NFKC').toLowerCase();
+  const same = [...getDb().spaces, { id: 'other', title: 'Other' }].find((s) => s.id !== exceptId && key(s.title) === key(title));
+  if (same) throw new FixtureHttpError(409, { error: 'title_exists', spaceId: same.id, message: `A Space named ${title} already exists. Choose another name.` });
+  return title;
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1013,7 +1125,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES };
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1023,9 +1135,8 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'GET' && path === '/api/spaces') return spacesView();
   // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
   if (method === 'POST' && path === '/api/spaces') {
-    const title = String(body?.title || '').trim();
+    const title = spaceTitle(body?.title);
     const where = String(body?.root || '').trim();
-    if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
     if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
     const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
     if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
@@ -1044,6 +1155,13 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
+  }
+  if (method === 'POST' && path === '/api/agents/search') {
+    requireFeature('sessionSearch');
+    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
+      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
+    }));
+    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1175,6 +1293,13 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   // Remove Space: its chats go back to Other; New Project: a folder in the root
   m = path.match(/^\/api\/spaces\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    const s = d.spaces.find((x) => x.id === decodeURIComponent(m[1]));
+    if (!s || s.virtual) throw new FixtureHttpError(404, { error: 'not_found', message: 'unknown Space' });
+    s.title = spaceTitle(body?.title, s.id);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { space: spacesView().find((x) => x.id === s.id) };
+  }
   if (m && method === 'DELETE') {
     const i = d.spaces.findIndex((x) => x.id === m[1]);
     if (i < 0) throw new FixtureHttpError(404, { error: 'not_found', message: `no Space ${m[1]}` });
@@ -1221,10 +1346,9 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && a.status !== 'dormant')) {
-      throw new FixtureHttpError(409, { error: 'exists', message: `An agent named ${name} is already running in ${s.title}` });
+    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
-    if (kind === 'codex' && !String(prompt || '').trim()) throw new FixtureHttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
     // body.account: the New chat form picked another account than the Space's
     const acc = body?.account ? d.accounts.find((x) => x.id === body.account && x.agent === kind) : accountOfSpace(spaceId, kind);
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
@@ -1235,7 +1359,8 @@ export async function fixtureRequest(method, rawPath, body) {
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
-    const id = uuid();
+    // like the server: a Codex chat with no first message runs under a stand-in id until its first message
+    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
     const a = {
       id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
@@ -1247,26 +1372,57 @@ export async function fixtureRequest(method, rawPath, body) {
     if (prompt) finishLater(a);
     return { ...a };
   }
-  // File links (server lib/files.js): a path is a file when it names a source file and not "missing".
+  // File links (server lib/files.js): a path is a file when it names a source file and not "missing", or a file or a
+  // folder of FIXTURE_TREE. Relative paths are looked for from the chat's folder, its project's, then its Space root;
+  // a bare file name also in the folders named in the same message (bases).
   m = path.match(/^\/api\/agents\/([^/]+)\/paths$/);
   if (m && method === 'POST') {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
-    const links = (body?.paths || [])
-      .map((text) => [text, /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text)])
-      .filter(([, x]) => /^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs)$/.test(x[1]) && !x[1].includes('missing'))
-      .map(([text, x]) => ({ text, path: x[1].startsWith('/') ? x[1] : `${a.cwd}/${x[1].replace(/^\.\//, '')}`, line: x[2] ? Number(x[2]) : null, col: x[3] ? Number(x[3]) : null, space: a.spaceId !== 'other', code: a.spaceId !== 'other' }));
+    const space = d.spaces.find((x) => x.id === a.spaceId);
+    const places = [a.cwd, space && a.projectId && `${space.root}/${a.projectId}`, space?.root].filter(Boolean);
+    const tree = fixtureTree(d);
+    const find = (file) => (file.startsWith('/') ? [normPath(file)] : places.map((b) => normPath(`${b}/${file}`))).find((p) => tree.has(p));
+    const named = (body?.bases || []).map(find).filter((p) => tree.get(p) === 'dir');
+    const links = [];
+    for (const text of body?.paths || []) {
+      const [, file, line, col] = /^(.*?)(?::(\d+))?(?::(\d+))?$/.exec(text);
+      const ln = line ? Number(line) : null;
+      const at = { text, line: ln, col: col ? Number(col) : null, space: a.spaceId !== 'other' };
+      if (/^(?:[\w.-]+\/)*[\w.-]+\.(ts|tsx|js|jsx|py|md|json|css|swift|go|rs|html?)$/.test(file) && !file.includes('missing')) {
+        links.push({ ...at, path: file.startsWith('/') ? file : `${a.cwd}/${file.replace(/^\.\//, '')}`, code: at.space, dir: false });
+        continue;
+      }
+      const hit = find(file) || (!file.includes('/') && named.map((dir) => `${dir}/${file}`).find((p) => tree.get(p) === 'file'));
+      if (!hit || (tree.get(hit) === 'dir' && ln)) continue;
+      links.push({ ...at, path: hit, space: true, code: false, dir: tree.get(hit) === 'dir', ...(tree.get(hit) === 'dir' ? { line: null, col: null } : {}) });
+    }
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
+  if (path === '/api/files' && method === 'GET') {
+    const name = (q.get('path') || '').split('/').pop();
+    if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
+    if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
+    return { text: FIXTURE_MD.replace('{name}', name) };
+  }
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
+      if (body && 'name' in body) {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!name) throw new FixtureHttpError(400, { error: 'bad_name', message: 'Enter a chat name.' });
+        if (name !== a.name && d.agents.some(other => other.id !== a.id && other.spaceId === a.spaceId && !other.archived && other.name === name)) {
+          throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
+        }
+        a.name = name;
+      }
       if (body?.archived && !a.archived && a.attachable) {
         // like the server: Archive stops a running chat
         a.status = 'dormant';
@@ -1274,6 +1430,7 @@ export async function fixtureRequest(method, rawPath, body) {
         a.pid = null;
       }
       for (const k of ['pinned', 'archived']) if (body && k in body) a[k] = body[k];
+      if (body && 'pinned' in body) a.pinnedAt = body.pinned ? a.pinnedAt || Date.now() : null;
       if (body && 'spaceId' in body) {
         // Move to Space: the chat keeps its folder; 'auto' goes back to the folder's Space and its project there.
         a.home ||= { spaceId: a.spaceId, projectId: a.projectId, projectSource: a.projectSource, runsIn: a.runsIn };
@@ -1318,6 +1475,15 @@ export async function fixtureRequest(method, rawPath, body) {
       emitAgents();
       return { ...a };
     }
+    // A chat whose job runs its branch (after /branch): the user confirms, then both run under their own ids.
+    if (method === 'POST' && action === 'resume' && heldBy.has(a.id)) {
+      const other = d.agents.find((x) => x.id === heldBy.get(a.id));
+      if (!body?.free) {
+        throw new FixtureHttpError(409, { error: 'job_taken', other: other?.id || null, running: !!other?.attachable, message: `${a.name}'s background job now runs ${other?.name} (after /branch or /clear in it).` });
+      }
+      (globalThis.__orbitFixtureFreed ||= []).push(a.id);
+      heldBy.delete(a.id);
+    }
     if (method === 'POST' && action === 'resume') {
       requireSignedIn(a.spaceId, a.agentKind);
       await delay(400);
@@ -1345,6 +1511,13 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
+      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
+      if (body?.submit && a.id.startsWith('codex-new-')) {
+        const from = a.id;
+        a.id = uuid();
+        a.short = a.id.replace(/-/g, '').slice(-8);
+        emit({ type: 'agent_renamed', from, to: a.id });
+      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1480,6 +1653,9 @@ function transcript(agent, cols) {
   L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Read 214 lines (ctrl+r to expand)${RESET}`);
   L.push('');
+  L.push(`${GREEN}⏺${RESET} ${BOLD}Read${RESET}(README.md)`);
+  L.push(`  ${GREY}⎿  Read 31 lines${RESET}`);
+  L.push('');
   L.push(`${GREEN}⏺${RESET} ${BOLD}Bash${RESET}(npm test -- --reporter=dot)`);
   L.push(`  ${GREY}⎿  ${RESET}${GREEN}128 passing${RESET} ${GREY}(4s)${RESET}`);
   if (agent.status === 'failed') L.push(`     ${RED}2 failing${RESET}`);
@@ -1488,6 +1664,7 @@ function transcript(agent, cols) {
   L.push(`${GREEN}⏺${RESET} ${BOLD}Update${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Updated src/index.ts with 6 additions and 2 removals${RESET}`);
   L.push('');
+  if (EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_REPLY[agent.name], w), '');
   if (agent.status === 'needs_input') {
     const bw = Math.max(24, Math.min(cols - 1, 60));
     L.push(
@@ -1536,6 +1713,7 @@ function codexBanner(agent, cols) {
   ].join('\r\n');
 }
 function codexTranscript(agent, cols) {
+  if (!agent.userCount && !agent.lastPrompt && !agent.lastReply) return '';
   const w = Math.max(30, cols - 4);
   const L = [];
   if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));
@@ -1594,6 +1772,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1618,6 +1797,11 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
+      (globalThis.__orbitFakeMouse ||= []).push(s);
+      return;
+    }
     // test hook: lets scripts/smoke.mjs check what was pasted (bracketed, as the real TUIs ask for)
     for (const m of s.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)) (globalThis.__orbitFakePastes ||= []).push({ agent: this.agent.name, text: m[1] });
     // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
@@ -1675,6 +1859,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a message typed into a chat's terminal (the desktop has no message field), as the server sees it.
+globalThis.__orbitFixtureType = (name, text) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? fixtureRequest('POST', `/api/agents/${a.id}/send`, { text, submit: true }).then(() => a.id) : null;
 };
 
 // Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.

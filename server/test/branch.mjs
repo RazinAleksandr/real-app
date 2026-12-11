@@ -1,0 +1,204 @@
+// A chat after /branch in Claude Code, against a fake `claude` that does what Claude Code 2.1.341 was seen doing
+// (test/branch-live.mjs checks the same on the real CLI):
+// - /branch in a background job: the job keeps its id (the first chat's id8) and runs the branch; `claude agents`
+//   lists the job with the branch's session id and name. Every line copied into the branch carries `forkedFrom`.
+// - stopped, the job is listed with the first chat's session id again, yet waking it (attach, `--resume <first> --bg`)
+//   continues `resumeSessionId` from its state file: the branch.
+// - `--resume <first> --bg` while the job runs the branch: a copy under a new id. With flags while the job is stopped:
+//   a copy too ("keeps its own saved options").
+// - `claude rm <job>` frees the id: `--resume <first> --bg -n <name> …` then continues the first chat under its own id,
+//   and `--resume <branch> --bg -n <name> …` the branch under its own.
+// - interactive `--resume <first>` (never used by Real): runs it but names it after the job, writing the branch's name
+//   into its transcript.
+// Scratch HOME and ORBIT_HOME: node test/branch.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-branch-')));
+const LOG = path.join(tmp, 'log');
+const STATE = path.join(tmp, 'jobs.json'); // the fake service's jobs
+const CWD = path.join(tmp, 'work');
+fs.mkdirSync(CWD);
+const FIRST = '1111aaaa-0000-4000-8000-000000000001'; // the chat /branch was run in
+const BRANCH = '2222bbbb-0000-4000-8000-000000000002'; // the branch; job 1111aaaa runs it
+const GONE = '3333cccc-0000-4000-8000-000000000003'; // a chat Claude cannot resume
+const JOB = FIRST.slice(0, 8);
+const FLAGS = ['--dangerously-skip-permissions', '--model', 'opus-test']; // the job's saved options
+
+const projects = path.join(tmp, '.claude', 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'));
+fs.mkdirSync(projects, { recursive: true });
+const line = (sid, text, extra = {}) => JSON.stringify({ type: 'user', sessionId: sid, cwd: CWD, timestamp: new Date().toISOString(), message: { role: 'user', content: text }, ...extra });
+const named = (sid, name) => [JSON.stringify({ type: 'custom-title', customTitle: name, sessionId: sid }), JSON.stringify({ type: 'agent-name', agentName: name, sessionId: sid })];
+
+// world: 'running' (the job runs the branch) or 'stopped' (the job is stopped; waking it continues the branch).
+function setup(world) {
+  fs.rmSync(path.join(tmp, '.claude', 'jobs'), { recursive: true, force: true });
+  fs.rmSync(LOG, { force: true });
+  // The first chat's transcript ends with the branch's name: an interactive `claude --resume` (Fix 1) put it there.
+  fs.writeFileSync(path.join(projects, `${FIRST}.jsonl`), [...named(FIRST, 'first-chat'), line(FIRST, 'plan the work'), line(FIRST, 'go on'), ...named(FIRST, 'branch')].join('\n') + '\n');
+  const fork = { forkedFrom: { sessionId: FIRST, messageUuid: 'm1' } };
+  fs.writeFileSync(path.join(projects, `${BRANCH}.jsonl`), [line(BRANCH, 'plan the work', fork), line(BRANCH, 'go on', fork), ...named(BRANCH, 'branch'), line(BRANCH, 'try the other way')].join('\n') + '\n');
+  fs.writeFileSync(path.join(projects, `${GONE}.jsonl`), [line(GONE, 'a'), line(GONE, 'b')].join('\n') + '\n');
+  writeJobs({ [JOB]: { sessionId: FIRST, resume: BRANCH, name: 'branch', flags: ['-n', 'first-chat', ...FLAGS], running: world === 'running' } });
+}
+function writeJobs(jobs) {
+  fs.writeFileSync(STATE, JSON.stringify(jobs));
+  for (const [id, j] of Object.entries(jobs)) {
+    fs.mkdirSync(path.join(tmp, '.claude', 'jobs', id), { recursive: true });
+    fs.writeFileSync(path.join(tmp, '.claude', 'jobs', id, 'state.json'), JSON.stringify({ sessionId: j.sessionId, resumeSessionId: j.resume, name: j.name, respawnFlags: j.flags }));
+  }
+}
+
+const fake = path.join(tmp, 'claude');
+fs.writeFileSync(
+  fake,
+  `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const argv = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(LOG)}, argv.join(' ') + '\\n');
+const STATE = ${JSON.stringify(STATE)};
+const JOBS = ${JSON.stringify(path.join(tmp, '.claude', 'jobs'))};
+const jobs = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+const save = () => {
+  fs.writeFileSync(STATE, JSON.stringify(jobs));
+  for (const [id, j] of Object.entries(jobs)) {
+    fs.mkdirSync(path.join(JOBS, id), { recursive: true });
+    fs.writeFileSync(path.join(JOBS, id, 'state.json'), JSON.stringify({ sessionId: j.sessionId, resumeSessionId: j.resume, name: j.name, respawnFlags: j.flags }));
+  }
+};
+const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
+const nameOf = (flags) => { const i = flags.indexOf('-n'); return i >= 0 ? flags[i + 1] : null; };
+if (argv[0] === 'agents') {
+  console.log(JSON.stringify(Object.entries(jobs).map(([id, j]) => ({
+    id, kind: 'background', cwd: ${JSON.stringify(CWD)}, name: j.name, startedAt: 1,
+    sessionId: j.running ? j.resume : j.sessionId, // a stopped job is listed under the session it started with
+    ...(j.running ? { pid: ${process.pid}, status: 'idle', state: 'done' } : { state: 'done' }),
+  }))));
+} else if (argv[0] === 'auth') {
+  console.log('{"loggedIn":true}');
+} else if (argv[0] === 'stop') {
+  if (jobs[argv[1]]) jobs[argv[1]].running = false;
+  save();
+  console.log('stopped ' + argv[1]);
+} else if (argv[0] === 'rm') {
+  delete jobs[argv[1]];
+  fs.rmSync(path.join(JOBS, argv[1]), { recursive: true, force: true });
+  save();
+  console.log('removed ' + argv[1]);
+} else if (argv[0] === '--resume' && argv.includes('--bg')) {
+  const id = argv[1];
+  const id8 = id.slice(0, 8);
+  if (id === ${JSON.stringify(GONE)}) { console.log('No conversation found with session ID: ' + id); process.exit(1); }
+  const extra = argv.length > 3;
+  const copy = (why) => {
+    jobs.cccccccc = { sessionId: 'cccccccc-0000-4000-8000-00000000000c', resume: 'cccccccc-0000-4000-8000-00000000000c', name: nameOf(argv) || 'copy', flags: [], running: true };
+    save();
+    console.error('note: ' + why + ', so this started a copy as cccccccc.');
+    console.log('backgrounded · cccccccc (idle — send a prompt to start)');
+  };
+  const j = jobs[id8];
+  if (j && j.running) copy('session ' + id8 + ' is already running in the background');
+  else if (j && extra) copy('background session ' + id8 + ' keeps its own saved options');
+  else if (j) {
+    j.running = true; // waking continues resumeSessionId, whatever was asked
+    save();
+    console.error('note: woke session ' + id8 + ' with its saved options.');
+    console.log('backgrounded · ' + id8 + ' · ' + j.name + ' (idle — send a prompt to start)');
+  } else {
+    const flags = argv.slice(3);
+    jobs[id8] = { sessionId: id, resume: id, name: nameOf(flags) || id8, flags, running: true };
+    save();
+    if (nameOf(flags)) fs.appendFileSync(${JSON.stringify(projects)} + '/' + id + '.jsonl', JSON.stringify({ type: 'custom-title', customTitle: nameOf(flags), sessionId: id }) + '\\n');
+    console.log('backgrounded · ' + id8 + (nameOf(flags) ? ' · ' + nameOf(flags) : '') + ' (idle — send a prompt to start)');
+  }
+} else if (argv[0] === '--resume') {
+  // interactive: named after the job that has its id (the branch)
+  const j = jobs[argv[1].slice(0, 8)];
+  if (j) fs.appendFileSync(${JSON.stringify(projects)} + '/' + argv[1] + '.jsonl', JSON.stringify({ type: 'custom-title', customTitle: j.name, sessionId: argv[1] }) + '\\n');
+  process.stdout.write('\\u276f ');
+  setInterval(() => {}, 1000);
+}
+`,
+);
+fs.chmodSync(fake, 0o755);
+process.env.HOME = tmp;
+process.env.ORBIT_CLAUDE_BIN = fake;
+process.env.ORBIT_HOME = path.join(tmp, 'home');
+process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
+fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
+
+const { Registry } = await import('../lib/registry.js');
+const { Agents } = await import('../lib/agents.js');
+
+const calls = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) : []);
+// What Real asked Claude to do (listing and auth checks aside).
+const actions = (from = 0) => calls().slice(from).filter((c) => !/^(agents|auth)\b/.test(c));
+let failed = 0;
+let total = 0;
+const check = (name, ok, info = '') => {
+  total++;
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` — ${info}`}`);
+};
+const config = { claudeArgs: ['--dangerously-skip-permissions'], activeDays: 21 };
+const fresh = async () => {
+  const registry = new Registry({ config, state: { agents: {}, links: {} } });
+  await registry.refresh(true);
+  return { registry, agents: new Agents({ registry, config }) };
+};
+const errOf = (p) => p.then(() => null, (e) => e);
+
+try {
+  // ---- the job runs the branch ----
+  setup('running');
+  let { registry, agents } = await fresh();
+  let first = registry.agents.get(FIRST);
+  let branch = registry.agents.get(BRANCH);
+  check('the branch is a running chat on the job', branch?.attachable && branch.job === JOB && branch.name === 'branch', JSON.stringify(branch));
+  check('the branch names its source; parent stays the chat that started it', branch?.branchOf === FIRST && branch.parent === null, JSON.stringify({ branchOf: branch?.branchOf, parent: branch?.parent }));
+  check('the first chat keeps its own name (not the branch\'s Claude wrote into it)', first?.name === 'first-chat', first?.name);
+  check('the first chat is not running and is held by the branch', first && !first.attachable && registry.heldBy?.(first)?.agent?.id === BRANCH, JSON.stringify(first && registry.heldBy?.(first)));
+
+  // Opening it does nothing on its own: no copy, no PTY, nothing stopped. It says why and what Resume will do.
+  let e = await errOf(agents.resume(FIRST));
+  check('resume says the job runs the branch (409 job_taken), naming it', e?.status === 409 && e.body?.error === 'job_taken' && e.message.includes('branch'), e ? `${e.status} ${e.message}` : 'resumed');
+  check('...and asks Claude for nothing', actions().length === 0, actions().join(' | '));
+  e = await errOf(agents.send(FIRST, 'next step', true));
+  check('a message to it is refused the same way and starts nothing', e?.body?.error === 'job_taken' && actions().length === 0, `${e?.message} | ${actions().join(' | ')}`);
+
+  // Confirmed: the branch restarts as its own job and the first chat gets its id back, both with the job's options.
+  const back = await agents.resume(FIRST, { free: true }).catch((x) => x);
+  const did = actions();
+  const want = ['stop 1111aaaa', 'rm 1111aaaa', `--resume ${FIRST} --bg -n first-chat ${FLAGS.join(' ')}`, `--resume ${BRANCH} --bg -n branch ${FLAGS.join(' ')}`];
+  check('Resume confirmed: stop the job, remove it, start each under its own id with its own name', JSON.stringify(did) === JSON.stringify(want), did.join(' | '));
+  first = registry.agents.get(FIRST);
+  branch = registry.agents.get(BRANCH);
+  check('the first chat runs as itself', back?.id === FIRST && first?.attachable && first.job === JOB && first.name === 'first-chat', back instanceof Error ? back.message : JSON.stringify(first));
+  check('the branch runs as itself, under its own id', branch?.attachable && branch.job === BRANCH.slice(0, 8) && branch.name === 'branch', JSON.stringify(branch));
+  check('no copies', !registry.agents.has('cccccccc-0000-4000-8000-00000000000c') && !calls().some((c) => c.includes('cccccccc')), calls().join(' | '));
+
+  // ---- the job is stopped (an hour idle, a reboot, or stopped by hand) ----
+  setup('stopped');
+  ({ registry, agents } = await fresh());
+  first = registry.agents.get(FIRST);
+  branch = registry.agents.get(BRANCH);
+  check('stopped: the job is the branch\'s (waking it continues the branch)', branch && !branch.attachable && registry.meta.get(BRANCH)?.kind === 'background' && branch.name === 'branch', JSON.stringify(branch));
+  check('stopped: the first chat is not on the job and is held', first && registry.meta.get(FIRST)?.kind === 'transcript' && first.name === 'first-chat' && registry.heldBy?.(first)?.agent?.id === BRANCH, JSON.stringify(first));
+  const b = await agents.ensureAttachable(BRANCH);
+  check('stopped: opening the branch attaches to its job (no resume)', b?.id === BRANCH && actions().length === 0, actions().join(' | '));
+  e = await errOf(agents.resume(FIRST));
+  check('stopped: opening the first chat wakes nothing (409 job_taken)', e?.body?.error === 'job_taken' && actions().length === 0, `${e?.message} | ${actions().join(' | ')}`);
+  await agents.resume(FIRST, { free: true }).catch(() => {});
+  check('stopped: Resume confirmed removes the job and starts the first chat only', JSON.stringify(actions()) === JSON.stringify(['rm 1111aaaa', `--resume ${FIRST} --bg -n first-chat ${FLAGS.join(' ')}`]), actions().join(' | '));
+  check('stopped: the branch is a plain transcript, resumable under its own id', registry.agents.get(BRANCH)?.status === 'dormant' && !registry.heldBy?.(registry.agents.get(BRANCH)), JSON.stringify(registry.agents.get(BRANCH)));
+
+  // A resume that fails says what Claude said.
+  const gone = await errOf(agents.resume(GONE));
+  check('a failed resume shows Claude\'s words', /No conversation found/.test(gone?.message || ''), gone?.message || 'no error');
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+console.log(`\n${total - failed}/${total} passed`);
+process.exit(failed ? 1 : 0);

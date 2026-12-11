@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { CLAUDE_BIN, HOME, claudeEnv, sleep } from './util.js';
+import { EventEmitter } from 'node:events';
+import { CLAUDE_BIN, HOME, HttpError, claudeEnv, sleep, stripAnsi } from './util.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -199,4 +200,128 @@ export function closeSenderFor(id) {
 
 export function closeAllSenders() {
   for (const id of [...senders.keys()]) closeSender(id);
+}
+
+// ---- sessions Real runs in a PTY of its own ------------------------------------------------------------------------
+//
+// Codex (codex.js). Viewers (/ws/term) share the one PTY: a new viewer gets the output so far, then takes the size.
+// The session ends when Real quits or the chat is stopped.
+
+const RING = 2 * 1024 * 1024; // output kept for viewers that open later
+const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;
+
+export class PtyRuntime extends EventEmitter {
+  // bin: the CLI; env(home): its environment for an account; ready(text): its input prompt is shown; label: its name
+  // in errors.
+  constructor({ bin, env, ready, label }) {
+    super();
+    this.bin = bin;
+    this.env = env;
+    this.isReady = ready;
+    this.label = label;
+    this.procs = new Map(); // sessionId -> proc
+    this.starting = new Set(); // procs whose session id is not known yet
+  }
+
+  onText() {}
+
+  get(id) {
+    const p = this.procs.get(id);
+    return p && p.alive ? p : null;
+  }
+
+  spawn(args, { cwd, home, cols = 120, rows = 36 }) {
+    const p = spawnPty(this.bin, args, { cwd, cols, rows, env: this.env(home) });
+    const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
+    proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
+    let quietTimer = null;
+    p.onData((d) => {
+      proc.buf = (proc.buf + d).slice(-RING);
+      for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
+      proc.text = (proc.text + stripAnsi(d)).slice(-8000);
+      for (const v of proc.viewers) v.send(d);
+      this.onText(proc);
+      // Ready: the input prompt has been drawn and the output has settled.
+      clearTimeout(quietTimer);
+      if (this.isReady(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
+    });
+    p.onExit(() => {
+      proc.alive = false;
+      clearTimeout(quietTimer);
+      proc.setReady(false);
+      this.starting.delete(proc);
+      if (proc.id && this.procs.get(proc.id) === proc) this.procs.delete(proc.id);
+      for (const v of [...proc.viewers]) v.exited();
+      this.emit('exit', proc);
+    });
+    return proc;
+  }
+
+  kill(proc) {
+    if (!proc?.alive) return;
+    try { proc.p.kill(); } catch {}
+  }
+
+  async stop(id) {
+    const proc = this.get(id);
+    if (!proc) return { ok: true, output: 'not running' };
+    this.kill(proc);
+    const until = Date.now() + 5000;
+    while (proc.alive && Date.now() < until) await sleep(100);
+    if (proc.alive) try { proc.p.kill('SIGKILL'); } catch {}
+    return { ok: true, output: 'stopped' };
+  }
+
+  // Type into the session: text as a bracketed paste (fast typing reads as a paste anyway), then Enter.
+  send(id, text, submit) {
+    const proc = this.get(id);
+    if (!proc) return Promise.reject(new HttpError(409, { error: 'not_running', message: `the ${this.label} session is not running` }));
+    const job = proc.chain.then(async () => {
+      const ok = await Promise.race([proc.ready, sleep(30000).then(() => false)]);
+      if (!ok || !proc.alive) throw new HttpError(504, { error: 'not_ready', message: `${this.label} did not show its prompt` });
+      if (text) proc.p.write(`\x1b[200~${text}\x1b[201~`);
+      if (submit) {
+        await sleep(400);
+        proc.p.write('\r');
+      }
+      await sleep(150);
+    });
+    proc.chain = job.catch(() => {});
+    return job;
+  }
+
+  // A /ws/term viewer of a running session. sink: {send(data), exited()}.
+  attach(id, sink, { cols, rows }) {
+    const proc = this.get(id);
+    if (!proc) return null;
+    // Replay: the terminal modes in force, then the output so far (from a line start when it was cut).
+    let replay = proc.buf;
+    if (replay.length >= RING) replay = replay.slice(replay.indexOf('\n') + 1);
+    const modes = [...proc.modes].filter(([m]) => m !== '25').map(([m, v]) => `\x1b[?${m}${v}`).join('');
+    sink.send(modes + replay);
+    const v = { send: (d) => sink.send(d), exited: () => sink.exited() };
+    proc.viewers.add(v);
+    const resize = (c, r, refit) => {
+      if (!proc.alive) return;
+      proc.cols = c;
+      proc.rows = r;
+      try {
+        if (refit) {
+          proc.p.resize(c, r > 5 ? r - 1 : r + 1);
+          setTimeout(() => { try { proc.p.resize(c, r); } catch {} }, 60);
+        } else proc.p.resize(c, r);
+      } catch {}
+    };
+    // The newest viewer sets the size; a step and back makes the TUI redraw for it.
+    resize(cols || proc.cols, rows || proc.rows, true);
+    return {
+      write: (s) => { if (proc.alive) proc.p.write(s); },
+      resize,
+      close: () => { proc.viewers.delete(v); },
+    };
+  }
+
+  stopAll() {
+    for (const proc of [...this.procs.values(), ...this.starting]) this.kill(proc);
+  }
 }

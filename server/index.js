@@ -6,14 +6,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
-  saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
+  run, saveRemoteConfig,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
+import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -28,8 +29,9 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
-import { checkPaths, openInVscode, spaceFile } from './lib/files.js';
+import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
 
@@ -39,6 +41,7 @@ const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -277,7 +280,8 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
+  // features: what is on of the features on hold (config.json "features"); the pages and the phone show only those.
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -296,6 +300,12 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
   }
+  if (m === 'PATCH' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
+    const { id } = renameSpace(decodeURIComponent(mm[1]), (await readBody(req)).title);
+    await registry.refresh(true).catch(() => {});
+    broadcast({ type: 'spaces' });
+    return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id) };
+  }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
     const out = removeSpace(decodeURIComponent(mm[1]));
     await registry.refresh(true).catch(() => {});
@@ -309,13 +319,17 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
+  if (m === 'POST' && p === '/api/agents/search') {
+    requireFeature(config, 'sessionSearch');
+    return searchSessions(registry, await readBody(req));
+  }
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
-      agentKind: b.agentKind || 'claude', account: b.account || null,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -328,12 +342,14 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
-    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+    return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
-  // Paths in a chat as links (lib/files.js): which are files that exist, relative ones from the chat's folder
+  // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
+  // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/paths$/))) {
     const a = agents.require(decodeURIComponent(mm[1]));
-    return { links: checkPaths((await readBody(req)).paths, a.cwd) };
+    const body = await readBody(req);
+    return { links: checkPaths(body.paths, a.cwd, { fallback: fallbackDirs(a), named: body.bases || [] }) };
   }
   if (m === 'POST' && p === '/api/files/vscode') {
     if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });
@@ -343,7 +359,7 @@ async function api(req, res, url, auth = {}) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
-    if (mm[2] === 'resume') return agents.resume(id);
+    if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
@@ -356,8 +372,14 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
+    requireFeature(config, 'journalActions');
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return q.has('link') ? journalWork.link(id) : journalWork.plan(id);
+    if (m === 'POST') return journalWork.send(id, await readBody(req));
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -466,10 +488,13 @@ async function handle(req, res) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }
   }
-  // A file from a chat's link, read-only, for a page without Real.app (a browser, the phone): inside a Space only.
+  // A file from a chat's link, read-only: for a page without Real.app (a browser, the phone) inside a Space only; on
+  // this Mac also for the Markdown preview, anywhere.
   if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/files') {
     try {
-      const { file, headers: fh } = spaceFile(url.searchParams.get('path'));
+      // Outside a Space only for Real's own page: another site's <img> on this Mac stays inside the Spaces too.
+      const own = !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
+      const { file, headers: fh } = spaceFile(url.searchParams.get('path'), { anywhere: !!auth.local && own });
       return sendFile(req, res, file, { ...headers, ...fh });
     } catch (e) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
@@ -547,7 +572,18 @@ onRelayChange(() => {
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
-codexRuntime.on('exit', () => registry.refresh().catch(() => {}));
+codexRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.moveFlags(proc.id, null);
+  registry.refresh().catch(() => {});
+});
+// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+codexRuntime.on('renamed', ({ from, to }) => {
+  journalWork.rename(from, to);
+  registry.moveFlags(from, to);
+  broadcast({ type: 'agent_renamed', from, to });
+  registry.refresh(true).catch(() => {});
+});
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -635,7 +671,7 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
-  if (agent.agentKind === 'codex') return codexTerm(ws, agent, { cols, rows }, pending, (t) => { p = t; });
+  if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
@@ -648,11 +684,12 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a Codex session: it shares the PTY Real runs the session in, and closing the view leaves it running.
-function codexTerm(ws, agent, size, pending, setTerm) {
-  const view = codexRuntime.attach(agent.id, {
+// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
+// the session running.
+function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
+  const view = runtime.attach(id, {
     send: (d) => { if (ws.readyState === 1) ws.send(d); },
-    exited: () => { if (ws.readyState === 1) ws.close(1000, 'codex exited'); },
+    exited: () => { if (ws.readyState === 1) ws.close(1000, 'session exited'); },
   }, size);
   if (!view) {
     if (ws.readyState === 1) ws.close(4409, 'not_running');

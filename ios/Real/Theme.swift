@@ -87,3 +87,8 @@ struct StatusDot: View {
       .accessibilityLabel(Theme.label(status))
   }
 }
+
+extension Agent {
+  /// The status its dot shows: an idle chat nobody can attach to is asleep, grey, as on the Mac.
+  var dot: String { state == .asleep ? "dormant" : status }
+}

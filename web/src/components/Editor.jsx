@@ -1,10 +1,12 @@
+import { Markdown } from './Markdown.jsx';
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
+import { api } from '../api.js';
 import Icon from '../icons.jsx';
 import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
 import {
-  useApp, getState, agentById, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
+  useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
@@ -204,6 +206,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
         )}
         {group.active && group.active !== 'map' && (
           <div className="tab-pane" key={group.active}>
+            {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
@@ -217,13 +220,36 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
   );
 }
 
-function tabInfo(key, agents) {
+// A draft starts its session when the user sends the first message.
+function FirstMessage({ tab, active }) {
+  const draft = useApp(s => s.chatDrafts[tab]);
+  const busy = useApp(s => !!s.startingDrafts[tab]);
+  if (!draft) return null;
+  return (
+    <form className="first-message" onSubmit={e => { e.preventDefault(); sendChatDraft(tab); }}>
+      {draft.nameTaken && <label>Chat name<input className="input" value={draft.name} onChange={e => editChatDraft(tab, { name: e.target.value })} /></label>}
+      <label htmlFor={tab}>Message {AGENT_NAMES[draft.agentKind]}</label>
+      <textarea id={tab} className="input" autoFocus={active} rows={4} value={draft.prompt} disabled={busy}
+        onChange={e => editChatDraft(tab, { prompt: e.target.value })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            sendChatDraft(tab);
+          }
+        }} />
+      <button className="btn primary" type="submit" disabled={busy || !draft.prompt.trim()}>{busy ? 'Starting…' : 'Send'}</button>
+    </form>
+  );
+}
+
+function tabInfo(key, agents, historyAgents) {
+  if (key.startsWith('draft:')) return { label: getState().chatDrafts[key]?.name || 'New chat', icon: <Icon name="plus" size={14} /> };
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
-  const a = agents.find((x) => x.id === id);
+  const a = agentById(id, { agents, historyAgents });
   return {
     label: a ? a.name : id.slice(0, 8),
     agent: a,
@@ -238,23 +264,34 @@ function tabInfo(key, agents) {
 // and back (toggleSpaceFold).
 function SpaceChip({ spaceId, gi, pair, tabs }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === (spaceId || s.selectedSpaceId)));
-  const folded = useApp((s) => !!space && !!s.folded[space.id]);
+  // Each editor group keeps its active tab when folded. A paired Space can also give up its half.
+  const canFold = useApp((s) => pair || s.groups.some((g) => g.tabs.some((key) => key !== g.active)));
+  const folded = useApp((s) => canFold && !!space && !!s.folded[space.id]);
   const waits = useApp((s) => !!space && folded && tabsWaiting(s, pair ? s.groups.filter((g) => g.space === space.id) : s.groups));
   if (!space) return null;
   const what = pair ? `fold ${space.title} away: the other Space fills the window` : 'fold its chats into here';
+  const name = (
+    <>
+      <span className="space-chip-mark" />
+      <span className="space-chip-name">{space.title}</span>
+    </>
+  );
   return (
     <div className={cx('space-chip', pair && 'paired', folded && 'folded')} data-space={space.id}>
-      <button
-        type="button"
-        className="space-chip-main"
-        aria-expanded={!folded}
-        title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
-        onClick={() => toggleSpaceFold(space.id)}
-      >
-        <span className="space-chip-mark" />
-        <span className="space-chip-name">{space.title}</span>
-        {folded && tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{tabs}</span>}
-      </button>
+      {canFold ? (
+        <button
+          type="button"
+          className="space-chip-main"
+          aria-expanded={!folded}
+          title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
+          onClick={() => toggleSpaceFold(space.id)}
+        >
+          {name}
+          {folded && tabs > 0 && <span className={cx('space-chip-count', waits && 'warn')}>{tabs}</span>}
+        </button>
+      ) : (
+        <span className="space-chip-main" title={space.title}>{name}</span>
+      )}
       {pair && (
         <button type="button" className="space-chip-close" title={`Close ${space.title}'s side (its tabs stay on its screen)`} aria-label={`Close ${space.title}'s side`} onClick={() => closeSpaceSide(gi)}>
           <Icon name="close" size={12} />
@@ -298,6 +335,7 @@ function FoldedSpace({ peer }) {
 
 function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const agents = useApp((s) => s.agents);
+  const historyAgents = useApp((s) => s.historyAgents);
   // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
   const soloFolded = useApp((s) => !pair && !!s.folded[s.selectedSpaceId]);
   const screenTabCount = useApp((s) => (pair ? group.tabs.length : s.groups.reduce((n, g) => n + g.tabs.length, 0)));
@@ -321,7 +359,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
   };
 
   const menu = (key, x, y) => {
-    const info = tabInfo(key, agents);
+    const info = tabInfo(key, agents, historyAgents);
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
       ...closeItems(key),
@@ -341,7 +379,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
       {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} tabs={screenTabCount} />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
-          const info = tabInfo(key, agents);
+          const info = tabInfo(key, agents, historyAgents);
           const isActive = key === group.active;
           if (soloFolded && !isActive) return null;
           return (
@@ -441,14 +479,20 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
 
 export function AgentView({ id, active, mobile }) {
   const agent = useApp((s) => agentById(id, s));
+  const [lookupError, setLookupError] = useState(null);
+  useEffect(() => {
+    if (agent) return;
+    let open = true;
+    api.agent(id).then(a => { if (open) rememberHistoryAgent(a); }).catch(e => {
+      if (open) setLookupError({ id, message: e.message });
+    });
+    return () => { open = false; };
+  }, [id, agent]);
   if (!agent) {
     return (
       <div className="agent-panel">
-        <h2>Chat not found</h2>
-        <p className="muted">
-          Session <code>{id.slice(0, 8)}</code> is not in the chat list. It may have been removed, or it is older than the
-          active window (enable "Show older dormant chats" in Settings).
-        </p>
+        <h2>{lookupError?.id === id ? 'Could not open chat' : 'Opening chat…'}</h2>
+        {lookupError?.id === id && <p className="muted">{lookupError.message}</p>}
       </div>
     );
   }
@@ -479,13 +523,13 @@ function AgentFacts({ agent }) {
       {agent.lastPrompt && (
         <>
           <span>Last prompt</span>
-          <span className="last-prompt">{agent.lastPrompt}</span>
+          <Markdown className="last-prompt" text={agent.lastPrompt} />
         </>
       )}
       {agent.lastReply && (
         <>
           <span>Last reply</span>
-          <span className="last-prompt">{agent.lastReply}</span>
+          <Markdown className="last-prompt" text={agent.lastReply} />
         </>
       )}
     </div>
@@ -493,17 +537,13 @@ function AgentFacts({ agent }) {
 }
 
 function LiveElsewherePanel({ agent }) {
-  const [busy, setBusy] = useState(false);
+  const busy = useApp((s) => !!s.moving[agent.id]);
   const codex = agent.agentKind === 'codex';
-  const move = async () => {
-    setBusy(true);
-    await takeOverAgent(agent.id);
-    setBusy(false);
-  };
+  const move = () => takeOverAgent(agent.id, { open: false });
   return (
     <div className="agent-panel">
       <h2>
-        <StatusDot state="elsewhere" /> {agent.name} is running in another terminal
+        <StatusDot state="elsewhere" /> {busy ? `Moving ${agent.name} here…` : `${agent.name} is running in another terminal`}
       </h2>
       <p>
         It is an interactive session{agent.pid ? <> (pid <code>{agent.pid}</code>)</> : null}, so Real cannot attach to it.
@@ -618,10 +658,10 @@ function TerminalView({ agent, active, mobile }) {
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
                     ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
-                    : codex
-                      ? info?.reason === 'codex exited'
-                        ? 'Codex exited. Reconnect to resume the chat.'
-                        : info?.reason || 'Reconnect to resume the chat.'
+                    : info?.reason === 'session exited'
+                      ? `${codex ? 'Codex' : 'Claude'} exited. Reconnect to resume the chat.`
+                      : codex
+                        ? info?.reason || 'Reconnect to resume the chat.'
                       : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
             <div className="btn-row">

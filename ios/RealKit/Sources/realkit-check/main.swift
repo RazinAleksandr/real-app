@@ -128,6 +128,72 @@ func offline() throws {
   check(
     "a flick up coasts down; a slow lift does not coast",
     TerminalWheel.coast(velocity: -2400, rowHeight: 14).reduce(0, +) < 0 && TerminalWheel.coast(velocity: 200, rowHeight: 14).isEmpty)
+
+  // the phone's lists (SPEC.md "Phone navigation"): the same order as the web phone page
+  func chat(_ id: String, _ status: String, _ minutes: Double, project: String? = nil, pinned: Double? = nil, oldPin: Bool = false,
+            attachable: Bool? = true) -> Agent {
+    var f: [String: Any] = ["id": id, "name": id, "status": status, "lastActive": now - minutes * 60_000]
+    if let project { f["projectId"] = project }
+    if let attachable { f["attachable"] = attachable }
+    if let pinned { (f["pinned"], f["pinnedAt"]) = (true, pinned) }
+    if oldPin { f["pinned"] = true }
+    return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: f))
+  }
+  let now = Date().timeIntervalSince1970 * 1000
+  let world = [
+    chat("waits-long", "needs_input", 30), chat("waits-short", "needs_input", 2), chat("busy", "working", 1),
+    chat("free", "idle", 5), chat("broken", "failed", 50), chat("elsewhere", "live_elsewhere", 9),
+    chat("asleep-idle", "idle", 3, attachable: false), chat("asleep", "dormant", 600), chat("old", "dormant", 9000),
+  ]
+  let home = ChatOrder.home(world)
+  check("home: needs you, the longest waiting first", home.needs.map(\.id) == ["waits-long", "waits-short"], home.needs.map(\.id).joined(separator: ","))
+  check("home: open is every live, free chat (failed, elsewhere), newest first",
+    home.open.map(\.id) == ["free", "elsewhere", "broken"], home.open.map(\.id).joined(separator: ","))
+  check("home: recent is asleep chats, an idle one nobody can attach to among them",
+    home.recent.map(\.id) == ["asleep-idle", "asleep", "old"], home.recent.map(\.id).joined(separator: ","))
+  let atlas = [
+    chat("new", "idle", 1), chat("pin-2", "dormant", 9000, pinned: 2000), chat("mid", "dormant", 600),
+    chat("pin-1", "working", 5, pinned: 1000), chat("pin-old-b", "dormant", 9, oldPin: true), chat("pin-old-a", "dormant", 9, oldPin: true),
+    chat("stale", "dormant", 4000), chat("stale-but-failed", "failed", 4000),
+  ]
+  let atlasList = ChatOrder.project(atlas, now: now)
+  check("a project: pins on top in pin order (older pins by name), then the newest", atlasList.shown.map(\.id) == [
+    "pin-old-a", "pin-old-b", "pin-1", "pin-2", "new", "mid", "stale-but-failed",
+  ], atlasList.shown.map(\.id).joined(separator: ","))
+  check("a project: asleep chats older than two days hide behind Show older", atlasList.older.map(\.id) == ["stale"], atlasList.older.map(\.id).joined(separator: ","))
+  let quiet = ChatOrder.project((1...5).map { chat("q\($0)", "dormant", Double($0) * 4000) }, now: now)
+  check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
+  let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
+  check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
+  // a Space's projects as the sidebar lists them: with chats by name, then the empty ones by name, General last
+  let listed = ChatOrder.spaceProjects(["z", "docs", "b", "api"], withChats: ["z", nil, "b", "b"]) { $0 }
+  check("a Space: projects with chats, then the empty ones, General last", listed == ["b", "z", "api", "docs", nil], "\(listed)")
+  check("an empty project starts folded, a new one opens",
+    ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
+      && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))
+  check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
+  check("search: the prompt when the names miss, nothing when a word is missing",
+    ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)
+  // New Space from the phone: the folder it suggests, and where chats outside every Space ran
+  check("New Space: the folder name from the Space's name", NewSpace.slug("Side Project!") == "side-project" && NewSpace.slug("Ünïcode 2") == "u-ni-code-2")
+  check("New Space: in the folder most Spaces sit in", NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]) == "~/work/acme-corp",
+    NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]))
+  check("New Space: ~/work without Spaces, nothing without a name", NewSpace.folder(for: "acme", roots: []) == "~/work/acme" && NewSpace.folder(for: "  ", roots: []) == "")
+  func other(_ cwd: String, space: String = "other") -> Agent {
+    try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: ["id": cwd, "status": "dormant", "spaceId": space, "cwd": cwd]))
+  }
+  let outside = [
+    other("/Users/dev/work/acme/api"), other("/Users/dev/work/acme/web"), other("/Users/dev/work/acme"), other("/Users/dev/work/acme/api/src"),
+    other("/Users/dev/scratch"), other("/Users/dev"), other("/tmp/x"), other("/Users/dev/work/northwind/atlas"), other("/Users/dev/work/zeta", space: "northwind"),
+  ]
+  let found = NewSpace.suggestions(outside, roots: ["/Users/dev/work/northwind"])
+  // the same as web lib.js suggestSpaceFolders on these chats
+  check("New Space: suggests the folders of chats in Other, never home, /tmp or a Space's folder", found == [
+    NewSpace.Suggestion(path: "~/work/acme", title: "Acme", chats: 3, projects: 2), NewSpace.Suggestion(path: "~/scratch", title: "Scratch", chats: 1, projects: 0),
+    NewSpace.Suggestion(path: "~/work", title: "Work", chats: 1, projects: 1),
+  ],
+    found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
+
 }
 
 @MainActor
@@ -146,21 +212,32 @@ func e2e(_ link: String) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay preserves the same entry, source and unsent draft",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
@@ -186,8 +263,31 @@ func e2e(_ link: String) async {
   } catch {
     check("a chat's photo goes to the Mac", false, "\(error)")
   }
-  // New chat from the phone: POST /api/agents goes through the session, and the Mac's refusal comes back with its code
+  // New Space and New project from the phone: the scratch Mac's folders (its HOME is a scratch folder)
+  do {
+    let sp = try await api.createSpace(title: "Phone Space", root: "~/work/phone-space")
+    check("New Space from the phone: POST /api/spaces makes it, with its folder", sp.id == "phone-space" && (sp.root ?? "").hasSuffix("/work/phone-space"),
+      "\(sp.id) \(sp.root ?? "")")
+    let p = try await api.createProject(spaceId: sp.id, name: "api")
+    check("New project from the phone: a folder in the Space's", p.id == "api", p.id)
+    let listed = try await api.spaces().first { $0.id == sp.id }?.projects?.map(\.id) ?? []
+    check("the new project is in the Space's projects", listed.contains("api"), listed.joined(separator: ","))
+  } catch {
+    check("New Space and project from the phone", false, "\(error)")
+  }
+  for (root, code) in [("~", "too_broad"), ("~/work/phone-space", "exists"), ("work", "bad_root")] {
+    do {
+      _ = try await api.createSpace(title: "Again", root: root)
+      check("New Space refuses \(root)", false, "created")
+    } catch let e as APIError {
+      check("New Space refuses \(root): \(code), with the Mac's words", e.code == code && !(e.message ?? "").isEmpty && (code != "exists" || e.spaceId == "phone-space"),
+        "\(e.code ?? "") \(e.message ?? "")")
+    } catch {
+      check("New Space refuses \(root)", false, "\(error)")
+    }
+  }
   // (the sheet shows the message; name_taken makes it try "-2"). A chat is not started here: the scratch Mac has no
+  // New chat from the phone: POST /api/agents goes through the session, and the Mac's refusal comes back with its code
   // Space with a folder, and starting one runs `claude`.
   do {
     _ = try await api.createAgent(["spaceId": "e2e-missing", "name": "from-phone", "agentKind": "claude"])

@@ -4,9 +4,9 @@ import { api } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
-  agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openNewProject, removeSpace,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, featureOn,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -83,8 +83,11 @@ export function PalettePage() {
 }
 
 // The main window takes over: Orbit.app gets openAgent; a browser opens the main page with the agent.
-function openInMain(agentId, draft, done) {
-  if (post('openAgent', draft ? { agentId, draft } : { agentId })) {
+function openInMain(agentId, draft, done, viewOnly = false) {
+  const payload = { agentId };
+  if (draft) payload.draft = draft;
+  if (viewOnly) payload.viewOnly = true;
+  if (post('openAgent', payload)) {
     done();
     return;
   }
@@ -92,6 +95,7 @@ function openInMain(agentId, draft, done) {
   if (getState().fixtures) q.set('fixtures', '1');
   q.set('agent', agentId);
   if (draft) q.set('draft', draft);
+  if (viewOnly) q.set('viewOnly', '1');
   location.assign(`${location.pathname}?${q}`);
 }
 
@@ -183,6 +187,7 @@ function buildCommands(s) {
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
+      { id: 'rename-space', label: `Spaces: Rename ${sp.title}…`, run: () => openRenameSpace(sp.id) },
       { id: 'remove-space', label: `Spaces: Remove ${sp.title}…`, run: () => removeSpace(sp.id) },
     );
   }
@@ -211,6 +216,7 @@ let routeCache = new Map();
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
   const [sel, setSel] = useState(0);
+  const [history, setHistory] = useState(null);
   const [route, setRoute] = useState({ status: 'idle' });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState(null); // panel: { kind: busy|ok|error, text }
@@ -223,13 +229,16 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const showOther = useApp((s) => s.settings.showOther);
   const spaceId = useApp((s) => s.selectedSpaceId);
   const remote = useApp((s) => s.remote);
+  // On hold: the server searches the conversations only with config.json "features": {"sessionSearch": true}.
+  const historySearch = useApp((s) => featureOn('sessionSearch', s));
 
   const trimmed = text.trim();
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
+  const question = useMemo(() => (isCommand ? null : parseQuestion(query, { history: historySearch })), [isCommand, query, historySearch]);
+  const searching = historySearch && question?.kind === 'about';
   const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
 
@@ -238,6 +247,20 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const len = inputRef.current?.value.length || 0;
     inputRef.current?.setSelectionRange(len, len);
   }, []);
+
+  useEffect(() => {
+    if (!searching) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const items = await api.searchSessions(question.topic, question.latest, showOther);
+        if (current) setHistory({ question, showOther, items });
+      } catch (e) {
+        if (current) setHistory({ question, showOther, items: [], error: e.message });
+      }
+    }, 180);
+    return () => { current = false; clearTimeout(timer); };
+  }, [question, showOther, searching]);
 
   // Debounced routing for free text.
   useEffect(() => {
@@ -273,7 +296,14 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const live = agents.filter((a) => visibleIds.has(a.spaceId));
 
     if (question) {
-      const ans = answerQuestion(question, live, { spaceTitle });
+      const about = searching;
+      const ready = history?.question === question && history.showOther === showOther;
+      const ans = about ? {
+        title: ready && history.items[0]?.related ? 'Related sessions · version unconfirmed'
+          : question.latest ? `Last chat about “${question.topic}”` : 'Matching sessions',
+        items: ready ? history.items : [],
+        empty: ready ? (history.error || `No chat mentions “${question.topic}”.`) : 'Searching history…',
+      } : answerQuestion(question, live, { spaceTitle });
       out.push({
         title: ans.title,
         empty: ans.empty,
@@ -385,7 +415,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out.push({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, history, searching]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
@@ -443,7 +473,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         panelCreate(item.target, query, how === 'send');
         return;
       case 'agent':
-        openInMain(item.agent.id, '', onDone);
+        openInMain(item.agent.id, '', onDone, searching);
         return;
       case 'space':
         enterSpace(item.space.id);
@@ -481,6 +511,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         setRetry((r) => r + 1);
         return;
       case 'agent':
+        if (searching) rememberHistoryAgent(item.agent);
         close({ refocus: false });
         openAgent(item.agent.id, { side: how === 'send' });
         return;

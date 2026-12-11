@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNoteSheet, toggleJournal, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -45,6 +45,26 @@ function folderPicked({ requestId, path } = {}) {
   if (!resolve) return;
   picks.delete(requestId);
   resolve(typeof path === 'string' && path ? path : null);
+}
+
+const reminders = new Map();
+export function journalReminder(action, noteId, fields = {}) {
+  const requestId = 'reminder-' + (++pickSeq);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reminders.delete(requestId);
+      reject(new Error('Real did not answer the reminder request.'));
+    }, 60000);
+    reminders.set(requestId, (due, error) => {
+      clearTimeout(timer);
+      if (error) reject(new Error(error));
+      else resolve(due);
+    });
+    if (!post('journalReminder', { action, requestId, noteId, ...fields })) {
+      reminders.get(requestId)(null, 'Open Real on your Mac to schedule a reminder.');
+      reminders.delete(requestId);
+    }
+  });
 }
 
 // Run fn once the first data load is done (native calls may arrive before that).
@@ -166,8 +186,9 @@ async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
   closePalette(); // an open in-window palette would keep the focus away from the terminal
-  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
-  await jumpToAgent(agentId, draft);
+  if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
+  if (opts?.viewOnly) openAgent(agentId);
+  else await jumpToAgent(agentId, draft);
 }
 
 async function selectSpaceFromApp(spaceId) {
@@ -182,11 +203,13 @@ function openFromUrl() {
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
+  const viewOnly = params.get('viewOnly') === '1';
+  params.delete('viewOnly');
   params.delete('agent');
   params.delete('draft');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  jumpToAgent(agentId, draft);
+  openAgentFromApp(agentId, { draft, viewOnly });
 }
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
@@ -306,6 +329,18 @@ export function initBridge({ page = 'main' } = {}) {
       whenBooted(() => updateState(st));
     },
     // The answer to pickFolder: { requestId, path } (path null when cancelled).
+    reminderResult(id, due, error) {
+      reminders.get(id)?.(due, error);
+      reminders.delete(id);
+    },
+    openNote(id) {
+      whenBooted(async () => {
+        await loadNotes();
+        if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This entry is no longer available.' });
+        toggleJournal(true);
+        openNoteSheet({ id });
+      });
+    },
     folderPicked(result) {
       folderPicked(result);
     },

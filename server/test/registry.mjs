@@ -1,14 +1,18 @@
 // Unit test for which entry the registry keeps when two accounts' services list one session: node test/registry.mjs
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
-process.env.ORBIT_HOME = path.join(tmp, 'home');
+process.env.HOME = tmp;
+const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
+process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
+const { Agents } = await import('../lib/agents.js');
 
 const SID = '1111aaaa-0000-4000-8000-000000000001';
 const A = '/Users/dev/.claude-accounts/a';
@@ -18,8 +22,8 @@ const LIVE2 = process.ppid;
 const DEAD = spawnSync('true').pid; // has exited
 const entry = (o) => ({ kind: 'background', cwd: '/Users/dev/acme', sessionId: SID, name: 'feature', startedAt: 1000, ...o });
 const sessionFile = (o) => ({ kind: 'bg', cwd: '/Users/dev/acme', sessionId: SID, name: 'feature', startedAt: 1000, ...o });
-const build = (live, sessions = []) => {
-  const r = new Registry({ config: {}, state: { agents: {} } });
+const build = (live, sessions = [], flags = {}) => {
+  const r = new Registry({ config: {}, state: { agents: flags } });
   r.build(live, sessions, new Map());
   return r.agents.get(SID);
 };
@@ -52,12 +56,103 @@ const cases = [
     { status: 'working', configDir: A, job: '5555eeee' }],
 ];
 
+// Give this registry synthetic sessions in its own test workspace, its router, a different test run,
+// the former smoke cache and an ordinary user project. Only visible sessions can produce a notification.
+{
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  const folders = {
+    own: path.join(process.env.ORBIT_HOME, 'workspaces', 'demo', 'alpha'),
+    router: path.join(process.env.ORBIT_HOME, 'router'),
+    peer: path.join(testHomes, 'peer', 'workspaces', 'demo'),
+    former: path.join(tmp, '.cache', 'real', 'smoke', 'another-checkout', 'demo'),
+    user: path.join(tmp, 'projects', 'demo'),
+  };
+  const records = Object.entries(folders).map(([sessionId, cwd]) => ({ ...working, cwd, sessionId, name: 'smoke-example' }));
+  const notifications = [];
+  reg.on('notify', (msg) => notifications.push(msg.agentId));
+  reg.build(records, [], new Map());
+  reg.build(records.map((a) => ({ ...a, status: 'idle', state: 'done' })), [], new Map());
+  cases.push(['only personal chats and this test server’s own test chats are listed and can notify',
+    { listed: reg.list({ all: true }).map((a) => a.id).sort().join(), notified: notifications.sort().join() },
+    { listed: 'own,user', notified: 'own,user' }]);
+}
+
+// Order in a project: the last message, not when the process started. Opening (resuming) a chat starts its process
+// now; it must keep its place.
+const opened = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000 });
+cases.push(
+  ['opened (process started now), last message earlier: keeps the message time',
+    (() => { const r = new Registry({ config: {}, state: { agents: {} } }); r.build([opened], [sessionFile({ pid: LIVE1, jobId: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000, statusUpdatedAt: 9500 })], new Map([[SID, { sessionId: SID, cwd: '/Users/dev/acme', file: '/x.jsonl', lastActive: 500, userCount: 3 }]])); return r.agents.get(SID); })(),
+    { lastActive: 500 }],
+  ['a new chat with no messages yet: from its start', build([opened]), { lastActive: 9000 }],
+);
+
+{
+  // What Claude writes when it only starts (resume: title, hook context, system line) is not activity.
+  const { readTranscript } = await import('../lib/transcripts.js');
+  const f = path.join(tmp, 'resumed.jsonl');
+  const at = (s) => `2026-12-10T10:00:${s}.000Z`;
+  fs.writeFileSync(f, [
+    { type: 'user', sessionId: SID, cwd: '/Users/dev/acme', timestamp: at('01'), message: { role: 'user', content: 'hi' } },
+    { type: 'assistant', sessionId: SID, timestamp: at('02'), message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } },
+    { type: 'custom-title', customTitle: 'feature', sessionId: SID },
+    { type: 'user', isMeta: true, sessionId: SID, timestamp: at('30'), message: { role: 'user', content: 'SessionStart hook' } },
+    { type: 'system', sessionId: SID, timestamp: at('31'), content: 'resumed' },
+  ].map((o) => JSON.stringify(o)).join('\n') + '\n');
+  const t = await readTranscript(f);
+  cases.push(['a resumed transcript: activity is the last message, not the lines resume wrote', t, { lastActive: Date.parse(at('02')) }]);
+}
+
+// Pin order: the saved flag keeps the time of pinning; pinning again keeps it, unpinning clears it.
+const idle = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A });
+cases.push(
+  ['an old pin (saved as true): pinned, no time', build([idle], [], { [SID]: { pinned: true } }), { pinned: true, pinnedAt: null }],
+  ['a pin saved with its time', build([idle], [], { [SID]: { pinned: 1234 } }), { pinned: true, pinnedAt: 1234 }],
+);
+{
+  const reg = new Registry({ config: {}, state: { agents: {}, links: {} } });
+  reg.build([idle], [], new Map());
+  const agents = new Agents({ registry: reg, config: {} });
+  const t0 = Date.now();
+  const p1 = { ...(await agents.patch(SID, { pinned: true })) }; // a copy: the registry's object changes below
+  cases.push(['PATCH pinned:true records when', p1, { pinned: true, pinnedAt: p1.pinnedAt >= t0 ? p1.pinnedAt : -1 }]);
+  const at = p1.pinnedAt;
+  await new Promise((r) => setTimeout(r, 5));
+  cases.push(['PATCH pinned:true again keeps the time', { ...(await agents.patch(SID, { pinned: true })) }, { pinnedAt: at }]);
+  cases.push(['PATCH pinned:false clears it', await agents.patch(SID, { pinned: false }), { pinned: false, pinnedAt: null }]);
+}
+
 let failed = 0;
 for (const [name, got, want] of cases) {
   const bad = Object.entries(want).filter(([k, v]) => got?.[k] !== v);
   if (bad.length) failed++;
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name}${bad.length ? ` (${bad.map(([k, v]) => `${k}: ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join('; ')})` : ''}`);
 }
+// Exercise the PATCH service and reload state from disk, with a live Claude session and an older Codex chat.
+const { loadState } = await import('../lib/util.js');
+const codexId = '3333bbbb-0000-4000-8000-000000000003';
+const rollout = { sessionId: codexId, name: 'Previous title', cwd: '/Users/dev/acme', userCount: 2, lastPrompt: 'Review the tests' };
+const rebuild = () => {
+  const reg = new Registry({ config: {}, state: loadState() });
+  reg.build([working], [], new Map(), new Map([[codexId, rollout]]));
+  return reg;
+};
+const registry = rebuild();
+const actions = new Agents({ config: {}, registry });
+const events = [];
+registry.on('agents', agents => events.push(agents.find(a => a.id === SID)?.name));
+const renamed = await actions.patch(SID, { name: '  Evaluation notes  ' });
+assert.equal(renamed.name, 'Evaluation notes');
+assert.equal(events.at(-1), renamed.name);
+assert.equal(renamed.pid, LIVE1);
+await assert.rejects(actions.patch(codexId, { name: 'Evaluation notes' }), e => e.status === 409 && e.body.error === 'name_taken');
+await assert.rejects(actions.patch(codexId, { name: '   ' }), e => e.status === 400 && e.body.error === 'bad_name');
+await actions.patch(codexId, { name: 'Rollout notes' });
+const restored = rebuild();
+assert.equal(restored.get(SID).name, 'Evaluation notes');
+assert.equal(restored.get(codexId).name, 'Rollout notes');
+assert.equal(restored.get(codexId).lastPrompt, rollout.lastPrompt);
+console.log('PASS rename updates open clients, preserves session identity and history, rejects collisions and persists for Claude and Codex');
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length - failed}/${cases.length}`);
+console.log(`${cases.length + 1 - failed}/${cases.length + 1}`);
 process.exit(failed ? 1 : 0);

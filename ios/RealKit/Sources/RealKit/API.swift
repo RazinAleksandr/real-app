@@ -7,6 +7,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let name: String?
   public let spaceId: String?
   public let projectId: String?
+  /// The folder it runs in: New Space suggests the folders of chats outside every Space.
+  public let cwd: String?
   public let agentKind: String?
   /// working · needs_input · idle · failed · live_elsewhere · dormant
   public let status: String
@@ -14,6 +16,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let lastActive: Double?
   public let lastPrompt: String?
   public let pinned: Bool?
+  /// When it was pinned (ms): pinned chats stand at the top of their project in this order. nil for older pins.
+  public let pinnedAt: Double?
   public let archived: Bool?
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
@@ -24,14 +28,18 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public var isCodex: Bool { agentKind == "codex" }
 }
 
-public struct Project: Decodable, Identifiable, Sendable, Hashable {
+public struct Project: Codable, Identifiable, Sendable, Hashable {
   public let id: String
   public let title: String
   public let agentCount: Int?
   public let lastActive: Double?
+
+  public init(id: String, title: String, agentCount: Int?, lastActive: Double?) {
+    (self.id, self.title, self.agentCount, self.lastActive) = (id, title, agentCount, lastActive)
+  }
 }
 
-public struct Space: Decodable, Identifiable, Sendable, Hashable {
+public struct Space: Codable, Identifiable, Sendable, Hashable {
   public let id: String
   public let title: String
   public let root: String?
@@ -41,11 +49,15 @@ public struct Space: Decodable, Identifiable, Sendable, Hashable {
   /// The Space's accounts per agent: Codex is offered for a new chat when it has one.
   public let accounts: Accounts?
 
-  public struct Accounts: Decodable, Sendable, Hashable {
+  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?) {
+    (self.id, self.title, self.root, self.projects, self.virtual, self.accounts) = (id, title, root, projects, virtual, accounts)
+  }
+
+  public struct Accounts: Codable, Sendable, Hashable {
     public let codex: Account?
   }
 
-  public struct Account: Decodable, Sendable, Hashable {
+  public struct Account: Codable, Sendable, Hashable {
     /// not_installed · logged_out · …; nil: ready
     public let problem: String?
   }
@@ -100,6 +112,20 @@ public struct MessagesPage: Decodable, Sendable {
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
+  public struct Source: Codable, Hashable, Sendable {
+    public let agentId, messageId, role, quote: String
+    public init(agentId: String, messageId: String, role: String, quote: String) {
+      (self.agentId, self.messageId, self.role, self.quote) = (agentId, messageId, role, quote)
+    }
+    public var body: [String: String] { ["agentId": agentId, "messageId": messageId, "role": role, "quote": quote] }
+  }
+  public struct Link: Codable, Hashable, Sendable {
+    public let agentId: String
+    public let messageId: String?
+    public init(agentId: String, messageId: String?) { (self.agentId, self.messageId) = (agentId, messageId) }
+  }
+  public var source: Source?
+  public var work: Link?
   public struct Attachment: Codable, Sendable, Hashable {
     public let name: String
     /// image · audio · file
@@ -127,9 +153,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
 
   public init(
     id: String, title: String?, text: String?, createdAt: Double, spaceId: String?, projectId: String?, placedBy: String? = nil,
-    attachments: [Attachment]? = nil
+    attachments: [Attachment]? = nil, source: Source? = nil
   ) {
     (self.id, self.title, self.text, self.createdAt, self.spaceId, self.projectId) = (id, title, text, createdAt, spaceId, projectId)
+    self.source = source
     (self.placedBy, self.attachments) = (placedBy, attachments)
   }
 
@@ -174,7 +201,13 @@ public struct APIError: Error, LocalizedError, Sendable {
   public let status: Int
   public let code: String?
   public let message: String?
+  /// `exists` on New Space: the Space that already has the folder.
+  public var spaceId: String? = nil
   public var errorDescription: String? { message ?? code ?? "The Mac answered \(status)" }
+
+  public init(status: Int, code: String?, message: String?, spaceId: String? = nil) {
+    (self.status, self.code, self.message, self.spaceId) = (status, code, message, spaceId)
+  }
 }
 
 /// Typed calls over a relay session.
@@ -187,6 +220,7 @@ public struct RealAPI {
   private struct ErrorBody: Decodable {
     let error: String?
     let message: String?
+    let spaceId: String?
   }
 
   @discardableResult
@@ -195,7 +229,7 @@ public struct RealAPI {
     let r = try await relay.request(method, path, body: body)
     guard (200..<300).contains(r.status) else {
       let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
-      throw APIError(status: r.status, code: e?.error, message: e?.message)
+      throw APIError(status: r.status, code: e?.error, message: e?.message, spaceId: e?.spaceId)
     }
     return r.body
   }
@@ -204,14 +238,38 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
+  /// The Mac's server: its version, and the features on hold it has on (config.json "features" on the Mac).
+  public struct Health: Decodable, Sendable {
+    public struct Features: Decodable, Sendable { public let journalActions: Bool; public let sessionSearch: Bool }
+    public let ok: Bool
+    public let version: String?
+    public let features: Features?
+  }
+  public func health() async throws -> Health { try await get("/api/health") }
+
   public func agents() async throws -> [Agent] { try await get("/api/agents") }
   public func spaces() async throws -> [Space] { try await get("/api/spaces") }
 
-  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, limit: Int = 60) async throws
+  /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
+  /// (title_required, bad_root, too_broad, exists, not_a_folder) come back as `APIError` with its message.
+  public func createSpace(title: String, root: String) async throws -> Space {
+    struct Out: Decodable { let space: Space }
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space
+  }
+
+  /// New project: a folder in the Space's folder (name_required, bad_name, exists, no_root).
+  public func createProject(spaceId: String, name: String) async throws -> Project {
+    struct Out: Decodable { let project: Project }
+    let path = "/api/spaces/\(Self.escape(spaceId))/projects"
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["name": name])).project
+  }
+
+  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, at: String? = nil, limit: Int = 60) async throws
     -> MessagesPage
   {
     var q = [URLQueryItem(name: "limit", value: String(limit))]
     if let cursor { q.append(URLQueryItem(name: "after", value: cursor)) }
+    if let at { q.append(URLQueryItem(name: "at", value: at)) }
     if let before { q.append(URLQueryItem(name: "before", value: before)) }
     var c = URLComponents()
     c.path = "/api/agents/\(Self.escape(agentId))/messages"
@@ -230,6 +288,15 @@ public struct RealAPI {
 
   public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
+  }
+
+  public struct WorkPlan: Decodable, Sendable { public let matches: [String]; public let draft: String }
+  public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
+  public func workLink(_ id: String) async throws -> Note.Link { try await get("/api/notes/\(Self.escape(id))/work?link=1") }
+  public func sendEntry(_ id: String, to: String?, kind: String, text: String) async throws -> Note {
+    var body = ["agentKind": kind, "text": text]
+    body["agentId"] = to
+    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: body))
   }
 
   public func deleteNote(_ id: String) async throws { try await call("DELETE", "/api/notes/\(Self.escape(id))") }

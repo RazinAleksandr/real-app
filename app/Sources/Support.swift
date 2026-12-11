@@ -47,8 +47,6 @@ struct AppPaths: Sendable {
     }
 
     var serverLog: URL { orbitHome.appendingPathComponent("server.log") }
-    /// Pid of the bundled server this app started; lets the next launch stop it after a crash.
-    var serverPidFile: URL { orbitHome.appendingPathComponent("app-server.pid") }
     var configFile: URL { orbitHome.appendingPathComponent("config.json") }
 
     var node: URL { resources.appendingPathComponent("node") }
@@ -60,6 +58,19 @@ struct AppPaths: Sendable {
     var hasBundledServer: Bool {
         FileManager.default.isExecutableFile(atPath: node.path)
             && FileManager.default.fileExists(atPath: serverEntry.path)
+    }
+}
+
+/// Features on hold (the server's `CONFIG_DEFAULTS.features`): on only with `"features": {"<name>": true}` in
+/// `config.json`, the file the server reads too.
+enum HeldFeature: String {
+    case journalActions, sessionSearch
+
+    func isOn(configFile: URL) -> Bool {
+        guard let data = try? Data(contentsOf: configFile),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let value = (object["features"] as? [String: Any])?[rawValue] as? NSNumber else { return false }
+        return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue
     }
 }
 
@@ -113,6 +124,7 @@ enum Log {
     static let bridge = Logger(subsystem: "local.orbit.app", category: "bridge")
     static let events = Logger(subsystem: "local.orbit.app", category: "events")
     static let spaces = Logger(subsystem: "local.orbit.app", category: "spaces")
+    static let drop = Logger(subsystem: "local.orbit.app", category: "drop")
 }
 
 /// Exponential backoff: 1, 2, 4, 8, 16, 30, 30, … seconds.

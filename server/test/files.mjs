@@ -46,9 +46,41 @@ const cwd = path.join(WORK, 'alpha');
 const links = checkPaths(['src/app.js:12:3', './README.md', 'src/missing.js', 'src', path.join(OUTSIDE, 'secret.txt'), 'escape.txt', 'blob.bin', 42], cwd);
 const by = Object.fromEntries(links.map((l) => [l.text, l]));
 check('relative paths from the chat\'s folder, with :line:col', by['src/app.js:12:3']?.path === path.join(cwd, 'src/app.js') && by['src/app.js:12:3'].line === 12 && by['src/app.js:12:3'].col === 3 && by['./README.md']?.line === null, JSON.stringify(links.map((l) => l.text)));
-check('only files that exist: no missing file, no folder, no non-text', !by['src/missing.js'] && !by.src && links.length === 5, links.length);
+check('only what exists: no missing file; a folder in a Space is a link too (dir)', !by['src/missing.js'] && by.src?.dir === true && by.src.path === path.join(cwd, 'src') && by['./README.md']?.dir === false && links.length === 6, links.length);
 check('outside a Space (or a link out of it): a file, but not for the phone', by[path.join(OUTSIDE, 'secret.txt')]?.space === false && by['escape.txt']?.space === false && by['src/app.js:12:3'].space === true, '');
 check('code: text in a Space with VS Code; not a binary file, not outside', by['src/app.js:12:3'].code === true && by['./README.md'].code === true && by['blob.bin'].code === false && by['escape.txt'].code === false, '');
+
+// Where a relative path is looked for: the chat's folder, its project's folder, its Space's root (in that order), and
+// for a bare file name also the folders named in the same message. A chat in a subfolder of the project "proposals"
+// names a path from the Space root, as agents do.
+const EX = 'world-model/baselines/echo/results/examples';
+fs.mkdirSync(path.join(WORK, EX), { recursive: true });
+fs.mkdirSync(path.join(WORK, 'proposals', 'duplex', 'notes'), { recursive: true });
+fs.mkdirSync(path.join(WORK, 'proposals', 'notes'), { recursive: true });
+for (const f of ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', 'exp005_forge_B.mp4']) fs.writeFileSync(path.join(WORK, EX, f), 'mp4');
+fs.writeFileSync(path.join(WORK, 'proposals', 'notes', 'plan.md'), '# Plan\n');
+fs.writeFileSync(path.join(WORK, 'proposals', 'duplex', 'notes', 'plan.md'), '# the chat\'s own\n');
+fs.writeFileSync(path.join(WORK, 'proposals', 'budget.md'), '# Budget\n');
+fs.writeFileSync(path.join(OUTSIDE, 'clip.mp4'), 'mp4');
+const { fallbackDirs } = await import('../lib/files.js');
+const chat = { spaceId: 'fdemo', projectId: 'proposals', cwd: path.join(WORK, 'proposals', 'duplex') };
+const fallback = fallbackDirs(chat);
+check('fallbackDirs: the chat\'s project folder, then the Space root', fallback.join('|') === [path.join(WORK, 'proposals'), WORK].join('|') && fallbackDirs({ spaceId: 'other' }).length === 0, fallback.join('|'));
+const message = `6 examples: ${EX}/ — two scenes (exp003_s00_tavern.mp4, exp003_s07_park.mp4), the forge (exp005_forge_A.mp4, _B, _C)`;
+const texts = [`${EX}/`, EX, 'exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', '_B', 'budget.md', 'notes/plan.md', '../outside/secret.txt', '../outside/', OUTSIDE, 'clip.mp4', 'world-model:3'];
+const near = Object.fromEntries(checkPaths(texts, chat.cwd, { fallback, named: [`${EX}/`, '../outside/', OUTSIDE] }).map((l) => [l.text, l]));
+check('a folder ("dir/" and "dir") is a link, found from the Space root', near[`${EX}/`]?.dir === true && near[`${EX}/`].path === path.join(WORK, EX) && near[EX]?.dir === true && near[EX].space === true && near[EX].code === false, message);
+check('a file from the project folder when the chat runs in a subfolder', near['budget.md']?.path === path.join(WORK, 'proposals', 'budget.md') && near['budget.md'].dir === false, near['budget.md']?.path);
+check('the chat\'s own folder comes first', near['notes/plan.md']?.path === path.join(chat.cwd, 'notes', 'plan.md'), near['notes/plan.md']?.path);
+check('bare file names from a folder named in the same message', ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4'].every((t) => near[t]?.path === path.join(WORK, EX, t) && near[t].space) && !near._B, Object.keys(near).join('|'));
+check('nothing outside the Space through the other places: no ../ out of the root, no folder outside, no named folder outside', !near['../outside/secret.txt'] && !near['../outside/'] && !near[OUTSIDE] && !near['clip.mp4'], Object.keys(near).join('|'));
+check('a folder with a :line is not a link', !near['world-model:3'], '');
+const bare = checkPaths(['exp003_s00_tavern.mp4'], chat.cwd, { fallback });
+check('…and without the named folder a bare name is not found', bare.length === 0, bare.length);
+let bad = null;
+try { checkPaths([], cwd, { named: 'x' }); } catch (e) { bad = e; }
+check('bases must be a list → 400 bad_paths', bad?.status === 400 && bad.body.error === 'bad_paths', bad?.message);
+
 let err = null;
 try { spaceFile(path.join(WORK, 'alpha', 'escape.txt')); } catch (e) { err = e; }
 check('spaceFile: a link pointing out of the Space → 403 outside_space', err?.status === 403 && err.body.error === 'outside_space', err?.message);
@@ -92,6 +124,10 @@ try {
   check('a file outside every Space → 403, not its bytes', out.status === 403 && (await out.json()).error === 'outside_space', out.status);
   const dots = await remote(q(`${cwd}/../../outside/secret.txt`), { headers: { 'x-orbit-token': TOKEN } });
   check('…nor through ../', dots.status === 403, dots.status);
+  const local = await fetch(`http://127.0.0.1:${PORT}${q(path.join(OUTSIDE, 'secret.txt'))}`);
+  check('…but a page on this Mac (the Markdown preview) may read it', local.status === 200 && (await local.text()) === 'not for the phone', local.status);
+  const cross = await fetch(`http://127.0.0.1:${PORT}${q(path.join(OUTSIDE, 'secret.txt'))}`, { headers: { 'sec-fetch-site': 'cross-site' } });
+  check('…not for another site\'s page on this Mac', cross.status === 403, cross.status);
   const code = await remote('/api/files/vscode', { method: 'POST', headers: { 'x-orbit-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js') }) });
   check('Open in VS Code from off this Mac → 403 local_only', code.status === 403 && (await code.json()).error === 'local_only', code.status);
   const here = await fetch(`http://127.0.0.1:${PORT}/api/files/vscode`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: path.join(cwd, 'src/app.js'), line: 3 }) });

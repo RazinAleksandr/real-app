@@ -11,6 +11,7 @@ import path from 'node:path';
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(pkg, '..', '..');
+const simulator = process.env.E2E_JOURNAL_SIMULATOR;
 const PORT = Number(process.env.E2E_PORT) || 47813;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = async (method, p, body) =>
@@ -23,12 +24,24 @@ const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.rep
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+// The Journal checks use Work on this, on hold (off by default): this scratch Mac turns it on, as the owner would.
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false,
+  features: { journalActions: true } }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
 // ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize.
 const WORK = path.join(TMP, 'work');
 fs.mkdirSync(WORK);
+const transcriptDir = path.join(TMP, '.claude', 'projects', WORK.replace(/[^a-zA-Z0-9]/g, '-'));
+const sourceId = '0e2e0000-0000-4000-8000-000000000002';
+const targetFile = path.join(transcriptDir, '0e2e0000-0000-4000-8000-000000000001.jsonl');
+if (simulator) {
+  fs.mkdirSync(transcriptDir, { recursive: true });
+  const reply = { type: 'assistant', cwd: WORK, sessionId: sourceId, timestamp: new Date().toISOString(),
+    message: { content: [{ type: 'text', text: 'Keep the waiting count visible.' }] } };
+  const prompts = ['Review the Map.', 'What should stay visible?'].map((content) => ({ ...reply, type: 'user', message: { content } }));
+  fs.writeFileSync(path.join(transcriptDir, sourceId + '.jsonl'), [...prompts, reply].map((m) => JSON.stringify(m)).join('\n') + '\n');
+}
 const FAKE = path.join(TMP, 'claude');
 fs.writeFileSync(
   FAKE,
@@ -42,6 +55,18 @@ if (cmd === 'agents') {
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
   process.on('SIGWINCH', () => process.stdout.write('\\r\\n\\u23fa resized ' + size() + '\\r\\n'));
   process.stdin.setRawMode(true);
+  if (process.env.JOURNAL_TEST_TRANSCRIPT) {
+    let draft = '';
+    process.stdin.on('data', (d) => {
+      draft += d.toString();
+      if (draft.endsWith('\\r')) {
+        require('node:fs').appendFileSync(process.env.JOURNAL_TEST_TRANSCRIPT, JSON.stringify({
+          cwd: process.cwd(), timestamp: new Date().toISOString(), type: 'user', message: { content: draft.trim() }
+        }) + '\\n');
+        draft = '';
+      }
+    });
+  }
   process.stdin.on('data', (d) => process.stdout.write('\\r\\n\\u23fa got ' + JSON.stringify(String(d)) + '\\r\\n'));
   process.on('SIGHUP', () => process.exit(0));
   setInterval(() => {}, 1000);
@@ -55,7 +80,7 @@ const server = spawn(process.execPath, ['index.js'], {
   cwd: path.join(repo, 'server'),
   stdio: 'ignore',
   env: {
-    ...env, HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+    ...env, ...(simulator ? { JOURNAL_TEST_TRANSCRIPT: targetFile } : {}), HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
     ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
   },
 });
@@ -76,8 +101,13 @@ try {
     else await sleep(150);
   }
   if (!link) throw new Error('the scratch Mac did not get online at the relay');
-  const swift = spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link], { stdio: 'inherit' });
-  code = await new Promise((r) => swift.on('exit', r));
+  const test = simulator
+    ? spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
+      '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
+      '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
+      { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } })
+    : spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link], { stdio: 'inherit' });
+  code = await new Promise((r) => test.on('exit', r));
   const devices = (await api('GET', '/api/relay')).devices || [];
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
   console.log(`${ok ? 'PASS' : 'FAIL'}  the Mac lists the Swift phone as a paired device  — ${devices.map((d) => d.label).join(', ')}`);

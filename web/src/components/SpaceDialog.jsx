@@ -1,6 +1,7 @@
+// Create a Space from a folder, or rename it without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, openNewSpace, updateSettings, selectSpace } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace } from '../state.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -46,6 +47,7 @@ export function SpaceDialog() {
 }
 
 function SpaceDialogInner({ d }) {
+  const renaming = !!d.id;
   const suggestions = useSuggestions();
   const [root, setRoot] = useState(d.root ? shortPath(d.root) : '');
   const [title, setTitle] = useState(d.title || (d.root ? folderTitle(d.root) : ''));
@@ -57,9 +59,9 @@ function SpaceDialogInner({ d }) {
   const app = isApp();
 
   useEffect(() => {
-    const el = d.root ? titleRef.current : rootRef.current;
+    const el = d.id || d.root ? titleRef.current : rootRef.current;
     el?.focus();
-    if (d.root) el?.select();
+    if (d.id || d.root) el?.select();
   }, [d]);
   // Esc closes from anywhere (after a refused Create the focus may be on nothing).
   useEffect(() => {
@@ -84,20 +86,21 @@ function SpaceDialogInner({ d }) {
       titleRef.current?.focus();
     }
   };
-  const ready = !!root.trim() && !!title.trim();
+  const ready = (renaming || !!root.trim()) && !!title.trim();
   const submit = async () => {
     if (busy) return;
-    if (!root.trim()) return rootRef.current?.focus();
+    if (!renaming && !root.trim()) return rootRef.current?.focus();
     if (!title.trim()) return titleRef.current?.focus();
     setBusy(true);
     setError('');
     try {
-      await createSpace({ title: title.trim(), root: root.trim() });
+      if (renaming) await renameSpace(d.id, title.trim());
+      else await createSpace({ title: title.trim(), root: root.trim() });
     } catch (e) {
       setError(e?.message || String(e));
       setBusy(false);
       // the field to fix: the name only when the server says so
-      setTimeout(() => (/title/.test(e?.code || '') ? titleRef : rootRef).current?.focus(), 0);
+      setTimeout(() => (renaming || /title/.test(e?.code || '') ? titleRef : rootRef).current?.focus(), 0);
     }
   };
   const onKey = (e) => {
@@ -110,39 +113,43 @@ function SpaceDialogInner({ d }) {
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeNewSpace()}>
       <div className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
-        <h3 id="ns-title">New Space</h3>
-        <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
-        <label className="ns-label" htmlFor="ns-root">
-          Folder
-        </label>
-        <div className="ns-row">
-          <input
-            id="ns-root"
-            ref={rootRef}
-            className="input ns-root"
-            placeholder="~/work/acme"
-            value={root}
-            onChange={(e) => {
-              setRoot(e.target.value);
-              if (!named) setTitle(folderTitle(e.target.value));
-              setError('');
-            }}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          {app && (
-            <button type="button" className="btn ns-choose" onClick={choose}>
-              Choose…
-            </button>
-          )}
-        </div>
-        {suggestions.length > 0 && (
+        <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
+        {!renaming && (
           <>
-            <div className="ns-hint">From your chats</div>
-            <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
+            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
+            <label className="ns-label" htmlFor="ns-root">
+              Folder
+            </label>
+            <div className="ns-row">
+              <input
+                id="ns-root"
+                ref={rootRef}
+                className="input ns-root"
+                placeholder="~/work/acme"
+                value={root}
+                onChange={(e) => {
+                  setRoot(e.target.value);
+                  if (!named) setTitle(folderTitle(e.target.value));
+                  setError('');
+                }}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {app && (
+                <button type="button" className="btn ns-choose" onClick={choose}>
+                  Choose…
+                </button>
+              )}
+            </div>
+            {suggestions.length > 0 && (
+              <>
+                <div className="ns-hint">From your chats</div>
+                <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
+              </>
+            )}
+            <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
           </>
         )}
-        <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
         <label className="ns-label" htmlFor="ns-title-input">
           Name
         </label>
@@ -151,6 +158,7 @@ function SpaceDialogInner({ d }) {
           ref={titleRef}
           className="input ns-name"
           placeholder="Acme"
+          maxLength={60}
           value={title}
           onChange={(e) => {
             setTitle(e.target.value);
@@ -170,7 +178,7 @@ function SpaceDialogInner({ d }) {
             Cancel
           </button>
           <button type="button" className="btn primary ns-create" onClick={submit} disabled={busy || !ready}>
-            {busy ? <Spinner size={10} /> : 'Create Space'}
+            {busy ? <Spinner size={10} /> : renaming ? 'Save Name' : 'Create Space'}
           </button>
         </div>
       </div>

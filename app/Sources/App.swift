@@ -134,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
@@ -258,15 +262,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft):
+        case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft)
+            openAgent(id, draft: draft, viewOnly: viewOnly)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
             zoom.apply(action)
         case .update(let action):
             update(action)
+        case .journalReminder(let request, let id, let action, let due, let title, let place):
+            let bridge = page == .main ? mainWindow.bridge : palette.bridge
+            // On hold: with journalActions off nothing new is scheduled; reminders set before stay and can be removed.
+            if action == "set", !HeldFeature.journalActions.isOn(configFile: paths.configFile) {
+                return bridge.call(.reminderResult(request, due: nil, error: "Reminders are off in this version of Real."))
+            }
+            Task {
+                do {
+                    if action == "set", let due {
+                        try await JournalReminders.schedule(id, title: title, place: place, date: Date(timeIntervalSince1970: due / 1000))
+                    } else if action == "remove" { JournalReminders.remove(id) }
+                    let value = action == "get" ? await JournalReminders.scheduled(id) : (action == "set" ? due : nil)
+                    bridge.call(.reminderResult(request, due: value, error: nil))
+                } catch { bridge.call(.reminderResult(request, due: nil, error: error.localizedDescription)) }
+            }
         case .pickFolder(let requestId, let start):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
@@ -277,6 +296,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.preview(path)
         case .openFile(let path):
             FilePreview.shared.open(path)
+        case .openFolder(let path):
+            FilePreview.shared.openFolder(path)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -328,9 +349,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil) {
+    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
     }
 
     private func showMainWindow() {

@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, resumeBackground, stopSession } from './claude.js';
+import { createBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -33,8 +33,13 @@ export class Agents {
     return a;
   }
 
+  checkName(name, spaceId, exceptId) {
+    const clash = this.registry.list({ space: spaceId, all: true }).find(a => a.id !== exceptId && a.name === name && !a.archived);
+    if (clash) throw new HttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.`, id: clash.id });
+  }
+
   // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null }) {
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null, persistEmpty = false }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -52,8 +57,7 @@ export class Agents {
     }
     if (runIn && runIn !== 'root' && runIn !== 'project') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "root" or "project"' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: `Space root ${cwd} does not exist` });
-    const clash = this.registry.list({ space: space.id, all: true }).find((a) => a.name === name && !a.archived);
-    if (clash) throw new HttpError(409, { error: 'name_taken', message: `agent "${name}" already exists in ${space.id}`, id: clash.id });
+    this.checkName(name, space.id);
 
     let acc = null;
     if (account) {
@@ -68,14 +72,16 @@ export class Agents {
       parentId = r.agent.id;
     }
     if (agentKind === 'codex') {
-      if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
-      const r = await codexRuntime.create({ cwd, home, args: this.config.codexArgs, prompt: String(prompt) });
+      // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
+      const r = persistEmpty || String(prompt ?? '').trim()
+        ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
+        : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
         name,
         parent: parentId || undefined,
-        projectSet: project && runIn === 'root' ? project.id : undefined,
+        projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
       });
       await this.registry.refresh(true);
       return this.require(r.id);
@@ -86,14 +92,15 @@ export class Agents {
     const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
-      projectSet: project && runIn === 'root' ? project.id : undefined,
+      projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
     });
     await this.registry.refresh(true);
     return this.require(entry.sessionId);
   }
 
-  // Bring a non-running agent back as a background session (no-op if it already runs).
-  async resume(id) {
+  // Bring a non-running agent back as a background session (no-op if it already runs). `free`: the user confirmed
+  // that a job holding its id (see freeJob) may be restarted.
+  async resume(id, { free = false } = {}) {
     const a = this.require(id);
     if (a.attachable) return a;
     if (a.status === 'live_elsewhere') {
@@ -108,12 +115,51 @@ export class Agents {
       // resumes on its Space's current account.
       const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      const held = this.registry.heldBy(a);
+      if (held) {
+        const other = held.agent?.name || held.job;
+        if (!free) {
+          throw new HttpError(409, {
+            error: 'job_taken', other: held.agent?.id || null, running: !!held.agent?.attachable,
+            message: `${a.name}'s background job now runs ${other} (after /branch or /clear in it), so ${a.name} cannot start under its own id. Resume it to give each its own background session: Real restarts ${other} and removes the job they share; both conversations stay.`,
+          });
+        }
+        return this.freeJob(a, held, cwd);
+      }
       await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
     this.resuming.set(a.id, job);
     return job;
+  }
+
+  // After /branch (or /clear) in a background job, the job keeps this chat's id and runs the other session; waking it
+  // always continues that one, and `claude --resume <id> --bg` only starts a copy. The id is freed by removing the job
+  // (`claude rm`: its conversations stay, its job folder goes): then this chat starts under its own id, and the other
+  // one, if it was running, under its own. Both with the job's options and their own names.
+  async freeJob(a, held, cwd) {
+    const { job, configDir } = held;
+    const other = held.agent;
+    const args = jobArgs(job, configDir) || this.config.claudeArgs;
+    const wasRunning = !!other?.attachable;
+    if (wasRunning) {
+      closeSenderFor(other.id);
+      await stopSession(job, other.pid, configDir);
+    }
+    const rm = await removeSession(job, configDir);
+    if (!rm.ok) {
+      await this.registry.refresh(true);
+      throw new HttpError(409, { error: 'job_not_removed', message: `Claude did not remove job ${job}${wasRunning ? ` (${other.name} is stopped now)` : ''}: ${rm.output.split('\n')[0] || 'no reason given'}` });
+    }
+    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known: false, configDir });
+    if (wasRunning) {
+      const otherCwd = other.cwd && fs.existsSync(other.cwd) ? other.cwd : HOME;
+      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args, known: false, configDir })
+        .catch((e) => console.error(`[orbit] ${other.name} did not start again: ${e.message}`));
+    }
+    await this.registry.refresh(true);
+    return this.require(a.id);
   }
 
   // `codex resume` in a PTY of Real's, under the account whose sessions folder has the rollout. A prompt is sent as
@@ -251,10 +297,10 @@ export class Agents {
   // The chat view: transcript messages plus how a message would reach the session.
   async messages(id, query = {}) {
     const a = this.require(id);
-    const file = this.registry.meta.get(a.id)?.transcript || transcriptPath(a);
+    const codex = a.agentKind === 'codex';
+    const file = this.registry.meta.get(a.id)?.transcript || (codex ? null : transcriptPath(a));
     let sendVia = null;
     let reason = null;
-    const codex = a.agentKind === 'codex';
     if (a.attachable) sendVia = 'attach';
     else if (codex && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
     else if (a.status === 'live_elsewhere') {
@@ -269,7 +315,9 @@ export class Agents {
   async patch(id, body) {
     const a = this.require(id);
     const patch = {};
-    if ('pinned' in body) patch.pinned = !!body.pinned;
+    // The pin keeps when it was made (pinned chats stand at the top of their project in pin order); pinning a pinned chat
+    // again keeps its place.
+    if ('pinned' in body) patch.pinned = body.pinned ? (a.pinned ? undefined : Date.now()) : null;
     if ('archived' in body) patch.archived = !!body.archived;
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
@@ -299,6 +347,13 @@ export class Agents {
         if (!r.agent) throw new HttpError(400, { error: 'bad_parent' });
         patch.parent = r.agent.id;
       }
+    }
+    if ('name' in body) {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name) throw new HttpError(400, { error: 'bad_name', message: 'Enter a chat name.' });
+      const space = 'spaceSet' in patch ? patch.spaceSet || a.folderSpaceId : a.spaceId;
+      if (name !== a.name || space !== a.spaceId) this.checkName(name, space, a.id);
+      patch.displayName = name;
     }
     // Archive stops a chat Real runs (a background session, or a Codex chat it started), so nothing keeps working out of
     // sight. If it can't be stopped, it isn't archived. Unarchive starts nothing: opening the chat wakes it.

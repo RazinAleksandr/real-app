@@ -14,6 +14,7 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
 export const REAL_ORBIT_HOME = path.join(HOME, '.config', 'orbit');
+export const SMOKE_TEST_HOMES = path.join(REAL_ORBIT_HOME, 'smoke-tests');
 export const ORBIT_HOME = process.env.ORBIT_HOME ? path.resolve(process.env.ORBIT_HOME) : REAL_ORBIT_HOME;
 export const CONTEXTS_FILE = process.env.ORBIT_CONTEXTS_FILE
   ? path.resolve(process.env.ORBIT_CONTEXTS_FILE)
@@ -92,11 +93,16 @@ const CONFIG_DEFAULTS = {
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
+  // Features on hold: built and in the code, off until the owner lifts the hold ("features": {"journalActions": true}).
+  // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
+  // sessionSearch: the palette's history search and the router's history matches.
+  features: { journalActions: false, sessionSearch: false },
 };
 
 export function loadConfig() {
   const file = readJson(CONFIG_FILE, {});
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
+  cfg.features = Object.fromEntries(Object.keys(CONFIG_DEFAULTS.features).map((k) => [k, file.features?.[k] === true]));
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
   if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
   if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = CONFIG_DEFAULTS.codexArgs;
@@ -108,6 +114,11 @@ export function saveRemoteConfig(remote) {
   const file = readJson(CONFIG_FILE, {});
   file.remote = { ...(file.remote || {}), ...remote };
   writeJsonAtomic(CONFIG_FILE, file);
+}
+
+// A feature on hold that is off answers like a route that is not there.
+export function requireFeature(config, name) {
+  if (!config.features?.[name]) throw new HttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
 
 export function newToken() {

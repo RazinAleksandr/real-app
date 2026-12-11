@@ -11,9 +11,10 @@ enum UpdateAction: String, Sendable {
 
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
+    case journalReminder(request: String, id: String, action: String, due: Double?, title: String, place: String)
     case enterSpace(spaceId: String)
     case closeSpace(spaceId: String)
-    case openAgent(agentId: String, draft: String?)
+    case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
@@ -24,6 +25,8 @@ enum BridgeMessage: Equatable, Sendable {
     /// A file link in a chat (FilePreview.swift): a click shows it in Quick Look, ⌘-click opens it in its app.
     case previewFile(path: String)
     case openFile(path: String)
+    /// A folder link in a chat: a click opens it in Finder.
+    case openFolder(path: String)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -35,6 +38,13 @@ enum BridgeMessage: Equatable, Sendable {
             return value
         }
         switch type {
+        case "journalReminder":
+            guard let request = text("requestId"), let id = text("noteId"), let action = text("action"),
+                  ["get", "set", "remove"].contains(action) else { return nil }
+            let due = fields["due"] as? Double
+            guard action != "set" || due?.isFinite == true else { return nil }
+            self = .journalReminder(request: request, id: id, action: action, due: due,
+                                    title: text("title") ?? "", place: text("place") ?? "")
         case "enterSpace":
             guard let id = text("spaceId") else { return nil }
             self = .enterSpace(spaceId: id)
@@ -43,7 +53,7 @@ enum BridgeMessage: Equatable, Sendable {
             self = .closeSpace(spaceId: id)
         case "openAgent":
             guard let id = text("agentId") else { return nil }
-            self = .openAgent(agentId: id, draft: text("draft"))
+            self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -61,6 +71,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "openFile":
             guard let path = text("path") else { return nil }
             self = .openFile(path: path)
+        case "openFolder":
+            guard let path = text("path") else { return nil }
+            self = .openFolder(path: path)
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -86,9 +99,18 @@ struct BridgeCall: Equatable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func openAgent(_ agentId: String, draft: String?) -> BridgeCall {
-        struct Options: Encodable { let draft: String? }
-        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
+    static func openAgent(_ agentId: String, draft: String?, viewOnly: Bool = false) -> BridgeCall {
+        struct Options: Encodable {
+            let draft: String?
+            let viewOnly: Bool?
+        }
+        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
+    }
+
+    static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+
+    static func reminderResult(_ request: String, due: Double?, error: String?) -> BridgeCall {
+        BridgeCall("reminderResult", [json(request), json(due), json(error)])
     }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {

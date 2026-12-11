@@ -5,12 +5,13 @@
 
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
-import { findPaths, checkLinks, openFileLink, showFileLinkMenu } from './filelinks.js';
+import { findPaths, checkLinks, namedFolders, shownLink, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -77,33 +78,61 @@ const sessions = new Map();
 // Claude Code and Codex turn a pasted image path into an attachment ([Image #1]); Codex takes one path per paste.
 // Real.app hands over files dragged in from Finder by their own paths (dropPaths); an image pasted with ⌘V, or a
 // file dropped in a browser, is saved on the Mac first (POST /api/uploads).
-const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+export const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
-function uploadName(file) {
+export function uploadName(file) {
   if (file.name && file.name !== 'image.png') return file.name; // WebKit names every clipboard image image.png
   const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
   return `pasted-${stamp}.${IMAGE_EXT[file.type] || 'png'}`;
 }
 
+// The files a ⌘V should attach: the clipboard holds files and no text of its own. Copying a file (in Finder, or Copy
+// on the screenshot thumbnail) puts its name or path beside it as text; that text alone would paste a bare name.
+export function pastedFiles(cd) {
+  const files = [...(cd?.files || [])].filter((f) => f.size > 0);
+  if (!files.length) return [];
+  const text = (cd.getData('text/plain') || '').trim();
+  if (!text) return files;
+  const names = new Set(files.map((f) => f.name));
+  const nameOf = (line) => {
+    const last = line.replace(/\/+$/, '').split('/').pop();
+    try {
+      return decodeURIComponent(last);
+    } catch {
+      return last;
+    }
+  };
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.every((l) => names.has(nameOf(l))) ? files : [];
+}
+
 // Real.app: files dragged in from Finder or another app (orbitApp.dropFiles), with the point in page pixels. They go
-// to the chat under the pointer, else to the focused chat.
+// to the chat under the pointer, else to the chat on screen: the focused tab, or the narrow window's open chat (its
+// Chat view's message, else its terminal). What lies over the chat at that point (a toast in the corner, where the
+// screenshot thumbnail is dragged from) does not take the drop: every element under the point is asked, top first.
 export function dropPaths(paths, at) {
   const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p);
   if (!list.length) return;
-  const el = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementFromPoint(at.x, at.y) : null;
-  // Over AJournal: the files go to the entry under the pointer, else to the note being written, else a new note.
-  const journal = el?.closest?.('[data-path-drop]');
-  if (journal) {
-    const into = journal.matches('.journal-panel') ? journal.querySelector('.jn-sheet [data-path-drop]') : journal;
-    (into || journal).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
-    return;
+  const under = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? document.elementsFromPoint(at.x, at.y) : [];
+  let target = null;
+  let pathDrop = null; // AJournal, or the Chat view's message
+  for (const el of under) {
+    target = [...sessions.values()].find((s) => s.container && s.host.contains(el));
+    pathDrop = target ? null : el.closest('[data-path-drop]');
+    if (target || pathDrop) break;
   }
-  let target = [...sessions.values()].find((s) => s.container && el && s.host.contains(el));
-  if (!target) {
-    const a = activeAgent();
-    const s = a && sessions.get(a.id);
-    if (s?.container) target = s;
+  if (!target && !pathDrop) {
+    const m = getState().mobile;
+    const ids = [activeAgent()?.id, m?.screen === 'agent' ? m.agentId : null];
+    target = ids.map((id) => id && sessions.get(id)).find((s) => s?.container && document.contains(s.host));
+    if (!target) pathDrop = document.querySelector('.c-chat[data-path-drop]');
+  }
+  // AJournal: the files go to the entry under the pointer, else to the note being written, else a new note.
+  if (pathDrop) {
+    const into = pathDrop.matches('.journal-panel') ? pathDrop.querySelector('.jn-sheet [data-path-drop]') : pathDrop;
+    (into || pathDrop).dispatchEvent(new CustomEvent('orbit-paths', { detail: list }));
+    return;
   }
   if (!target) {
     toast({ kind: 'warn', title: 'Drop files on a chat', body: 'Open a chat and drop them on its terminal: each goes in as its path, an image as an attachment.' });
@@ -208,7 +237,11 @@ class TermSession {
       macOptionClickForcesSelection: true,
       // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
-      linkHandler: { activate: (_e, uri) => window.open(uri, '_blank', 'noopener') },
+      linkHandler: { activate: (e, uri) => {
+        const path = localHtmlPath(uri);
+        if (path) openChatPage(agentId, path, e.metaKey);
+        else window.open(uri, '_blank', 'noopener');
+      } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
     });
     this.fit = new FitAddon();
@@ -226,6 +259,19 @@ class TermSession {
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => this.send(d));
+    this.host.addEventListener('keydown', (e) => {
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        const quote = this.term.getSelection() || this.mouseQuote;
+        if (quote?.trim()) this.remember(quote);
+        else toast({ key: 'journal-selection', title: 'Select words in the terminal first.' });
+      } else if (!['Meta', 'Shift', 'Alt', 'Control'].includes(e.key)) {
+        this.mouseQuote = '';
+      }
+    }, true);
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -233,6 +279,13 @@ class TermSession {
     this.host.addEventListener(
       'contextmenu',
       (e) => {
+        const quote = this.term.getSelection() || this.mouseQuote;
+        if (quote?.trim() && featureOn('journalActions')) {
+          e.preventDefault();
+          e.stopPropagation();
+          openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => this.remember(quote) }]);
+          return;
+        }
         if (!this.hoverLink) return;
         e.preventDefault();
         e.stopPropagation();
@@ -282,10 +335,52 @@ class TermSession {
     });
   }
 
+  remember(quote) {
+    setState({ journalAction: { type: 'remember', agentId: this.agentId, quote, nonce: Date.now() }, contextMenu: null });
+  }
+
+  // In mouse-reporting mode Codex owns the drag. Read the selected cells without intercepting its mouse events.
+  watchMouseSelection() {
+    const screen = this.term.element.querySelector('.xterm-screen');
+    const cell = (e) => {
+      const bounds = screen.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return null;
+      const col = Math.round((e.clientX - bounds.left) * this.term.cols / bounds.width);
+      const row = Math.floor((e.clientY - bounds.top) * this.term.rows / bounds.height);
+      return { x: Math.max(0, Math.min(this.term.cols, col)),
+        y: this.term.buffer.active.viewportY + Math.max(0, Math.min(this.term.rows - 1, row)) };
+    };
+    screen.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      this.mouseQuote = '';
+      this.dragStart = this.term.modes.mouseTrackingMode !== 'none' && !e.altKey && !e.ctrlKey && !e.metaKey ? cell(e) : null;
+    }, true);
+    screen.addEventListener('mouseup', (e) => {
+      if (e.button !== 0 || !this.dragStart) return;
+      const start = this.dragStart;
+      this.dragStart = null;
+      const end = cell(e);
+      if (!end || (start.x === end.x && start.y === end.y)) return;
+      const [from, to] = start.y < end.y || (start.y === end.y && start.x < end.x) ? [start, end] : [end, start];
+      const buffer = this.term.buffer.active;
+      let text = '';
+      for (let y = from.y; y <= to.y; y++) {
+        const line = buffer.getLine(y);
+        if (!line) return;
+        if (y > from.y && !line.isWrapped) text += '\n';
+        text += line.translateToString(true, y === from.y ? from.x : 0, y === to.y ? to.x : this.term.cols);
+      }
+      this.mouseQuote = text;
+    }, true);
+    screen.addEventListener('wheel', () => { this.mouseQuote = ''; }, { passive: true });
+  }
+
   // The file links on buffer line y (1-based). Cells, not characters, give the columns: a wide character (CJK,
-  // emoji) takes two cells.
+  // emoji) takes two cells. A bare file name is also looked for in the folders named in the same block of lines (up
+  // to an empty line), as an agent writes "results/examples/ … (clip_A.mp4, clip_B.mp4)".
   fileLinks(y, done) {
-    const line = this.term.buffer.active.getLine(y - 1);
+    const buf = this.term.buffer.active;
+    const line = buf.getLine(y - 1);
     if (!line) return done(undefined);
     let text = '';
     const col = []; // character index → cell
@@ -299,9 +394,17 @@ class TermSession {
     col.push(line.length);
     const found = findPaths(text);
     if (!found.length) return done(undefined);
-    checkLinks(this.agentId, found.map((f) => f.text)).then((ok) => {
+    let bases = [];
+    if (found.some((f) => !f.text.includes('/'))) {
+      const block = [];
+      const lineText = (i) => buf.getLine(i)?.translateToString(true) ?? '';
+      for (let i = y - 2, n = 0; i >= 0 && n < 30 && lineText(i).trim(); i--, n++) block.push(lineText(i));
+      for (let i = y, n = 0; i < buf.length && n < 30 && lineText(i).trim(); i++, n++) block.push(lineText(i));
+      bases = namedFolders([...found, ...block.flatMap((l) => findPaths(l))]);
+    }
+    checkLinks(this.agentId, found.map((f) => f.text), bases).then((ok) => {
       const links = found
-        .filter((f) => ok.get(f.text))
+        .filter((f) => shownLink(ok.get(f.text)))
         .map((f) => {
           const link = ok.get(f.text);
           return {
@@ -328,9 +431,7 @@ class TermSession {
 
   // ⌘V with an image and no text on the clipboard (a screenshot, "Copy Image"): xterm alone would paste nothing.
   onPaste(e) {
-    const cd = e.clipboardData;
-    if (!cd || cd.getData('text/plain')) return;
-    const files = [...(cd.files || [])].filter((f) => f.size > 0);
+    const files = pastedFiles(e.clipboardData);
     if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();
@@ -372,6 +473,16 @@ class TermSession {
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
       this.term.open(this.host);
+      this.watchMouseSelection();
+      // xterm activates a link on its screen, then reports mouse presses from the enclosing terminal to the CLI.
+      // Let the link receive the gesture once. A click anywhere else still belongs to the terminal program.
+      const screen = this.host.querySelector('.xterm-screen');
+      screen.addEventListener('mousedown', e => {
+        if (e.button === 0 && this.term.modes.mouseTrackingMode !== 'none' && screen.classList.contains('xterm-cursor-pointer')) {
+          e.stopPropagation();
+          this.term.focus();
+        }
+      });
       this.opened = true;
     }
     this.applyOptions();
@@ -383,6 +494,8 @@ class TermSession {
 
   detach(container) {
     if (this.container !== container) return;
+    this.dragStart = null;
+    this.mouseQuote = '';
     if (this.ro) this.ro.disconnect();
     this.ro = null;
     if (this.host.parentNode === container) container.removeChild(this.host);

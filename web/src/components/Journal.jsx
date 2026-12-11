@@ -1,13 +1,15 @@
 // AJournal: short notes with pictures and voice, each in a Space and one of its projects (or its General), never in a
 // single chat: every chat of the project can use them (lib/journal.js on the server). Laid out like Apple's Journal: a
-// home with Insights, Places and the list of journals (All Entries, each Space, Unsorted); a journal is its entries by
+// home with Insights and the list of journals (All Entries, each Space, Unsorted); a journal is its entries by
 // month, as cards with their pictures and voice notes under the text.
 // On the Mac it is a panel on the right (⌘J); on the phone a screen of its own (Mobile.jsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { EntryActions, journalAction } from './JournalActions.jsx';
+import { isApp } from '../app.js';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
-  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces,
+  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces, featureOn,
 } from '../state.js';
 import { noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, initials } from '../lib.js';
@@ -470,20 +472,20 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length;
   const dirty = note ? title !== (note.title || '') || text !== note.text || place !== null || files.length || paths.length || removed.length : !empty;
 
-  const save = async () => {
+  const save = async (after = onDone) => {
     if (busy || rec.recording) return;
-    if (note && !dirty) return onDone?.(note);
+    if (note && !dirty) return after?.(note);
     if (!note && empty) return onCancel?.();
     setBusy(true);
     const r = await saveNote({ id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed });
     setBusy(false);
-    if (r) onDone?.(r);
+    if (r) after?.(r);
   };
   const cancel = () => {
     if (rec.recording) rec.stop(true);
     onCancel?.();
   };
-  if (actionsRef) actionsRef.current = { save: () => (rec.recording ? rec.stop() : save()), cancel, busy };
+  if (actionsRef) actionsRef.current = { save: (after) => (rec.recording ? rec.stop() : save(after)), cancel, busy };
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
       e.preventDefault();
@@ -939,6 +941,7 @@ export function noteMenuItems(note) {
   return [
     a && { label: `Add to ${a.name}`, run: () => addNotesToChat([note]) },
     a && { separator: true },
+    isApp() && featureOn('journalActions') && { label: 'Set Reminder…', run: () => journalAction('reminder', { note }) },
     { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
@@ -1040,42 +1043,6 @@ function Insights({ notes }) {
   );
 }
 
-// Places: the Spaces with notes, most first, each a ball in its colour as large as its share. A click opens its journal.
-function Places({ notes, spaces, accentOf, onOpen }) {
-  const list = spaces
-    .map((sp) => ({ sp, n: notes.filter((x) => x.spaceId === sp.id).length }))
-    .filter((x) => x.n > 0)
-    .sort((x, y) => y.n - x.n)
-    .slice(0, 6);
-  const top = list[0]?.n || 1;
-  return (
-    <section className="jn-places" aria-label="Places">
-      <div className="jn-list-head">Places</div>
-      <div className="jn-places-card">
-        {!list.length && <div className="jn-places-empty">Your notes’ Spaces show up here</div>}
-        {list.map(({ sp, n }) => {
-          const d = Math.round(40 + 40 * Math.sqrt(n / top));
-          return (
-            <button
-              type="button"
-              key={sp.id}
-              className="jn-place-dot"
-              style={{ '--space': accentOf(sp.id) }}
-              title={`${sp.title}: ${plural(n, 'entry', 'entries')}`}
-              onClick={() => onOpen({ kind: 'space', id: sp.id })}
-            >
-              <span className="jn-ball" style={{ width: d, height: d, fontSize: Math.round(d * 0.3) }}>
-                {n}
-              </span>
-              <span className="jn-place-name">{sp.title}</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function Row({ icon, label, count, onClick, testid }) {
   return (
     <button type="button" className="jn-row" onClick={onClick} data-journal={testid}>
@@ -1087,7 +1054,7 @@ function Row({ icon, label, count, onClick, testid }) {
   );
 }
 
-// The home: Insights, Places, the journals (All Entries, each Space, Unsorted). A Space opens its projects, a project
+// The home: Insights, the journals (All Entries, each Space, Unsorted). A Space opens its projects, a project
 // its notes.
 export function JournalHome({ onOpen, onBack = null, onClose = null }) {
   const notes = useApp((s) => s.notes);
@@ -1121,7 +1088,6 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
       </header>
       <div className="jn-scroll">
         <Insights notes={notes} />
-        <Places notes={notes} spaces={list} accentOf={(id) => spaceAccent(spaces, id, theme)} onOpen={onOpen} />
         <div className="jn-list-head">Journals</div>
         <div className="jn-list">
           <Row testid="all" icon={<span className="jn-glyph jn-glyph-all"><Icon name="journal" size={16} /></span>} label="All Entries" count={notes.length} onClick={() => onOpen({ kind: 'all' })} />
@@ -1317,6 +1283,7 @@ export function NoteSheet({ inPanel = false }) {
   const sheet = useApp((s) => s.noteSheet);
   const note = useApp((s) => (s.noteSheet?.id ? s.notes.find((n) => n.id === s.noteSheet.id) || null : null));
   const actions = useRef(null);
+  const entryActions = useApp((s) => featureOn('journalActions', s));
   const gone = !!sheet?.id && !note;
   useEffect(() => {
     if (gone) closeNoteSheet(); // deleted on another device
@@ -1356,6 +1323,7 @@ export function NoteSheet({ inPanel = false }) {
         onDone={closeNoteSheet}
         onCancel={closeNoteSheet}
       />
+      {note && entryActions && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}
     </div>
   );
 }

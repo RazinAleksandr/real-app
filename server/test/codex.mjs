@@ -122,7 +122,7 @@ async function main() {
   const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
-      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500' },
+      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500', FAKE_CODEX_META_MS: '1200' },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000))) throw new Error('server did not start');
@@ -156,10 +156,8 @@ async function main() {
   check('Codex sign-in: codex login in a PTY → URL shown → done, signed in as the token\'s e-mail', done?.state === 'done' && /auth\.openai\.com/.test(done.url || '') && done.account?.email === 'dev@acme.example' && done.account?.plan === 'plus',
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
-  const noPrompt = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-empty', agentKind: 'codex' });
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: no prompt 400, unknown agent 400', noPrompt.status === 400 && noPrompt.data.error === 'prompt_required' && badKind.status === 400,
-    `${noPrompt.status} ${noPrompt.data.error} / ${badKind.status}`);
+  check('unknown agent kind returns 400', badKind.status === 400 && badKind.data.error === 'bad_agent', String(badKind.status));
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
@@ -201,6 +199,38 @@ async function main() {
   check('closing every view leaves the session running', (await api('GET', `/api/agents/${a.id}`)).data.attachable === true);
   const vs = await api('POST', `/api/agents/${a.id}/vscode`);
   check('Open in VS Code → 400 for Codex', vs.status === 400 && vs.data.error === 'not_supported', `${vs.status} ${vs.data.error}`);
+
+  // No first message: Codex runs at once under a stand-in id; its first message gives it its real id.
+  const ne = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-empty', agentKind: 'codex' });
+  const tmp = ne.data;
+  check('a Codex chat with no first message → 200, running at once under codex-new-<uuid>, with its name and project', ne.status === 200 && /^codex-new-[0-9a-f-]{36}$/.test(tmp.id || '') && tmp.attachable === true && tmp.status === 'idle' && tmp.name === 'cx-empty' && tmp.projectId === 'alpha' && tmp.agentKind === 'codex',
+    `${ne.status} ${JSON.stringify(ne.data).slice(0, 220)}`);
+  check('… it is in the list of chats', (await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
+  const tmsgs = (await api('GET', `/api/agents/${tmp.id}/messages`)).data;
+  check('… its chat view is empty and sends into the session', Array.isArray(tmsgs.messages) && tmsgs.messages.length === 0 && tmsgs.sendVia === 'attach', JSON.stringify(tmsgs).slice(0, 160));
+  const tt = openWs(`/ws/term?agent=${tmp.id}&cols=100&rows=30`);
+  await tt.opened;
+  check('… its terminal shows Codex', await waitFor(() => /Fake Codex/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(0, 120));
+  const firstSend = await api('POST', `/api/agents/${tmp.id}/send`, { text: 'first words', submit: true });
+  const renamed = await waitFor(() => events.frames.map((f) => JSON.parse(f)).find((e) => e.type === 'agent_renamed' && e.from === tmp.id), 10000);
+  check('the first message → agent_renamed {from: the stand-in, to: the real id} over /ws/events', firstSend.data.ok && renamed && /^[0-9a-f-]{36}$/.test(renamed.to), JSON.stringify(renamed || firstSend.data));
+  const realId = renamed?.to;
+  const got = await waitFor(async () => { const x = (await api('GET', `/api/agents/${realId}`)).data; return x.lastReply === 'PONG: first words' && x; }, 10000);
+  check('… the chat under its real id keeps its name and project and has the reply', got && got.name === 'cx-empty' && got.projectId === 'alpha' && got.attachable === true, JSON.stringify(got || {}).slice(0, 200));
+  check('… the stand-in id is gone', (await api('GET', `/api/agents/${tmp.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
+  check('… the open terminal goes on (the same session)', await waitFor(() => /PONG: first words/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(-120));
+  tt.close();
+  await api('POST', `/api/agents/${realId}/stop`);
+
+  // Closed before its first message: the chat is gone, and nothing is left of it.
+  const gone = (await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-gone', agentKind: 'codex' })).data;
+  const before = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl')).length;
+  await api('POST', `/api/agents/${gone.id}/stop`);
+  const vanished = await waitFor(async () => (await api('GET', `/api/agents/${gone.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === gone.id), 5000);
+  const state = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'state.json'), 'utf8'));
+  const after = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl')).length;
+  check('a Codex chat closed before its first message disappears (no rollout, no name kept)', /^codex-new-/.test(gone.id || '') && vanished && !state.agents?.[gone.id] && after === before,
+    `${gone.id} vanished=${!!vanished} flags=${JSON.stringify(state.agents?.[gone.id])} rollouts ${before}→${after}`);
 
   // Stop, then a message brings it back
   const st = await api('POST', `/api/agents/${a.id}/stop`);
@@ -254,6 +284,26 @@ async function main() {
   check('… the server log says why', /policy refused --dangerously-bypass-approvals-and-sandbox/.test(fs.readFileSync(path.join(SANDBOX, 'server.log'), 'utf8')));
   if (pc.data.id) await api('POST', `/api/agents/${pc.data.id}/stop`);
   fs.unlinkSync(path.join(home, 'managed-policy'));
+
+  const empty = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-persistent', agentKind: 'codex', persistEmpty: true });
+  const blank = empty.data;
+  check('Create without a prompt opens an attachable Codex session in the chosen project',
+    empty.status === 200 && blank.attachable && blank.account === 'codex-cxdemo' && blank.cwd === path.join(WORK, 'alpha'),
+    `${empty.status} ${blank.name}`);
+  if (blank.id) {
+    const viewer = openWs(`/ws/term?agent=${blank.id}&cols=100&rows=30`);
+    await viewer.opened;
+    const ready = await waitFor(() => strip(viewer.text).includes('› Ask Codex'), 5000);
+    const chat = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the regular terminal is ready with no messages', ready && chat.messages?.length === 0);
+    viewer.send('My first message');
+    viewer.send('\r');
+    const replied = await waitFor(() => strip(viewer.text).includes('PONG: My first message'), 8000);
+    const after = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the first terminal input belongs to the same chat exactly once', replied && after.messages?.filter(m => m.role === 'user').length === 1);
+    viewer.close();
+    await api('POST', `/api/agents/${blank.id}/stop`);
+  }
 
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);
