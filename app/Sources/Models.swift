@@ -3,8 +3,11 @@
 import Foundation
 
 struct Health: Decodable, Sendable {
+    struct Features: Decodable, Sendable { let journalActions: Bool; let sessionSearch: Bool }
     let ok: Bool
     let version: String?
+    /// The features on hold that the server has on (config.json "features").
+    let features: Features?
 }
 
 struct Space: Decodable, Sendable, Identifiable, Equatable {

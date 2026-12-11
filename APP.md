@@ -57,7 +57,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
-| `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. |
+| `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. On hold, off by default: a `set` answers an error and schedules nothing unless `config.json` has `"features": {"journalActions": true}` (read at each request, as the server reads it at start); reading and removing always work, so reminders set before stay until they fire or are removed. |
 | `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
