@@ -9,6 +9,9 @@
   所有编程智能体，尽在一处。
 </p>
 
+<p align="center">Real: Agent Spaces 是一款免费开源的 Mac 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。它按空间、项目和对话整理会话，
+显示哪个在工作、哪个在等你，为每个空间配置独立账号，还能在 iPhone 上回复。</p>
+
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>下载 macOS 版</b></a> ·
   <a href="https://razinaleksandr.github.io/real-app/">官网</a> ·
@@ -44,6 +47,15 @@
 <p align="center">
   <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 40 秒演示（英文）"></a>
 </p>
+
+## 使用场景
+
+以下页面为英文：
+
+- [同时运行许多 Claude Code 和 Codex 会话](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/)：在所有项目中看到哪个会话在工作、哪个在等你，并直接进入。
+- [工作和个人项目使用不同的 Claude Code 账号](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/)：每个空间一个账号，并行使用，互不登出。
+- [Claude Code 和 Codex 桌面应用对比](https://razinaleksandr.github.io/real-app/compare/)：Real 与其他应用并列，注明日期和来源。
+- [用 Real 开发 Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/)：7 天、8 个版本、约 40 个 Claude Code 对话。
 
 ## 安装
 

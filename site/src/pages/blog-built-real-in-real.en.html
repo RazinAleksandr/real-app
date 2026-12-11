@@ -1,0 +1,41 @@
+<!-- /blog/built-real-in-real/: case 1. Numbers from git (origin/main on 2026-12-11) and Real's own chat list; nothing else.
+     The same text, as Markdown for dev.to, is in the owner's research folder (published by the owner, canonical = this page). -->
+<article class="doc">
+  <h1>I built an app for running coding agents, using the app</h1>
+  <p class="doc-date">December 11, 2026 · Aleksandr Razin</p>
+  <p class="doc-lede">Real started on December 5 as a folder with a server and a web page. Six days later it was version 0.7.0: a Mac app, a native iPhone app waiting for App Store review, a relay with end-to-end encryption, 404 commits and 8 releases. The work went through about 40 Claude Code chats, and I opened, watched and answered them in Real itself.</p>
+  <p>This is how that looked, and where it broke.</p>
+
+  <h2 id="lead">One chat leads, the others do one thing each</h2>
+  <p>The project has one long chat called <code>real-main</code>. It knows the whole app, and I talk to it the most: about 180 messages from me so far. When something needs doing, it doesn't do it itself. It writes a task: what is wrong, what "done" means, which checks must pass. The task goes into a new chat.</p>
+  <p>The task chats have plain names: <code>real-file-links</code>, <code>real-screenshot-drop</code>, <code>real-iphone-app-store</code>, <code>real-debugging</code>. Each gets its own git branch and its own folder (a worktree), so two chats never edit the same files. When a task is done, its branch goes into <code>deploy</code>, I install the test build and try it. If it's fine, <code>deploy</code> goes to <code>main</code> and becomes a release.</p>
+  <figure class="doc-fig">
+    <img src="{{base}}media/map.webp" width="1280" height="800" alt="Real's Map: Spaces as regions, projects as blocks, chats as chips; one chat is working (blue), one waits for an answer (amber)" loading="lazy" decoding="async">
+    <figcaption>The Map, with sample data. Blue is working, amber is waiting for me.</figcaption>
+  </figure>
+
+  <h2 id="look">What I actually look at</h2>
+  <p>Not the diffs. Two things:</p>
+  <ul>
+    <li><b>Who needs me.</b> The Map shows every chat as a chip: blue is working, amber is waiting for an answer. With several chats on one project, the amber ones are the only ones that matter. I open one, answer, and go back.</li>
+    <li><b>What the chat says it did and how it checked it.</b> Every task ends with a short report: what changed, which tests ran, what to try in the test build. If the report is vague, the task goes back.</li>
+  </ul>
+  <p>When I want to read code closely, I open the project in VS Code. Real has no editor on purpose. Most of the day I don't need one.</p>
+
+  <h2 id="broke">Where it broke</h2>
+  <ul>
+    <li><b>Two chats, one port.</b> Two task chats ran the server's smoke test at the same time on the same port. One test answered the other's requests and reported three failures that weren't real. Now each run gets its own port and its own scratch folder, and the rules for tests live in the repo's <a href="{{repo}}/blob/main/AGENTS.md" rel="noopener">AGENTS.md</a>, which every chat reads before its first change.</li>
+    <li><b>The first iPhone app was the wrong one.</b> It was a stripped-down remote: pair, a list of sessions, a chat. I installed it, didn't like it, and asked for the same Spaces, Map and journal as on the Mac. The second version was done the same day, December 8.</li>
+  </ul>
+
+  <h2 id="numbers">The numbers</h2>
+  <ul>
+    <li>December 5 to December 11: 404 commits on <code>main</code>, 8 releases (0.1.0 to 0.7.0), more than 40 merged pull requests.</li>
+    <li>146 branches merged, one per fix or feature.</li>
+    <li>About 40 chats in the project: Claude Code, plus a few Codex ones.</li>
+  </ul>
+  <p>I don't think the speed came from the app. It came from splitting the work so that each chat had one job and one folder, and from answering questions instead of reading code. Real made that split easy to keep track of. Before it, I had the same chats in terminal tabs and kept losing the one that was waiting for me.</p>
+
+  <h2 id="try">Try it</h2>
+  <p>Real is free and open source (MIT). It works with Claude Code and Codex on a Mac with Apple silicon: <a href="{{homeHref}}">download it</a> or read the <a href="{{repo}}" rel="noopener">source on GitHub</a>. How the same setup works for you: <a href="{{href use-cases/many-sessions/}}">running many Claude Code and Codex sessions at once</a>.</p>
+</article>
