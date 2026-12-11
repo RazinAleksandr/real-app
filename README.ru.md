@@ -66,7 +66,7 @@ Real — инструмент, который я сделал для этого.
 - [Отдельные аккаунты Claude Code для работы и личных проектов](https://real-agents.dev/use-cases/separate-accounts/): свой аккаунт у
   каждого пространства, рядом, без выхода из другого.
 - [Приложения для Claude Code и Codex: сравнение](https://real-agents.dev/compare/): Real рядом с другими, с датой и источниками.
-- [Как Real сделан в Real](https://real-agents.dev/blog/built-real-in-real/): 7 дней, 8 релизов, около 40 чатов Claude Code.
+- [Как Real сделан в Real](https://real-agents.dev/blog/built-real-in-real/): неделя по логам — ведущий чат пишет задачи, чаты-исполнители работают в своих ветках, и что ломалось.
 
 ## Установка
 
