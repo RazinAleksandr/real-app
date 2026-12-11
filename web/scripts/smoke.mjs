@@ -318,7 +318,8 @@ try {
     await page.click('.row-section:has-text("General") .row-action');
     await page.waitForSelector('.new-form .nf-account-pick');
     const options = await page.locator('.new-form .nf-account-pick option').allInnerTexts();
-    expect(options.length === 2 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1]), `options: ${JSON.stringify(options)}`);
+    expect(options.length === 4 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1])
+      && options[2] === 'Fabrikam Labs' && options[3] === 'Contoso', `options: ${JSON.stringify(options)}`);
     await page.selectOption('.new-form .nf-account-pick', 'default');
     expect((await page.locator('.new-form .nf-account').count()) === 0, 'signed-out line stays for a signed-in pick');
     await page.locator('.new-form input').first().focus();
@@ -446,7 +447,8 @@ try {
     await page.waitForSelector(`${chip}.signed-out`);
     await accountDialog();
     const n = await page.locator('.acct-opt:not(.acct-new)').count();
-    expect(n === 3, `accounts listed: ${n}`);
+    expect(n === 5, `accounts listed: ${n}`); // with the two no Space uses
+    expect((await page.locator('.acct-opt[data-acct="contoso"]').innerText()).includes('not used by any Space'), 'an account no Space uses is missing');
     expect((await page.locator('.acct-opt[data-acct="personal"]').innerText()).includes('Not signed in'), 'new account not signed out');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
@@ -1069,13 +1071,13 @@ try {
     await page.waitForSelector('.tab.active:has-text("Usage")');
     await page.waitForSelector('.us-card');
     const cards = await page.locator('.us-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
-    expect(cards.length >= 3, `cards: ${cards.length}`); // the account checks above may have added one
+    expect(cards.length >= 5, `cards: ${cards.length}`); // the account checks above may have added one
     const codexCard = cards.find((c) => / Codex /.test(c)) || '';
-    const outCard = cards.find((c) => /^northwind /.test(c)) || '';
+    const outCard = cards.find((c) => /^northwind /i.test(c)) || '';
     expect(/Fabrikam.*Claude Code.*max/.test(cards[0]) && /5-hour window 62% used/.test(cards[0]) && /84% used · near the limit/.test(cards[0])
       && /Opus this week/.test(cards[0]) && /\$41\.37/.test(cards[0]) && /\$287/.test(cards[0]), `default: ${cards[0]}`);
-    expect(/Signed out\. Sign in to see its limits/.test(cards[1]), `signed out: ${cards[1]}`);
-    expect(/Codex.*plus/.test(cards[2]) && /1\.9M/.test(cards[2]) && /As of the last Codex turn, 25m ago/.test(cards[2]), `codex: ${cards[2]}`);
+    expect(/Signed out\. Sign in to see its limits/.test(outCard), `signed out: ${outCard}`);
+    expect(/Codex.*plus/.test(codexCard) && /1\.9M/.test(codexCard) && /As of the last Codex turn, 25m ago/.test(codexCard), `codex: ${codexCard}`);
     expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
     // one account signed in from two config folders (Personal and Research): one card, each folder's part under it
     const parts = await page.locator('.us-card').first().locator('.us-part').allInnerTexts();
@@ -1085,12 +1087,60 @@ try {
     await page.click('.us-top .btn:has-text("Refresh")');
     await page.waitForFunction(() => (globalThis.__orbitFixtureUsage || []).includes('refresh'));
     await page.click('.us-card:has-text("northwind") .link:has-text("Sign in")');
-    await page.waitForSelector('.modal, .account-dialog, [role="dialog"]:has-text("account")', { timeout: 3000 });
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
     await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
     await page.keyboard.press('Meta+k');
     await page.keyboard.type('>usage');
     await page.waitForSelector('.pal-item:has-text("Open Usage")');
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.tab:has-text("Usage")', { state: 'detached' });
+  });
+
+  await check('Usage: a card per Claude account, also ones no Space uses; one login in two teams is two cards; Add Account… signs in a new one without a Space', async () => {
+    await page.click('.ab-usage');
+    await page.waitForSelector('.us-card');
+    const claudeCards = async () => (await page.locator('.us-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')))).filter((c) => / Claude Code /.test(c));
+    let cards = await claudeCards();
+    const labs = cards.find((c) => /^Fabrikam Labs /.test(c)) || '';
+    const contoso = cards.find((c) => /^Contoso /.test(c)) || '';
+    expect(cards.filter((c) => /5-hour window/.test(c)).length === 3, `Claude cards with limits: ${cards.join(' | ')}`);
+    expect(/^Fabrikam Claude Code/.test(cards[0]) && /team/.test(labs) && /5-hour window 12% used/.test(labs) && /\$19\.75/.test(labs) && /No Space uses it/.test(labs),
+      `same login, second team: ${labs}`);
+    expect(/5-hour window 3% used/.test(contoso) && /No Space uses it/.test(contoso), `contoso: ${contoso}`);
+    const before = cards.length;
+    await page.click('.us-add');
+    await page.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
+    expect((await page.locator('.sign-in .si-sub').innerText()).includes('Your other accounts stay signed in'), 'subtitle');
+    expect((await page.locator('.sign-in .si-orgs').innerText()).includes('choose the organization on the sign-in page'), 'organization hint');
+    await page.click('.si-email');
+    await page.keyboard.type('user@fabrikam.example');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-code input', { timeout: 4000 });
+    const login = await lastReq('POST', /^\/api\/accounts\/new\/login$/);
+    expect(login && login.body.agent === 'claude' && login.body.email === 'user@fabrikam.example', `login body: ${JSON.stringify(login?.body)}`);
+    expect((await page.locator('.sign-in .si-sub').innerText()).includes('~/.claude-accounts/account-1'), 'the new folder is not shown');
+    await page.click('.si-code input');
+    await page.keyboard.type('fixture-code-new');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.si-done:has-text("user@fabrikam.example")', { timeout: 4000 });
+    await page.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+    await page.waitForFunction((n) => [...document.querySelectorAll('.us-card')].filter((e) => / Claude Code /.test(e.innerText.replace(/\s+/g, ' '))).length === n + 1, before);
+    cards = await claudeCards();
+    expect(cards.some((c) => /^Fabrikam Ops Claude Code/.test(c)), `new card: ${cards.join(' | ')}`);
+    // Cancelled: nothing is added
+    await page.click('.us-add');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-wait');
+    const loads = await page.evaluate(() => (globalThis.__orbitFixtureUsage || []).length);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    await page.waitForFunction((n) => (globalThis.__orbitFixtureUsage || []).length > n, loads);
+    // the folder goes when the sign-in is cancelled; the cards follow
+    await page.waitForFunction(() => ![...document.querySelectorAll('.us-card .us-name')].some((e) => e.textContent === 'account-2'), null, { timeout: 4000 }).catch(() => {});
+    cards = await claudeCards();
+    expect(cards.length === before + 1 && !cards.some((c) => /account-2/.test(c)), `after a cancelled Add Account: ${cards.join(' | ')}`);
     await page.keyboard.press('Meta+w');
     await page.waitForSelector('.tab:has-text("Usage")', { state: 'detached' });
   });

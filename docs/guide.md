@@ -145,7 +145,9 @@ Space header → account chip, or "…" → *Claude account…*.
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
   pick another one to run just this chat on it. Chats already running keep the account they started with; Real
   lists every account's sessions together.
-- Two accounts of one organisation are shown by their email, so you can tell them apart.
+- Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
+  organizations of the same name adds the start of the organization id.
+- Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
@@ -339,9 +341,15 @@ each is used and when it resets, and what the chats used today and in the last 7
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
-- One card per account: two Spaces with their own login to the same account (same email and organisation) share one
+- Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
+  `~/.codex-accounts` (Codex).
+- One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
-  folder's part.
+  folder's part. The same email in another organization or team is another account with a card of its own.
+- **Add Account…** (top right; also in Settings → General and in ⌘K) signs in another account without touching the
+  others. Pick Claude Code or Codex, press Start and sign in in the browser. If your login is in several organizations
+  or teams, add an account for each one and choose the organization on the sign-in page. A sign-in you cancel leaves
+  nothing behind. To use the new account in a Space, pick it in the Space's account dialog.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 

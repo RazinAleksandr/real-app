@@ -1,19 +1,22 @@
-// Accounts per Space, one per coding agent:
-//   claude: a Claude config dir (CLAUDE_CONFIG_DIR): the default ~/.claude, or the one a Space names in contexts.json
-//           ("claude_config_dir", managed with `ctx account`). Settings, skills, plugins, memory and chat history are
-//           shared (symlinks made by ctx); the login and the background-session service are per account.
-//   codex:  a Codex home (CODEX_HOME): the default ~/.codex, or the one a Space names in contexts.json ("codex_home",
-//           written here). config.toml, AGENTS.md, skills, plugins, prompts and rules are symlinks to ~/.codex; the
-//           login and the sessions are per account.
+// Accounts, one config folder each, per coding agent:
+//   claude: a Claude config dir (CLAUDE_CONFIG_DIR): the default ~/.claude, every folder in ~/.claude-accounts, and any
+//           other one a Space names in contexts.json ("claude_config_dir", managed with `ctx account`). Settings,
+//           skills, plugins, memory and chat history are shared (symlinks); the login (Claude Code keys its Keychain
+//           entry to the folder) and the background-session service are per account.
+//   codex:  a Codex home (CODEX_HOME): the default ~/.codex, every folder in ~/.codex-accounts, and any other one a
+//           Space names in contexts.json ("codex_home", written here). config.toml, AGENTS.md, skills, plugins, prompts
+//           and rules are symlinks to ~/.codex; the login and the sessions are per account.
+// Every account is listed whether a Space uses it or not, so one person can stay signed in to several logins, and to
+// several organizations of one login (each sign-in picks its organization in the browser), at once.
 //
 // This module lists the accounts with their sign-in state (cached `claude auth status` / `codex login status`),
-// changes a Space's account, and runs the agent's login command in a PTY for the sign-in flow.
+// changes a Space's account, adds an account, and runs the agent's login command in a PTY for the sign-in flow.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError,
+  CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError,
   claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
@@ -28,11 +31,13 @@ export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex' };
 const KINDS = {
   claude: {
     defaultDir: CLAUDE_DIR,
+    accountsDir: CLAUDE_ACCOUNTS_DIR,
     spaceDir: (s) => s.claudeConfigDir,
     idOf: (dir) => (dir ? path.basename(dir).replace(/^\.claude-?/, '') || 'account' : 'default'),
   },
   codex: {
     defaultDir: CODEX_DIR,
+    accountsDir: CODEX_ACCOUNTS_DIR,
     spaceDir: (s) => s.codexHome,
     idOf: (dir) => (dir ? `codex-${path.basename(dir).replace(/^\.codex-?/, '') || 'account'}` : 'codex'),
   },
@@ -40,8 +45,15 @@ const KINDS = {
 
 // Items of ~/.codex a separate Codex account links to (about the user, not the login).
 const CODEX_SHARED = ['config.toml', 'AGENTS.md', 'skills', 'plugins', 'prompts', 'rules'];
+// Items of ~/.claude a separate Claude account links to, and the keys of ~/.claude.json that belong to one login (the
+// rest is copied, so a new account starts set up). The same lists as ctx's `ctx account --new`.
+const CLAUDE_SHARED = ['projects', 'skills', 'plugins', 'agents', 'commands', 'output-styles', 'ide', 'plans', 'file-history',
+  'settings.json', 'CLAUDE.md', 'keybindings.json', 'history.jsonl'];
+const CLAUDE_ACCOUNT_KEYS = new Set(['oauthAccount', 'knownAccounts', 'userID', 'metricsStatusCacheByPrincipal', 'modelAccessCache',
+  'orgModelDefaultCache', 'apiCreditLinkStatusCache', 'cachedExtraUsageDisabledReason', 'additionalModelCostsCache',
+  'additionalModelOptionsCache', 'managedSettingsNoticeSeenOrg']);
 
-const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgName, authMethod, plan, problem, checkedAt}
+const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgId, orgName, authMethod, plan, problem, checkedAt}
 const checking = new Map(); // "<kind>:<dir>" -> Promise
 const expired = new Map(); // "codex:<dir>" -> when Codex said the saved login no longer works
 const logins = new Map(); // loginId -> login
@@ -53,8 +65,24 @@ const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
 const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
 
-// [{id, agent, configDir, isDefault, path, label, loggedIn, email, orgName, authMethod, plan, problem, spaces}]:
-// every Claude account (the default first), then every Codex account (the default first). Ids are unique.
+// Folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name.
+function accountFolders(root) {
+  let list;
+  try {
+    list = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return list
+    .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(root, e.name)))))
+    .map((e) => path.join(root, e.name))
+    .sort();
+}
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+
+// [{id, agent, configDir, isDefault, path, label, loggedIn, email, orgId, orgName, authMethod, plan, problem, spaces}]:
+// every Claude account (the default first, then the ones Spaces use, then the other folders of the accounts dir),
+// then every Codex account the same way. Ids are unique and stay the same when an account gets its first Space.
 export function listAccounts(kind) {
   const used = new Set();
   const out = [];
@@ -65,6 +93,9 @@ export function listAccounts(kind) {
       if (!byDir.has(dir || '')) byDir.set(dir || '', { configDir: dir, spaces: [] });
       byDir.get(dir || '').spaces.push(s.id);
     }
+    for (const dir of accountFolders(KINDS[k].accountsDir)) {
+      if (!byDir.has(dir)) byDir.set(dir, { configDir: dir, spaces: [] });
+    }
     for (const a of byDir.values()) {
       const base = KINDS[k].idOf(a.configDir);
       let id = base;
@@ -73,10 +104,32 @@ export function listAccounts(kind) {
       if (!kind || kind === k) out.push(describe(k, id, a.configDir, a.spaces));
     }
   }
-  // Two accounts of one organization would read the same: those show their e-mail.
-  const twice = out.filter((a) => a.email && out.some((b) => b !== a && b.agent === a.agent && b.label === a.label));
-  for (const a of twice) a.label = a.email;
+  distinctLabels(out);
   return out;
+}
+
+// Who a signed-in account is: agent, e-mail and organization id (org names are not unique). Null when unknown.
+export const identityOf = (a) => (a.loggedIn !== false && a.email
+  ? `${a.agent}\n${String(a.email).toLowerCase()}\n${a.orgId || a.orgName || ''}`
+  : null);
+
+// Accounts that are different logins but would read the same get what tells them apart: two people of one
+// organization show their e-mail; one person in two organizations of the same name shows the start of the org id.
+// Folders signed in to the same login and organization keep one label (Usage shows them as one card).
+function distinctLabels(list) {
+  const base = new Map(list.map((a) => [a, a.label]));
+  for (const a of list) {
+    const me = identityOf(a);
+    if (!me) continue;
+    const twins = list.filter((b) => b !== a && b.agent === a.agent && base.get(b) === base.get(a) && identityOf(b) && identityOf(b) !== me);
+    if (!twins.length) continue;
+    const email = String(a.email).toLowerCase();
+    const otherPerson = twins.some((b) => String(b.email).toLowerCase() !== email);
+    const otherOrg = twins.some((b) => String(b.email).toLowerCase() === email);
+    let label = otherPerson ? a.email : base.get(a);
+    if (otherOrg && a.orgId) label += ` · org ${a.orgId.slice(0, 8)}`;
+    a.label = label;
+  }
 }
 
 function describe(kind, id, configDir, spaces) {
@@ -93,6 +146,7 @@ function describe(kind, id, configDir, spaces) {
     label,
     loggedIn: st ? st.loggedIn : null,
     email: st?.email || null,
+    orgId: st?.orgId || null,
     orgName: st?.orgName || null,
     authMethod: st?.authMethod || null,
     plan: st?.plan || null,
@@ -143,7 +197,14 @@ async function claudeStatus(configDir) {
   let st = null;
   try { st = JSON.parse(r.stdout); } catch {}
   if (!st) return null;
-  return { loggedIn: !!st.loggedIn, email: st.email || null, orgName: st.orgName || null, authMethod: st.authMethod || null };
+  return {
+    loggedIn: !!st.loggedIn,
+    email: st.email || null,
+    // The organization's id tells two teams of one login apart (their names may be the same).
+    orgId: st.orgId || st.storedLoginOrganizationUuid || null,
+    orgName: st.orgName || null,
+    authMethod: st.authMethod || null,
+  };
 }
 
 // The e-mail and plan of a ChatGPT login, from the id token Codex saved (its claims, not verified: display only).
@@ -233,6 +294,43 @@ function linkCodexShared(home) {
   return made;
 }
 
+// A new Claude account folder: the shared items of ~/.claude linked, ~/.claude.json copied without the login.
+function linkClaudeShared(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const name of CLAUDE_SHARED) {
+    const src = path.join(CLAUDE_DIR, name);
+    const dst = path.join(dir, name);
+    let exists = false;
+    try { fs.lstatSync(dst); exists = true; } catch {}
+    if (!exists && fs.existsSync(src)) fs.symlinkSync(src, dst);
+  }
+  const state = path.join(dir, '.claude.json');
+  if (!fs.existsSync(state)) {
+    const base = readJson(path.join(HOME, '.claude.json'), {}) || {};
+    const kept = Object.fromEntries(Object.entries(base).filter(([k]) => !CLAUDE_ACCOUNT_KEYS.has(k)));
+    fs.writeFileSync(state, JSON.stringify(kept, null, 2), { mode: 0o600 });
+  }
+}
+
+// A new, empty account folder in the agent's accounts dir (account-1, account-2, …), for "Add Account".
+function newAccountDir(kind) {
+  const root = KINDS[kind].accountsDir;
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  let dir;
+  for (let i = 1; ; i++) {
+    dir = path.join(root, `account-${i}`);
+    try {
+      fs.mkdirSync(dir, { mode: 0o700 }); // fails if it exists: never reuses someone's folder
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+  }
+  if (kind === 'codex') linkCodexShared(dir);
+  else linkClaudeShared(dir);
+  return dir;
+}
+
 async function setCodexAccount(space, choice) {
   let dir;
   if (choice === 'default') dir = null;
@@ -276,8 +374,18 @@ function loginView(l) {
 // Who a saved login is, to tell a new login from the one that was there.
 const loginOf = (st) => (st?.loggedIn ? [st.email, st.orgName, st.authMethod].join('|') : null);
 
-export function startLogin(accountIdArg, { email, sso } = {}) {
-  const acc = getAccount(accountIdArg);
+// accountIdArg 'new' adds an account: a new folder in the accounts dir of `agent`, signed in from scratch. The other
+// accounts' folders and logins are never touched. A new folder whose sign-in does not finish is removed again.
+export function startLogin(accountIdArg, { email, sso, agent } = {}) {
+  let created = null;
+  if (accountIdArg === 'new') {
+    if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    if (agent === 'codex' && getAccount(KINDS.codex.idOf(null))?.problem === 'not_installed') {
+      throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
+    }
+    created = newAccountDir(kindOf(agent));
+  }
+  const acc = created ? listAccounts(kindOf(agent)).find((a) => a.configDir === created) : getAccount(accountIdArg);
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
   const kind = acc.agent;
   if (kind === 'codex' && acc.problem === 'not_installed') {
@@ -300,7 +408,7 @@ export function startLogin(accountIdArg, { email, sso } = {}) {
     env = claudeEnv(acc.configDir);
   }
   const id = crypto.randomBytes(6).toString('hex');
-  const l = { id, kind, accountId: acc.id, configDir: acc.configDir, state: 'starting', url: null, needsCode: false, output: '', startedAt: Date.now() };
+  const l = { id, kind, accountId: acc.id, configDir: acc.configDir, created: !!created, state: 'starting', url: null, needsCode: false, output: '', startedAt: Date.now() };
   // Wide enough that the long sign-in URL is printed on one line.
   l.pty = spawnPty(kind === 'codex' ? CODEX_BIN : CLAUDE_BIN, args, { cwd: HOME, cols: 1000, rows: 40, env });
   l.raw = '';
@@ -336,13 +444,23 @@ export function startLogin(accountIdArg, { email, sso } = {}) {
   });
   logins.set(id, l);
   setTimeout(() => logins.delete(id), LOGIN_TIMEOUT_MS * 2).unref?.();
-  return { loginId: id };
+  return { loginId: id, accountId: acc.id, account: acc };
 }
 
 function finish(l, state) {
   l.state = state;
   clearInterval(l.poll);
   if (l.pty) { try { l.pty.kill(); } catch {} l.pty = null; }
+  if (l.created && state !== 'done') removeUnfinished(l);
+}
+
+// An account added for a sign-in that did not finish: its folder goes, unless a login got saved there after all.
+async function removeUnfinished(l) {
+  const st = await refreshStatus(l.configDir, l.kind).catch(() => null);
+  if (st?.loggedIn || !l.configDir || path.dirname(l.configDir) !== KINDS[l.kind].accountsDir) return;
+  fs.rmSync(l.configDir, { recursive: true, force: true }); // the links in it go, not what they point to
+  status.delete(key(l.configDir, l.kind));
+  accountEvents.emit('changed');
 }
 
 export function getLogin(id) {

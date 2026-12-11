@@ -1,6 +1,7 @@
-// Unit test for account labels and for signing an account that is already signed in to another login:
-// node test/accounts.mjs
-// A stand-in `claude` reads and writes the login in a file, so nothing touches a real account.
+// Unit test for listing accounts, their labels, adding one and signing an account that is already signed in to
+// another login: node test/accounts.mjs
+// A stand-in `claude` reads and writes the login in a file, and HOME is a scratch folder, so nothing touches a real
+// account.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,16 @@ if [ "$1 $2" = "auth login" ]; then
 fi
 `);
 fs.chmodSync(fake, 0o755);
+// Two folders in the accounts dir that no Space uses: one login in two organizations of the same name.
+const accountsDir = path.join(tmp, 'accounts');
+const teamA = path.join(accountsDir, 'team-a');
+const teamB = path.join(accountsDir, 'team-b');
+for (const [d, org] of [[teamA, '11111111-aaaa'], [teamB, '22222222-bbbb']]) {
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(stateFile(d), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: org, orgName: 'Lab Group', authMethod: 'claude.ai' }));
+}
+fs.mkdirSync(path.join(tmp, '.claude', 'projects'), { recursive: true });
+fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ mcpServers: {}, oauthAccount: { emailAddress: 'old@corp.example' } }));
 fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: {
   lab: { title: 'Lab', folders: [tmp], claude_config_dir: dir },
   lab2: { title: 'Lab 2', folders: [path.join(tmp, 'two')], claude_config_dir: dir2 },
@@ -33,6 +44,10 @@ fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: {
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 process.env.ORBIT_CLAUDE_BIN = fake;
+process.env.HOME = tmp;
+process.env.CLAUDE_ACCOUNTS_DIR = accountsDir;
+process.env.ORBIT_CODEX_ACCOUNTS_DIR = path.join(tmp, 'codex-accounts');
+process.env.ORBIT_CODEX_BIN = path.join(tmp, 'no-codex');
 const { startLogin, getLogin, cancelLogin, listAccounts } = await import('../lib/accounts.js');
 
 const signedIn = () => fs.writeFileSync(stateFile(dir), '{"loggedIn":true,"email":"old@corp.example","orgName":"Corp","authMethod":"claude.ai"}');
@@ -47,7 +62,9 @@ const until = async (id, ms) => {
 };
 
 let failed = 0;
+let total = 0;
 const check = (name, ok, detail) => {
+  total++;
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : ` (${detail})`}`);
 };
@@ -59,10 +76,17 @@ let labels = {};
 for (let i = 0; i < 40; i++) {
   const accs = listAccounts('claude').filter((a) => a.configDir);
   labels = Object.fromEntries(accs.map((a) => [path.basename(a.configDir), a.label]));
-  if (accs.length === 2 && accs.every((a) => a.email)) break;
+  if (accs.length === 4 && accs.every((a) => a.email)) break;
   await new Promise((r) => setTimeout(r, 200));
 }
 check('two accounts of one organization are told apart by e-mail', labels.lab === 'old@corp.example' && labels.lab2 === 'two@corp.example', JSON.stringify(labels));
+const listed = listAccounts('claude');
+check('every folder in the accounts dir is listed, also when no Space uses it',
+  listed.map((a) => a.id).join() === 'default,lab,lab2,team-a,team-b' && listed.find((a) => a.id === 'team-a')?.spaces.length === 0,
+  listed.map((a) => `${a.id}:${a.spaces.join('+')}`).join(' '));
+check('one login in two organizations of the same name: each has its organization id and a label of its own',
+  listed.find((a) => a.id === 'team-a')?.orgId === '11111111-aaaa' && labels['team-a'] === 'Lab Group · org 11111111' && labels['team-b'] === 'Lab Group · org 22222222',
+  JSON.stringify(labels));
 
 process.env.FAKE_LOGIN = 'switch';
 let { loginId } = startLogin('lab');
@@ -76,6 +100,29 @@ process.env.FAKE_LOGIN = 'fail';
 l = await until(loginId, 12000);
 check('a failed sign-in over a working login → failed, not done', l.state === 'failed', l.state);
 
+// Add Account: a new folder in the accounts dir, signed in from scratch; the other logins stay as they were.
+const before = Object.fromEntries([dir, dir2, teamA, teamB].map((d) => [d, fs.readFileSync(stateFile(d), 'utf8')]));
+process.env.FAKE_LOGIN = 'switch';
+const added = startLogin('new', { agent: 'claude' });
+const newDir = path.join(accountsDir, 'account-1');
+l = await until(added.loginId, 12000);
+cancelLogin(added.loginId);
+let linked = false;
+try { linked = fs.readlinkSync(path.join(newDir, 'projects')) === path.join(tmp, '.claude', 'projects'); } catch {}
+const kept = JSON.parse(fs.readFileSync(path.join(newDir, '.claude.json'), 'utf8'));
+check('Add Account: a new folder in the accounts dir, its own sign-in, chat history shared, not the old login',
+  added.accountId === 'account-1' && l.state === 'done' && l.account?.id === 'account-1' && l.account?.email === 'new@lab.example'
+    && linked && 'mcpServers' in kept && !('oauthAccount' in kept) && listAccounts('claude').some((a) => a.id === 'account-1'),
+  `${added.accountId} ${l.state} ${l.account?.id} linked=${linked} keys=${Object.keys(kept)}`);
+check('… the other accounts\' logins are not touched', Object.entries(before).every(([d, v]) => fs.readFileSync(stateFile(d), 'utf8') === v));
+process.env.FAKE_LOGIN = 'fail';
+const again = startLogin('new', { agent: 'claude' });
+l = await until(again.loginId, 12000);
+for (let i = 0; i < 20 && fs.existsSync(path.join(accountsDir, 'account-2')); i++) await new Promise((r) => setTimeout(r, 200));
+check('… an added account whose sign-in fails is removed again (its shared items stay)',
+  again.accountId === 'account-2' && l.state === 'failed' && !fs.existsSync(path.join(accountsDir, 'account-2')) && fs.existsSync(path.join(tmp, '.claude', 'projects')),
+  `${again.accountId} ${l.state} exists=${fs.existsSync(path.join(accountsDir, 'account-2'))}`);
+
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${3 - failed}/3`);
+console.log(`${total - failed}/${total}`);
 process.exit(failed ? 1 : 0);

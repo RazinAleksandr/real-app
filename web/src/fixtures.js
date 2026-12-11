@@ -267,8 +267,9 @@ function buildState() {
     feedback: [],
     inferred,
     // Claude accounts (CLAUDE_CONFIG_DIR): the default ~/.claude is signed in to Fabrikam; Northwind has its own,
-    // signed out (just created with "Separate account for this Space"). Codex accounts (CODEX_HOME): the default
-    // ~/.codex is signed in with ChatGPT and used by every Space.
+    // signed out (just created with "Separate account for this Space"); two more that no Space uses: the same Fabrikam
+    // login in a second team (Fabrikam Labs, its own organization id) and another company's login (Contoso).
+    // Codex accounts (CODEX_HOME): the default ~/.codex is signed in with ChatGPT and used by every Space.
     // label = orgName || email || dir name (computed in accountView)
     accounts: DEMO
       ? [
@@ -277,8 +278,10 @@ function buildState() {
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ]
       : [
-          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgName: 'Fabrikam', authMethod: 'claude.ai' },
+          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
           { id: 'northwind', agent: 'claude', configDir: `${HOME}/.claude-accounts/northwind`, path: '~/.claude-accounts/northwind', loggedIn: false, email: null, orgName: null, authMethod: null },
+          { id: 'fabrikam-labs', agent: 'claude', configDir: `${HOME}/.claude-accounts/fabrikam-labs`, path: '~/.claude-accounts/fabrikam-labs', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0006', orgName: 'Fabrikam Labs', authMethod: 'claude.ai' },
+          { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
@@ -354,7 +357,7 @@ export class FixtureHttpError extends Error {
 
 const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.path.split('/').pop().replace(/^\./, '');
 const accountView = (a) => ({
-  id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
+  id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
   plan: a.plan || null, problem: a.problem || null,
 });
 function accountOfSpace(spaceId, kind = 'claude') {
@@ -394,6 +397,20 @@ function usageView() {
         { id: 'research-login', path: '~/.claude-accounts/research', spaces: ['research'], today: { cost: 11.25, tokens: 14.3e6 }, week: { cost: 85.1, tokens: 121e6 } },
       ],
     },
+    'fabrikam-labs': {
+      plan: 'team',
+      limits: { source: 'claude', asOf: now, plan: 'team', available: true, fiveHour: { pct: 12, resetsAt: now + 4.1 * H },
+        week: { pct: 27.5, resetsAt: now + 101 * H }, more: [] },
+      today: claude(3.4, 4.2e6, [{ model: 'claude-sonnet-5-5', cost: 3.4, tokens: 4.2e6 }]),
+      week: claude(19.75, 26e6, [{ model: 'claude-sonnet-5-5', cost: 19.75, tokens: 26e6 }]),
+    },
+    contoso: {
+      plan: 'team',
+      limits: { source: 'claude', asOf: now, plan: 'team', available: true, fiveHour: { pct: 3, resetsAt: now + 1.5 * H },
+        week: { pct: 9, resetsAt: now + 30 * H }, more: [] },
+      today: claude(0, 0, []),
+      week: claude(6.1, 5.3e6, [{ model: 'claude-opus-5-5', cost: 6.1, tokens: 5.3e6 }]),
+    },
     northwind: {
       plan: null,
       limits: { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] },
@@ -410,7 +427,15 @@ function usageView() {
   };
   const accounts = accountsView().accounts.map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
-    ...(byId[a.id] || { plan: null, limits: { available: false, fiveHour: null, week: null, more: [] }, today: claude(0, 0, []), week: claude(0, 0, []) }),
+    ...(byId[a.id] || {
+      plan: null,
+      // an account without usage of its own here: signed out, or a fresh plan with nothing used yet
+      limits: a.agent === 'claude' && a.loggedIn === false ? { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] }
+        : a.agent === 'claude' && a.loggedIn ? { source: 'claude', asOf: now, available: true, fiveHour: { pct: 0, resetsAt: null }, week: { pct: 0, resetsAt: null }, more: [] }
+          : { available: false, fiveHour: null, week: null, more: [] },
+      today: claude(0, 0, []),
+      week: claude(0, 0, []),
+    }),
   }));
   return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
 }
@@ -454,7 +479,10 @@ function advanceLogin(l) {
     const firstSpace = d.spaces.find((s) => accountOfSpace(s.id).id === acc.id);
     acc.loggedIn = true;
     acc.email = l.email || (acc.id === 'default' ? 'user@fabrikam.example' : `user@${slugify(firstSpace?.title || acc.id) || 'personal'}.example`);
-    acc.orgName = acc.id === 'default' ? 'Fabrikam' : firstSpace?.title || 'Personal';
+    const domain = (acc.email.split('@')[1] || 'personal').split('.')[0];
+    // an added account: another team of the login (a new organization id), named after its domain
+    acc.orgName = acc.id === 'default' ? 'Fabrikam' : acc.created ? `${domain.charAt(0).toUpperCase()}${domain.slice(1)} Ops` : firstSpace?.title || 'Personal';
+    if (acc.created) acc.orgId = `${domain}-ops-${acc.id}`;
     acc.authMethod = l.sso ? 'sso' : 'claude.ai';
     l.state = 'done';
     l.needsCode = false;
@@ -468,8 +496,18 @@ function advanceLogin(l) {
     l.output = head;
   }
 }
+// An added account whose sign-in did not finish goes again (as the server removes its folder).
+function dropUnfinished(l) {
+  const d = getDb();
+  const i = d.accounts.findIndex((a) => a.id === l.accountId && a.created && !a.loggedIn);
+  if (i >= 0 && ['failed', 'cancelled'].includes(l.state)) {
+    d.accounts.splice(i, 1);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+  }
+}
 function loginView(l) {
   advanceLogin(l);
+  dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
   return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
 }
@@ -1244,6 +1282,16 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, account: accountView(accountOfSpace(s.id)) };
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
+  if (m && method === 'POST' && m[1] === 'new') {
+    // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
+    const agent = body?.agent === 'codex' ? 'codex' : 'claude';
+    const root = agent === 'codex' ? '.codex-accounts' : '.claude-accounts';
+    let n = 1;
+    while (d.accounts.some((a) => a.path === `~/${root}/account-${n}`)) n++;
+    const id = agent === 'codex' ? `codex-account-${n}` : `account-${n}`;
+    d.accounts.push({ id, agent, configDir: `${HOME}/${root}/account-${n}`, path: `~/${root}/account-${n}`, loggedIn: false, email: null, orgName: null, plan: null, authMethod: null, created: true });
+    m = [null, id];
+  }
   if (m && method === 'POST') {
     const acc = d.accounts.find((a) => a.id === m[1]);
     if (!acc) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown account ${m[1]}` });
@@ -1257,7 +1305,7 @@ export async function fixtureRequest(method, rawPath, body) {
         ? `https://auth.example/oauth/authorize?client=codex&state=${loginId}`
         : `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
     });
-    return { loginId };
+    return { loginId, accountId: acc.id, account: accountView(acc) };
   }
   m = path.match(/^\/api\/logins\/([^/]+)(\/code)?$/);
   if (m) {
@@ -1266,6 +1314,7 @@ export async function fixtureRequest(method, rawPath, body) {
     if (method === 'GET' && !m[2]) return loginView(l);
     if (method === 'DELETE' && !m[2]) {
       if (!['done', 'failed'].includes(l.state)) l.state = 'cancelled';
+      dropUnfinished(l);
       return { ok: true };
     }
     if (method === 'POST' && m[2]) {
