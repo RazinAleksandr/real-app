@@ -39,7 +39,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in chat commands registry topics usage codex journal files term-size branch noise relay remote; do
+          for t in chat commands registry topics usage codex journal files term-size branch noise relay remote spaces; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"

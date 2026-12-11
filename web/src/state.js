@@ -120,7 +120,7 @@ let state = {
   noteSheet: null, // the note being written or read { id | null, place, paths, nonce }
   palette: null, // { text }
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }
+  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -1158,6 +1158,19 @@ export function openNewSpace(prefill = {}) {
 }
 export function closeNewSpace() {
   if (state.spaceDialog) setState({ spaceDialog: null });
+}
+
+export function openRenameSpace(id) {
+  const sp = state.spaces.find((s) => s.id === id);
+  if (!sp || sp.virtual) return;
+  setState({ spaceDialog: { id, title: sp.title, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+
+export async function renameSpace(id, title) {
+  const { space } = await api.renameSpace(id, title);
+  setState({ spaceDialog: null });
+  await refresh();
+  return space;
 }
 
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.

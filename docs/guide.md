@@ -110,11 +110,14 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
   sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
-  folders your chats ran in, and a name. The folder is created if it does not exist; the home folder itself is
+  folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
+  The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Real writes the Space to
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+- **Rename Space**: "…" in the sidebar, or right-click the Space in the left bar → *Rename Space…*. On a narrow
+  window, use "…" at the top of the Space. Enter a unique name and save. Its folder, chats, accounts and saved windows stay attached to it.
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
   its files and its chats stay (the chats go back to Other).
 

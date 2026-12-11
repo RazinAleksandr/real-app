@@ -3459,6 +3459,71 @@ try {
       await ctx.close();
     }
   });
+  for (const scheme of ['dark', 'light']) {
+    await check(`Space names (${scheme}): rename keeps its chats; Cancel does nothing; create and rename reject duplicates`, async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+      const p = await ctx.newPage();
+      watch(p);
+      const name = async (text) => {
+        await p.click('#ns-title-input');
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(text);
+      };
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.click('.row-agent:has-text("atlas-main")');
+        await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+        await p.click('.cm-item:has-text("Rename Space")');
+        await p.waitForSelector('.ns-dialog:has-text("Rename Space")');
+        expect(await p.inputValue('#ns-title-input') === 'Northwind', 'the current name was not prefilled');
+        expect(await p.locator('#ns-root').count() === 0, 'rename offers to change the folder');
+        await name('Cancelled name');
+        await p.click('.ns-dialog .btn:has-text("Cancel")');
+        expect(!(await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'PATCH' && r.path === '/api/spaces/northwind'))), 'Cancel renamed the Space');
+        await p.click('.space-menu-btn');
+        await p.click('.cm-item:has-text("Rename Space")');
+        await name('  RESEARCH  ');
+        await p.click('.ns-create');
+        await p.waitForSelector('.ns-error:has-text("already exists")');
+        await name('Northwind Studio');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.ns-dialog', { state: 'detached' });
+        await p.waitForSelector('.space-view .pane-title:text-is("Northwind Studio")');
+        await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
+        await p.waitForSelector('.tab.active:has-text("atlas-main")');
+        await p.click('.ab-add');
+        await p.fill('#ns-root', '~/work/duplicate-space');
+        await name('  NORTHWIND STUDIO  ');
+        await p.click('.ns-create');
+        await p.waitForSelector('.ns-error:has-text("already exists")');
+        expect(await p.locator('.ab-space').count() === 3, 'a duplicate Space was created');
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+  await check('narrow window: Rename Space rejects an existing name and saves a unique name', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 480, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row-name:text-is("Northwind")');
+      await p.click('button[aria-label="Space actions"]');
+      await p.click('.cm-item:has-text("Rename Space")');
+      await p.fill('#ns-title-input', ' personal ');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-error:has-text("already exists")');
+      await p.fill('#ns-title-input', 'Northwind Studio');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      await p.waitForSelector('.m-top:has-text("Northwind Studio")');
+      await p.click('.m-top .m-back[aria-label="Back"]');
+      await p.waitForSelector('.m-row-name:text-is("Northwind Studio")');
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
   // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.
