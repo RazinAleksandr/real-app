@@ -103,7 +103,8 @@ const AGENT_DEFS = [
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
   ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
   ['research', 'voice-agents', 'streaming-vocoder', 'working', 2, 'Try the streaming vocoder on the A100 node', { run: 'root', branch: 'voice-latency', uc: 22, reply: 'Streaming vocoder runs; TTS is down to 70 ms, measuring the whole chain now.' }],
-  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', uc: 9 }],
+  // a branch whose background job still has its source's id (/branch in it): resuming voice-dataset-clean asks first
+  ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', branch: 'voice-dataset-clean', holds: true, uc: 9 }],
   ['research', 'voice-agents', 'voice-dataset-clean', 'dormant', 2 * D, 'Drop clips with clipping or long silences', { run: 'root', uc: 14 }],
   ['research', 'voice-agents', 'voice-demo-script', 'dormant', 6 * D, 'Script for the Friday demo', { run: 'root', uc: 5 }],
   ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
@@ -225,6 +226,7 @@ function buildState() {
       archived: !!extra.archived,
       _parentName: extra.parent || null,
       _branchName: extra.branch || null, // a /branch copy of that chat
+      _holds: !!extra.holds, // ...whose background job has that chat's id
     };
     if (root && projectId) inferred.set(id, projectId);
     byName[name] = a;
@@ -241,11 +243,14 @@ function buildState() {
       makeAgent([sp.id, proj, `${proj || 'misc'}-${w}-${i}`, 'dormant', Math.floor(rnd() * 20 * D), `Look into ${w} for ${proj || sp.title}`, { run: rnd() < 0.75 ? 'root' : undefined, uc: 2 + Math.floor(rnd() * rnd() * 120) }]),
     );
   }
+  heldBy.clear();
   agents.forEach((a) => {
     if (a._parentName) a.parent = byName[a._parentName].id;
-    if (a._branchName) a.parent = a.branchOf = byName[a._branchName].id;
+    if (a._branchName) a.branchOf = byName[a._branchName].id;
+    if (a._holds) heldBy.set(a.branchOf, a.id);
     delete a._parentName;
     delete a._branchName;
+    delete a._holds;
   });
   return {
     spaces,
@@ -286,6 +291,7 @@ function buildState() {
 }
 
 let db = null;
+const heldBy = new Map(); // chat id -> the branch whose background job has its id (after /branch in it)
 function getDb() {
   if (!db) db = buildState();
   return db;
@@ -1402,6 +1408,15 @@ export async function fixtureRequest(method, rawPath, body) {
       a.lastActive = Date.now();
       emitAgents();
       return { ...a };
+    }
+    // A chat whose job runs its branch (after /branch): the user confirms, then both run under their own ids.
+    if (method === 'POST' && action === 'resume' && heldBy.has(a.id)) {
+      const other = d.agents.find((x) => x.id === heldBy.get(a.id));
+      if (!body?.free) {
+        throw new FixtureHttpError(409, { error: 'job_taken', other: other?.id || null, running: !!other?.attachable, message: `${a.name}'s background job now runs ${other?.name} (after /branch or /clear in it).` });
+      }
+      (globalThis.__orbitFixtureFreed ||= []).push(a.id);
+      heldBy.delete(a.id);
     }
     if (method === 'POST' && action === 'resume') {
       requireSignedIn(a.spaceId, a.agentKind);

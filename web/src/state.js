@@ -1329,12 +1329,26 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   return agent;
 }
 
-export async function resumeAgent(id) {
+export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
     upsertAgent(agent);
     return agent;
   } catch (e) {
+    // After /branch (or /clear) in its background job, the job runs the other chat under this one's id: Real can give
+    // each its own background session, once the user agrees to restart the other one.
+    if (e instanceof ApiError && e.code === 'job_taken' && !free) {
+      const name = agentById(id)?.name || id.slice(0, 8);
+      const other = agentById(e.body?.other)?.name || 'the other chat';
+      const ok = await confirmDialog({
+        title: `Resume ${name}?`,
+        body: e.body.running
+          ? `Its background job runs ${other} now (after /branch in it). Real stops ${other}, removes the job they share and starts each as a background session of its own. Both conversations stay; a turn ${other} is working on stops, and the job's temporary files go.`
+          : `Its stopped background job belongs to ${other} now (after /branch in it). Real removes that job and starts ${name} under its own id; ${other} starts under its own when you open it. Both conversations stay; the job's temporary files go.`,
+        ok: 'Resume',
+      });
+      return ok ? resumeAgent(id, { free: true }) : null;
+    }
     if (e instanceof ApiError && e.code === 'live_elsewhere') {
       const name = agentById(id)?.name || id.slice(0, 8);
       toast({

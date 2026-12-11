@@ -5,22 +5,52 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
-import { PtyRuntime } from './pty.js';
 
 const claude = (args, { configDir = null, cwd = HOME, timeout = 20000 } = {}) =>
   run(CLAUDE_BIN, args, { cwd, timeout, env: claudeEnv(configDir) });
 
 // `claude agents --json --all` (cwd = $HOME) for one account; entries carry `configDir`.
 // Returns null on failure so callers keep the last good list.
+// A stopped job is listed under the session it started with, but waking it (`claude attach`, `--resume --bg`)
+// continues the session it ran last (`resumeSessionId` in its state file): after /branch or /clear inside it, another
+// conversation. Such an entry is given that session, so the chat that opens it is the one that comes back.
 export async function listAgents(configDir = null) {
   const r = await claude(['agents', '--json', '--all'], { configDir, timeout: 10000 });
   if (r.code !== 0) return null;
   try {
     const data = JSON.parse(r.stdout);
-    return Array.isArray(data) ? data.map((e) => ({ ...e, configDir })) : null;
+    if (!Array.isArray(data)) return null;
+    return data.map((e) => {
+      const next = e.kind === 'background' && e.id && !(e.pid && pidAlive(e.pid)) ? readJob(e.id, configDir)?.resumeSessionId : null;
+      return { ...e, ...(next && next !== e.sessionId ? { sessionId: next } : {}), configDir };
+    });
   } catch {
     return null;
   }
+}
+
+// A background job's state file (<config dir>/jobs/<id>/state.json): `resumeSessionId` (the session waking it
+// continues) and `respawnFlags` (the options it was started with), or null.
+export function readJob(id, configDir = null) {
+  if (!/^[0-9a-f]{8}$/.test(id || '')) return null;
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(configDir || CLAUDE_DIR, 'jobs', id, 'state.json'), 'utf8'));
+    return { resumeSessionId: o.resumeSessionId || null, respawnFlags: Array.isArray(o.respawnFlags) ? o.respawnFlags : null };
+  } catch {
+    return null;
+  }
+}
+
+// A job's options without its name (-n/--name), to start a session with them under another name.
+export function jobArgs(id, configDir = null) {
+  const flags = readJob(id, configDir)?.respawnFlags;
+  if (!flags) return null;
+  const out = [];
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] === '-n' || flags[i] === '--name') i++;
+    else if (!/^--name=/.test(flags[i])) out.push(flags[i]);
+  }
+  return out;
 }
 
 // Live interactive/background session files written by Claude Code, from every account; entries carry `configDir`.
@@ -131,50 +161,10 @@ export async function resumeBackground({ sessionId, cwd, name, args = [], prompt
 }
 
 // What Claude said, for the user: its first line (the error), not just "failed".
-function resumeFailed(id8, output, how = ' --bg') {
+function resumeFailed(id8, output) {
   const said = output.split('\n').map((l) => l.trim()).find(Boolean);
-  return said ? `Claude could not resume ${id8}: ${said.slice(0, 300)}` : `claude --resume ${id8}${how} failed with no output`;
+  return said ? `Claude could not resume ${id8}: ${said.slice(0, 300)}` : `claude --resume ${id8} --bg failed with no output`;
 }
-
-// A chat whose background job runs another session now (after /branch the job keeps its id and runs the branch):
-// `claude --resume <id> --bg` would only start a copy under a new id. Real runs it as `claude --resume <id>` in a PTY
-// of its own instead, so the chat goes on under its own id next to the branch.
-class ClaudeRuntime extends PtyRuntime {
-  constructor() {
-    // Ready: its ❯ prompt, and no dialog on screen (a dialog's ❯ marks an option; text typed there picks one).
-    super({ bin: CLAUDE_BIN, env: claudeEnv, ready: (text) => text.includes('\u276f') && !/enter\s*to\s*confirm/i.test(text.slice(-800)), label: 'Claude' });
-  }
-
-  // The process that runs this chat: by its session id, or by pid (a /clear inside gives it a new session id).
-  find(a) {
-    const byId = this.get(a.id);
-    if (byId) return byId;
-    return (a.pid && [...this.procs.values()].find((p) => p.alive && p.pid === a.pid)) || null;
-  }
-
-  running() {
-    return [...this.procs.values()].filter((p) => p.alive);
-  }
-
-  async resume({ id, cwd, configDir, args = [] }) {
-    const cur = this.get(id);
-    if (cur) return cur;
-    const proc = this.spawn(['--resume', id, ...args], { cwd, home: configDir });
-    proc.id = id;
-    this.procs.set(id, proc);
-    this.emit('started', proc);
-    // A missing session or a failed login exits at once.
-    await Promise.race([proc.ready, sleep(10000)]);
-    if (!proc.alive) {
-      const output = proc.text.trim().slice(-600);
-      if (/not logged in|please run \/login|log in to/i.test(output)) throw notSignedIn(output);
-      throw new HttpError(500, { error: 'resume_failed', message: resumeFailed(id.slice(0, 8), output, ''), output });
-    }
-    return proc;
-  }
-}
-
-export const claudeRuntime = new ClaudeRuntime();
 
 // claude stop <id8>, then wait (up to 6 s) for the old process to exit so a resume right after works.
 export async function stopSession(id8, pid, configDir = null) {
@@ -183,5 +173,11 @@ export async function stopSession(id8, pid, configDir = null) {
     const until = Date.now() + 6000;
     while (Date.now() < until && pidAlive(pid)) await sleep(200);
   }
+  return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
+}
+
+// claude rm <id8>: the job leaves the list (and its job folder goes); its conversation stays.
+export async function removeSession(id8, configDir = null) {
+  const r = await claude(['rm', id8], { configDir });
   return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
 }

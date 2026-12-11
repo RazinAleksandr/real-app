@@ -22,7 +22,6 @@ import {
   accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
-import { claudeRuntime } from './lib/claude.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -346,7 +345,7 @@ async function api(req, res, url, auth = {}) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
-    if (mm[2] === 'resume') return agents.resume(id);
+    if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
@@ -564,7 +563,6 @@ codexRuntime.on('renamed', ({ from, to }) => {
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
 });
-claudeRuntime.on('exit', () => registry.refresh().catch(() => {}));
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -653,8 +651,6 @@ async function termSocket(ws, url) {
   }
   if (closed) return;
   if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
-  const own = claudeRuntime.find(agent);
-  if (own) return runtimeTerm(claudeRuntime, own.id, ws, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
@@ -667,7 +663,7 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a session Real runs (Codex, or Claude in claudeRuntime): it shares that PTY, and closing the view leaves
+// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
 // the session running.
 function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
   const view = runtime.attach(id, {
@@ -757,7 +753,6 @@ function shutdown() {
   closeAllSenders();
   stopAllLogins();
   codexRuntime.stopAll();
-  claudeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

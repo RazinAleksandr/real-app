@@ -192,7 +192,8 @@ export const api = {
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
-  resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
+  // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
+  resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),

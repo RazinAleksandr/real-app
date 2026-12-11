@@ -25,15 +25,25 @@ which the existing `ctx` tool already handles.
   `startedAt` (ms), `sessionId`, `name`, `status` (`busy`|`waiting`|`idle`, only while the process is alive),
   `state` (`working`|`blocked`|`done`|`failed`|`stopped`, background only), and `waitingFor`.
 - `claude --resume <sessionId> --bg -n <name>` continues a stored session in the background under the same id.
-- `/branch` inside a session copies the conversation into a new session (each copied transcript line carries
-  `forkedFrom: {sessionId, messageUuid}`), and the background job goes on with the branch under its old id. That id
-  then no longer reaches the first session: `claude --resume <first> --bg` only starts a copy under a new id ("is already
-  running in the background, so this started a copy"), and no flag picks the job id (`--session-id` is ignored with
-  `--bg`). Real then runs the first chat as `claude --resume <first>` in a PTY of its own (`claudeRuntime`, the same
-  shared-PTY viewer as Codex) and leaves the branch alone. It runs while Real runs; Stop ends that process.
-  Claude then writes the job's name (the branch's) into the first chat's transcript. Real keeps the chat's name: it
-  saves it as the chat's `name` flag before the resume, and a transcript whose last name is that job's name counts
-  the name before it.
+- `/branch` inside a background session copies the conversation into a new session (each copied transcript line
+  carries `forkedFrom: {sessionId, messageUuid}`) and switches the job to it: the job keeps its id (the first session's
+  id8) and its listed `sessionId` and `name` become the branch's. Observed with Claude Code 2.1.341
+  (`server/test/branch-live.mjs` checks it):
+  - while the job runs the branch, `claude --resume <first> --bg` starts a copy under a new id, and an interactive
+    `claude --resume <first>` runs the first session but names it after the job ("peer" name), writing the branch's
+    name into its transcript (with `-n` too);
+  - stopped, the job is listed under the first session again, but waking it (`claude attach`, `--resume <first> --bg`)
+    continues `resumeSessionId` from `<config dir>/jobs/<id8>/state.json`: the branch once it has had a turn. Real
+    lists a stopped job under that session (`listAgents`);
+  - `claude rm <id8>` frees the id: then `claude --resume <first> --bg -n <name> …` continues the first session under
+    its own id, and `claude --resume <branch> --bg -n <name> …` the branch under its own (passing options to a job that
+    still exists only starts a copy: "keeps its own saved options").
+
+  So the first chat cannot run while the job has its id. Real shows it as not running; resuming it answers 409
+  `job_taken` until the user confirms, then Real stops the job if it runs, removes it and starts the first chat, and the
+  branch if it was running, each under its own id with its own name and the job's options (`respawnFlags` without
+  `-n`). It never starts a copy or runs Claude in a PTY of its own. A chat's name never comes from its branch: when the
+  last name in its transcript is a branch's name, the one before it counts.
 - `claude stop <id8>` stops it, `claude rm <id8>` removes it from the list (the transcript stays), `claude logs <id8>` prints recent output.
 - Idle background sessions stop by themselves about an hour after nobody is attached. After a reboot they show as `failed`.
   In both cases the transcript stays and `--resume --bg` brings them back.
@@ -58,7 +68,7 @@ which the existing `ctx` tool already handles.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? } }, settings: {...}, routerExamples: [...] }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
@@ -86,15 +96,14 @@ Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
             agentKind: "claude"|"codex",  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
-            parent: string|null,  // the chat that started it (`orbit new` from inside a chat), else branchOf
+            parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a /branch copy: the chat it was branched from (transcript `forkedFrom`). Lists
                                     // show it as any chat (no nesting); its tooltip names that chat
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
             job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
-                                      // compaction or /branch gives the job a new session); null unless attachable,
-                                      // and null for a chat Real runs in its own PTY
+                                      // compaction or /branch gives the job a new session); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
             pinned: boolean, archived: boolean }
 ```
@@ -138,7 +147,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
 | POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
-| POST | `/api/agents/:id/resume` | | `Agent`: `claude --resume <id> --bg -n <name>`; when its job runs another session (after `/branch`), `claude --resume <id>` in Real's PTY instead. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
+| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", when the user opens the chat (any open action: list, Map, palette, notification) or picks Move Here. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |

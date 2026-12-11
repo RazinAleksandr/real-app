@@ -445,6 +445,28 @@ try {
     expect(rows[b].title.includes('Branch of voice-latency'), `tooltip: ${rows[b].title}`);
   });
 
+  await check('a chat whose job runs its /branch copy: Resume asks first (Cancel starts nothing), then resumes it as itself', async () => {
+    await showSpace('research', 'Research');
+    const resumes = () => page.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path.endsWith('/resume')).map((r) => !!r.body?.free));
+    const r0 = (await resumes()).length;
+    await page.fill('.filter-box input', 'voice-dataset-clean'); // it is older than 2 days: behind "Show older"
+    await page.click('.row-agent:has-text("voice-dataset-clean")');
+    await page.fill('.filter-box input', '');
+    await page.waitForSelector('.agent-panel:has-text("voice-dataset-clean is not running")');
+    await page.click('.agent-panel .btn.primary');
+    await page.waitForSelector('.modal:has-text("Resume voice-dataset-clean?")');
+    const body = await page.locator('.modal').innerText();
+    expect(body.includes('vad-threshold-sweep') && body.includes('/branch'), `confirm: ${body}`);
+    await page.click('.modal .btn:has-text("Cancel")');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    expect(JSON.stringify((await resumes()).slice(r0)) === '[false]', `after Cancel: ${JSON.stringify((await resumes()).slice(r0))}`);
+    await page.click('.agent-panel .btn.primary');
+    await page.click('.modal .btn.primary:has-text("Resume")');
+    await page.waitForSelector('.xterm-rows', { timeout: 4000 });
+    expect(JSON.stringify((await resumes()).slice(r0)) === '[false,false,true]', `resume calls (free?): ${JSON.stringify((await resumes()).slice(r0))}`);
+    expect((await page.evaluate(() => globalThis.__orbitFixtureFreed)).length === 1, 'not freed');
+  });
+
   await check('account: chats on another account say so (sidebar, Map); the Map header names the account', async () => {
     await showSpace('northwind', 'Northwind');
     const tipOf = (name) => page.locator(`.row-agent:has-text("${name}")`).first().getAttribute('title');
