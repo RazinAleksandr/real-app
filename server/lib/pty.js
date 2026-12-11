@@ -204,9 +204,8 @@ export function closeAllSenders() {
 
 // ---- sessions Real runs in a PTY of its own ------------------------------------------------------------------------
 //
-// Codex always, and a Claude chat that `claude --bg` cannot take back (after /branch its background job runs the
-// branch). Viewers (/ws/term) share the one PTY: a new viewer gets the output so far, then takes the size. The session
-// ends when Real quits or the chat is stopped.
+// Codex (codex.js). Viewers (/ws/term) share the one PTY: a new viewer gets the output so far, then takes the size.
+// The session ends when Real quits or the chat is stopped.
 
 const RING = 2 * 1024 * 1024; // output kept for viewers that open later
 const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;

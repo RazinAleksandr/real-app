@@ -53,8 +53,9 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
 - **Branches**: a chat made with `/branch` in Claude Code is a chat of its own in the list (its tooltip names the chat
-  it came from). Both keep working and keep their names: the branch stays in its background session, and opening the
-  first chat runs it in Real (until you stop it or quit Real).
+  it came from). The branch goes on in the first chat's background session, which keeps that chat's id, so the first
+  chat cannot run beside it as it is. *Resume* on the first chat says so and, once you confirm, restarts the branch
+  as a background session of its own and resumes the first chat under its own id: both run, each with its name.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
