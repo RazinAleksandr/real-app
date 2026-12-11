@@ -45,6 +45,59 @@ try {
   };
   const crumbs = () => page.locator('.map-crumbs').innerText();
 
+  await check('Codex terminal: the Journal shortcut edits an ordinary selection and saves it once', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("ledger-csv-import")');
+      const quote = 'CSV import';
+      const row = p.locator('.xterm-rows > div').filter({ hasText: 'Make the CSV import' }).first();
+      await row.waitFor();
+      const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+      const saveKey = mac ? 'Meta+Shift+KeyJ' : 'Control+Shift+KeyJ';
+      const entries = () => p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/notes'));
+      await p.keyboard.press(saveKey);
+      expect((await entries()).length === 0, 'shortcut created an empty note');
+      const pos = await row.evaluate((el, text) => {
+        const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+          const i = n.textContent.indexOf(text);
+          if (i < 0) continue;
+          const range = document.createRange();
+          range.setStart(n, i);
+          range.setEnd(n, i + text.length);
+          const rect = range.getBoundingClientRect();
+          return { left: rect.left + 1, right: rect.right - 1, y: rect.y + rect.height / 2 };
+        }
+      }, quote);
+      await p.locator('.xterm.enable-mouse-events').waitFor();
+      await p.mouse.move(pos.left, pos.y);
+      await p.mouse.down();
+      await p.mouse.move(pos.right, pos.y, { steps: 10 });
+      await p.mouse.up();
+      expect(!await p.getByRole('button', { name: 'Remember This…', exact: true }).isVisible(), 'selection still shows a terminal button');
+      await p.keyboard.press(saveKey);
+      const dialog = p.getByRole('dialog', { name: 'Remember this' });
+      await dialog.waitFor();
+      expect(await dialog.locator('blockquote').textContent() === quote, 'wrong selection in editor');
+      await dialog.getByLabel('Your note', { exact: true }).press('Escape');
+      expect((await entries()).length === 0, 'cancelling saved an entry');
+      await p.locator('.xterm-helper-textarea').focus();
+      await p.keyboard.press(saveKey);
+      await dialog.getByLabel('Your note', { exact: true }).fill('Check both delimiters. #csv');
+      await dialog.getByRole('button', { name: 'Save entry' }).waitFor();
+      await p.keyboard.press(mac ? 'Meta+Enter' : 'Control+Enter');
+      await p.getByText('Saved to AJournal', { exact: true }).waitFor();
+      expect(!await p.locator('.journal-panel').count(), 'saving opened the Journal panel');
+      const saved = await entries();
+      expect(saved.length === 1, 'shortcut did not save exactly once');
+      const entry = saved[0].body;
+      expect(entry.text.includes('#csv'), 'configured text was lost');
+      expect(entry?.source.quote === quote && entry.source.role === 'user' && entry.source.messageId, 'saved quote lost its original turn');
+    } finally { await p.close(); }
+  });
+
   await check('main screen at launch (no saved tabs): Home, the guide open beside it', async () => {
     await page.waitForSelector('.home .welcome-guide h2:has-text("How Real works")');
     expect((await page.locator('.home .watermark-row').count()) === 4, 'the four start keys are missing');
@@ -1622,7 +1675,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,reminderResult,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3695,6 +3748,60 @@ try {
       await ctx.close();
     }
   }
+  await check('Journal quotation, reminder tap, editable work draft and independent turn links', async () => {
+    const p = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.addInitScript(() => {
+        const times = {};
+        window.webkit = { messageHandlers: { orbit: { postMessage(m) {
+          if (m.type !== 'journalReminder') return;
+          if (m.action === 'set') times[m.noteId] = m.due;
+          if (m.action === 'remove') delete times[m.noteId];
+          window.orbitApp.reminderResult(m.requestId, times[m.noteId] || null, null);
+        } } } };
+      });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-row:has-text("atlas-evals")');
+      const bubble = p.locator('.c-bubble').first();
+      const quote = await bubble.innerText();
+      await bubble.click({ button: 'right' });
+      await p.getByText('Remember This…', { exact: true }).click();
+      const capture = p.getByRole('dialog', { name: 'Remember this' });
+      await capture.getByLabel('Title', { exact: true }).fill('Follow up on the decision');
+      await capture.getByLabel('Your note', { exact: true }).fill('Review this with the team. #followup');
+      await capture.getByLabel('Reminder', { exact: true }).selectOption('hour');
+      expect(!await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/notes')), 'changing reminder saved before confirmation');
+      await capture.getByRole('button', { name: 'Save entry', exact: true }).click();
+      await capture.waitFor({ state: 'detached' });
+      const entry = await p.evaluate(() => window.__orbitFixtureRequests.find((r) => r.method === 'POST' && r.path === '/api/notes').body);
+      expect(entry.source.quote === quote && entry.source.role === 'user', 'quotation and speaker');
+      expect(entry.title === 'Follow up on the decision' && entry.text === quote + '\n\nReview this with the team. #followup', 'annotation or tag missing');
+      const reopen = () => p.evaluate((id) => window.orbitApp.openNote(id), entry.id);
+      await reopen();
+      await p.getByRole('button', { name: /· Mac$/ }).waitFor();
+      await p.getByRole('button', { name: 'Work on this', exact: true }).click();
+      const draft = p.getByRole('textbox', { name: 'Message draft' });
+      expect((await draft.inputValue()).includes(quote), 'entry missing from draft');
+      await draft.press('End');
+      await p.keyboard.type(' Continue from this entry.');
+      expect(!await p.evaluate(() => window.__orbitFixtureRequests.some((r) => r.method === 'POST' && r.path.endsWith('/work'))), 'sent before Send');
+      await p.getByRole('button', { name: 'Change', exact: true }).click();
+      const picker = p.getByLabel('Which chat?');
+      const next = await picker.locator('option').evaluateAll((opts, original) => opts.find((o) => o.value && !['new', original].includes(o.value))?.value, entry.source.agentId);
+      await picker.selectOption(next);
+      await p.getByRole('button', { name: 'Send', exact: true }).last().click();
+      await p.waitForSelector('.jn-action', { state: 'detached' });
+      await reopen();
+      await p.getByRole('button', { name: 'Open conversation', exact: true }).click();
+      expect((await p.locator('.jn-anchor').innerText()).includes('Continue from this entry.'), 'wrong work turn');
+      await p.locator('.jn-action').getByRole('button', { name: 'Close', exact: true }).click();
+      await p.getByRole('button', { name: /Original message/ }).click();
+      expect((await p.locator('.jn-anchor .jn-record > div').innerText()) === quote, 'wrong original turn');
+    } finally { await p.close(); }
+  });
+
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

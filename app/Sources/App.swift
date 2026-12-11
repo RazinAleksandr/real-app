@@ -134,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
@@ -267,6 +271,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             zoom.apply(action)
         case .update(let action):
             update(action)
+        case .journalReminder(let request, let id, let action, let due, let title, let place):
+            let bridge = page == .main ? mainWindow.bridge : palette.bridge
+            Task {
+                do {
+                    if action == "set", let due {
+                        try await JournalReminders.schedule(id, title: title, place: place, date: Date(timeIntervalSince1970: due / 1000))
+                    } else if action == "remove" { JournalReminders.remove(id) }
+                    let value = action == "get" ? await JournalReminders.scheduled(id) : (action == "set" ? due : nil)
+                    bridge.call(.reminderResult(request, due: value, error: nil))
+                } catch { bridge.call(.reminderResult(request, due: nil, error: error.localizedDescription)) }
+            }
         case .pickFolder(let requestId, let start):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
