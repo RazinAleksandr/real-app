@@ -355,6 +355,9 @@ async function api(req, res, url, auth = {}) {
     if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });
     return openInVscode(await readBody(req));
   }
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
+    return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);

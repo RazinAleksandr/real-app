@@ -30,8 +30,10 @@ function bgStatus(status, state) {
   return 'idle';
 }
 
-// Explicit names (custom-title/agent-name, `-n`) beat Claude's derived names and AI titles.
+// Explicit names (custom-title/agent-name, `-n`) beat Claude's derived names and AI titles. A chat started without a
+// name and without a message is listed by Claude under its id8: not a name, so the folder-id8 stand-in shows instead.
 function pickName({ live, derived, t, cwd, short }) {
+  if (live === short) live = null;
   return t?.name || (live && !derived ? live : null) || t?.aiTitle || live || `${path.basename(cwd || '') || 'session'}-${short}`;
 }
 
@@ -152,7 +154,8 @@ export class Registry extends EventEmitter {
         runsIn,
         projectSource,
         cwd: cwd || null,
-        branchOf: branchOf(id, t),
+        // Claude's /branch marks the copied lines; a Branch… from Real (`--fork-session`, Codex's fork) is a flag.
+        branchOf: f.branchOf || branchOf(id, t),
         parent: f.parent || null,
         status,
         attachable,
@@ -220,17 +223,17 @@ export class Registry extends EventEmitter {
       if (t.userCount < 2 && !flags[t.sessionId]) continue;
       add(t.sessionId, { cwd: t.cwd, name: t.name, status: 'dormant', attachable: false, kind: 'transcript' });
     }
-    // Codex: the name Real gave it > Codex's thread name > its first prompt.
+    // Codex: the name Real gave it > Codex's thread name > its first prompt (a branch's: the first one's).
     for (const t of codex.values()) {
       if (agents.has(t.sessionId)) continue;
       const proc = codexRuntime.get(t.sessionId);
       if (!proc && t.userCount < 1 && !flags[t.sessionId]) continue;
       const st = codexStatus(t, proc, now);
-      const first = (t.firstPrompt || '').replace(/\s+/g, ' ').trim();
+      const first = (t.firstPrompt || (t.forkedFrom && codex.get(t.forkedFrom)?.firstPrompt) || '').replace(/\s+/g, ' ').trim();
       const name = flags[t.sessionId]?.name || t.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `codex-${codexShort(t.sessionId)}`);
       add(t.sessionId, {
         cwd: t.cwd, name, ...st, startedAt: t.startedAt, kind: 'codex', configDir: t.home,
-        t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount },
+        t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom },
       });
     }
     // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.

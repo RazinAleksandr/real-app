@@ -34,6 +34,8 @@ enum Fixtures {
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
+    /// `-RealBranch YES`: the opened chat starts with Branch… asked (its name field).
+    static var branch: Bool { UserDefaults.standard.bool(forKey: "RealBranch") }
     /// `-RealTermKeys YES`: the fixture terminal takes the keyboard (its key bar).
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
     /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).

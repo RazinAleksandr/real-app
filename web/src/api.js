@@ -199,6 +199,7 @@ export const api = {
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
   // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
+  branch: (id, name) => request('POST', `/api/agents/${encodeURIComponent(id)}/branch`, name ? { name } : {}),
   resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),

@@ -649,6 +649,85 @@ try {
     }
   });
 
+  await check('Branch… from a chat\'s menu: a small dialog with an optional name; empty → the agent\'s name; the branch opens, the first chat stays', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = p.locator('.row-agent:has-text("atlas-main")').first();
+      await row.waitFor();
+      const before = await p.locator('.row-agent:has-text("atlas-main")').count();
+      const branch = async () => {
+        await row.click({ button: 'right' });
+        await p.getByText('Branch…', { exact: true }).click({ timeout: 2000 });
+        await p.getByRole('heading', { name: 'Branch Chat' }).waitFor();
+      };
+      await branch();
+      const input = p.getByRole('textbox', { name: 'Chat name' });
+      expect((await input.inputValue()) === '' && (await input.getAttribute('placeholder')) === 'Name (optional)', 'the name starts empty, marked optional');
+      expect(await p.getByRole('button', { name: 'Branch', exact: true }).isEnabled(), 'Branch works without a name');
+      await p.keyboard.press('Enter');
+      await p.getByRole('heading', { name: 'Branch Chat' }).waitFor({ state: 'detached' });
+      const req = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/branch$/.test(r.path)));
+      expect(req.length === 1 && !('name' in (req[0].body || {})), `branch request: ${JSON.stringify(req)}`);
+      await p.waitForFunction((n) => document.querySelectorAll('.row-agent').length && [...document.querySelectorAll('.row-agent')].filter((r) => r.textContent.includes('atlas-main')).length === n + 1, before);
+      await p.locator('.tab.active:has-text("atlas-main")').waitFor();
+      // With a name: that name.
+      await branch();
+      await p.keyboard.type('atlas-try-b');
+      await p.keyboard.press('Enter');
+      await p.locator('.tab.active:has-text("atlas-try-b")').waitFor();
+      await p.locator('.row-agent:has-text("atlas-try-b")').first().waitFor();
+      // A name in use is refused in the dialog.
+      await branch();
+      await p.keyboard.type('atlas-evals');
+      await p.keyboard.press('Enter');
+      await p.getByRole('alert').filter({ hasText: 'already' }).waitFor();
+      await p.keyboard.press('Escape');
+    } finally {
+      await p.close();
+    }
+  });
+
+  await check('New chat without a name: no name is sent and the agent names it (Claude Code from the first message)', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="research"]'); // signed in to Claude (Northwind's account is not)
+      await p.click('.row-agent:has-text("voice-wakeword")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form');
+      await p.click('.new-form textarea');
+      await p.keyboard.type('Fix the flaky login test');
+      await p.keyboard.press('Meta+Enter');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const req = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').pop());
+      expect(req && !('name' in req.body), `create body: ${JSON.stringify(req?.body)}`);
+      await p.locator('.row-agent:has-text("fix-the-flaky-login")').first().waitFor();
+      await p.locator('.tab.active:has-text("fix-the-flaky-login")').waitFor();
+    } finally {
+      await p.close();
+    }
+  });
+
+  await check('Branch… on the phone and in a narrow window: the chat\'s menu has it', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-evals")');
+      await m.click('button[aria-label="Actions"]', { timeout: 4000 });
+      await m.getByText('Branch…', { exact: true }).click({ timeout: 2000 });
+      await m.getByRole('heading', { name: 'Branch Chat' }).waitFor();
+      await m.getByRole('button', { name: 'Branch', exact: true }).click();
+      await m.getByRole('heading', { name: 'Branch Chat' }).waitFor({ state: 'detached' });
+      const req = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/branch$/.test(r.path)));
+      expect(req.length === 1, `branch requests: ${req.length}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Cmd+K works while xterm has focus', async () => {
     await page.click('.term-container');
     const inXterm = await page.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
@@ -2689,9 +2768,10 @@ try {
       await create.waitFor();
       expect(await create.isEnabled(), 'Create requires typing in the empty form');
       await create.click();
-      await p.waitForSelector('.tab.active:has-text("New chat")');
+      // no name and no message yet: Real shows <folder>-<id8> until Claude names it
+      await p.waitForFunction(() => /^fabrikam-[0-9a-f]{8}/.test(document.querySelector('.tab.active')?.textContent.trim() || ''));
       const requests = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter(r => r.method === 'POST' && r.path === '/api/agents'));
-      expect(requests.length === 1 && !requests[0].body.prompt, 'an empty chat must not send a prompt');
+      expect(requests.length === 1 && !requests[0].body.prompt && !('name' in requests[0].body), 'an empty chat must not send a prompt or a made-up name');
       await p.waitForSelector('.xterm-helper-textarea');
     } finally { await p.close(); }
   });
@@ -2754,7 +2834,7 @@ try {
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.nf-agent [data-agent="codex"][aria-checked="true"]');
       await p.locator('.new-form .btn.primary').click();
-      await p.locator('.tab.active:has-text("New chat")').waitFor();
+      await p.locator('.tab.active:has-text("codex")').waitFor(); // Codex's name until its first message
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex') && document.activeElement?.classList.contains('xterm-helper-textarea'));
       expect(!(await p.locator('.first-message').count()), 'an unnamed chat also opens directly in Codex');
       expect(!(await p.locator('.xterm-rows').innerText()).includes('rg --files'), 'the empty terminal contains an earlier command');

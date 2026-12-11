@@ -305,6 +305,22 @@ async function main() {
     await api('POST', `/api/agents/${blank.id}/stop`);
   }
 
+  // Branch…: a new thread with the conversation (Codex's fork), running, in the same place; the first goes on.
+  const br = await api('POST', `/api/agents/${a.id}/branch`, {});
+  check('Branch… a Codex chat: a new running chat in the same project, branched from it, named as Codex names it (its first message)',
+    br.status === 200 && br.data.id !== a.id && br.data.attachable && br.data.branchOf === a.id && br.data.projectId === 'alpha' && br.data.name === 'hello',
+    `${br.status} ${JSON.stringify(br.data).slice(0, 300)}`);
+  const brNamed = await api('POST', `/api/agents/${a.id}/branch`, { name: 'cx-try-b' });
+  check('… with a name: that name', brNamed.status === 200 && brNamed.data.name === 'cx-try-b' && brNamed.data.branchOf === a.id, `${brNamed.status} ${brNamed.data.name || brNamed.data.message}`);
+  const brTaken = await api('POST', `/api/agents/${a.id}/branch`, { name: 'cx-first' });
+  check('… a name in use: 409 name_taken', brTaken.status === 409 && brTaken.data.error === 'name_taken', String(brTaken.status));
+  for (const x of [br.data, brNamed.data]) if (x?.id) await api('POST', `/api/agents/${x.id}/stop`);
+  const unnamed = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', prompt: 'tidy the readme', agentKind: 'codex' });
+  check('New Codex chat without a name: Codex names it (its first message)', unnamed.status === 200 && unnamed.data.name === 'tidy the readme', `${unnamed.status} ${unnamed.data.name || unnamed.data.message}`);
+  if (unnamed.data.id) await api('POST', `/api/agents/${unnamed.data.id}/stop`);
+  const keepNoName = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', agentKind: 'codex', persistEmpty: true });
+  check('… but one kept without a first message needs a name (400 bad_name)', keepNoName.status === 400 && keepNoName.data.error === 'bad_name', String(keepNoName.status));
+
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);
   fs.writeFileSync(path.join(home, 'expired'), '');
