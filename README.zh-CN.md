@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>下载 macOS 版</b></a> ·
-  <a href="https://razinaleksandr.github.io/real-app/">官网</a> ·
+  <a href="https://real-agents.dev/">官网</a> ·
   <a href="#40-秒看懂-real">40 秒演示</a> ·
   <a href="docs/guide.md">使用指南</a>
 </p>
@@ -45,17 +45,17 @@
 ## 40 秒看懂 Real
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 40 秒演示（英文）"></a>
+  <a href="https://real-agents.dev/media/guide-en.mp4"><img src="site/static/readme/demo-zh-CN.webp" width="100%" alt="观看 Real 的 40 秒演示（英文）"></a>
 </p>
 
 ## 使用场景
 
 以下页面为英文：
 
-- [同时运行许多 Claude Code 和 Codex 会话](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/)：在所有项目中看到哪个会话在工作、哪个在等你，并直接进入。
-- [工作和个人项目使用不同的 Claude Code 账号](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/)：每个空间一个账号，并行使用，互不登出。
-- [Claude Code 和 Codex 桌面应用对比](https://razinaleksandr.github.io/real-app/compare/)：Real 与其他应用并列，注明日期和来源。
-- [用 Real 开发 Real](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/)：7 天、8 个版本、约 40 个 Claude Code 对话。
+- [同时运行许多 Claude Code 和 Codex 会话](https://real-agents.dev/use-cases/many-sessions/)：在所有项目中看到哪个会话在工作、哪个在等你，并直接进入。
+- [工作和个人项目使用不同的 Claude Code 账号](https://real-agents.dev/use-cases/separate-accounts/)：每个空间一个账号，并行使用，互不登出。
+- [Claude Code 和 Codex 桌面应用对比](https://real-agents.dev/compare/)：Real 与其他应用并列，注明日期和来源。
+- [用 Real 开发 Real](https://real-agents.dev/blog/built-real-in-real/)：7 天、8 个版本、约 40 个 Claude Code 对话。
 
 ## 安装
 
@@ -155,7 +155,7 @@ flowchart LR
 - Real 没有账号、没有统计分析。你的会话与 Anthropic 的通信方式和 Claude Code 本身完全一致。
 - **Use from anywhere**（默认关闭）经由 Real 中继，一个小型 Cloudflare Worker。手机与 Mac 使用二维码中的密钥进行端到端加密（Noise NK），中继只能看到密文。你也可以自己部署：[relay/README.md](relay/README.md)。
 - 服务器只监听 `127.0.0.1`。打开 Remote 后它也会监听本地网络，每台设备都需要配对时获得的令牌。Remote 默认关闭。
-- Real for iPhone 无需账号，不收集任何数据（App Store 标签：Data Not Collected）。它把配对信息保存在钥匙串中，只与你的 Mac 通信。详见[隐私政策](https://razinaleksandr.github.io/real-app/privacy/)。
+- Real for iPhone 无需账号，不收集任何数据（App Store 标签：Data Not Collected）。它把配对信息保存在钥匙串中，只与你的 Mac 通信。详见[隐私政策](https://real-agents.dev/privacy/)。
 - 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。
 - AJournal 笔记保存在 `~/.config/orbit/journal`。位置为 Auto 的笔记会由你默认账号上的 Claude haiku 读取一次来决定位置；在 `~/.config/orbit/config.json` 中设置 `"classifyNotes": false` 即可关闭。
 
@@ -186,7 +186,7 @@ flowchart LR
 - [完整使用指南](docs/guide.md)（英文）：所有界面、快捷键、CLI
 - [CONTRIBUTING.md](CONTRIBUTING.md)：从源码构建、分支、检查
 - [SPEC.md](SPEC.md)（服务器 API 与数据模型）· [APP.md](APP.md)（原生应用）· [ios/README.md](ios/README.md)（Real for iPhone）
-- [支持](https://razinaleksandr.github.io/real-app/support/) · [隐私政策](https://razinaleksandr.github.io/real-app/privacy/)
+- [支持](https://real-agents.dev/support/) · [隐私政策](https://real-agents.dev/privacy/)
 
 ## 许可证
 

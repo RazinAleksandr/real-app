@@ -1,7 +1,7 @@
 # Real for iPhone
 
 The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' journal), through the Real relay
-(`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://razinaleksandr.github.io/real-app/iphone/>.
+(`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
 - **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
