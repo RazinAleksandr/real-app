@@ -15,7 +15,9 @@ const stateFile = (d) => path.join(d, 'login.json');
 const fake = path.join(tmp, 'claude');
 // auth status --json: the saved login. auth login: FAKE_LOGIN=switch saves another login and keeps waiting (as the CLI
 // may after the browser step); FAKE_LOGIN=fail gives up without saving.
+const RUNS = path.join(tmp, 'runs.log'); // every config dir claude was run with
 fs.writeFileSync(fake, `#!/bin/sh
+echo "$CLAUDE_CONFIG_DIR $1 $2" >> ${JSON.stringify(RUNS)}
 f="$CLAUDE_CONFIG_DIR/login.json"
 if [ "$1 $2" = "auth status" ]; then cat "$f"; exit 0; fi
 if [ "$1 $2" = "auth login" ]; then
@@ -35,6 +37,14 @@ for (const [d, org] of [[teamA, '11111111-aaaa'], [teamB, '22222222-bbbb']]) {
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(stateFile(d), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: org, orgName: 'Lab Group', authMethod: 'claude.ai' }));
 }
+// Not accounts: the lock folder Claude Code makes next to a config dir while it writes it (here with what a claude run
+// in it would leave), a file and a hidden folder.
+const lockDir = path.join(accountsDir, 'team-a.lock');
+fs.mkdirSync(path.join(lockDir, 'backups'), { recursive: true });
+fs.writeFileSync(path.join(lockDir, '.claude.json'), '{"firstStartTime":"2026-01-01T00:00:00Z"}');
+fs.writeFileSync(path.join(accountsDir, 'notes.txt'), 'x');
+fs.mkdirSync(path.join(accountsDir, '.cache'));
+const lockBefore = fs.readdirSync(lockDir).sort().join();
 fs.mkdirSync(path.join(tmp, '.claude', 'projects'), { recursive: true });
 fs.writeFileSync(path.join(tmp, '.claude.json'), JSON.stringify({ mcpServers: {}, oauthAccount: { emailAddress: 'old@corp.example' } }));
 fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: {
@@ -84,6 +94,11 @@ const listed = listAccounts('claude');
 check('every folder in the accounts dir is listed, also when no Space uses it',
   listed.map((a) => a.id).join() === 'default,lab,lab2,team-a,team-b' && listed.find((a) => a.id === 'team-a')?.spaces.length === 0,
   listed.map((a) => `${a.id}:${a.spaces.join('+')}`).join(' '));
+check('a Claude lock folder, a file and a hidden folder are not accounts',
+  !listed.some((a) => /team-a\.lock|notes|\.cache/.test(a.configDir || '')), listed.map((a) => a.id).join());
+const runs = () => (fs.existsSync(RUNS) ? fs.readFileSync(RUNS, 'utf8') : '');
+check('claude is never run with the lock folder, and nothing is written in it',
+  !runs().includes('team-a.lock') && fs.readdirSync(lockDir).sort().join() === lockBefore, runs().split('\n').filter((l) => l.includes('.lock')).join(' | '));
 check('one login in two organizations of the same name: each has its organization id and a label of its own',
   listed.find((a) => a.id === 'team-a')?.orgId === '11111111-aaaa' && labels['team-a'] === 'Lab Group · org 11111111' && labels['team-b'] === 'Lab Group · org 22222222',
   JSON.stringify(labels));
