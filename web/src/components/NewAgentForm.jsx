@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { createAgent, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultAgentKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, rootLabel, projectFolderLabel, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
-// Inline form: name, coding agent, project, where it runs, and a first prompt, optional for both agents (a Codex chat
-// with none runs at once and gets its id with its first message). Enter in the name field (or Mod+Enter anywhere)
-// creates.
+// Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
   const [name, setName] = useState('');
   const [projectId, setProjectId] = useState(form.projectId || '');
@@ -22,7 +20,6 @@ export default function NewAgentForm({ form, space }) {
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
   const nameRef = useRef(null);
-  const promptRef = useRef(null);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -33,22 +30,16 @@ export default function NewAgentForm({ form, space }) {
   const effectiveRunIn = projectId ? runIn : 'root';
 
   const submit = async () => {
-    const n = name.trim();
-    if (!n || busy) {
-      nameRef.current?.focus();
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     try {
-      const agent = await createAgent({
-        spaceId: space.id,
-        projectId: projectId || null,
-        runIn: effectiveRunIn,
-        name: n,
-        prompt: prompt.trim() || undefined,
-        agentKind,
-        account: account !== spaceAccount(space, agentKind)?.id ? account : undefined,
-      });
+      const options = {
+        spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn,
+        name: name.trim(), prompt: prompt.trim(), agentKind, account,
+      };
+      let agent;
+      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
+      else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (projectId) rememberRunIn(space.id, effectiveRunIn);
       if (offerAgents) rememberAgentKind(space.id, agentKind);
       closeNewForm();
@@ -79,7 +70,7 @@ export default function NewAgentForm({ form, space }) {
       <input
         ref={nameRef}
         className="input"
-        placeholder="chat name, e.g. fix-flaky-tests"
+        placeholder="Chat name (optional)"
         value={name}
         onChange={(e) => setName(e.target.value)}
         spellCheck={false}
@@ -152,7 +143,6 @@ export default function NewAgentForm({ form, space }) {
         </div>
       </div>
       <textarea
-        ref={promptRef}
         className="input nf-prompt"
         rows={2}
         placeholder="First prompt (optional)"
@@ -165,7 +155,7 @@ export default function NewAgentForm({ form, space }) {
         <button type="button" className="btn" onClick={() => closeNewForm()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy || !name.trim()}>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>

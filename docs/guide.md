@@ -44,6 +44,7 @@ newest chats are labelled chips (name and age, newest first), older ones are dot
 
 A house on a chip means the chat runs in the Space root. Click a region to zoom, click a chat for its card (Open,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
+The card shows the last prompt and reply with Markdown formatting.
 
 ## Sidebar and chats
 
@@ -52,21 +53,27 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+  If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
+  chat that has already disappeared also clears its row.
 - **Branches**: a chat made with `/branch` in Claude Code is a chat of its own in the list (its tooltip names the chat
   it came from). The branch goes on in the first chat's background session, which keeps that chat's id, so the first
   chat cannot run beside it as it is. *Resume* on the first chat says so and, once you confirm, restarts the branch
   as a background session of its own and resumes the first chat under its own id: both run, each with its name.
+- **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
+  The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
   the left bar. Any chat can move, wherever it runs (also from Other): it keeps its folder and its account, and only
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. The first message is optional for Claude Code and Codex: without
-  one the chat opens and waits for you. The choice is remembered per Space. With no Space yet, ⌘N
+  where it runs: the Space root or the project folder. Leave the name and first prompt empty to start writing in the chat.
+  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
+- **Open to the Side** in a chat’s menu opens its existing tab in the opposite pane. If that would leave a pane
+  empty, the previous tab from the destination pane takes its place. A new split shows the Map beside a lone chat.
 - **Two Spaces side by side**: drag a Space from the left bar onto the left or right half of the window, or ⌥-click
   it (or right-click → *Open Beside*, or ⌘K → *Spaces: Open a Space Beside…*). Each half is that Space's whole screen
   in its own colour; the sidebar follows the half you click into, and a chat opens on its Space's half. Clicking a
@@ -76,7 +83,7 @@ Send, Move to project), double-click to open, Esc to step out. Drag a root chat 
 - **Fold a Space**: click a Space's name at the start of its tabs and its chats fold into the name, as a count (amber
   when one of them needs input). Side by side, the folded Space gives up its half: the other one fills the window, and
   the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
-  too. Alone on screen, folding keeps only the chat on view in the tab row.
+  too. Alone on screen, folding keeps the active tab in each group. When those are the only tabs, the Space name is a label.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
   Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted; the screenshot
   thumbnail in the corner of the screen works too, right after the shot, as do drags from Photos or Mail), or paste
@@ -96,12 +103,14 @@ Type a request. The router suggests the chat that already has the context.
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
-  messages mention it; Enter opens the first.
+- *session where I fixed the empty cart* / *найди сессию, где я исправил корзину* searches earlier prompts
+  and replies in local Claude and Codex chats, including older sessions outside the recent list. The palette
+  shows a matching passage. Enter opens the selected session. Use *open the last chat about billing* to order
+  matches by date. For a release number such as 4.1, results for an unconfirmed version are labelled separately.
 
 The same palette opens over any app with ⌥Space.
 
@@ -158,7 +167,7 @@ A file or folder path in a chat, in the terminal or in the Chat view, is a link 
 relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
 folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
 bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
-clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself.
+clip_A.mp4, clip_B.mp4"). Real opens files; it shows only Markdown and HTML itself, read-only.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder
@@ -168,6 +177,11 @@ clip_A.mp4, clip_B.mp4"). Real opens files; it does not show or edit them itself
 - **Markdown** (`.md`) opens in Real's own viewer, as in VS Code: **Preview** shows it formatted (headings, lists,
   tables, code, links to other `.md` files), **Raw** shows the text with line numbers. Switch with the buttons or
   ⇧⌘V; Real remembers your choice. ⌘-click still opens it in its app.
+- **HTML** (`.html` and `.htm`) opens as a page inside Real. **Raw** shows the source. The preview displays inline
+  styles and embedded images. Scripts are disabled. Select **Close** or press **Esc** to return to the chat,
+  including when the file cannot be opened.
+
+A click on a web link in the terminal opens one browser tab, including when the chat handles mouse clicks.
 
 ## VS Code
 

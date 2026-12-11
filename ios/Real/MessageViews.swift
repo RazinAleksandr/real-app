@@ -128,6 +128,18 @@ struct MarkdownText: View {
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  /// Space and chat rows are buttons. Keep the formatting and link labels inside the row's own action.
+  static func preview(_ text: String) -> AttributedString {
+    guard let parsed = try? AttributedString(markdown: text) else { return AttributedString(text) }
+    var result = AttributedString()
+    for (_, range) in parsed.runs[\.presentationIntent] {
+      if !result.characters.isEmpty { result.append(AttributedString(" ")) }
+      result.append(AttributedString(parsed[range]))
+    }
+    result.link = nil
+    return result
+  }
+
   static func inline(_ s: String) -> AttributedString {
     var out =
       (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)

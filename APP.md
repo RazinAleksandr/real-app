@@ -40,9 +40,9 @@ The server is started as `Resources/node Resources/server/index.js` with this en
 
 Logs go to `~/.config/orbit/server.log`.
 
-If a healthy Orbit server already answers on the port (a dev server run from the repo), the app uses it and does not
-start its own. Otherwise the app starts the bundled server, restarts it with backoff if it exits, and stops it
-(SIGTERM) when the app quits.
+If a healthy server already answers on the port, including one started by another Real build, the app shares it.
+When the port is free, Real starts its bundled server. The copy that started it restarts it with backoff if it exits
+and stops it with SIGTERM on quit. If that copy crashes, the server detects the loss of its parent and exits.
 
 ## Native ↔ web bridge
 
@@ -54,7 +54,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 |---|---|
 | `{type:'enterSpace', spaceId}` | Native "enter Space" flow (see below). Progress comes back via `orbitApp.spaceEvent`. |
 | `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
-| `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
+| `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
 | `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. |
@@ -70,7 +70,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 
 | method | Effect |
 |---|---|
-| `openAgent(agentId, {draft})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). |
+| `openAgent(agentId, {draft?, viewOnly?})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). A history result sets `viewOnly` to open even a dormant session for inspection. |
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |

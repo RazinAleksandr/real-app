@@ -123,6 +123,9 @@ Status mapping:
 - A transcript with no running process gives `dormant`. By default only agents active within `activeDays` are listed,
   plus pinned agents; `?all=1` lists everything.
 - Ignore transcripts with fewer than 2 user messages (empty sessions), and anything under `~/.config/orbit`.
+  A smoke-test server includes the sessions in its own `workspaces/` directory under
+  `~/.config/orbit/smoke-tests/<checkout>/`. The regular app excludes those sessions and the former
+  `~/.cache/real/smoke/` directory from its registry and notifications.
 
 ## HTTP API (server on 127.0.0.1:47800; JSON)
 
@@ -151,17 +154,18 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | POST | `/api/agents/:id/paths` | `{paths: [text], bases?: [text]}` (≤ 200 paths, ≤ 20 bases) | `{links: [{text, path, line, col, space, code, dir}]}`: which of the texts the page found in the chat are files or folders that exist (`server/lib/files.js`). A text is a path, absolute, `~/…` or relative, with an optional `:line` or `:line:col` (a file only). A relative path is looked for in the chat's folder, then its project's folder, then its Space's root and other folders; the first hit wins, and a hit outside the chat's own folder counts only inside a Space. `bases`: folders named in the same message (or block of terminal lines), looked for the same way; a bare file name (no `/`) is also looked for in each of them that is a folder inside a Space. `dir`: a folder, only inside a Space. Missing files are left out. `space`: inside a Space's folders (its real path, so a symlink out of the Space does not count). `code`: a text file in a Space, and VS Code's `code` command is installed. 400 `bad_paths` when `paths` or `bases` is not a list |
-| GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
+| GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown and HTML viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
 | POST | `/api/files/vscode` | `{path, line?, col?}` | `{ok}`: `code --goto path:line:col` (VS Code opens it in the window that has its folder). Loopback only: 403 `local_only`; the same Space check as `/api/files`; 400 `no_vscode` |
 | GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
-| PATCH | `/api/agents/:id` | `{pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
+| PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
+| POST | `/api/agents/search` | `{topic, latest?, includeOther?}` | Up to eight `{agent, detail, related?}` results from registered sessions, including older history. Searches local user and assistant messages in a worker. Orders by relevance, or by time for an explicit latest request. A version is a whole token. If only broader matches exist they carry `related: true`. |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
@@ -265,12 +269,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - General (chats with no project; ordered and trimmed like a project);
   - Archived (collapsed).
 
-  Filter box. Context menu: Open, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
+  Filter box. Context menu: Open, Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
+  Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
+  If Archive finds that the chat has already disappeared, the sidebar drops its row.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
+  The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
+  in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
+  available, or “New chat”, with a numeric suffix when needed.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
   reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its
@@ -280,6 +289,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   start keys and the guide.
 - **AJournal keyboard capture**: select terminal text and press ⇧⌘J (Ctrl+Shift+J on other platforms) to open the capture editor. The original quotation remains visible while you add a title, annotation, searchable #tags and an optional local reminder. Save entry or ⌘Enter confirms. Esc cancels. A unique matching turn supplies the speaker and message link. With multiple matches you may choose the turn. An empty selection shows a hint.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
+  Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
+  Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map
+  when a new group is created.
   **File links** (`web/src/filelinks.js`): a path on screen (the terminal, through an xterm link provider; the Chat
   view's messages, inline code and code blocks too) becomes a link once `POST /api/agents/:id/paths` says it is a file
   or a folder. Relative paths are looked for from the chat's folder, then its project's, then its Space's root, so
@@ -296,8 +308,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   relative images and `.md` links resolved from its folder) and **Raw** shows the text with line numbers (a `:line`
   link starts there). ⇧⌘V switches, the choice is remembered, Esc closes; Open and Open in VS Code hand it to the
   Mac. Real never edits or diffs a file.
+  For a single Space, the name at the start of the tab strip is a label unless a group has inactive tabs to fold.
+  With two Spaces side by side, either name can fold its half of the window.
+  Local HTML paths and Markdown or terminal hyperlinks to them open as rendered pages in the same viewer. HTML opens
+  in Preview, in a sandboxed frame with scripts, forms and network requests disabled. Close and Escape dismiss both a
+  preview and a file-read error. An explicit Mac Open action still hands the file to its app.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
-  A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm.
+  A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm. A click on a terminal link is consumed by Real so a mouse-aware terminal program cannot open it a second time.
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
   Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
@@ -308,11 +325,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter. Dragging a root chat onto a project reassigns it.
+  The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
+  keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
 - **Command bar** (Cmd+K, VS Code palette style): fuzzy search over agents, projects, Spaces and commands. Free text goes to `/api/route`
   and shows the top suggestion plus 3 alternatives.
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
+  - Looking for a past session by description searches conversation history and displays matching passages. Enter opens the session with an empty draft.
   - Choosing a non-top suggestion posts `/api/route/feedback`.
 - **Inbox**: agents with `needs_input` or just `done`, sorted by time; click to jump. A toast appears on each `notify` event.
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.

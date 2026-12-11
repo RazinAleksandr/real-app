@@ -1103,12 +1103,11 @@ kbd {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  cursor: pointer;
 }
 .space-chip.paired .space-chip-main {
   padding-right: 4px;
 }
-.space-chip-main:hover,
+button.space-chip-main:hover,
 .space-chip-close:hover {
   background: var(--bg-hover);
 }
@@ -2067,6 +2066,14 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   margin: 4px 0 0;
 }
 
+.first-message {
+  width: min(100%, 640px);
+  margin: auto;
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+.first-message .btn { justify-self: end; }
 .agent-panel {
   padding: 32px 40px;
   max-width: 780px;
@@ -2095,7 +2102,7 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   border-top: 1px solid var(--border);
 }
 .last-prompt {
-  white-space: pre-wrap;
+  min-width: 0;
 }
 
 .legend-item {
@@ -2425,6 +2432,10 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   border-radius: 6px;
   box-shadow: 0 8px 28px var(--shadow);
   padding: 18px 20px 6px;
+}
+.rename-input {
+  width: 100%;
+  margin-bottom: 12px;
 }
 .jn-action-layer { z-index: 310; }
 .jn-action-layer.drafting { align-items: flex-end; justify-content: flex-end; padding: 12px; background: transparent; }
@@ -3006,7 +3017,7 @@ button.sb-item:hover {
   font-size: 17px;
 }
 .c-md a {
-  color: var(--c-link);
+  color: var(--c-link, var(--accent));
   text-decoration: none;
 }
 /* a file path that exists (filelinks.js): quiet until pointed at, like a terminal link */
@@ -4244,8 +4255,8 @@ button.crumb:hover {
   color: var(--fg-faint);
 }
 .mc-v {
+  min-width: 0;
   color: var(--fg);
-  white-space: pre-wrap;
   display: -webkit-box;
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
@@ -6858,6 +6869,15 @@ button.jn-place-btn:hover,
   flex: 1;
   overflow: auto;
 }
+.fv-html {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  color-scheme: light;
+  background: white;
+}
+.fv-close { flex-shrink: 0; }
 .fv-loading {
   padding: 24px;
 }

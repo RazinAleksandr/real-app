@@ -218,9 +218,9 @@ private struct LiveRow: View {
           .lineLimit(1)
         }
         if model.done[agent.id] != nil {
-          Text("Finished · " + (agent.lastReply ?? agent.lastPrompt ?? "")).font(.subheadline).foregroundStyle(Theme.open).lineLimit(1)
+          Text(AttributedString("Finished · ") + MarkdownText.preview(agent.lastReply ?? agent.lastPrompt ?? "")).font(.subheadline).foregroundStyle(Theme.open).lineLimit(1)
         } else if let event = agent.lastReply ?? agent.lastPrompt, !event.isEmpty {
-          Text(event).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+          Text(MarkdownText.preview(event)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
       }
     }
@@ -275,7 +275,7 @@ private struct SpaceCard: View {
           StatusDot(status: latest.dot, size: 7)
           Text(latest.title).font(.subheadline.weight(.medium)).lineLimit(1)
           if let p = latest.lastPrompt {
-            Text(p).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(MarkdownText.preview(p)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
           }
           Spacer(minLength: 4)
           TimelineView(.everyMinute) { ctx in

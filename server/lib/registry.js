@@ -9,9 +9,12 @@ import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
-import { ORBIT_HOME, REAL_ORBIT_HOME, isUnder, pidAlive, saveState } from './util.js';
+import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
 const DAY = 86400000;
+// The installed app excludes its whole internal folder. A smoke server sees only its own test workspaces inside it.
+const smokeWorkspaces = isUnder(ORBIT_HOME, SMOKE_TEST_HOMES) ? path.join(ORBIT_HOME, 'workspaces') : null;
+const formerSmokeCache = path.join(HOME, '.cache', 'real', 'smoke');
 
 // A /branch copy: every line copied into it names the session it came from.
 const branchOf = (id, t) => (t?.forkedFrom && t.forkedFrom !== id ? t.forkedFrom : null);
@@ -105,7 +108,8 @@ export class Registry extends EventEmitter {
     };
     const sessByld = new Map([...sessions].sort(byRank).map((s) => [s.sessionId, s]));
     live = [...live].sort(byRank);
-    const excluded = (cwd) => cwd && (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME));
+    const excluded = (cwd) => !isUnder(cwd, smokeWorkspaces) &&
+      (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME) || isUnder(cwd, formerSmokeCache));
 
     const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, t: tx }) => {
       if (excluded(cwd)) return;
@@ -140,7 +144,7 @@ export class Registry extends EventEmitter {
       agents.set(id, {
         id,
         short,
-        name: displayName,
+        name: f.displayName || displayName,
         spaceId: loc.spaceId,
         spaceSource: moved ? 'manual' : 'folder',
         folderSpaceId: folderLoc.spaceId,
@@ -373,6 +377,7 @@ export class Registry extends EventEmitter {
     saveState(this.state);
     const a = this.agents.get(id);
     if (a) {
+      if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
       a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;

@@ -1,11 +1,14 @@
 // Unit test for which entry the registry keeps when two accounts' services list one session: node test/registry.mjs
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
-process.env.ORBIT_HOME = path.join(tmp, 'home');
+process.env.HOME = tmp;
+const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
+process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
@@ -52,6 +55,27 @@ const cases = [
     build([], [sessionFile({ pid: LIVE1, jobId: '5555eeee', status: 'busy', configDir: A }), sessionFile({ pid: LIVE2, jobId: '6666ffff', status: 'idle', configDir: B, startedAt: 2000 })]),
     { status: 'working', configDir: A, job: '5555eeee' }],
 ];
+
+// Give this registry synthetic sessions in its own test workspace, its router, a different test run,
+// the former smoke cache and an ordinary user project. Only visible sessions can produce a notification.
+{
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  const folders = {
+    own: path.join(process.env.ORBIT_HOME, 'workspaces', 'demo', 'alpha'),
+    router: path.join(process.env.ORBIT_HOME, 'router'),
+    peer: path.join(testHomes, 'peer', 'workspaces', 'demo'),
+    former: path.join(tmp, '.cache', 'real', 'smoke', 'another-checkout', 'demo'),
+    user: path.join(tmp, 'projects', 'demo'),
+  };
+  const records = Object.entries(folders).map(([sessionId, cwd]) => ({ ...working, cwd, sessionId, name: 'smoke-example' }));
+  const notifications = [];
+  reg.on('notify', (msg) => notifications.push(msg.agentId));
+  reg.build(records, [], new Map());
+  reg.build(records.map((a) => ({ ...a, status: 'idle', state: 'done' })), [], new Map());
+  cases.push(['only personal chats and this test server’s own test chats are listed and can notify',
+    { listed: reg.list({ all: true }).map((a) => a.id).sort().join(), notified: notifications.sort().join() },
+    { listed: 'own,user', notified: 'own,user' }]);
+}
 
 // Order in a project: the last message, not when the process started. Opening (resuming) a chat starts its process
 // now; it must keep its place.
@@ -104,6 +128,31 @@ for (const [name, got, want] of cases) {
   if (bad.length) failed++;
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name}${bad.length ? ` (${bad.map(([k, v]) => `${k}: ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join('; ')})` : ''}`);
 }
+// Exercise the PATCH service and reload state from disk, with a live Claude session and an older Codex chat.
+const { loadState } = await import('../lib/util.js');
+const codexId = '3333bbbb-0000-4000-8000-000000000003';
+const rollout = { sessionId: codexId, name: 'Previous title', cwd: '/Users/dev/acme', userCount: 2, lastPrompt: 'Review the tests' };
+const rebuild = () => {
+  const reg = new Registry({ config: {}, state: loadState() });
+  reg.build([working], [], new Map(), new Map([[codexId, rollout]]));
+  return reg;
+};
+const registry = rebuild();
+const actions = new Agents({ config: {}, registry });
+const events = [];
+registry.on('agents', agents => events.push(agents.find(a => a.id === SID)?.name));
+const renamed = await actions.patch(SID, { name: '  Evaluation notes  ' });
+assert.equal(renamed.name, 'Evaluation notes');
+assert.equal(events.at(-1), renamed.name);
+assert.equal(renamed.pid, LIVE1);
+await assert.rejects(actions.patch(codexId, { name: 'Evaluation notes' }), e => e.status === 409 && e.body.error === 'name_taken');
+await assert.rejects(actions.patch(codexId, { name: '   ' }), e => e.status === 400 && e.body.error === 'bad_name');
+await actions.patch(codexId, { name: 'Rollout notes' });
+const restored = rebuild();
+assert.equal(restored.get(SID).name, 'Evaluation notes');
+assert.equal(restored.get(codexId).name, 'Rollout notes');
+assert.equal(restored.get(codexId).lastPrompt, rollout.lastPrompt);
+console.log('PASS rename updates open clients, preserves session identity and history, rejects collisions and persists for Claude and Codex');
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length - failed}/${cases.length}`);
+console.log(`${cases.length + 1 - failed}/${cases.length + 1}`);
 process.exit(failed ? 1 : 0);

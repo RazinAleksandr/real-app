@@ -157,7 +157,7 @@ async function main() {
     `${done?.state} url=${(done?.url || '').slice(0, 40)} email=${done?.account?.email} plan=${done?.account?.plan}`);
 
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
-  check('Codex create errors: unknown agent 400', badKind.status === 400, `${badKind.status} ${badKind.data.error}`);
+  check('unknown agent kind returns 400', badKind.status === 400 && badKind.data.error === 'bad_agent', String(badKind.status));
 
   // A chat
   const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
@@ -284,6 +284,26 @@ async function main() {
   check('… the server log says why', /policy refused --dangerously-bypass-approvals-and-sandbox/.test(fs.readFileSync(path.join(SANDBOX, 'server.log'), 'utf8')));
   if (pc.data.id) await api('POST', `/api/agents/${pc.data.id}/stop`);
   fs.unlinkSync(path.join(home, 'managed-policy'));
+
+  const empty = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-persistent', agentKind: 'codex', persistEmpty: true });
+  const blank = empty.data;
+  check('Create without a prompt opens an attachable Codex session in the chosen project',
+    empty.status === 200 && blank.attachable && blank.account === 'codex-cxdemo' && blank.cwd === path.join(WORK, 'alpha'),
+    `${empty.status} ${blank.name}`);
+  if (blank.id) {
+    const viewer = openWs(`/ws/term?agent=${blank.id}&cols=100&rows=30`);
+    await viewer.opened;
+    const ready = await waitFor(() => strip(viewer.text).includes('› Ask Codex'), 5000);
+    const chat = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the regular terminal is ready with no messages', ready && chat.messages?.length === 0);
+    viewer.send('My first message');
+    viewer.send('\r');
+    const replied = await waitFor(() => strip(viewer.text).includes('PONG: My first message'), 8000);
+    const after = (await api('GET', `/api/agents/${blank.id}/messages`)).data;
+    check('the first terminal input belongs to the same chat exactly once', replied && after.messages?.filter(m => m.role === 'user').length === 1);
+    viewer.close();
+    await api('POST', `/api/agents/${blank.id}/stop`);
+  }
 
   // An expired login
   await api('POST', `/api/agents/${a.id}/stop`);

@@ -1,3 +1,5 @@
+import { MessagePreview } from './Markdown.jsx';
+import { messagePreview } from '../markdown.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
@@ -106,7 +108,7 @@ function agentTooltip(a, space) {
   const kind = a.agentKind === 'codex' ? ' · Codex' : '';
   const from = a.branchOf && getState().agents.find((x) => x.id === a.branchOf);
   const branch = from ? `\nBranch of ${from.name}` : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
 
 function SpaceView() {
@@ -217,6 +219,9 @@ function SpaceView() {
     if (archived.length) {
       out.push({ key: kArch, type: 'section', label: 'Archived', count: archived.length, collapsed: isCol(kArch, true) });
       if (!isCol(kArch, true)) archived.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
+    }
+    for (const row of out) {
+      if (row.agent) row.title = agentTooltip(row.agent, space);
     }
     return out;
   }, [space, agents, collapsed, newForm, projectForm, filter, expanded]);
@@ -536,7 +541,7 @@ function SpaceView() {
                 e.preventDefault();
                 showMenu(r, e.clientX, e.clientY);
               }}
-              title={agentTooltip(a, space)}
+              title={r.title}
               draggable
               onDragStart={(e) => dragAgent(e, a)}
             >
@@ -752,7 +757,7 @@ export function InboxList({ items, spaces, now, compact }) {
               {sp?.title || a.spaceId}
               {a.projectId ? ` / ${a.projectId}` : ''}
             </div>
-            {!compact && a.lastPrompt && <div className="inbox-prompt muted">{a.lastPrompt}</div>}
+            {!compact && a.lastPrompt && <div className="inbox-prompt muted"><MessagePreview text={a.lastPrompt} /></div>}
           </button>
         );
       })}
