@@ -237,6 +237,7 @@ export const api = {
   star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
+  keepLoginChange: (id) => request('POST', `/api/accounts/login-changes/${encodeURIComponent(id)}/keep`),
   setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),
   login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
   loginStatus: (loginId) => request('GET', `/api/logins/${encodeURIComponent(loginId)}`),

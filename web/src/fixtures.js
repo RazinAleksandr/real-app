@@ -381,6 +381,7 @@ function accountsView() {
       isDefault: a.id === 'default' || a.id === 'codex',
       spaces: d.spaces.filter((s) => accountOfSpace(s.id, a.agent).id === a.id).map((s) => s.id),
     })),
+    loginChanges: d.loginChanges || [],
   };
 }
 
@@ -1260,6 +1261,14 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true };
   }
   if (method === 'GET' && path === '/api/accounts') return accountsView();
+  const keep = path.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
+  if (method === 'POST' && keep) {
+    const id = decodeURIComponent(keep[1]);
+    if (!(d.loginChanges || []).some((c) => c.id === id)) throw new FixtureHttpError(404, { error: 'not_found', message: 'That login change is already settled.' });
+    d.loginChanges = d.loginChanges.filter((c) => c.id !== id);
+    emit({ type: 'account_login_resolved', id });
+    return { ok: true };
+  }
   if (path === '/api/notes' || path.startsWith('/api/notes/')) {
     const r = notesRoute(d, method, path, q, body);
     if (r !== undefined) return r;
@@ -1939,6 +1948,19 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
+globalThis.__orbitFixtureLoginChange = (accountId, to) => {
+  const d = getDb();
+  const acc = d.accounts.find((a) => a.id === accountId);
+  if (!acc) return null;
+  const from = { email: acc.email, orgId: acc.orgId || null, orgName: acc.orgName || null };
+  Object.assign(acc, to);
+  const change = { id: `chg-${accountId}-${Date.now()}`, accountId, label: labelOf(acc), spaces: accountsView().accounts.find((a) => a.id === accountId).spaces, from, to };
+  d.loginChanges = [...(d.loginChanges || []).filter((c) => c.accountId !== accountId), change];
+  emit({ type: 'account_login_changed', change });
+  return change;
 };
 
 // Test hook: a message typed into a chat's terminal (the desktop has no message field), as the server sees it.

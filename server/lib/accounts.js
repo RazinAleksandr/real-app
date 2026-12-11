@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
-  CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError,
+  CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
   claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
@@ -188,6 +188,7 @@ export function refreshStatus(configDir, kind = 'claude') {
   const p = (kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
     .then((st) => {
       if (st) status.set(k, { ...st, checkedAt: Date.now() });
+      if (st && kind === 'claude') noteLogin(configDir, st);
       return status.get(k) || null;
     })
     .finally(() => checking.delete(k));
@@ -452,6 +453,8 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
 
 function finish(l, state) {
   l.state = state;
+  // A sign-in made in Real is the login the user wants for this folder.
+  if (state === 'done' && l.kind === 'claude') confirmLogin(l.configDir, status.get(key(l.configDir, 'claude')));
   clearInterval(l.poll);
   if (l.pty) { try { l.pty.kill(); } catch {} l.pty = null; }
   if (l.created && state !== 'done') removeUnfinished(l);
@@ -464,6 +467,72 @@ async function removeUnfinished(l) {
   fs.rmSync(l.configDir, { recursive: true, force: true }); // the links in it go, not what they point to
   status.delete(key(l.configDir, l.kind));
   accountEvents.emit('changed');
+}
+
+// --- A login that changed under Real ---------------------------------------------------------------------------------
+// Claude's /login inside a chat signs in the chat's account folder again, for every Space and chat that use it. Real
+// keeps the last login it saw (or the user kept) for each Claude folder, without tokens, in account-logins.json, and
+// reports a different one (`login_changed`) until the user keeps it or signs the folder in to the old one again. The
+// first login seen in a folder is not a change, and neither is a sign-in made in Real.
+
+const KNOWN_FILE = path.join(ORBIT_HOME, 'account-logins.json');
+let known = null; // configDir|'' -> {email, orgId, orgName}
+const changes = new Map(); // configDir|'' -> change
+const whoOf = (st) => ({ email: st.email || null, orgId: st.orgId || null, orgName: st.orgName || null });
+// The change of this folder is settled (kept, or the old login is back).
+function settle(k) {
+  const c = changes.get(k);
+  if (!c) return;
+  changes.delete(k);
+  accountEvents.emit('login_resolved', c.id);
+}
+const sameLogin = (a, b) => String(a.email).toLowerCase() === String(b.email).toLowerCase() && (a.orgId || a.orgName || '') === (b.orgId || b.orgName || '');
+
+function knownLogins() {
+  if (!known) known = readJson(KNOWN_FILE, {}) || {};
+  return known;
+}
+
+function confirmLogin(configDir, st) {
+  const k = configDir || '';
+  if (st?.loggedIn && st.email) {
+    knownLogins()[k] = whoOf(st);
+    writeJsonAtomic(KNOWN_FILE, known);
+  }
+  settle(k);
+}
+
+function noteLogin(configDir, st) {
+  if (!st.loggedIn || !st.email) return; // signed out is not another login
+  const k = configDir || '';
+  const before = knownLogins()[k];
+  if (!before) return confirmLogin(configDir, st);
+  const now = whoOf(st);
+  if (sameLogin(before, now)) return settle(k);
+  // Real's own sign-in of this folder: its end decides.
+  if ([...logins.values()].some((l) => l.kind === 'claude' && (l.configDir || '') === k && (l.state === 'starting' || l.state === 'waiting'))) return;
+  if (changes.has(k) && sameLogin(changes.get(k).to, now)) return;
+  const acc = listAccounts('claude').find((a) => (a.configDir || '') === k);
+  const id = crypto.createHash('sha1').update(`${k}\n${now.email}\n${now.orgId || now.orgName || ''}`).digest('hex').slice(0, 12);
+  const change = { id, accountId: acc?.id || null, label: acc?.label || null, spaces: acc?.spaces || [], from: before, to: now };
+  changes.set(k, change);
+  accountEvents.emit('login_changed', change);
+}
+
+// The logins that changed under Real and are not settled yet.
+export function loginChanges() {
+  return [...changes.values()];
+}
+
+// Keep: the new login is this folder's login from now on.
+export function keepLoginChange(id) {
+  const entry = [...changes.entries()].find(([, c]) => c.id === id);
+  if (!entry) throw new HttpError(404, { error: 'not_found', message: 'That login change is already settled.' });
+  const [k, c] = entry;
+  knownLogins()[k] = c.to;
+  writeJsonAtomic(KNOWN_FILE, known);
+  settle(k);
+  return { ok: true };
 }
 
 export function getLogin(id) {

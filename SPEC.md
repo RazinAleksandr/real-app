@@ -224,7 +224,8 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/health` | | `{ok, version, features: {journalActions, sessionSearch}}`: `features` says which features on hold are on |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
-| GET | `/api/accounts` | | `{accounts: Account[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background) |
+| GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
+| POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
 | POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
@@ -261,6 +262,14 @@ WebSocket:
   `{"type":"agent_renamed","from","to"}` when a Codex chat started with no message gets its real id (`from` is its
   `codex-new-<uuid>`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
   shows `from` (a tab, the open chat, Back, Recent) to `to` and renames it in its list until the next `agents`.
+  `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
+  outside Real (Claude's `/login` in a chat signs in the chat's folder, for every Space and chat on it).
+  `LoginChange = {id, accountId, label, spaces: [spaceId], from: {email, orgId, orgName}, to: {…}}`. The server keeps
+  the last login it saw or the user kept for each Claude folder in `account-logins.json` (no tokens) and compares on
+  every status check. The first login seen in a folder is not a change, nor is a sign-in made in Real (it becomes the
+  known login). `{"type":"account_login_resolved","id"}` when it is settled: Keep, or the old login back. The UI shows
+  a change once (ids seen kept in localStorage) as a toast that stays until a button is used: "Sign in to <old> again"
+  opens Sign In Again for that folder, Keep calls the endpoint above.
 
 ## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
 

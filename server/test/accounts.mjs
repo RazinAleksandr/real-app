@@ -58,7 +58,10 @@ process.env.HOME = tmp;
 process.env.CLAUDE_ACCOUNTS_DIR = accountsDir;
 process.env.ORBIT_CODEX_ACCOUNTS_DIR = path.join(tmp, 'codex-accounts');
 process.env.ORBIT_CODEX_BIN = path.join(tmp, 'no-codex');
-const { startLogin, getLogin, cancelLogin, listAccounts } = await import('../lib/accounts.js');
+const { startLogin, getLogin, cancelLogin, listAccounts, refreshStatus, loginChanges, keepLoginChange, accountEvents } = await import('../lib/accounts.js');
+const events = [];
+accountEvents?.on('login_changed', (c) => events.push(['changed', c]));
+accountEvents?.on('login_resolved', (id) => events.push(['resolved', id]));
 
 const signedIn = () => fs.writeFileSync(stateFile(dir), '{"loggedIn":true,"email":"old@corp.example","orgName":"Corp","authMethod":"claude.ai"}');
 const until = async (id, ms) => {
@@ -103,10 +106,47 @@ check('one login in two organizations of the same name: each has its organizatio
   listed.find((a) => a.id === 'team-a')?.orgId === '11111111-aaaa' && labels['team-a'] === 'Lab Group · org 11111111' && labels['team-b'] === 'Lab Group · org 22222222',
   JSON.stringify(labels));
 
+// /login inside a chat signs a folder in to another login: Real reports it once, with the old and the new login.
+const changesNow = () => (loginChanges ? loginChanges() : []);
+check('the first login Real sees in a folder is not a change', changesNow().length === 0 && events.length === 0, JSON.stringify(changesNow()));
+fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '33333333-cccc', orgName: 'Other Team', authMethod: 'claude.ai' }));
+await refreshStatus(teamA);
+await refreshStatus(teamA);
+let ch = changesNow().find((c) => c.accountId === 'team-a');
+check('a folder signed in to another login (e.g. /login in a chat) is reported once, with the old and the new login',
+  ch && ch.from.orgId === '11111111-aaaa' && ch.to.orgName === 'Other Team' && events.filter(([t]) => t === 'changed').length === 1,
+  JSON.stringify({ ch, events: events.length }));
+// Signed in to the old login again: settled.
+fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '11111111-aaaa', orgName: 'Lab Group', authMethod: 'claude.ai' }));
+await refreshStatus(teamA);
+check('the old login back: the change is settled', !changesNow().length && events.some(([t, id]) => t === 'resolved' && id === ch?.id), JSON.stringify(events.map(([t]) => t)));
+// Keep: the new login is the folder's login from now on.
+fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '33333333-cccc', orgName: 'Other Team', authMethod: 'claude.ai' }));
+await refreshStatus(teamA);
+ch = changesNow().find((c) => c.accountId === 'team-a');
+if (ch) keepLoginChange(ch.id);
+const n = events.length;
+await refreshStatus(teamA);
+const saved = JSON.parse(fs.readFileSync(path.join(tmp, 'home', 'account-logins.json'), 'utf8'));
+check('Keep: the new login stays without another report; no token is saved',
+  ch && !changesNow().length && events.length === n && Object.values(saved).every((w) => Object.keys(w).join() === 'email,orgId,orgName'),
+  JSON.stringify({ ch: !!ch, left: changesNow().length, saved }));
+fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '11111111-aaaa', orgName: 'Lab Group', authMethod: 'claude.ai' }));
+await refreshStatus(teamA);
+if (changesNow()[0]) keepLoginChange(changesNow()[0].id);
+
 process.env.FAKE_LOGIN = 'switch';
+const others = Object.fromEntries([teamA].map((d) => [d, fs.readFileSync(stateFile(d), 'utf8')]));
+const runsBefore = runs().length;
 let { loginId } = startLogin('lab');
 let l = await until(loginId, 12000);
+const logins = runs().slice(runsBefore).split('\n').filter((x) => / auth login/.test(x));
+check('Sign In Again on a Space\'s account runs `claude auth login` only with that folder; other folders keep their login',
+  logins.length > 0 && logins.every((x) => x.startsWith(`${dir} `)) && Object.entries(others).every(([d, v]) => fs.readFileSync(stateFile(d), 'utf8') === v),
+  JSON.stringify(logins));
 check('signed in to another login while the CLI still waits → done', l.state === 'done' && l.account?.email === 'new@lab.example', `${l.state} ${l.account?.email}`);
+await refreshStatus(dir);
+check('… a sign-in made in Real is not reported as a changed login', !changesNow().some((c) => c.accountId === 'lab'), JSON.stringify(changesNow()));
 cancelLogin(loginId);
 
 signedIn();

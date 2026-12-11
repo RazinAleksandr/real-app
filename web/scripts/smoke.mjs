@@ -444,6 +444,46 @@ try {
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
   });
 
+  await check('account: a login changed outside Real (/login in a chat) shows a toast once, with Sign In Again and Keep; also in a narrow window', async () => {
+    const change = (p, to) => p.evaluate((t) => globalThis.__orbitFixtureLoginChange?.('northwind', t), to);
+    const other = { email: 'me@other.example', orgId: 'org-other', orgName: 'Other Org' };
+    const toastSel = '.toast:has-text("Northwind: Claude account is now Other Org (was Northwind)")';
+    const first = await change(page, other);
+    expect(first, 'no fixture hook');
+    await page.waitForSelector(toastSel, { timeout: 4000 });
+    expect((await page.locator(`${toastSel} .toast-text`).innerText()).includes('/login in a chat'), 'toast text');
+    await page.locator(`${toastSel} button:has-text("Sign in to Northwind again")`).click();
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    await accountDialog(); // loads the accounts again, with the change still open
+    await wait(300);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+    await wait(300);
+    expect((await page.locator(toastSel).count()) === 0, 'the same change was shown twice');
+    // the old login back, kept with Keep (the checks below use it)
+    const back = await change(page, first.from);
+    const backSel = '.toast:has-text("Northwind: Claude account is now Northwind (was Other Org)")';
+    await page.waitForSelector(backSel, { timeout: 4000 });
+    await page.locator(`${backSel} button:has-text("Keep")`).click();
+    await page.waitForFunction(() => globalThis.__orbitFixtureRequests.some((r) => /\/keep$/.test(r.path)));
+    const kept = await lastReq('POST', /^\/api\/accounts\/login-changes\/[^/]+\/keep$/);
+    expect(kept?.path.includes(encodeURIComponent(back.id)), `keep: ${JSON.stringify(kept)}`);
+    expect((await page.locator(backSel).count()) === 0, 'toast stayed after Keep');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-row');
+      await change(m, other);
+      await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
+      await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('account: "+ Separate account for this Space" sends new and goes straight to sign-in', async () => {
     await showSpace('personal', 'Personal');
     await accountDialog();
