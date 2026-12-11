@@ -3675,7 +3675,7 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.click('.m-row:has-text("atlas-evals")');
       await m.waitForSelector('.c-md a.file-link:text-is("src/index.ts")', { timeout: 5000 });
-      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md', 'only the files that exist');
+      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md|View report|Earlier report', 'only the files that exist (and Markdown links to them)');
       expect((await m.locator('.c-md code a.file-link').count()) === 1, 'inside the inline code');
       await m.tap('.c-md a.file-link:text-is("src/index.ts")');
       const opened = await m.evaluate(() => window.__opened);
