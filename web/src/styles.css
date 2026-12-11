@@ -355,6 +355,12 @@ body.resizing-col * {
   background: var(--list-sel-bg);
   box-shadow: 0 0 0 2px var(--accent);
 }
+/* The same over a sidebar row: drop the chat to move it into that project (or General). */
+.row.chat-drop {
+  color: var(--fg-strong);
+  background: var(--list-sel-bg);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 /* On screen beside the selected Space. */
 .ab-space.paired .ab-initials {
   color: var(--fg-strong);

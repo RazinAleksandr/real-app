@@ -52,7 +52,9 @@ The card shows the last prompt and reply with Markdown formatting.
 - **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
-  Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+  Right-click → *Move to Project…* reassigns a root chat (or back to Automatic). Or drag the chat in the sidebar onto a
+  project (its name, folded or not, or any of its chats) or onto *General*: the place it can go lights up. A chat that
+  runs inside a project folder stays in that project, so nothing lights up for it.
   If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
   chat that has already disappeared also clears its row.
 - **Branches**: a chat made with `/branch` in Claude Code is a chat of its own in the list (its tooltip names the chat
