@@ -6,7 +6,7 @@ import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState(form.name || '');
   const [projectId, setProjectId] = useState(form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
   const [prompt, setPrompt] = useState(form.prompt || '');

@@ -75,8 +75,8 @@ which the existing `ctx` tool already handles.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: false, sessionSearch: false} }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level} } }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: false, sessionSearch: false, proactive: false} }`
 - **Features on hold** (`features` in config.json, `CONFIG_DEFAULTS.features` in `lib/util.js`): built, but off by
   default while on hold, so a release from `main` ships without them. `true` turns one on (restart the server, or
   Real.app); `GET /api/health` tells the pages and the iPhone app which are on, and they show only those.
@@ -87,6 +87,8 @@ which the existing `ctx` tool already handles.
   - `sessionSearch`: the palette's history search and the router's history matches. Off: the palette answers "the last
     chat about X" from the chat list (names, projects, last messages), `/api/agents/search` answers 404 `feature_off`,
     and `/api/route` neither searches nor starts the search worker.
+  - `proactive`: the proactive brain (below, "Proactive (on hold)"). Off: it never starts, every `/api/proactive*`
+    route answers 404 `feature_off`, and the menus have no Proactive items.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
   of date and place, for agents and `grep`) and its attachments; `journal/examples.json`: the last 40 notes the user
@@ -221,7 +223,14 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
 | POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription |
-| GET | `/api/health` | | `{ok, version, features: {journalActions, sessionSearch}}`: `features` says which features on hold are on |
+| GET | `/api/health` | | `{ok, version, features: {journalActions, sessionSearch, proactive}}`: `features` says which features on hold are on |
+| GET | `/api/proactive` | `?space=` | `{levels, suggestions, learned}`: where the brain is on, the last suggestions (newest first) and what each Space's kinds have taught it. On hold: 404 `feature_off` unless `features.proactive` (all of `/api/proactive*`) |
+| PUT | `/api/proactive/level` | `{spaceId, projectId?, level}` | `level` is `off` \| `light` \| `medium` (400 `bad_level`). Kept in state.json; broadcasts `{type:'proactive', levels}`. Returns `{levels}` |
+| POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{suggestions, costUsd, model, silentReason}` or `{skipped}` |
+| POST | `/api/proactive/suggestions/:id/open` | | The click: `{action: 'chat'\|'new_chat', agentId, spaceId, projectId, draft, name}`. Nothing is sent or created: the page opens the chat with the draft typed, or the New chat form. 404 `not_found` |
+| POST | `/api/proactive/suggestions/:id/dismiss` | `{reason?}` | "No": not shown again for 14 days; a reason goes to the Space's profile the judge reads |
+| POST | `/api/proactive/suggestions/:id/close` | | Its notification was closed unopened (a weak "not now") |
+| POST | `/api/proactive/suggestions/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the suggestion and in the log; a comment goes to the Space's profile |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
@@ -522,6 +531,44 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+
+## Proactive (on hold)
+
+Behind `features.proactive` (off by default; it does not go to `main` while on hold). A background brain that, where
+the user turned it on, notices work worth coming back to and suggests it as a notification. No assistant chat, no
+orchestrator: a click opens an existing chat with a draft typed in, or the New chat form in the project, and the user
+sends it. Nothing is ever sent to a chat on its own. Code: `server/lib/brain.js` (detector, gate, learning, the Brain),
+`server/lib/brain-io.js` (the judge call, the Space's digest).
+
+- **Where it is on**: a level per Space and per project (`state.proactive`), set from the Space's and the project's
+  context menu (Proactive: Off / Light / Medium) or `PUT /api/proactive/level`. A project's own level wins over its
+  Space's; no level is off. Light: kinds `owed` and `unfinished`, at most 2 a day, 4 h apart. Medium: also `next_step`
+  and `idea`, at most 3 a day, 2 h apart.
+- **1. Detector** (no model), on every `agents` and `notify` event and once a minute: a chat in `needs_input` for 15
+  minutes or more (`waiting`), a `failed` chat, a turn that ended after 2 minutes of work or more (`finished`). Each
+  signal once. Signals of a Space wait 3 minutes for more (30 at most), then one judge call.
+- **2. Judge**: one call per Space, at most one every 20 minutes, skipped when the Space's account is over 80 % of its
+  5-hour window. Claude haiku with the Space's account: `claude -p --model haiku --output-format json --json-schema …
+  --no-session-persistence --strict-mcp-config --tools '' --settings '{"disableAllHooks":true}'`, in
+  `ORBIT_HOME/brain/judge`; a Space whose Claude account is signed out uses its Codex account (`codex exec
+  --ephemeral --sandbox read-only`, the cheapest model). It reads only: the last turns of the Space's chats active in
+  the last 7 days (at most 20), their status and continuation marks, git facts per project (branch, uncommitted files,
+  commits of the week), Journal notes, its own recent suggestions and their outcomes, the user's words about earlier
+  ones. It answers 0–3 suggestions `{kind, chat, project, title, body, evidence, draft, confidence}` and why it kept
+  quiet. About $0.002 a call.
+- **3. Gate** (no model), for each suggestion, in order: the level (off, kind not in it), older than 3 days, the chat
+  gone, archived or working, "no" to the same thing in the last 14 days, the same thing shown in the last 3 days, over
+  80 % of the window, a kind the user's reactions taught is useless (a Thompson sample under 0.2); then quiet hours
+  (22:00–9:00), the daily cap and the gap make it wait.
+- **4. Delivery**: `{type:'suggestion', suggestion}` over `/ws/events` (Real.app posts a macOS notification; a browser tab
+  with desktop notifications on shows one) and Web Push to the phones (`url: ./?suggestion=<id>`), like the chats'
+  own. The click calls `orbitApp.openSuggestion(id)` / opens `?suggestion=<id>` → `POST …/open`.
+- **5. Memory**, in `ORBIT_HOME/brain/`: `suggestions.json` (the last 500 with status `pending` → `delivered` →
+  `opened` \| `dismissed` \| `closed` \| `ignored` (3 days unopened) or `dropped`, rating, comment), `learning.json` (a
+  Beta(a, b) per Space and kind, prior 3/3, fading to it with a 3-week half-life: opened 1, a rating 4–5 1, 2–3 0.5,
+  0–1 0, closed 0.25, dismissed or ignored 0), `profile-<space>.md` (the user's words, read by the judge) and
+  `log.jsonl` (each decision: `level`, `skip`, `judge` with cost and why it kept quiet, `gate`, `outcome`, `feedback`).
+- Ratings and comments have an API and no UI yet.
 
 ## Non-goals for v1
 
