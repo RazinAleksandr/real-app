@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, removeSpace, toggleJournal,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
@@ -41,6 +41,7 @@ export default function ActivityBar() {
         : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
+      !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
     ]);
   };

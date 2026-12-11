@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed, openNewForm,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -438,6 +438,14 @@ function MobileSpace({ id }) {
             <button type="button" className="m-mode" onClick={() => setState({ mobile: { ...getState().mobile, screen: 'map' }, mapFocus: { spaceId: id, projectId: null, nonce: Date.now() } })}>
               Map
             </button>
+            {!space.virtual && (
+              <button type="button" className="m-back" aria-label="Space actions" onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openContextMenu(r.right - 180, r.bottom, [{ label: 'Rename Space…', run: () => openRenameSpace(id) }]);
+              }}>
+                <Icon name="more" size={20} />
+              </button>
+            )}
           </>
         }
       />

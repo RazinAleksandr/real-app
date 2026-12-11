@@ -13,7 +13,7 @@ import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -296,6 +296,12 @@ async function api(req, res, url, auth = {}) {
     await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
     broadcast({ type: 'spaces' });
     return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
+  }
+  if (m === 'PATCH' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
+    const { id } = renameSpace(decodeURIComponent(mm[1]), (await readBody(req)).title);
+    await registry.refresh(true).catch(() => {});
+    broadcast({ type: 'spaces' });
+    return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id) };
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
     const out = removeSpace(decodeURIComponent(mm[1]));

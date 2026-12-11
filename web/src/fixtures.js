@@ -1062,6 +1062,16 @@ npm run eval -- --model staging --compare last-week
 - [ ] rerun with the old system prompt
 `;
 
+function spaceTitle(value, exceptId) {
+  const title = String(value || '').trim();
+  if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
+  if (title.length > 60) throw new FixtureHttpError(400, { error: 'bad_title', message: 'The name is too long (60 characters at most)' });
+  const key = (name) => String(name).trim().normalize('NFKC').toLowerCase();
+  const same = [...getDb().spaces, { id: 'other', title: 'Other' }].find((s) => s.id !== exceptId && key(s.title) === key(title));
+  if (same) throw new FixtureHttpError(409, { error: 'title_exists', spaceId: same.id, message: `A Space named ${title} already exists. Choose another name.` });
+  return title;
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1089,9 +1099,8 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'GET' && path === '/api/spaces') return spacesView();
   // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
   if (method === 'POST' && path === '/api/spaces') {
-    const title = String(body?.title || '').trim();
+    const title = spaceTitle(body?.title);
     const where = String(body?.root || '').trim();
-    if (!title) throw new FixtureHttpError(400, { error: 'title_required', message: 'Name the Space' });
     if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
     const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
     if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
@@ -1241,6 +1250,13 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   // Remove Space: its chats go back to Other; New Project: a folder in the root
   m = path.match(/^\/api\/spaces\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    const s = d.spaces.find((x) => x.id === decodeURIComponent(m[1]));
+    if (!s || s.virtual) throw new FixtureHttpError(404, { error: 'not_found', message: 'unknown Space' });
+    s.title = spaceTitle(body?.title, s.id);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { space: spacesView().find((x) => x.id === s.id) };
+  }
   if (m && method === 'DELETE') {
     const i = d.spaces.findIndex((x) => x.id === m[1]);
     if (i < 0) throw new FixtureHttpError(404, { error: 'not_found', message: `no Space ${m[1]}` });
