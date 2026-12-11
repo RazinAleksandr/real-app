@@ -212,14 +212,17 @@ func e2e(_ link: String) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }

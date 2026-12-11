@@ -45,37 +45,44 @@ try {
   };
   const crumbs = () => page.locator('.map-crumbs').innerText();
 
+  // Text that a mouse drag selects in a Codex terminal (it reports the mouse, so Real reads the cells itself).
+  const dragSelect = async (p, rowText, quote) => {
+    const row = p.locator('.xterm-rows > div').filter({ hasText: rowText }).first();
+    await row.waitFor();
+    const pos = await row.evaluate((el, text) => {
+      const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
+        const i = n.textContent.indexOf(text);
+        if (i < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, i);
+        range.setEnd(n, i + text.length);
+        const rect = range.getBoundingClientRect();
+        return { left: rect.left + 1, right: rect.right - 1, y: rect.y + rect.height / 2 };
+      }
+    }, quote);
+    await p.locator('.xterm.enable-mouse-events').waitFor();
+    await p.mouse.move(pos.left, pos.y);
+    await p.mouse.down();
+    await p.mouse.move(pos.right, pos.y, { steps: 10 });
+    await p.mouse.up();
+    return pos;
+  };
+
   await check('Codex terminal: the Journal shortcut edits an ordinary selection and saves it once', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     p.setDefaultTimeout(5000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.click('.row-agent:has-text("ledger-csv-import")');
       const quote = 'CSV import';
-      const row = p.locator('.xterm-rows > div').filter({ hasText: 'Make the CSV import' }).first();
-      await row.waitFor();
+      await p.locator('.xterm-rows > div').filter({ hasText: 'Make the CSV import' }).first().waitFor();
       const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
       const saveKey = mac ? 'Meta+Shift+KeyJ' : 'Control+Shift+KeyJ';
       const entries = () => p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/notes'));
       await p.keyboard.press(saveKey);
       expect((await entries()).length === 0, 'shortcut created an empty note');
-      const pos = await row.evaluate((el, text) => {
-        const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        for (let n = nodes.nextNode(); n; n = nodes.nextNode()) {
-          const i = n.textContent.indexOf(text);
-          if (i < 0) continue;
-          const range = document.createRange();
-          range.setStart(n, i);
-          range.setEnd(n, i + text.length);
-          const rect = range.getBoundingClientRect();
-          return { left: rect.left + 1, right: rect.right - 1, y: rect.y + rect.height / 2 };
-        }
-      }, quote);
-      await p.locator('.xterm.enable-mouse-events').waitFor();
-      await p.mouse.move(pos.left, pos.y);
-      await p.mouse.down();
-      await p.mouse.move(pos.right, pos.y, { steps: 10 });
-      await p.mouse.up();
+      await dragSelect(p, 'Make the CSV import', quote);
       expect(!await p.getByRole('button', { name: 'Remember This…', exact: true }).isVisible(), 'selection still shows a terminal button');
       await p.keyboard.press(saveKey);
       const dialog = p.getByRole('dialog', { name: 'Remember this' });
@@ -776,7 +783,7 @@ try {
   await check('history lookup opens the chat from an earlier reply without drafting the search', async () => {
     const p = await browser.newPage();
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&features=sessionSearch`);
       await p.waitForSelector('.activity-bar');
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('session where I fixed the empty cart');
@@ -3994,6 +4001,58 @@ try {
       await ctx.close();
     }
   }
+  await check('features on hold are off by default: no ⇧⌘J or Remember This…, no entry actions or Set Reminder…, no history search', async () => {
+    const stub = () => { window.webkit = { messageHandlers: { orbit: { postMessage(m) { (window.__posted ||= []).push(m); } } } }; };
+    const requests = (p, path) => p.evaluate((x) => (window.__orbitFixtureRequests || []).filter((r) => r.path.endsWith(x)).length, path);
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.addInitScript(stub); // Real.app, where Set Reminder… would be
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("ledger-csv-import")');
+      const pos = await dragSelect(p, 'Make the CSV import', 'CSV import');
+      const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+      await p.keyboard.press(mac ? 'Meta+Shift+KeyJ' : 'Control+Shift+KeyJ');
+      await p.waitForTimeout(300);
+      expect(!(await p.locator('.jn-action').count()), '⇧⌘J opened the capture editor');
+      await p.mouse.click((pos.left + pos.right) / 2, pos.y, { button: 'right' });
+      await p.waitForTimeout(200);
+      expect(!(await p.locator('.cm-item:has-text("Remember This")').count()), 'the terminal offers Remember This…');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel [data-journal="all"]');
+      const card = p.locator('.journal-panel .jn-entry').first();
+      await card.locator('.jn-entry-btn[aria-label="More"]').click();
+      await p.waitForSelector('.cm-item:has-text("Edit")');
+      expect(!(await p.locator('.cm-item:has-text("Set Reminder")').count()), 'the entry menu offers Set Reminder…');
+      await p.click('.cm-item:has-text("Edit")');
+      await p.waitForSelector('.jn-sheet .jn-title-input');
+      expect(!(await p.locator('.jn-entry-actions').count()) && !(await p.getByRole('button', { name: 'Work on this' }).count()), 'the entry offers Work on this');
+      await p.click('.jn-sheet .jn-sheet-btn.more');
+      await p.waitForSelector('.cm-item:has-text("Delete")');
+      expect(!(await p.locator('.cm-item:has-text("Set Reminder")').count()), 'the open entry offers Set Reminder…');
+      await p.keyboard.press('Escape');
+      await p.click('.jn-sheet .jn-sheet-btn.cancel');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('session where I fixed the empty cart');
+      await p.waitForSelector('.pal-section-title:has-text("Send to")');
+      expect(!(await p.locator('.pal-answer').count()) && !(await requests(p, '/api/agents/search')), 'the palette searched the history');
+      await p.keyboard.press('Escape');
+      expect(!(await p.evaluate(() => (window.__posted || []).some((m) => m.type === 'journalReminder' && m.action === 'set'))), 'a reminder was set');
+    } finally { await p.close(); }
+    const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    m.setDefaultTimeout(5000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-row:has-text("atlas-evals")');
+      await m.locator('.c-bubble').first().click({ button: 'right' });
+      await m.waitForTimeout(200);
+      expect(!(await m.getByText('Remember This…', { exact: true }).count()), 'a chat message offers Remember This…');
+    } finally { await m.close(); }
+  });
+
   await check('Journal quotation, reminder tap, editable work draft and independent turn links', async () => {
     const p = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
     p.setDefaultTimeout(5000);
@@ -4007,7 +4066,7 @@ try {
           window.orbitApp.reminderResult(m.requestId, times[m.noteId] || null, null);
         } } } };
       });
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await p.click('.m-row:has-text("atlas-evals")');
       const bubble = p.locator('.c-bubble').first();

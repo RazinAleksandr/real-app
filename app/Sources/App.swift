@@ -273,6 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             update(action)
         case .journalReminder(let request, let id, let action, let due, let title, let place):
             let bridge = page == .main ? mainWindow.bridge : palette.bridge
+            // On hold: with journalActions off nothing new is scheduled; reminders set before stay and can be removed.
+            if action == "set", !HeldFeature.journalActions.isOn(configFile: paths.configFile) {
+                return bridge.call(.reminderResult(request, due: nil, error: "Reminders are off in this version of Real."))
+            }
             Task {
                 do {
                     if action == "set", let due {

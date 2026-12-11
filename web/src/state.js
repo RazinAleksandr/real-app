@@ -94,6 +94,8 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
   events: 'connecting',
   spaces: [],
   agents: [],
@@ -190,6 +192,10 @@ export function subscribeState(fn) {
 
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
+}
+// A feature on hold (journalActions, sessionSearch): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
 }
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
@@ -294,15 +300,20 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? 'requested with ?fixtures=1' : '';
   let version = '';
+  let features;
   if (!fixtures) {
     const probe = await probeServer();
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
-    } else version = probe.version || '';
+    } else {
+      version = probe.version || '';
+      features = probe.features;
+    }
   }
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -353,7 +364,7 @@ function onRelayState(st, error) {
     if (!navigator.standalone) clearOfferFromAddress();
     if (!relayLoaded) {
       relayLoaded = true;
-      api.health().then((h) => setState({ version: h?.version || '' }), () => {});
+      api.health().then((h) => setState({ version: h?.version || '', features: h?.features || {} }), () => {});
       loadAll(false);
     }
   } else if (st === 'failed') {
