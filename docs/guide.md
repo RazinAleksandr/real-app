@@ -182,7 +182,9 @@ A file or folder path in a chat, in the terminal or in the Chat view, is a link 
 relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
 folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
 bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
-clip_A.mp4, clip_B.mp4"). Real opens files; it shows only Markdown and HTML itself, read-only.
+clip_A.mp4, clip_B.mp4"). A path with spaces or non-Latin letters works when it is in `code` or in quotes, and so
+does a link like `[report](file:///Users/…/report.md)` or `[report](docs/report.md)`: it opens like any file link,
+not in a browser. Real opens files; it shows only Markdown and HTML itself, read-only.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder

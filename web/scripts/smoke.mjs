@@ -3914,7 +3914,7 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.click('.m-row:has-text("atlas-evals")');
       await m.waitForSelector('.c-md a.file-link:text-is("src/index.ts")', { timeout: 5000 });
-      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md', 'only the files that exist');
+      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md|View report|Earlier report', 'only the files that exist (and Markdown links to them)');
       expect((await m.locator('.c-md code a.file-link').count()) === 1, 'inside the inline code');
       await m.tap('.c-md a.file-link:text-is("src/index.ts")');
       const opened = await m.evaluate(() => window.__opened);
@@ -4024,6 +4024,101 @@ try {
         await p.mouse.move(5, 5);
         await p.waitForSelector(pointer, { state: 'detached', timeout: 4000 });
       }
+    } finally {
+      await ctx.close();
+    }
+  });
+  // A path with spaces and Cyrillic in inline code, and Markdown links to file:// (fixtures REPORT_REPLY, chat
+  // laptop-cleanup): the whole code span is a link; the file:// links open as file links, never a browser window.
+  const REPORT_NAME = 'Проактивный мозг Real — фреймворки.md';
+  const REPORT_TEXT = `~/work/projects/reports/${REPORT_NAME}`;
+  await check('File links, Chat view in Real.app: a path with spaces and Cyrillic in inline code and Markdown links to file:// are file links (a .md opens in the viewer, a folder in Finder)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 860 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
+      await m.click('.m-row:has-text("laptop-cleanup")');
+      await m.waitForSelector('.c-md a.file-link:text-is("the frameworks report")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("The report is in") a.file-link').allTextContents();
+      expect(links.join('|') === [REPORT_TEXT, 'the frameworks report', 'reports'].join('|'), `links: ${links.join('|')}`);
+      expect((await m.locator(`.c-md code a.file-link:text-is("${REPORT_TEXT}")`).count()) === 1, 'the whole code span is one link');
+      expect((await m.locator('.c-md a.file-link[target]').count()) === 0, 'no file link opens a new window');
+      await m.click('.c-md a.file-link:text-is("the frameworks report")');
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.fv', { state: 'detached' });
+      await m.click(`.c-md a.file-link:text-is("${REPORT_TEXT}")`);
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.fv', { state: 'detached' });
+      await m.click('.c-md a.file-link:text-is("reports")');
+      const sent = await m.evaluate(() => window.__posted.filter((x) => /^(openFolder|previewFile|openFile)$/.test(x.type)));
+      expect(sent.length === 1 && sent[0].type === 'openFolder' && sent[0].path === '/Users/dev/work/projects/reports', `posted: ${JSON.stringify(sent)}`);
+      expect((await m.evaluate(() => window.__opened)).length === 0 && m.url().includes('fixtures=1'), 'no browser window, no navigation');
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links, Chat view on the phone: the code span with spaces and the file:// link are links; a file:// folder opens nothing', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
+      await m.click('.m-row:has-text("laptop-cleanup")');
+      await m.waitForSelector('.c-md a.file-link:text-is("the frameworks report")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("The report is in") a.file-link').allTextContents();
+      expect(links.join('|') === [REPORT_TEXT, 'the frameworks report'].join('|'), `links: ${links.join('|')}`);
+      await m.tap('.c-md a:text-is("reports")');
+      expect((await m.evaluate(() => window.__opened)).length === 0 && m.url().includes('fixtures=1'), 'the folder opens nothing');
+      await m.tap('.c-md a.file-link:text-is("the frameworks report")');
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links in the terminal (Real.app): a quoted path with spaces and Cyrillic is one link', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector('.row-agent:has-text("laptop-cleanup")');
+      await p.click('.row-agent:has-text("laptop-cleanup")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Real — фреймворки.md'));
+      // A point inside "мозг", in the middle of the path: only the whole quoted path can make it a link.
+      const xy = await p.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf('мозг');
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 1);
+          r.setEnd(n, i + 3);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      });
+      expect(xy, 'the path on screen');
+      await p.mouse.move(xy.x, xy.y);
+      await p.waitForSelector('.xterm-screen.xterm-cursor-pointer, .xterm .xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(xy.x, xy.y);
+      await p.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
     } finally {
       await ctx.close();
     }
