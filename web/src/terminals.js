@@ -11,7 +11,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
-import { findPaths, checkLinks, namedFolders, shownLink, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
+import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
 
@@ -403,8 +403,7 @@ class TermSession {
       bases = namedFolders([...found, ...block.flatMap((l) => findPaths(l))]);
     }
     checkLinks(this.agentId, found.map((f) => f.text), bases).then((ok) => {
-      const links = found
-        .filter((f) => shownLink(ok.get(f.text)))
+      const links = pickHits(found, ok)
         .map((f) => {
           const link = ok.get(f.text);
           return {

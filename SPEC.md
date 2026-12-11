@@ -307,7 +307,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   or a folder. Relative paths are looked for from the chat's folder, then its project's, then its Space's root, so
   `results/examples/` works whether the chat runs in the Space root or in a project. A bare file name
   (`clip_A.mp4`) is also looked for in the folders named next to it: the page sends them as `bases`, from the whole
-  message in the Chat view and from the block of lines up to an empty one in the terminal. The page asks in batches
+  message in the Chat view and from the block of lines up to an empty one in the terminal. A path may have spaces and
+  any letters when it is a whole inline code span or a one-line code block (Chat view), or in quotes or backticks
+  (both views); where candidates overlap, the longest that exists wins. A Markdown link to `file://` (markdown-it
+  drops that protocol by default; `markdown.js` lets it through) or to a path, absolute or relative, is checked the
+  same way with its decoded target and, when it exists, opens as a file link (never a browser window; a `file:` link
+  that does not exist opens nothing; in excerpts with no chat it shows its label only). The page asks in batches
   and remembers the answers per chat (and, for a bare name, per set of bases). In Real.app a click is Quick Look
   (`previewFile`), ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code
   (`code`) and Copy Path; a folder opens in Finder (`openFolder`), and its menu is Open in Finder and Copy Path.

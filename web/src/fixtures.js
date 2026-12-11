@@ -723,7 +723,13 @@ const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
 const EXAMPLES_REPLY =
   '6 examples: voice-agents/baselines/echo/results/examples/ — two scenes from EXP-003 (exp003_s00_tavern.mp4, ' +
   'exp003_s07_park.mp4), the forge in all three conditions (exp005_forge_A.mp4, _B, _C) and tavern B.';
-const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY };
+// A file name with spaces and Cyrillic, named in inline code and as a Markdown link to file:// (percent-encoded).
+const REPORT = `${HOME}/work/projects/reports/Проактивный мозг Real — фреймворки.md`;
+const REPORT_REPLY =
+  'The report is in `~/work/projects/reports/Проактивный мозг Real — фреймворки.md`. ' +
+  `Open it: [the frameworks report](file://${encodeURI(REPORT)}), or the folder [reports](file://${HOME}/work/projects/reports/).`;
+const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY, 'laptop-cleanup': REPORT_REPLY };
+const EXTRA_TERMINAL = { 'laptop-cleanup': `The report is in "~/work/projects/reports/Проактивный мозг Real — фреймворки.md".` };
 // Files and folders that exist in the fixture world, for file links: path → 'file' | 'dir'. Every Space root and
 // project folder is a folder; Research has the results folder the reply above names.
 const EXAMPLE_FILES = ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', 'exp005_forge_B.mp4', 'exp005_forge_C.mp4', 'exp005_tavern_B.mp4'];
@@ -737,6 +743,7 @@ function fixtureTree(d) {
     if (!s.root) continue;
     tree.set(s.root, 'dir');
     for (const p of s.projects || []) tree.set(p.path || `${s.root}/${p.id}`, 'dir');
+    if (s.id === 'personal') addFile(s.root, REPORT);
     if (s.id === 'research') EXAMPLE_FILES.forEach((f) => addFile(s.root, `${s.root}/voice-agents/baselines/echo/results/examples/${f}`));
   }
   return tree;
@@ -1382,7 +1389,10 @@ export async function fixtureRequest(method, rawPath, body) {
     const space = d.spaces.find((x) => x.id === a.spaceId);
     const places = [a.cwd, space && a.projectId && `${space.root}/${a.projectId}`, space?.root].filter(Boolean);
     const tree = fixtureTree(d);
-    const find = (file) => (file.startsWith('/') ? [normPath(file)] : places.map((b) => normPath(`${b}/${file}`))).find((p) => tree.has(p));
+    const find = (file) => {
+      const abs = file.startsWith('~/') ? `${HOME}${file.slice(1)}` : file;
+      return (abs.startsWith('/') ? [normPath(abs)] : places.map((b) => normPath(`${b}/${abs}`))).find((p) => tree.has(p));
+    };
     const named = (body?.bases || []).map(find).filter((p) => tree.get(p) === 'dir');
     const links = [];
     for (const text of body?.paths || []) {
@@ -1664,7 +1674,7 @@ function transcript(agent, cols) {
   L.push(`${GREEN}⏺${RESET} ${BOLD}Update${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Updated src/index.ts with 6 additions and 2 removals${RESET}`);
   L.push('');
-  if (EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_REPLY[agent.name], w), '');
+  if (EXTRA_TERMINAL[agent.name] || EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_TERMINAL[agent.name] || EXTRA_REPLY[agent.name], w), '');
   if (agent.status === 'needs_input') {
     const bw = Math.max(24, Math.min(cols - 1, 60));
     L.push(
