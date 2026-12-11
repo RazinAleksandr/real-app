@@ -909,8 +909,7 @@ export function openMapAt(spaceId = null, projectId = null) {
 
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
-  // A chat open in another terminal moves here as it opens: it closes there and continues in Real.
-  if (a && !a.attachable && a.status === 'live_elsewhere') takeOverAgent(a.id, { open: false });
+  // Opening a chat leaves its other terminal running; only Move here takes it over.
   // A chat opens on its Space's screen: a chat of another Space switches to that Space first.
   if (a && a.spaceId !== state.selectedSpaceId) {
     setState(screenPatch(a.spaceId));
@@ -1349,14 +1348,18 @@ export async function resumeAgent(id) {
   }
 }
 
-// "Move here": the chat runs in another terminal. After the user confirms, Real ends it there (anything typed and
-// not sent is lost) and continues it under the same session id, then opens its tab.
-// Move here: the chat closes in the terminal it runs in and continues in Real (state.moving while it does).
-// open: false when its tab or screen is open already.
+// Move here: after confirmation, close the chat in its other terminal and continue it under the same session id.
+// state.moving tracks the transfer; open: false when its tab or screen is open already.
 export async function takeOverAgent(id, { open = true } = {}) {
   if (state.moving[id]) return null;
   const a = agentById(id);
   const name = a?.name || id.slice(0, 8);
+  const yes = await confirmDialog({
+    title: `Move ${name} here?`,
+    body: 'It closes in the other terminal and continues in Real with the same history. Anything typed there and not sent is lost.',
+    ok: 'Move here',
+  });
+  if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
     const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
