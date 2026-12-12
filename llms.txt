@@ -80,7 +80,7 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 
 - [Run many Claude Code and Codex sessions at once](https://real-agents.dev/use-cases/many-sessions/): Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.
 - [Separate Claude Code accounts for work and personal projects](https://real-agents.dev/use-cases/separate-accounts/): Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.
-- [Desktop apps for Claude Code and Codex, compared (December 2026)](https://real-agents.dev/compare/): Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.
+- [Desktop apps for Claude Code and Codex, compared (December 2026)](https://real-agents.dev/compare/): Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo, Herdr, Rex and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.
 
 ## Blog
 
