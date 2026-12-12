@@ -168,9 +168,23 @@ func offline() throws {
   check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
   let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
   check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
-  // a Space's projects as the sidebar lists them: with chats by name, then the empty ones by name, General last
-  let listed = ChatOrder.spaceProjects(["z", "docs", "b", "api"], withChats: ["z", nil, "b", "b"]) { $0 }
-  check("a Space: projects with chats, then the empty ones, General last", listed == ["b", "z", "api", "docs", nil], "\(listed)")
+  // a Space's projects: those with chats by the chosen order, then the empty ones by name, General last
+  func inProject(_ id: String, _ project: String?, _ last: Double) -> Agent {
+    var o: [String: Any] = ["id": id, "status": "dormant", "spaceId": "n", "lastActive": last]
+    if let project { o["projectId"] = project }
+    return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: o))
+  }
+  let spread = [inProject("z1", "z", 900), inProject("g1", nil, 999), inProject("b1", "b", 100), inProject("b2", "b", 50),
+                inProject("a1", "a", 500), inProject("a2", "a", 10), inProject("a3", "a", 20)]
+  let known = ["z", "docs", "b", "api", "a"]
+  let byName = ChatOrder.spaceProjects(known, chats: spread, sort: .name) { $0 }
+  check("a Space by name: projects with chats A–Z, then the empty ones, General last", byName == ["a", "b", "z", "api", "docs", nil], "\(byName)")
+  let byRecent = ChatOrder.spaceProjects(known, chats: spread, sort: .recent) { $0 }
+  check("a Space by recent activity: the project of the newest chat first, empty ones after, General last", byRecent == ["z", "a", "b", "api", "docs", nil], "\(byRecent)")
+  let byChats = ChatOrder.spaceProjects(known, chats: spread, sort: .chats) { $0 }
+  check("a Space by chats: the most chats first, empty ones after, General last", byChats == ["a", "b", "z", "api", "docs", nil], "\(byChats)")
+  check("project order: Recent activity on the phone by default, three choices",
+    ChatOrder.ProjectSort.phoneDefault == .recent && ChatOrder.ProjectSort.allCases.map(\.label) == ["Recent activity", "Name", "Chats"])
   check("an empty project starts folded, a new one opens",
     ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
       && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))

@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -103,6 +103,7 @@ let state = {
   sidebarWidth: wls.get('sidebarWidth', 290),
   splitRatio: wls.get('splitRatio', 0.5),
   collapsed: ls.get('collapsed', {}),
+  projectSort: { sidebar: 'name', phone: 'recent', ...ls.get('projectSort', {}) }, // lib.js PROJECT_SORTS
   groups: firstScreen.groups,
   activeGroup: firstScreen.activeGroup,
   screens: savedScreens || {}, // the other Spaces' screens (see cleanScreen)
@@ -1124,6 +1125,16 @@ export function toggleCollapsed(key, value) {
   const collapsed = { ...state.collapsed, [key]: value == null ? !state.collapsed[key] : value };
   ls.set('collapsed', collapsed);
   setState({ collapsed });
+}
+
+// The order of a Space's projects in the sidebar or on the phone (lib.js sortProjects), kept on this device.
+export function projectSortMenu(where) {
+  return PROJECT_SORTS.map((o) => ({ label: o.label, checked: state.projectSort[where] === o.id, run: () => setProjectSort(where, o.id) }));
+}
+export function setProjectSort(where, by) {
+  const projectSort = { ...state.projectSort, [where]: by };
+  ls.set('projectSort', { ...ls.get('projectSort', {}), [where]: by });
+  setState({ projectSort });
 }
 
 export function updateSettings(patch) {

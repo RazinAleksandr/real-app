@@ -77,14 +77,42 @@ public enum ChatOrder {
     return named + (ids.contains(nil) ? [nil] : [])
   }
 
-  /// A Space's projects as the desktop sidebar lists them: the ones with chats by name, then the Space's projects
-  /// without chats by name, General (nil) last.
-  public static func spaceProjects(_ known: [String], withChats: [String?], title: (String) -> String) -> [String?] {
+  /// How a Space lists its projects (the ↑↓ menu by Projects; each device remembers its choice).
+  public enum ProjectSort: String, CaseIterable, Sendable {
+    /// The project with the newest chat first: where things happen. The phone's default.
+    case recent
+    /// A–Z: a project keeps its place. The Mac sidebar's default.
+    case name
+    /// The most chats first.
+    case chats
+
+    public static let phoneDefault = ProjectSort.recent
+
+    public var label: String {
+      switch self {
+      case .recent: "Recent activity"
+      case .name: "Name"
+      case .chats: "Chats"
+      }
+    }
+  }
+
+  /// A Space's projects: the ones with chats in the chosen order (ties by name), then the Space's projects without
+  /// chats by name, General (nil) last. The same rules as web lib.js sortProjects.
+  public static func spaceProjects(_ known: [String], chats: [Agent], sort: ProjectSort, title: @escaping (String) -> String) -> [String?] {
     let byTitle = { (x: String, y: String) in title(x).localizedStandardCompare(title(y)) == .orderedAscending }
-    let full = Set(withChats.compactMap { $0 })
-    var seen = full
+    let groups = Dictionary(grouping: chats.filter { $0.projectId != nil }) { $0.projectId! }
+    let newest = groups.mapValues { $0.map { $0.lastActive ?? 0 }.max() ?? 0 }
+    let full = groups.keys.sorted { x, y in
+      switch sort {
+      case .name: return byTitle(x, y)
+      case .recent: return newest[x]! != newest[y]! ? newest[x]! > newest[y]! : byTitle(x, y)
+      case .chats: return groups[x]!.count != groups[y]!.count ? groups[x]!.count > groups[y]!.count : byTitle(x, y)
+      }
+    }
+    var seen = Set(full)
     let empty = known.filter { seen.insert($0).inserted }
-    return full.sorted(by: byTitle) + empty.sorted(by: byTitle) + (withChats.contains(nil) ? [nil] : [])
+    return full + empty.sorted(by: byTitle) + (chats.contains { $0.projectId == nil } ? [nil] : [])
   }
 
   /// A project is folded when its header was tapped shut; one without chats starts folded (the sidebar's default)

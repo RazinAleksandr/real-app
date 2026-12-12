@@ -82,7 +82,10 @@ function ContextMenuInner({ menu }) {
             onMouseEnter={() => setSel(i)}
             onClick={() => run(it)}
           >
-            <span>{it.label}</span>
+            <span>
+              {'checked' in it && <span className="cm-check">{it.checked ? '✓' : ''}</span>}
+              {it.label}
+            </span>
             {it.kbd && <span className="cm-kbd">{it.kbd}</span>}
           </button>
         ),

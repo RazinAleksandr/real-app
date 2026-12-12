@@ -6,13 +6,13 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, byTitle,
+  AGENT_DND, sortChats, splitOlder, sortProjects,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
@@ -130,6 +130,12 @@ function SpaceView() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
+  const projectSort = useApp((s) => s.projectSort.sidebar);
+  // While the pointer is over the list (and a second after), projects keep their places: a project does not move
+  // away from under the mouse when another one gets a new chat.
+  const [held, setHeld] = useState(false);
+  const heldOrder = useRef({ sort: null, ids: [] });
+  const release = useRef(null);
   const newForm = useApp((s) => s.newForm);
   const projectForm = useApp((s) => s.projectForm);
   const hasSpaces = useApp((s) => realSpaces(s).length > 0);
@@ -186,10 +192,17 @@ function SpaceView() {
       const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
       if (f && !list.length && !nameHit) continue;
-      (all.length ? withAgents : empty).push({ p, list });
+      (all.length ? withAgents : empty).push({ p, list, all });
     }
-    const byProject = (x, y) => byTitle(x.p.title, y.p.title);
-    for (const { p, list } of [...withAgents.sort(byProject), ...empty.sort(byProject)]) {
+    // in the order of the ↑↓ menu by Projects (Name unless changed on this device), the empty ones after them A–Z
+    let ordered = sortProjects([...withAgents, ...empty].map((x) => ({ ...x, title: x.p.title, items: x.all })), projectSort);
+    // a new choice in the ↑↓ menu applies at once
+    if (held && heldOrder.current.sort === projectSort && heldOrder.current.ids.length) {
+      const at = (x) => heldOrder.current.ids.indexOf(x.p.id);
+      ordered = ordered.map((x, i) => ({ x, i })).sort((a, b) => (at(a.x) < 0 ? 1e6 + a.i : at(a.x)) - (at(b.x) < 0 ? 1e6 + b.i : at(b.x))).map(({ x }) => x);
+    }
+    heldOrder.current = { sort: projectSort, ids: ordered.map((x) => x.p.id) };
+    for (const { p, list } of ordered) {
       const key = `p:${sid}/${p.id}`;
       const c = isCol(key, list.length === 0);
       const needs = list.filter((a) => a.status === 'needs_input').length;
@@ -207,7 +220,7 @@ function SpaceView() {
     const kProj = `sec:${sid}:projects`;
     const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
     if (!space.virtual && (!f || projRows.length)) {
-      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, add: space.root ? 'project' : null });
+      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, sort: true, add: space.root ? 'project' : null });
       if (!isCol(kProj) || pForm) {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
         out.push(...projRows);
@@ -240,7 +253,7 @@ function SpaceView() {
       if (row.agent) row.title = agentTooltip(row.agent, space);
     }
     return out;
-  }, [space, agents, collapsed, newForm, projectForm, filter, expanded]);
+  }, [space, agents, collapsed, newForm, projectForm, filter, expanded, projectSort, held]);
 
   const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty' && r.type !== 'pform');
 
@@ -464,7 +477,20 @@ function SpaceView() {
         />
         {filter && <IconButton icon={<Icon name="close" size={12} />} title="Clear filter" onClick={() => setFilter('')} />}
       </div>
-      <div className="tree" role="tree" tabIndex={0} ref={treeRef} onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
+      <div
+        className="tree"
+        role="tree"
+        tabIndex={0}
+        ref={treeRef}
+        onPointerEnter={() => {
+          clearTimeout(release.current);
+          setHeld(true);
+        }}
+        onPointerLeave={() => {
+          clearTimeout(release.current);
+          release.current = setTimeout(() => setHeld(false), 1000);
+        }}
+        onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
         {rows.map((r) => {
           if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
           if (r.type === 'pform') return <NewProjectRow key={r.key} space={space} />;
@@ -512,6 +538,18 @@ function SpaceView() {
                 <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
                 <span className="row-label">{r.label}</span>
                 {r.collapsed && r.count > 0 && <span className="count">{r.count}</span>}
+                {r.sort && (
+                  <IconButton
+                    className="row-action project-sort"
+                    icon={<Icon name="sort" size={13} />}
+                    title="Sort Projects"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const b = e.currentTarget.getBoundingClientRect();
+                      openContextMenu(b.left, b.bottom + 2, projectSortMenu('sidebar'));
+                    }}
+                  />
+                )}
                 {r.add && (
                   <IconButton
                     className="row-action"

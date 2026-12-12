@@ -6,7 +6,7 @@ export const HOLD_MS = 2000;
 
 // `groups`: [{ key, items: [agent], ...props }] in the order they would show now. Returns the same shape: while held,
 // every chat stays in the group and place it had (with its fresh data); a new chat goes to the end of its group.
-export function useStableGroups(groups, scrollRef) {
+export function useStableGroups(groups, scrollRef, order) {
   const shown = useRef(null); // [{ ...group props, ids }] as last rendered
   const touching = useRef(false);
   const until = useRef(0);
@@ -41,6 +41,13 @@ export function useStableGroups(groups, scrollRef) {
     };
   }, [scrollRef]);
 
+  // `order`: the list's chosen order (the ↑↓ menu); a new choice applies at once, held or not
+  const lastOrder = useRef(order);
+  if (lastOrder.current !== order) {
+    lastOrder.current = order;
+    until.current = 0;
+    touching.current = false;
+  }
   let out = groups;
   if (shown.current && (touching.current || Date.now() < until.current)) {
     const byId = new Map();
