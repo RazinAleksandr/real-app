@@ -104,7 +104,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journal
         GENERATE_INFOPLIST_FILE: YES
-  # Taps on a Space's project list in the demo world; debug builds only.
+  # Taps on a Space's project list in the demo world (-only-testing:RealUITests); debug builds only.
   RealUITests:
     type: bundle.ui-testing
     platform: iOS
