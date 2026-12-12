@@ -225,7 +225,7 @@ function SpaceView() {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
         out.push(...projRows);
         if (!projects.length && !f && !pForm)
-          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}` });
+          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}: one per product or repository` });
       }
     }
 
@@ -554,7 +554,7 @@ function SpaceView() {
                   <IconButton
                     className="row-action"
                     icon={<Icon name="plus" size={13} />}
-                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}` : `New General chat in ${rootLabel(space)}`}
+                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}, one per product or repository. A repository's copies (clone, worktrees) go inside it.` : `New General chat in ${rootLabel(space)}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (r.add === 'project') openNewProject(space.id);

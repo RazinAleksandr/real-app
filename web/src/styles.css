@@ -3660,6 +3660,14 @@ button.c-branch-chip:hover {
   text-align: left;
   color: var(--fg-muted);
 }
+/* a project in Git: its copies first; many of them scroll (about six rows show) */
+.ri-group.copies {
+  max-height: 150px;
+  overflow-y: auto;
+}
+.ri-group .ri-opt {
+  flex: none;
+}
 .ri-group .ri-opt + .ri-opt {
   border-top: 1px solid var(--border-strong);
 }
@@ -4876,6 +4884,11 @@ html.palette-page #root {
 }
 
 /* new chat form: "Account: Default · user@fabrikam.example" */
+.nf-note {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--fg-muted);
+}
 .nf-account {
   display: flex;
   align-items: baseline;
@@ -6677,6 +6690,9 @@ button.jn-place-btn:hover,
 .ns-sugg-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
 .ns-sugg-meta { flex: none; font-size: 11.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .ns-error { margin: 10px 0 0 !important; color: var(--status-failed); }
+/* the folder check: a note, or a warning (amber, like a signed-out account) when the folder is the wrong level */
+.ns-note { margin: 4px 0 6px !important; font-size: 11.5px; line-height: 1.4; color: var(--fg-muted); }
+.ns-note.warn, .m-folder-note.warn { color: var(--status-needs); }
 .ns-dialog .btn-row { margin-top: 16px; }
 /* Choose… without Real.app: the server's folders (FolderBrowser.jsx) */
 .fb { margin-top: 8px; border: 1px solid var(--border); border-radius: 4px; }
