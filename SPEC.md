@@ -262,6 +262,7 @@ Active metadata comes from protocol events. The Chat view and imported history r
 thread. After a rewind, `<thread>_<segment>.jsonl` continues that thread. Its `history_base` retains only the bytes
 up to `end_byte_offset` in a previous segment of the same thread and account. A fork starts its own Chat view.
 Its direct parent comes from `forkedFromId` or `forked_from_id`, even when the history points to a segment.
+Before sending input, Real waits for the Codex prompt and 700 ms of quiet text. Cursor redraws do not restart the wait.
 The shared backend starts lazily and exits after its last Real session. Stopping a chat interrupts only that thread.
 Real refuses to kill an external shared backend (`409 shared_codex_backend`); close that chat in its original terminal.
 Old Codex versions return `400 codex_update_required`. Resume still checks the rollout owner (409

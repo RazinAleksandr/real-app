@@ -227,6 +227,7 @@ async function main() {
   await tt.opened;
   check('… its terminal shows Codex', await waitFor(() => /Fake Codex/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(0, 120));
   const firstSend = await api('POST', `/api/agents/${tmp.id}/send`, { text: 'first words', submit: true });
+  check('a blinking cursor does not prevent input at the Codex prompt', tt.text.includes('\x1b[?25h') && firstSend.data.ok);
   await sleep(500);
   const renamed = events.frames.map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === tmp.id);
   check('the first message keeps its ID and terminal connection', firstSend.data.ok && !renamed && tt.readyState === WebSocket.OPEN);
