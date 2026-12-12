@@ -7,7 +7,7 @@ import { listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
-import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -140,7 +140,8 @@ export class Registry extends EventEmitter {
       let projectId = loc.projectId;
       let projectSource = loc.projectId ? 'folder' : null;
       if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
-        projectId = f.projectSet === GENERAL ? null : f.projectSet;
+        // A copy's old project id (before the copies of one repository were grouped) means their project now.
+        projectId = f.projectSet === GENERAL ? null : projectIdIn(getSpace(loc.spaceId), f.projectSet);
         projectSource = 'manual';
       } else if (!projectId && loc.spaceId !== 'other') {
         const space = getSpace(loc.spaceId);

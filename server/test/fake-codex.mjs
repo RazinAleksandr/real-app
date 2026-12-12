@@ -22,6 +22,8 @@ if (args[0] === 'app-server' && args.includes('--listen')) {
   await (await import('./fake-codex-protocol.mjs')).server();
   await new Promise(() => {});
 }
+// What Real passed (the test reads the Space brief from it).
+if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (s) => process.stdout.write(s);
 
