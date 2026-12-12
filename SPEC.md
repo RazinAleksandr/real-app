@@ -311,6 +311,20 @@ started twice; Move here takes it over. Open in VS Code: 400.
 Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
 attach use the account that runs the session.
 
+**The Space brief** (`spaceBrief` in `spaces.js`): every chat Real starts, resumes or branches in a Space with a folder
+is told, at launch, how the Space is laid out: "You are working in a Real Space "<title>" (<root>): an area of the
+user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
+its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
+unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
+so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
+Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
+and resume (Codex writes them into the rollout once, and again only when they change). Left out when `claudeArgs`
+set a system prompt (`--append-system-prompt[-file]`, `--system-prompt[-file]`) or the Codex account's `config.toml`
+sets `developer_instructions` (an override would replace them). Checked live (Claude Code 2.1.346, codex-cli
+0.155.1): asked from the Space root to clone a repository and set up `main` and `deploy`, both agents put the copies
+at the Space level without it and in the project's folder with it.
+
 WebSocket:
 - `/ws/events` sends `{"type":"spaces"}` when Spaces or their discovered projects change. Clients reload
   `GET /api/spaces`; the discovery cache is already fresh when the event is sent.

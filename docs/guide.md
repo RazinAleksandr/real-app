@@ -154,6 +154,10 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
   within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
   are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
+- **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
+  are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
+  that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
+  folders. If your Codex `config.toml` has its own `developer_instructions`, Real keeps them and adds nothing.
 - **Rename Space**: "…" in the sidebar, or right-click the Space in the left bar → *Rename Space…*. On a narrow
   window, use "…" at the top of the Space. Enter a unique name and save. Its folder, chats, accounts and saved windows stay attached to it.
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,

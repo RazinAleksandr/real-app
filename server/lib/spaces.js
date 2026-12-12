@@ -253,6 +253,19 @@ export function findProject(space, projectIdOrTitle) {
     || list.find((p) => p.aliases?.includes(projectIdOrTitle)) || null;
 }
 
+// What a chat Real starts is told about its Space, so it keeps a project's things in the project's folder (asked to
+// clone and branch from the Space root, agents put the copies at the Space level otherwise). Passed at launch
+// (Claude's system prompt, Codex's developer instructions), never as a file in the user's folders. Null outside a
+// Space with a folder.
+export function spaceBrief(space, project) {
+  if (!space?.root || space.id === OTHER_SPACE) return null;
+  return `You are working in a Real Space "${space.title}" (${space.root}): an area of the user's work. Each `
+    + 'first-level folder of the Space is a project. Keep everything that belongs to a project (copies of its '
+    + 'repository, branches, data, notes) inside that project\'s folder; do not create new folders at the Space '
+    + 'level unless the user asks.'
+    + (project?.path ? ` This chat belongs to project ${project.title} (${project.path}).` : '');
+}
+
 // ---- create and remove (the New Space dialog, the Projects "+") ---------------------------------------------------
 
 // What a folder would be as a Space's folder, for the New Space dialog to warn before it is made:
