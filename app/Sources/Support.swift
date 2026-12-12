@@ -44,7 +44,19 @@ struct AppPaths: Sendable {
                 .appendingPathComponent(".config/orbit", isDirectory: true)
         }
         resources = bundle.resourceURL ?? bundle.bundleURL
+        // ctx's folder: the server's contexts.json lives there (a test points ORBIT_CONTEXTS_FILE elsewhere).
+        if let file = environment["ORBIT_CONTEXTS_FILE"], !file.isEmpty {
+            contextsHome = URL(fileURLWithPath: (file as NSString).expandingTildeInPath).deletingLastPathComponent()
+        } else if let home = environment["CONTEXTS_HOME"], !home.isEmpty {
+            contextsHome = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true)
+        } else {
+            contextsHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/contexts", isDirectory: true)
+        }
     }
+
+    /// ctx's folder (contexts.json, snapshots); Real.app writes desktops.json there for ctx.
+    let contextsHome: URL
+    var desktopMap: URL { contextsHome.appendingPathComponent("desktops.json") }
 
     var serverLog: URL { orbitHome.appendingPathComponent("server.log") }
     var configFile: URL { orbitHome.appendingPathComponent("config.json") }

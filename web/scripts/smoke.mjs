@@ -224,7 +224,7 @@ try {
 
   await check('Space header shows the window state and when it was saved', async () => {
     const txt = (await page.locator('.space-windows .sw-state').innerText()).replace(/\s+/g, ' ').trim();
-    expect(/^Open · Chrome 3 · VS Code · saved (just now|\d+s ago|\d+[mh] ago)$/.test(txt), `state: ${txt}`);
+    expect(/^3 desktops · 7 windows · saved (just now|\d+s ago|\d+[mh] ago)$/.test(txt), `state: ${txt}`);
     expect(await page.locator('.sw-enter.primary:has-text("Enter")').isEnabled(), 'Enter is not a primary button');
     expect((await page.locator('.mini-btn').count()) === 0, 'old Open/Close/Save mini buttons still shown');
   });
@@ -923,7 +923,7 @@ try {
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
-    expect(order.join(',').startsWith('Projects,General'), `sections: ${order.join(',')}`);
+    expect(order.filter((x) => x !== 'Windows').join(',').startsWith('Projects,General'), `sections: ${order.join(',')}`);
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Orchestrator")').count()) === 0, 'the Space menu offers an orchestrator');
@@ -1147,6 +1147,50 @@ try {
     expect((await calls()).includes('POST /api/spaces/personal/windows/close'), `calls: ${(await calls()).join(', ')}`);
     await page.click('.ab-space[data-space="northwind"]');
     await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+  });
+
+  await check('Windows section: the saved windows by desktop, the desktop shown now', async () => {
+    const sec = page.locator('.row-section:has-text("Windows")');
+    expect(await sec.count() === 1, 'no Windows section');
+    const desks = await page.locator('.row-desk .row-label').allTextContents();
+    expect(desks.join(',') === 'Desktop 1,Desktop 2,Desktop 3', `desktops: ${desks}`);
+    expect(await page.locator('.row-desk:has-text("Desktop 2") .desk-here').count() === 1, 'Desktop 2 is not marked here');
+    expect(await page.locator('.row-win').count() === 7, 'not 7 window rows');
+    expect((await page.locator('.row-win:has-text("agent-evals") .win-detail').innerText()) === 'Cursor · 3 files', 'Cursor row detail');
+    // the Windows section comes before Projects
+    const labels = await page.locator('.row-section .row-label').allTextContents();
+    expect(labels.indexOf('Windows') === 0 && labels.indexOf('Projects') === 1, `sections: ${labels}`);
+    // a desktop folds; the browser has no Show Window (the menu items are off)
+    await page.click('.row-desk:has-text("Desktop 1")');
+    await page.waitForFunction(() => document.querySelectorAll('.row-win').length === 5);
+    await page.click('.row-desk:has-text("Desktop 1")');
+    await page.click('.row-win:has-text("ledger")', { button: 'right' });
+    expect(await page.locator('.cm-item:has-text("Show Window")').isDisabled(), 'Show Window enabled in a browser');
+    await page.keyboard.press('Escape');
+    // Research is closed: its saved windows show, the state line says so
+    await page.click('.ab-space[data-space="research"]');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 2 windows")');
+    expect(await page.locator('.row-desk').count() === 0 && await page.locator('.row-win.dim').count() === 2, 'Research windows');
+    await page.click('.ab-space[data-space="northwind"]');
+    await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+  });
+
+  await check('Close leaves a window with unsaved files open: the need-you dialog, Save All and Close', async () => {
+    const calls = () => page.evaluate(() => globalThis.__orbitFixtureCalls || []);
+    await page.click('.sw-close');
+    await page.waitForSelector('.need-dialog .need-row:has-text("VS Code · atlas")', { timeout: 5000 });
+    expect((await page.locator('.need-files').innerText()).startsWith('3 unsaved files: router.ts'), 'files');
+    await page.click('.need-dialog .btn:has-text("Done")');
+    await page.waitForSelector('.need-dialog', { state: 'detached' });
+    await page.waitForSelector('.space-windows .sw-need:has-text("1 window needs you")');
+    await page.click('.sw-need');
+    await page.click('.need-dialog .btn:has-text("Save All and Close")');
+    await page.waitForSelector('.need-dialog', { state: 'detached', timeout: 4000 });
+    expect((await calls()).includes('POST /api/spaces/northwind/windows/window/close'), `calls: ${(await calls()).join(', ')}`);
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 3 desktops · 7 windows")');
+    await page.click('.sw-enter');
+    await page.waitForSelector('.space-windows .sw-state:has-text("3 desktops · 7 windows")', { timeout: 4000 });
+    await page.waitForSelector('.toast:has-text("Entered Northwind")', { timeout: 4000 });
   });
 
   await check('notify event raises a toast and fills the inbox', async () => {
@@ -2008,7 +2052,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openPalette,openSettings,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2037,6 +2081,25 @@ try {
         expect((await a.locator('.toast:has-text("Entering Northwind")').count()) === 0, 'the progress toast was not replaced');
         const calls = await a.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.includes('/windows/')));
         expect(calls.length === 0, `the app called the windows API itself: ${calls}`);
+      });
+
+      await check('app: a window row shows the window; Remove from Space and the Undo of an added window post to the app', async () => {
+        await a.click('.row-win:has-text("ledger")');
+        let [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'showSpaceWindow' && m.spaceId === 'northwind' && m.desktop === 3 && m.wid === 4106, `posted: ${JSON.stringify(m)}`);
+        await a.click('.row-desk:has-text("Desktop 1")', { button: 'right' });
+        await a.click('.cm-item:has-text("Go to Desktop 1")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'showSpaceWindow' && m.desktop === 1 && !m.wid, `posted: ${JSON.stringify(m)}`);
+        await a.click('.row-win:has-text("agent-evals")', { button: 'right' });
+        await a.click('.cm-item:has-text("Remove from Space")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'removeSpaceWindow' && m.wid === 4107, `posted: ${JSON.stringify(m)}`);
+        await a.waitForSelector('.toast:has-text("agent-evals is no longer in Northwind")');
+        await a.evaluate(() => window.orbitApp.spaceWindowAdded({ spaceId: 'northwind', wid: 4200, title: 'notes', app: 'com.apple.finder' }));
+        await a.click('.toast:has-text("notes is now in Northwind") .btn:has-text("Undo")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'removeSpaceWindow' && m.spaceId === 'northwind' && m.wid === 4200, `posted: ${JSON.stringify(m)}`);
       });
 
       await check('app: Close posts closeSpace', async () => {
@@ -3149,6 +3212,9 @@ try {
       const patches = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || [])
         .filter((r) => r.method === 'PATCH' && 'projectId' in (r.body || {})).map((r) => `${r.path.split('/').pop().slice(0, 8)}:${r.body.projectId}`));
       await p.waitForSelector(row('query-helper'));
+      // Fold Windows, so the projects fit on screen: a drag that scrolls the list on its way is not delivered.
+      await p.click('.row-section:has(.row-label:text-is("Windows"))');
+      await p.waitForSelector('.row-desk', { state: 'detached' });
       // The move shows at once, then the server's answer may place the row again: drag only once it stays put
       // (a row that moves under the mouse is not picked up).
       const settled = async (sel) => {

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-space-names-'));
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
-const { createSpace, renameSpace, loadSpaces, locate, discoverProjects, findProject, projectIdIn, inspectFolder } = await import('../lib/spaces.js');
+const { createSpace, renameSpace, loadSpaces, locate, discoverProjects, findProject, projectIdIn, inspectFolder, parseCtxList } = await import('../lib/spaces.js');
 const original = {
   version: 1,
   contexts: {
@@ -72,6 +72,28 @@ try {
     assert.equal(created.id, 'acme-2');
     assert.equal(read().contexts.acme.title, 'Acme Team');
     assert.equal(read().contexts['acme-2'].title, 'Acme');
+  });
+  check('ctx list: windows by desktop, the desktop shown now and the windows Close left open', () => {
+    const out = JSON.stringify({ contexts: [
+      { name: 'acme', live: { chrome_windows: 1, vscode_open: true, window_count: 3 }, saved_at: 't', mode: 'desktops', desktops: [1, 2], here: 2,
+        windows: [
+          { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '4 tabs', wid: 10 },
+          { desktop: 2, kind: 'code', title: 'api', detail: 'VS Code', folder: '/w/api', wid: 11 },
+          { desktop: 2, kind: 'slack', title: 'Slack' },
+        ],
+        need: [{ kind: 'code', app: 'VS Code', folder: '/w/api', title: 'api', files: ['a.ts'] }] },
+      { name: 'research', live: { chrome_windows: 0, vscode_open: false } },
+    ] });
+    const m = parseCtxList(out);
+    const a = m.get('acme');
+    assert.equal(a.mode, 'desktops');
+    assert.deepEqual(a.desktops, [1, 2]);
+    assert.equal(a.here, 2);
+    assert.equal(a.windowCount, 3);
+    assert.deepEqual(a.list.map((w) => [w.desktop, w.kind, w.wid || null]), [[1, 'chrome', 10], [2, 'code', 11]]);
+    assert.deepEqual(a.need[0].files, ['a.ts']);
+    const r = m.get('research');
+    assert.deepEqual([r.mode, r.desktops, r.here, r.list, r.need], ['single', [], null, [], []]);
   });
   copiesOfOneRepository();
 } finally {

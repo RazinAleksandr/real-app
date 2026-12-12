@@ -371,19 +371,53 @@ export function createProject(space, name) {
 }
 
 // ---- ctx (window state and actions) --------------------------------------------------------
+// A Space's windows: in Real.app on the Mac, the Chrome, VS Code, Cursor and Finder windows on the Space's desktops
+// (ctx reads Real.app's desktops.json), saved per desktop; elsewhere its Chrome profile and its folders.
 
 let winCache = { at: 0, map: null, pending: null };
 
+// ctx must use the same contexts.json the server reads (a test server points ORBIT_CONTEXTS_FILE elsewhere).
+function ctxEnv() {
+  if (CONTEXTS_FILE === path.join(HOME, '.config', 'contexts', 'contexts.json')) return undefined;
+  return { ...process.env, CONTEXTS_HOME: path.dirname(CONTEXTS_FILE) };
+}
+
+const WINDOW_KINDS = new Set(['chrome', 'code', 'cursor', 'finder']);
+
+// One window as the sidebar lists it: desktop (1, 2, …), kind, title, detail, and its folder or macOS window number.
+function windowItem(w) {
+  if (!w || !WINDOW_KINDS.has(w.kind)) return null;
+  return {
+    desktop: Number(w.desktop) || 1, kind: w.kind, title: String(w.title || ''), detail: String(w.detail || ''),
+    ...(w.folder && { folder: w.folder }), ...(w.wid && { wid: Number(w.wid) }),
+  };
+}
+
+export function parseCtxList(stdout) {
+  const data = JSON.parse(stdout);
+  const map = new Map();
+  for (const c of data.contexts || []) {
+    const list = (c.windows || []).map(windowItem).filter(Boolean);
+    map.set(c.name, {
+      chromeWindows: c.live?.chrome_windows ?? 0,
+      vscodeOpen: !!c.live?.vscode_open,
+      windowCount: c.live?.window_count ?? null,
+      savedAt: c.saved_at || null,
+      mode: c.mode === 'desktops' ? 'desktops' : 'single',
+      desktops: Array.isArray(c.desktops) ? c.desktops.map(Number).filter((n) => n > 0) : [],
+      here: Number(c.here) || null,
+      list,
+      need: (c.need || []).map((n) => ({ kind: n.kind, app: n.app, folder: n.folder, title: n.title, files: n.files || [], ...(n.reason && { reason: n.reason }) })),
+    });
+  }
+  return map;
+}
+
 async function fetchWindows() {
-  const r = await run(CTX_BIN, ['list', '--json'], { timeout: 8000 });
+  const r = await run(CTX_BIN, ['list', '--json'], { timeout: 8000, env: ctxEnv() });
   if (r.code !== 0) return null;
   try {
-    const data = JSON.parse(r.stdout);
-    const map = new Map();
-    for (const c of data.contexts || []) {
-      map.set(c.name, { chromeWindows: c.live?.chrome_windows ?? 0, vscodeOpen: !!c.live?.vscode_open, savedAt: c.saved_at || null });
-    }
-    return map;
+    return parseCtxList(r.stdout);
   } catch {
     return null;
   }
@@ -415,7 +449,7 @@ export function startAutosave(seconds) {
     if (running) return;
     running = true;
     try {
-      const r = await run(CTX_BIN, ['autosave', '--quiet'], { timeout: 30000 });
+      const r = await run(CTX_BIN, ['autosave', '--quiet'], { timeout: 30000, env: ctxEnv() });
       if (r.code !== 0) console.error('[orbit] autosave failed:', (r.stderr || r.stdout).trim().slice(0, 300));
       invalidateWindows();
     } finally {
@@ -426,8 +460,39 @@ export function startAutosave(seconds) {
   return timer;
 }
 
-export async function ctxAction(spaceId, action) {
-  const r = await run(CTX_BIN, [action, spaceId], { timeout: 60000 });
+// ctx prints its JSON result last on stdout (close, close-window); older ctx has no --json.
+function lastJson(stdout) {
+  const line = stdout.trim().split('\n').pop() || '';
+  try { return line.startsWith('{') ? JSON.parse(line) : null; } catch { return null; }
+}
+
+// open | close | save | focus | autosave, for the whole Space. `desktop` (open): only the windows saved on that
+// desktop of the Space; Real.app opens one desktop at a time.
+export async function ctxAction(spaceId, action, { desktop } = {}) {
+  let args = [action, spaceId];
+  if (action === 'open' && Number.isInteger(desktop) && desktop > 0) args.push('--desktop', String(desktop));
+  if (action === 'close') args.push('--json');
+  if (action === 'autosave') args = ['autosave', '--quiet', '--space', spaceId];
+  let r = await run(CTX_BIN, args, { timeout: 60000, env: ctxEnv() });
+  if (action === 'close' && r.code === 2 && /unrecognized arguments/.test(r.stderr)) {
+    r = await run(CTX_BIN, ['close', spaceId], { timeout: 60000, env: ctxEnv() }); // an older ctx
+  }
   invalidateWindows();
+  const result = action === 'close' && r.code === 0 ? lastJson(r.stdout) : null;
+  if (result) {
+    const log = (r.stderr || '').trim();
+    return { ok: true, output: [log, result.summary].filter(Boolean).join('\n'), need: result.need || [] };
+  }
+  return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
+}
+
+// One VS Code or Cursor window that a Close left open: bring it forward, or save its files and close it.
+export async function ctxWindowAction(spaceId, action, { folder, save } = {}) {
+  if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new HttpError(400, { error: 'bad_folder', message: 'folder must be an absolute path' });
+  const args = action === 'show' ? ['show-window', spaceId, '--folder', folder] : ['close-window', spaceId, '--folder', folder, '--json', ...(save ? ['--save'] : [])];
+  const r = await run(CTX_BIN, args, { timeout: 60000, env: ctxEnv() });
+  invalidateWindows();
+  const result = action === 'close' && r.code === 0 ? lastJson(r.stdout) : null;
+  if (result) return { ok: !!result.ok, output: result.summary || '', need: result.need || [] };
   return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
 }

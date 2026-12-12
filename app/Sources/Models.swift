@@ -9,14 +9,37 @@ struct Health: Decodable, Sendable {
 
 struct Space: Decodable, Sendable, Identifiable, Equatable {
     struct Windows: Decodable, Sendable, Equatable {
+        /// One window of the Space as the sidebar lists it; `desktop` is 1, 2, … within the Space.
+        struct Item: Decodable, Sendable, Equatable {
+            let desktop: Int
+            let kind: String
+            let title: String
+            let wid: Int?
+        }
+
         let chromeWindows: Int
         let vscodeOpen: Bool
         let savedAt: String?
+        /// Open windows of the Space (nil from an older server).
+        let windowCount: Int?
+        /// "desktops" while Real.app shows the Space on its own desktops, else "single".
+        let mode: String
+        /// Desktop numbers the saved windows are on, e.g. [1, 2, 3]; empty for an older snapshot.
+        let desktops: [Int]
+        /// The desktop the user was on last (open: now), 1-based.
+        let here: Int?
+        let list: [Item]
 
-        init(chromeWindows: Int, vscodeOpen: Bool, savedAt: String?) {
+        init(chromeWindows: Int, vscodeOpen: Bool, savedAt: String?, windowCount: Int? = nil, mode: String = "single",
+             desktops: [Int] = [], here: Int? = nil, list: [Item] = []) {
             self.chromeWindows = chromeWindows
             self.vscodeOpen = vscodeOpen
             self.savedAt = savedAt
+            self.windowCount = windowCount
+            self.mode = mode
+            self.desktops = desktops
+            self.here = here
+            self.list = list
         }
 
         init(from decoder: Decoder) throws {
@@ -24,9 +47,14 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
             chromeWindows = (try? c.decodeIfPresent(Int.self, forKey: .chromeWindows)) ?? 0
             vscodeOpen = (try? c.decodeIfPresent(Bool.self, forKey: .vscodeOpen)) ?? false
             savedAt = try? c.decodeIfPresent(String.self, forKey: .savedAt)
+            windowCount = try? c.decodeIfPresent(Int.self, forKey: .windowCount)
+            mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? "single"
+            desktops = (try? c.decodeIfPresent([Int].self, forKey: .desktops)) ?? []
+            here = try? c.decodeIfPresent(Int.self, forKey: .here)
+            list = ((try? c.decodeIfPresent([Lossy<Item>].self, forKey: .list)) ?? []).compactMap(\.value)
         }
 
-        private enum CodingKeys: String, CodingKey { case chromeWindows, vscodeOpen, savedAt }
+        private enum CodingKeys: String, CodingKey { case chromeWindows, vscodeOpen, savedAt, windowCount, mode, desktops, here, list }
     }
 
     let id: String
@@ -60,7 +88,7 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
 
     var hasOpenWindows: Bool {
         guard let windows else { return false }
-        return windows.chromeWindows > 0 || windows.vscodeOpen
+        return (windows.windowCount ?? 0) > 0 || windows.chromeWindows > 0 || windows.vscodeOpen
     }
 
     var lastSaved: Date? { ISODate.parse(savedAt ?? windows?.savedAt) }
