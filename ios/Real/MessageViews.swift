@@ -325,6 +325,8 @@ struct MessageMenu: ViewModifier {
   let text: String
   let bubble: Bool
   @Binding var selecting: SelectableMessage?
+  /// Remember This… (an AJournal entry from the message), where the Mac has it on
+  var remember: (() -> Void)? = nil
 
   func body(content: Content) -> some View {
     // the agent's text has no bubble: the card around it reaches a little past the text, the layout stays
@@ -337,6 +339,7 @@ struct MessageMenu: ViewModifier {
         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
         Button("Select Text", systemImage: "selection.pin.in.out") { selecting = SelectableMessage(text: text) }
         ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+        if let remember { Button("Remember This…", systemImage: "bookmark", action: remember) }
       }
       .padding(-inset)
   }

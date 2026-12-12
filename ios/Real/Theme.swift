@@ -50,6 +50,7 @@ enum Theme {
     case "failed": "Failed"
     case "live_elsewhere": "Open on the Mac"
     case "dormant": "Not running"
+    case "unknown": "Activity unknown"
     default: "Open"
     }
   }

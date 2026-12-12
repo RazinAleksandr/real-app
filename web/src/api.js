@@ -169,6 +169,10 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
+  // The proactive brain (on hold: features.proactive)
+  proactive: () => request('GET', '/api/proactive'),
+  setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
+  openSuggestion: (id) => request('POST', `/api/proactive/suggestions/${encodeURIComponent(id)}/open`),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
@@ -178,6 +182,9 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
+  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
+  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
@@ -188,9 +195,13 @@ export const api = {
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
   inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
+  dirs: (path = '', hidden = false) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
+  searchSessions: (topic, latest, includeOther) => request('POST', '/api/agents/search', { topic, latest, includeOther }),
+  agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
@@ -226,7 +237,7 @@ export const api = {
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
   pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
-  trust: (path, account) => request('POST', '/api/trust', account ? { path, account } : { path }),
+  trust: (path, account, agentKind) => request('POST', '/api/trust', { path, account, agentKind }),
   starStatus: () => request('GET', '/api/star'),
   // Limits (5 hours, week) and usage per account; refresh asks the agents again now
   usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),
@@ -249,7 +260,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, features: data.features, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

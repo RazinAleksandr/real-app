@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for the `codex` CLI in tests (ORBIT_CODEX_BIN): enough of `codex login`, `codex login status`, a new
+// A stand-in for the `codex` CLI in tests (ORBIT_CODEX_BIN): enough of `codex login [--device-auth]`, `codex login status`, a new
 // session with a first prompt, `codex resume <id> [prompt]` and the TUI's input to test Real without an OpenAI account.
 // It writes rollout files the way Codex 0.15x does, only under $CODEX_HOME (a test folder; never ~/.codex).
 //
@@ -17,6 +17,13 @@ const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
 const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('codex-cli 0.172.0'); process.exit(0); }
+if (args[0] === 'app-server' && args.includes('--listen')) {
+  await (await import('./fake-codex-protocol.mjs')).server();
+  await new Promise(() => {});
+}
+// What Real passed (the test reads the Space brief from it).
+if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (s) => process.stdout.write(s);
 
@@ -37,8 +44,14 @@ if (args[0] === 'login' && args[1] === 'status') {
 }
 
 if (args[0] === 'login') {
-  out('Starting local login server on http://localhost:1455.\r\nIf your browser did not open, navigate to this URL to authenticate:\r\n\r\n');
-  out('https://auth.openai.com/oauth/authorize?response_type=code&client_id=fake&state=test\r\n');
+  if (args.includes('--device-auth')) {
+    // as Codex 0.17x prints it, colours included
+    out('Follow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n1. Open this link in your browser and sign in to your account\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n');
+    out('2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mFAKE-C0DE1\x1b[0m\r\n');
+  } else {
+    out('Starting local login server on http://localhost:1455.\r\nIf your browser did not open, navigate to this URL to authenticate:\r\n\r\n');
+    out('https://auth.openai.com/oauth/authorize?response_type=code&client_id=fake&state=test\r\n');
+  }
   await sleep(1200);
   fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: idToken('dev@acme.example') } }));
@@ -128,6 +141,7 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
   composer();
   setInterval(() => {}, 1000);
 } else {
+  if (args.includes('--remote')) { await (await import('./fake-codex-protocol.mjs')).terminal(); await new Promise(() => {}); }
   if (isResume) {
     id = pos.shift();
     const dir = path.join(HOME, 'sessions');
