@@ -42,6 +42,9 @@ brew install --cask razinaleksandr/real/real
 首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，
 在其中运行过的对话也会出现在对应项目里。
 
+手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
+[docs/self-hosting.md](docs/self-hosting.md)。
+
 ## 工作方式
 
 ### 空间、项目、对话
@@ -82,7 +85,8 @@ brew install --cask razinaleksandr/real/real
 
 ## 限制
 
-- 仅支持 Apple 芯片的 Mac，macOS 13.3 或更高版本。
+- 应用仅支持 Apple 芯片的 Mac，macOS 13.3 或更高版本。在 Linux 服务器上，Real 运行时没有 Mac 的窗口和 VS Code
+  功能（[docs/self-hosting.md](docs/self-hosting.md)）。
 - 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。

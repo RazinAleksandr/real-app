@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, run, writeJsonAtomic } from './util.js';
+import { hasCtx } from './host.js';
 
 export const OTHER_SPACE = 'other';
 
@@ -218,6 +219,7 @@ async function fetchWindows() {
 
 // Cached for 5 s; a stale value is returned while a refresh runs in the background.
 export async function getWindows() {
+  if (!hasCtx()) return null; // no window state off the Mac
   const age = Date.now() - winCache.at;
   if (winCache.map && age < 5000) return winCache.map;
   if (!winCache.pending) {
