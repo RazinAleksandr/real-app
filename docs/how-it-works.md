@@ -46,6 +46,8 @@ An agent is listed once chats, the map, the phone and the terminal all work with
 - Real for iPhone has no account and collects no data (App Store label: Data Not Collected). It keeps its pairing in
   the Keychain and talks only to your Mac. Details: the [privacy policy](https://real-agents.dev/privacy/).
 - Push notifications in a phone's browser go through that browser's push service, only after you turn them on.
+  Real for iPhone's notifications go through the relay and Apple's push service, encrypted on the Mac for that
+  iPhone: both see only "A chat is waiting for you", never a chat's name or text.
 - AJournal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
   account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.
 

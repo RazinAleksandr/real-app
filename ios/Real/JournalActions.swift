@@ -30,7 +30,15 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
     UNUserNotificationCenter.current().delegate = self
     return true
   }
+  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    PushInbox.shared.token = PushBox.hex(deviceToken)
+  }
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    // A chat from the Mac (Notifications.swift), else a Journal reminder.
+    if let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) {
+      await MainActor.run { PushInbox.shared.chat = chat }
+      return
+    }
     if let id = await JournalReminders.respond(response) { await MainActor.run { JournalNotificationInbox.shared.entry = id } }
   }
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

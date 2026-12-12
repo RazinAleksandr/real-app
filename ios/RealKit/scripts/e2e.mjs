@@ -19,7 +19,10 @@ const api = async (method, p, body) =>
 
 execFileSync('swift', ['build'], { cwd: pkg, stdio: 'ignore' });
 const { startDevRelay } = await import(path.join(repo, 'server', 'test', 'dev-relay.mjs'));
-const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), close: async () => {} } : await startDevRelay({});
+// A stand-in Apple behind the local relay, for the notification check.
+const { startFakeApns } = await import(path.join(repo, 'server', 'test', 'fake-apns.mjs'));
+const apple = await startFakeApns();
+const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), close: async () => {} } : await startDevRelay({ apns: apple.relay });
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
 const home = path.join(TMP, 'orbit');
@@ -112,6 +115,13 @@ try {
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
   console.log(`${ok ? 'PASS' : 'FAIL'}  the Mac lists the Swift phone as a paired device  — ${devices.map((d) => d.label).join(', ')}`);
   if (!ok) code = 1;
+  if (!process.env.RELAY_TEST_URL) {
+    const push = apple.pushes.at(-1);
+    const sent = push && JSON.parse(push.body);
+    const pushOk = apple.pushes.length === 1 && push.host === 'sandbox' && push.jwtOk && sent.aps?.['mutable-content'] === 1 && typeof sent.e === 'string';
+    console.log(`${pushOk ? 'PASS' : 'FAIL'}  Apple got the Swift phone's test: sandbox, signed, sealed  — ${apple.pushes.length} push(es)`);
+    if (!pushOk) code = 1;
+  }
 } catch (e) {
   console.log(`FAIL  ${e.message}`);
   code = 1;
@@ -119,6 +129,7 @@ try {
   server.kill('SIGTERM');
   await new Promise((r) => (server.exitCode !== null ? r() : server.on('exit', r)));
   await relay.close();
+  await apple.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 }
 process.exit(code);

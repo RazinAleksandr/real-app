@@ -52,6 +52,13 @@ struct MainView: View {
     .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
       if entry != nil { model.tab = .journal }
     }
+    .onChange(of: PushInbox.shared.chat, initial: true) { _, chat in
+      guard let chat else { return }
+      PushInbox.shared.chat = nil
+      model.tab = .spaces
+      if model.opening != chat { model.opening = chat }
+    }
+    .onChange(of: PushInbox.shared.token) { Task { await model.sendPushToken() } }
     .tabBarMinimizeBehavior(.onScrollDown)
     // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
     .sheet(item: $model.journalDraft) { note in

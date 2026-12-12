@@ -43,7 +43,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
   support, the source code and SwiftTerm's license.
 
-Not yet: notifications (they need APNs and a push service on the Mac's side).
+- **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
+  as on the Mac's phone web app. The app asks once after pairing. The notification is sealed on the Mac with a key
+  only this iPhone has; the relay and Apple carry "A chat is waiting for you", and the app's extension
+  (`RealNotify/`) shows the chat's name and text. A tap opens the chat. Off in iOS Settings → Notifications → Real.
+  They need the relay's APNs key (`relay/README.md` → iPhone notifications).
 
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
@@ -65,7 +69,10 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  the APNs token to the Mac, a tap opens the chat).
+- `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
+  key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
 ## Build and run on your iPhone
@@ -103,8 +110,9 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 ## Checks
 
 ```sh
-cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
-cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
+cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links, a sealed notification
+cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
+                                               # notifications reach a stand-in Apple
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
 # From ios/RealKit, run the disconnect, local capture, reconnect and work-link test on a simulator:
 # E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs

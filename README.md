@@ -97,7 +97,7 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume
   when you open or message them.
 - Real for iPhone isn't in the App Store yet; until it is, build it from source ([ios/README.md](ios/README.md)) or
-  open Real in the phone's browser from the same QR code. It has no push notifications yet.
+  open Real in the phone's browser from the same QR code.
 - Building the Mac app from source needs `ctx`, whose sources aren't public yet. The server and the web UI build
   without it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 

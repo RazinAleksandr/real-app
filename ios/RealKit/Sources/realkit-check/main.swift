@@ -197,6 +197,16 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
+  let pushKey = Data(0..<32)
+  let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
+  let opened = try? PushBox.open(sealed, key: pushKey)
+  check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
+    "\(opened?.t ?? "nil")")
+  check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil) == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey) == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
@@ -496,6 +506,16 @@ func e2e(_ link: String) async {
     await fileLinksE2E(api, chat)
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
+  }
+  // Notifications: register a token and a key, then a test goes out (e2e.mjs: a stand-in Apple behind the relay)
+  do {
+    try await api.registerPush(token: String(repeating: "e2", count: 32), topic: "app.example.real", sandbox: true, key: Data((0..<32).map { _ in UInt8.random(in: 0...255) }))
+    let sent = try await api.testPush()
+    try await api.unregisterPush()
+    let none = try await api.testPush()
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", sent == 1 && none == 0, "sent \(sent), then \(none)")
+  } catch {
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", false, "\(error)")
   }
   c.stop()
 

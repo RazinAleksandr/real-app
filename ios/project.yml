@@ -26,6 +26,14 @@ targets:
     dependencies:
       - package: RealKit
       - package: SwiftTerm
+      - target: RealNotify
+    # Notifications from the Mac (APNs; Xcode makes it "production" when it exports for the App Store), and the
+    # Keychain group the app shares with RealNotify for the notification key.
+    entitlements:
+      path: Real.entitlements
+      properties:
+        aps-environment: development
+        keychain-access-groups: [$(AppIdentifierPrefix)real.shared]
     info:
       path: Real/Info.plist
       properties:
@@ -49,6 +57,33 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
+  # Opens a notification from the Mac on the phone (sealed with this phone's key): the relay and Apple see only
+  # "A chat is waiting for you".
+  RealNotify:
+    type: app-extension
+    platform: iOS
+    sources: [RealNotify/NotificationService.swift]
+    dependencies:
+      - package: RealKit
+    entitlements:
+      path: RealNotify/RealNotify.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)real.shared]
+    info:
+      path: RealNotify/Info.plist
+      properties:
+        CFBundleDisplayName: Real Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(inherited).notify
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_STYLE: Automatic
   JournalTests:
     type: bundle.unit-test
     platform: iOS

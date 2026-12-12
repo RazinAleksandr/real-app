@@ -385,6 +385,15 @@ final class AppModel {
   /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
   func forget() {
     if isDemo { return leaveDemo() }
+    // The Mac stops sending this phone notifications (it keeps it listed until it is removed there).
+    if let c = relay, c.state == .ready, PushKey.load() != nil {
+      relay = nil
+      Task {
+        try? await RealAPI(relay: c).unregisterPush()
+        c.stop()
+      }
+    }
+    PushKey.delete()
     stop()
     Keychain.delete()
     pairing = nil
@@ -421,6 +430,8 @@ final class AppModel {
         Task {
           await self.refresh()
           await self.journal.flush(self.api)
+          await self.setUpPush()
+          await self.sendPushToken()
         }
       case .failed:
         // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
