@@ -62,6 +62,13 @@ const fs = require('fs');
 const path = require('path');
 const argv = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(LOG)}, argv.join(' ') + '\\n');
+fs.appendFileSync(${JSON.stringify(LOG + '.cwd')}, process.cwd() + '\\n');
+// A copy Claude does not trust yet stops a start that adds it (Claude Code 2.1.346).
+const added = argv.indexOf('--add-dir');
+if (added >= 0 && fs.existsSync(${JSON.stringify(path.join(tmp, 'distrust'))})) {
+  console.error('Added folder not trusted: ' + argv[added + 1] + ' (part of the repository at …). Leave out its --add-dir or, if you trust it, start \`claude\` there once.');
+  process.exit(1);
+}
 const STATE = ${JSON.stringify(STATE)};
 const JOBS = ${JSON.stringify(path.join(tmp, '.claude', 'jobs'))};
 const jobs = JSON.parse(fs.readFileSync(STATE, 'utf8'));
@@ -291,6 +298,45 @@ try {
   check('Space brief: a chat from history (no job) resumes with it: a system prompt, not a message, so nothing repeats', JSON.stringify(actions()) === JSON.stringify([`--resume ${SRC} --bg -n src-chat ${brief} ${config.claudeArgs.join(' ')}`]), actions().join(' | '));
   check('Space brief: left out when claudeArgs set a system prompt of their own, and outside a Space',
     withClaudeBrief(['--append-system-prompt-file', 'mine.md'], 'brief').join(' ') === '--append-system-prompt-file mine.md' && withClaudeBrief(['-x'], null).join(' ') === '-x');
+
+  // ---- Run in: a copy of the project's repository; Claude outside the copies gets the main copy's instructions ----
+  const { execFileSync } = await import('node:child_process');
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', '-c', 'init.defaultBranch=main', ...args], { cwd, stdio: 'pipe' });
+  const co = path.join(tmp, 'co');
+  const app = path.join(co, 'app');
+  git(tmp, 'init', '-q', '--bare', path.join(app, '.git'));
+  git(tmp, 'clone', '-q', path.join(app, '.git'), path.join(tmp, 'seed'));
+  git(path.join(tmp, 'seed'), 'commit', '-q', '--allow-empty', '-m', 'init');
+  git(path.join(tmp, 'seed'), 'push', '-q', 'origin', 'HEAD:main');
+  git(path.join(app, '.git'), 'worktree', 'add', '-q', '../app-main', 'main');
+  git(path.join(app, '.git'), 'worktree', 'add', '-q', '-b', 'fix', '../app-fix', 'main');
+  fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: { co: { title: 'Copies', folders: [co] } } }));
+  ({ registry, agents } = await fresh());
+  const cwds = () => fs.readFileSync(LOG + '.cwd', 'utf8').trim().split('\n');
+  const started = async (opts) => {
+    fs.writeFileSync(LOG, '');
+    fs.writeFileSync(LOG + '.cwd', '');
+    const r = await agents.create({ spaceId: 'co', projectId: 'app', prompt: 'hi', ...opts }).catch((x) => x);
+    const i = calls().findIndex((c) => c.startsWith('--bg'));
+    return { r, argv: calls()[i] || '', cwd: cwds()[i] };
+  };
+  const launches = () => calls().map((c, i) => [c, cwds()[i]]).filter(([c]) => c.startsWith('--bg'));
+  const instructions = `--add-dir ${path.join(app, 'app-main')} --settings {"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}`;
+  let run = await started({});
+  check('New chat in a project with copies: by default it runs in the main copy, with no added folder', run.cwd === path.join(app, 'app-main') && !run.argv.includes('--add-dir'), `${run.cwd} | ${run.argv} | ${run.r?.message || ''}`);
+  run = await started({ runIn: 'checkout', checkout: path.join(app, 'app-fix') });
+  check('...Run in another copy: it runs there', run.cwd === path.join(app, 'app-fix') && !run.argv.includes('--add-dir'), `${run.cwd} | ${run.argv}`);
+  run = await started({ runIn: 'project' });
+  check('...in the folder that holds the copies: Claude gets the main copy and loads its CLAUDE.md; the prompt after --', run.cwd === app && run.argv.includes(instructions) && run.argv.endsWith(' -- hi'), `${run.cwd} | ${run.argv}`);
+  run = await started({ runIn: 'root' });
+  check('...in the Space root: the same', run.cwd === co && run.argv.includes(instructions), `${run.cwd} | ${run.argv}`);
+  fs.writeFileSync(path.join(tmp, 'distrust'), '');
+  run = await started({ runIn: 'project' });
+  const tries = launches();
+  check('...a main copy Claude does not trust yet: the chat starts without it', run.r?.id === NEW && tries.length === 2 && tries[0][0].includes('--add-dir') && !tries[1][0].includes('--add-dir') && tries[1][1] === app, `${run.r?.message || run.r?.id} | ${tries.join(' | ')}`);
+  fs.rmSync(path.join(tmp, 'distrust'));
+  e = await errOf(agents.create({ spaceId: 'co', projectId: 'app', runIn: 'checkout', checkout: path.join(tmp, 'seed') }));
+  check('...a folder that is not one of its copies: 400 bad_checkout', e?.body?.error === 'bad_checkout', e?.message || 'created');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
