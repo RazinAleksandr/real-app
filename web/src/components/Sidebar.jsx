@@ -177,7 +177,7 @@ function SpaceView() {
     };
 
     // Windows: what the Space brings back, by desktop (saved by Real.app; not while filtering chats)
-    const desks = f ? [] : windowsByDesktop(space);
+    const desks = f || !hasWindows(space) ? [] : windowsByDesktop(space);
     if (desks.length) {
       const kWin = `sec:${sid}:windows`;
       const total = desks.reduce((n, d) => n + d.items.length, 0);
