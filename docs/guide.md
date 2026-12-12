@@ -376,12 +376,13 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
-- **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
-  work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
-  by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
-  folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
-  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
-  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+- **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
+  none do, there is no Now. Under it, **Projects**, one row per project, like folders in Files: its name, its newest
+  chat and when, then how many chats wait for you (amber) and work (blue), and how many it has. The project with the
+  newest chat comes first; **↑↓** next to *Projects* orders them by Name or Chats instead, and the iPhone remembers it.
+  Projects without a chat for two weeks, and empty ones (dimmed), wait behind **Show N older**; General is last. Tap a
+  project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
+  days wait behind **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
