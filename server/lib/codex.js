@@ -134,6 +134,8 @@ export async function parseRollout(file, size, mtimeMs) {
     sessionId: m.id || ID_RE.exec(file)?.[1] || null,
     cwd: m.cwd || null,
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
+    // A branch (`codex fork`, thread/fork): the thread it was branched from.
+    forkedFrom: typeof m.forked_from_id === 'string' ? m.forked_from_id : null,
     // Sub-agents of another session and `codex exec` runs are not chats of their own.
     sub: !!(source && typeof source === 'object') || source === 'exec' || source === 'sub_agent',
     firstPrompt: acc.firstPrompt,
@@ -271,8 +273,8 @@ function promptArgs(prompt) {
   return prompt.startsWith('-') ? ['--', prompt] : [prompt];
 }
 
-// Naming an empty thread makes Codex persist it without a user turn. Its ordinary terminal can then resume that ID.
-async function createEmptyThread(cwd, home, name) {
+// `codex app-server` for a few requests: fn(request) runs with it open, then it is closed.
+async function withAppServer(cwd, home, fn) {
   const server = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
   const lines = createInterface({ input: server.stdout });
   const replies = lines[Symbol.asyncIterator]();
@@ -296,15 +298,38 @@ async function createEmptyThread(cwd, home, name) {
   try {
     await request('initialize', { clientInfo: { name: 'real', version: VERSION } });
     server.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
-    const { thread } = await request('thread/start', { cwd, ephemeral: false });
-    await request('thread/name/set', { threadId: thread.id, name });
-    return thread.id;
-  } catch (e) {
-    throw new HttpError(500, { error: 'create_failed', message: 'Could not start an empty Codex chat: ' + e.message });
+    return await fn(request);
   } finally {
     lines.close();
     server.stdin.end();
     server.kill();
+  }
+}
+
+// Naming an empty thread makes Codex persist it without a user turn. Its ordinary terminal can then resume that ID.
+async function createEmptyThread(cwd, home, name) {
+  try {
+    return await withAppServer(cwd, home, async (request) => {
+      const { thread } = await request('thread/start', { cwd, ephemeral: false });
+      await request('thread/name/set', { threadId: thread.id, name });
+      return thread.id;
+    });
+  } catch (e) {
+    throw new HttpError(500, { error: 'create_failed', message: 'Could not start an empty Codex chat: ' + e.message });
+  }
+}
+
+// Branch: a new thread with the conversation so far (Codex keeps it as a reference to the first one's rollout,
+// `history_base`, and writes `forked_from_id`). It keeps the first thread's name unless one is given.
+async function forkThread(id, cwd, home, name) {
+  try {
+    return await withAppServer(cwd, home, async (request) => {
+      const { thread } = await request('thread/fork', { threadId: id });
+      if (name) await request('thread/name/set', { threadId: thread.id, name });
+      return thread.id;
+    });
+  } catch (e) {
+    throw new HttpError(500, { error: 'branch_failed', message: 'Codex could not branch this chat: ' + e.message });
   }
 }
 
@@ -370,6 +395,13 @@ class CodexRuntime extends PtyRuntime {
     }
     if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited before it started the session.', output });
     throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+  }
+
+  // Branch a saved chat and open the branch in a terminal of Real's, as resume does.
+  async fork({ id, cwd, home, args = [], name }) {
+    const newId = await forkThread(id, cwd, home, name);
+    await this.resume({ id: newId, cwd, home, args });
+    return { id: newId, home: home || null };
   }
 
   // A new session with no first message: Codex runs at once under a stand-in id (codex-new-<uuid>), and gets its real

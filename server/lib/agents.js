@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
+import { createBackground, forkBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -43,8 +43,9 @@ export class Agents {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
+    // No name: the agent names the chat (Claude from its first message, Codex its thread name or first message).
     name = String(name || '').trim();
-    if (!name) throw new HttpError(400, { error: 'bad_name', message: 'name is required' });
+    if (!name && persistEmpty) throw new HttpError(400, { error: 'bad_name', message: 'A chat kept without a first message needs a name.' });
     let cwd = space.root;
     let project = null;
     if (projectId) {
@@ -57,7 +58,7 @@ export class Agents {
     }
     if (runIn && runIn !== 'root' && runIn !== 'project') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "root" or "project"' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: `Space root ${cwd} does not exist` });
-    this.checkName(name, space.id);
+    if (name) this.checkName(name, space.id);
 
     let acc = null;
     if (account) {
@@ -79,7 +80,7 @@ export class Agents {
         ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
         : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
       this.registry.setFlags(r.id, {
-        name,
+        name: name || undefined,
         parent: parentId || undefined,
         projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
       });
@@ -89,11 +90,46 @@ export class Agents {
     // New chats run on the Space's Claude account, or the one picked in the form.
     const configDir = acc ? acc.configDir : space.claudeConfigDir;
     await requireSignedIn(configDir);
-    const entry = await createBackground({ cwd, name, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
+    const entry = await createBackground({ cwd, name: name || undefined, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
       projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
     });
+    await this.registry.refresh(true);
+    return this.require(entry.sessionId);
+  }
+
+  // Branch…: a new chat with this one's conversation so far, in the same folder, Space and project, on the same
+  // account; this one goes on as it was. Claude: `--fork-session` (a new session and a new job); Codex: its fork. No
+  // name: the agent's (both keep the first chat's name).
+  async branch(id, { name } = {}) {
+    const a = this.require(id);
+    name = String(name ?? '').trim();
+    if (name) this.checkName(name, a.spaceId);
+    const file = this.registry.meta.get(a.id)?.transcript;
+    if (!file || !fs.existsSync(file)) {
+      throw new HttpError(409, { error: 'nothing_to_branch', message: `${a.name} has no messages yet. Send one first, then branch it.` });
+    }
+    if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
+    // Where it was: its project and Space when they came from the user or from the files it touched.
+    const flags = {
+      branchOf: a.id,
+      projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
+      spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
+    };
+    if (a.agentKind === 'codex') {
+      await requireSignedIn(a.configDir, 'codex');
+      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, args: this.config.codexArgs, name: name || undefined });
+      this.registry.setFlags(r.id, { ...flags, name: name || undefined });
+      await this.registry.refresh(true);
+      return this.require(r.id);
+    }
+    const known = this.registry.meta.get(a.id)?.kind === 'background';
+    const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+    await requireSignedIn(configDir);
+    const args = (a.job && jobArgs(a.job, configDir)) || this.config.claudeArgs;
+    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args, configDir });
+    this.registry.setFlags(entry.sessionId, flags);
     await this.registry.refresh(true);
     return this.require(entry.sessionId);
   }

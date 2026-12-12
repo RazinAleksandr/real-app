@@ -92,8 +92,20 @@ if (args[0] === 'app-server') {
       id = newId();
       cwd = req.params.cwd;
       result = { thread: { id } };
+    } else if (req.method === 'thread/fork') {
+      // Like Codex 0.155: a new rollout whose history is a reference to the first one's (history_base).
+      const dir = path.join(HOME, 'sessions');
+      const src = fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).find((f) => f.endsWith(`${req.params.threadId}.jsonl`));
+      if (!src) { out(JSON.stringify({ id: req.id, error: { message: `no rollout found for thread id ${req.params.threadId}` } }) + '\n'); continue; }
+      id = newId();
+      cwd = JSON.parse(fs.readFileSync(src, 'utf8').split('\n')[0]).payload.cwd;
+      await persistThread();
+      const meta = JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0]);
+      Object.assign(meta.payload, { forked_from_id: req.params.threadId, history_base: { thread_id: req.params.threadId, end_byte_offset: fs.statSync(src).size } });
+      fs.writeFileSync(file, JSON.stringify(meta) + '\n');
+      result = { thread: { id, forkedFromId: req.params.threadId } };
     } else if (req.method === 'thread/name/set' && req.params.threadId === id) {
-      persistThread();
+      if (!file) persistThread();
     }
     out(JSON.stringify({ id: req.id, result }) + '\n');
   }

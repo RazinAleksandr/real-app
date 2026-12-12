@@ -27,9 +27,13 @@ const { Agents } = await import('../lib/agents.js');
 const { stripAnsi } = await import('../lib/util.js');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const claude = (args) => execFileSync('claude', args, { cwd: CWD, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+// Real runs Claude on its default account (~/.claude) unless a Space says otherwise: so does this test, also from a
+// shell whose CLAUDE_CONFIG_DIR points to another account.
+const ENV = { ...process.env };
+delete ENV.CLAUDE_CONFIG_DIR;
+const claude = (args) => execFileSync('claude', args, { env: ENV, cwd: CWD, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
 // Background sessions of this test only: every one whose folder is in the sandbox.
-const ours = () => JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }))
+const ours = () => JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { env: ENV, cwd: os.homedir(), encoding: 'utf8' }))
   .filter((e) => e.cwd && (e.cwd === SB || e.cwd.startsWith(`${SB}/`)));
 let failed = 0;
 let total = 0;
@@ -51,8 +55,34 @@ try {
   if (!started) throw new Error(`the session did not finish its first turn: ${out}`);
   const FIRST = started.sessionId;
 
+  // Branch… from Real (`--fork-session`): a new session with a job of its own. Unlike /branch, the first chat keeps its
+  // id and its job, so it still stops and resumes as itself. The branch is removed again before /branch below.
+  {
+    const config = { claudeArgs: ['--dangerously-skip-permissions', '--model', 'haiku'], activeDays: 21 };
+    const registry = new Registry({ config, state: { agents: { [FIRST]: { pinned: Date.now() } }, links: {} } });
+    const agents = new Agents({ registry, config });
+    await registry.refresh(true);
+    const forked = await agents.branch(FIRST);
+    await registry.refresh(true);
+    let first = registry.agents.get(FIRST);
+    let now = ours();
+    const fj = now.find((e) => e.sessionId === forked.id);
+    check('Branch…: a new session id on a new job, named as Claude names it (the first chat\'s name), branched from it',
+      forked.id !== FIRST && forked.attachable && fj?.pid && fj.id !== job && forked.name === 'live-first' && forked.branchOf === FIRST, JSON.stringify({ forked, fj }));
+    check('Branch…: the first chat keeps its id and its job, running, held by nothing',
+      first?.attachable && first.job === job && !registry.heldBy?.(first) && now.some((e) => e.id === job && e.sessionId === FIRST && e.pid), JSON.stringify(now.map((e) => `${e.id}:${e.sessionId.slice(0, 8)}:${e.name}`)));
+    await agents.stop(FIRST);
+    const again = await agents.resume(FIRST).then((x) => x, (e) => e);
+    now = ours();
+    check('Branch…: stopped and resumed, the first chat comes back under its own id and job (no job_taken, no copy)',
+      again?.id === FIRST && again.attachable && now.filter((e) => e.pid).length === 2 && now.some((e) => e.id === job && e.sessionId === FIRST && e.pid),
+      again instanceof Error ? again.message : JSON.stringify(now.map((e) => `${e.id}:${e.sessionId.slice(0, 8)}:${e.name}:${e.pid ? 'on' : 'off'}`)));
+    for (const cmd of ['stop', 'rm']) try { execFileSync('claude', [cmd, fj.id], { env: ENV, cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
+    await until(() => !ours().some((e) => e.id === fj.id), 15000);
+  }
+
   // /branch, typed into the session through `claude attach`.
-  const t = pty.spawn('claude', ['attach', job], { cwd: CWD, cols: 120, rows: 40, name: 'xterm-256color', env: { ...process.env, TERM: 'xterm-256color' } });
+  const t = pty.spawn('claude', ['attach', job], { cwd: CWD, cols: 120, rows: 40, name: 'xterm-256color', env: { ...ENV, TERM: 'xterm-256color' } });
   let screen = '';
   t.onData((d) => { screen += d; });
   await until(() => stripAnsi(screen).includes('❯'), 30000);
@@ -88,6 +118,7 @@ try {
   check('confirmed: the first chat runs under its own id and name', first?.attachable && first.job === job && live.some((e) => e.sessionId === FIRST && e.name === 'live-first' && e.pid), JSON.stringify(live));
   check('confirmed: the branch runs under its own id and name', branch?.attachable && branch.job === BRANCH.slice(0, 8) && live.some((e) => e.sessionId === BRANCH && e.name === 'live-copy' && e.pid), JSON.stringify(live));
   check('confirmed: exactly these two sessions, no copies', live.length === 2, JSON.stringify(live.map((e) => `${e.id}:${e.name}`)));
+
 } catch (e) {
   failed++;
   console.log(`FAIL ${e.message}`);
@@ -95,7 +126,7 @@ try {
   for (const e of ours()) {
     // An interactive one (a Real that ran `claude --resume` in a PTY) ends with its PTY; background ones are stopped.
     if (e.kind === 'interactive') { try { process.kill(e.pid, 'SIGHUP'); } catch {} continue; }
-    for (const cmd of ['stop', 'rm']) try { execFileSync('claude', [cmd, e.id || e.sessionId.slice(0, 8)], { cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
+    for (const cmd of ['stop', 'rm']) try { execFileSync('claude', [cmd, e.id || e.sessionId.slice(0, 8)], { env: ENV, cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
   }
   await sleep(1000);
   const left = ours().length;

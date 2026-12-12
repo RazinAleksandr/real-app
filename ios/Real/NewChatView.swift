@@ -1,8 +1,8 @@
 import RealKit
 import SwiftUI
 
-/// New chat, as the Mac's (web NewAgentForm.jsx): the first message, a name, the agent, the Space and project, and
-/// where it runs. Start runs it on the Mac and opens it here.
+/// New chat, as the Mac's (web NewAgentForm.jsx): the first message, a name (optional: the agent names it), the agent,
+/// the Space and project, and where it runs. Start runs it on the Mac and opens it here.
 struct NewChatSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -23,14 +23,9 @@ struct NewChatSheet: View {
   private var space: Space? { spaces.first { $0.id == spaceId } }
   private var kind: String { space?.offersCodex == true ? agentKind : "claude" }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
-  /// The name typed, or one made from the message's first words.
-  private var finalName: String {
-    let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    return typed.isEmpty ? Self.slug(trimmedPrompt) : typed
-  }
-  private var canStart: Bool {
-    space != nil && !finalName.isEmpty && !busy
-  }
+  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
+  private var canStart: Bool { space != nil && !busy }
 
   var body: some View {
     NavigationStack {
@@ -44,13 +39,13 @@ struct NewChatSheet: View {
         }
 
         Section {
-          TextField(Self.slug(trimmedPrompt).isEmpty ? "fix-flaky-tests" : Self.slug(trimmedPrompt), text: $name)
+          TextField("Optional", text: $name)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
         } header: {
           Text("Name")
         } footer: {
-          if name.isEmpty && !trimmedPrompt.isEmpty { Text("Left empty, it is made from the message.") }
+          if name.isEmpty { Text("Left empty, \(agentName) names it. You can rename it later.") }
         }
 
         if space?.offersCodex == true {
@@ -130,37 +125,16 @@ struct NewChatSheet: View {
     var body: [String: Any] = ["spaceId": spaceId, "runIn": projectId == nil ? "root" : runIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
     if !trimmedPrompt.isEmpty { body["prompt"] = trimmedPrompt }
-    // a name made from the message gets -2, -3… when the Space has it already; a typed one is yours to change
-    let made = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    for n in 1...(made ? 9 : 1) {
-      body["name"] = n == 1 ? finalName : "\(finalName)-\(n)"
-      do {
-        let id = try await model.createChat(body)
-        dismiss()
-        model.opening = id
-        return
-      } catch let e as APIError where e.code == "name_taken" && made {
-        continue
-      } catch {
-        self.error = error.localizedDescription
-        break
-      }
+    if !trimmedName.isEmpty { body["name"] = trimmedName }
+    do {
+      let id = try await model.createChat(body)
+      dismiss()
+      model.opening = id
+      return
+    } catch {
+      self.error = error.localizedDescription
     }
     busy = false
-  }
-
-  /// "Fix the flaky session test, please" → "fix-the-flaky-session"
-  static func slug(_ text: String) -> String {
-    let words = text.lowercased()
-      .components(separatedBy: CharacterSet.alphanumerics.inverted)
-      .filter { !$0.isEmpty }
-    var out = ""
-    for w in words.prefix(5) {
-      let next = out.isEmpty ? w : out + "-" + w
-      if next.count > 32 { break }
-      out = next
-    }
-    return out
   }
 }
 

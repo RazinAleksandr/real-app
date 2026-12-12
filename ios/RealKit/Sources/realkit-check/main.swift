@@ -298,6 +298,16 @@ func e2e(_ link: String) async {
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
   }
+  // Branch… from the phone: POST /api/agents/:id/branch through the session; a chat the Mac doesn't know is refused.
+  do {
+    _ = try await api.branchAgent("e2e-missing-chat", name: "try-b")
+    check("Branch… from the phone reaches POST /api/agents/:id/branch", false, "branched a chat that doesn't exist")
+  } catch let e as APIError {
+    check("Branch… from the phone reaches POST /api/agents/:id/branch; a refusal comes back with its code", e.status == 404 && e.code == "not_found",
+      "\(e.status) \(e.code ?? "")")
+  } catch {
+    check("Branch… from the phone reaches POST /api/agents/:id/branch", false, "\(error)")
+  }
   do {
     try await api.call("GET", "/api/nope")
     check("errors come back with their status", false)

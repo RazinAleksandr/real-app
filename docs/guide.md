@@ -52,13 +52,20 @@ The card shows the last prompt and reply with Markdown formatting.
 - **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
-  Right-click → *Move to Project…* reassigns a root chat (or back to Automatic).
+  Right-click → *Move to Project…* reassigns a root chat (or back to Automatic). Or drag the chat in the sidebar onto a
+  project (its name, folded or not, or any of its chats) or onto *General*: the place it can go lights up. A chat that
+  runs inside a project folder stays in that project, so nothing lights up for it.
   If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
   chat that has already disappeared also clears its row.
 - **Branches**: a chat made with `/branch` in Claude Code is a chat of its own in the list (its tooltip names the chat
   it came from). The branch goes on in the first chat's background session, which keeps that chat's id, so the first
   chat cannot run beside it as it is. *Resume* on the first chat says so and, once you confirm, restarts the branch
   as a background session of its own and resumes the first chat under its own id: both run, each with its name.
+- **Branch a chat**: right-click it, choose **Branch…**, and press **Enter**. A new chat starts with the
+  conversation so far, next to the first one, which goes on as it was: try another way without losing the first.
+  Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
+  chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
+  starts at the branch; its terminal shows the whole conversation.
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
@@ -66,7 +73,9 @@ The card shows the last prompt and reply with Markdown formatting.
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. Leave the name and first prompt empty to start writing in the chat.
+  where it runs: the Space root or the project folder. The name is optional: left empty, the agent names the chat
+  (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
+  writing in the chat.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
@@ -158,7 +167,9 @@ Space header → account chip, or "…" → *Claude account…*.
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
   pick another one to run just this chat on it. Chats already running keep the account they started with; Real
   lists every account's sessions together.
-- Two accounts of one organisation are shown by their email, so you can tell them apart.
+- Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
+  organizations of the same name adds the start of the organization id.
+- Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
@@ -171,7 +182,9 @@ A file or folder path in a chat, in the terminal or in the Chat view, is a link 
 relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
 folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
 bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
-clip_A.mp4, clip_B.mp4"). Real opens files; it shows only Markdown and HTML itself, read-only.
+clip_A.mp4, clip_B.mp4"). A path with spaces or non-Latin letters works when it is in `code` or in quotes, and so
+does a link like `[report](file:///Users/…/report.md)` or `[report](docs/report.md)`: it opens like any file link,
+not in a browser. Real opens files; it shows only Markdown and HTML itself, read-only.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder
@@ -231,6 +244,25 @@ the right, laid out like Apple's Journal.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 
+## Proactive (on hold)
+
+Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
+coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
+for a project. It is off by default while on hold: `"features": {"proactive": true}` in
+`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+
+- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
+  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
+  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
+  next steps and ideas.
+- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
+  opens in its project with the draft. Nothing is sent until you send it.
+- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
+  5-hour window. What you ignore or close it suggests less of.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
+  every 20 minutes per Space. It only reads.
+- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
+
 ## Phone (Remote)
 
 ### Real for iPhone
@@ -248,9 +280,10 @@ the right, laid out like Apple's Journal.
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
   chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (left empty, it is made from the message), Claude
+  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
-  the project's). **Start** starts it on the Mac and opens it.
+  the project's). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
+  with its conversation so far, as on the Mac.
 - **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
   newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
   it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
@@ -360,9 +393,19 @@ each is used and when it resets, and what the chats used today and in the last 7
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
-- One card per account: two Spaces with their own login to the same account (same email and organisation) share one
+- Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
+  `~/.codex-accounts` (Codex). Hidden and `*.lock` folders there are not accounts.
+- `/login` typed in a chat signs in that chat's account folder (its Space's), not a new one: every chat of the Spaces
+  on that account switches with it. To add another login use **Add Account…**. When a folder's login changes outside
+  Real, a toast says so once ("Research: Claude account is now … (was …)"): **Sign in to … again** opens Sign In Again
+  for that account, **Keep** keeps the new login.
+- One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
-  folder's part.
+  folder's part. The same email in another organization or team is another account with a card of its own.
+- **Add Account…** (top right; also in Settings → General and in ⌘K) signs in another account without touching the
+  others. Pick Claude Code or Codex, press Start and sign in in the browser. If your login is in several organizations
+  or teams, add an account for each one and choose the organization on the sign-in page. A sign-in you cancel leaves
+  nothing behind. To use the new account in a Space, pick it in the Space's account dialog.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 

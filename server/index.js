@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
-  run, saveRemoteConfig,
+  run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
@@ -20,7 +20,7 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
@@ -34,6 +34,8 @@ import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
+import { Brain } from './lib/brain.js';
+import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
 const state = loadState();
@@ -60,6 +62,22 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
+// The proactive brain (on hold: config "features": {"proactive": true}). It reads the chats of the Spaces and projects
+// where it is on and suggests; it never starts or types into a chat. Its budget is the 5-hour window of the account
+// it would call: the Space's Claude account, else its Codex account.
+const brain = new Brain({
+  registry, state, saveState,
+  judge: brainJudge,
+  context: brainContext({ registry, journal }),
+  enabled: () => config.features.proactive,
+  usedPct: async (spaceId) => {
+    const claude = accountForSpace(spaceId, 'claude');
+    if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
+    const card = (await usage.report()).accounts.find((a) => a.agent === 'codex' && a.spaces.includes(spaceId));
+    return card?.limits?.fiveHour?.pct ?? null;
+  },
+});
+if (config.features.proactive) brain.start();
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -355,6 +373,9 @@ async function api(req, res, url, auth = {}) {
     if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });
     return openInVscode(await readBody(req));
   }
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
+    return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);
@@ -374,6 +395,31 @@ async function api(req, res, url, auth = {}) {
       const b = await readBody(req);
       return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
+  }
+  // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
+  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
+    requireFeature(config, 'proactive');
+    if (m === 'GET' && p === '/api/proactive') return { levels: brain.levels, suggestions: brain.list({ space: q.get('space') || undefined }), learned: brain.learned() };
+    if (m === 'PUT' && p === '/api/proactive/level') {
+      const b = await readBody(req);
+      const levels = brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
+      broadcast({ type: 'proactive', levels });
+      return { levels };
+    }
+    if (m === 'POST' && p === '/api/proactive/run') {
+      const b = await readBody(req);
+      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
+      return brain.run(b.spaceId, { force: true });
+    }
+    if ((mm = p.match(/^\/api\/proactive\/suggestions\/([^/]+)\/(open|dismiss|close|feedback)$/)) && m === 'POST') {
+      const id = decodeURIComponent(mm[1]);
+      const b = await readBody(req);
+      if (mm[2] === 'open') return brain.open(id);
+      if (mm[2] === 'dismiss') return brain.dismiss(id, b);
+      if (mm[2] === 'close') return brain.close(id);
+      return brain.feedback(id, b);
+    }
+    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
     requireFeature(config, 'journalActions');
@@ -402,7 +448,9 @@ async function api(req, res, url, auth = {}) {
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
     return ctxAction(space.id, mm[2]);
   }
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts() };
+  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
+  if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
@@ -413,7 +461,8 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/accounts\/([^/]+)\/login$/))) {
     const b = await readBody(req);
-    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso });
+    // "new": add an account (a new folder in the accounts dir of b.agent) and sign it in
+    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso, agent: b.agent });
   }
   if ((mm = p.match(/^\/api\/logins\/([^/]+)(\/code)?$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -571,6 +620,8 @@ onRelayChange(() => {
   relayTick = setTimeout(() => broadcast({ type: 'relay' }), 150);
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
+accountEvents.on('login_changed', (change) => broadcast({ type: 'account_login_changed', change }));
+accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_resolved', id }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
@@ -583,6 +634,13 @@ codexRuntime.on('renamed', ({ from, to }) => {
   registry.moveFlags(from, to);
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
+});
+// A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
+// at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
+brain.on('suggestion', (sug) => {
+  broadcast({ type: 'suggestion', suggestion: sug });
+  osNotify(sug.title, sug.body);
+  phoneNotify({ suggestion: sug }).catch((e) => console.error('[orbit] push:', e.message));
 });
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
@@ -597,7 +655,11 @@ registry.on('notify', (ev) => {
 async function phoneNotify(ev) {
   if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await sendPush(notifyPayload(ev));
+  await sendPush(ev.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev));
+}
+
+function suggestionPayload(sug) {
+  return { title: sug.title, body: sug.body, kind: 'suggestion', suggestionId: sug.id, url: `./?suggestion=${encodeURIComponent(sug.id)}` };
 }
 
 async function macIdleSeconds() {

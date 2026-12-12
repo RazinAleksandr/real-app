@@ -321,10 +321,19 @@ public struct RealAPI {
     try JSONDecoder().decode(Note.self, from: try await call("DELETE", "/api/notes/\(Self.escape(id))/files/\(Self.escape(name))"))
   }
 
-  /// A new chat (`POST /api/agents`, as the Mac's New chat): its name, Space, project (nil: General), where it runs
-  /// ("root" · "project"), the agent ("claude" · "codex") and its first prompt (Codex needs one).
+  /// A new chat (`POST /api/agents`, as the Mac's New chat): its Space, project (nil: General), where it runs
+  /// ("root" · "project"), the agent ("claude" · "codex"), its first prompt and a name (both optional: without a name
+  /// the agent names it).
   public func createAgent(_ body: [String: Any]) async throws -> Agent {
     try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body))
+  }
+
+  /// Branch…: a new chat with this one's conversation so far (`POST /api/agents/:id/branch`); this one goes on. No name:
+  /// the agent's (Claude Code and Codex keep the first chat's).
+  public func branchAgent(_ agentId: String, name: String? = nil) async throws -> Agent {
+    var body: [String: Any] = [:]
+    if let name, !name.isEmpty { body["name"] = name }
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(agentId))/branch", json: body))
   }
 
   /// Pin, archive, rename: `PATCH /api/agents/:id`.

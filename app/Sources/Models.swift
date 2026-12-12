@@ -145,14 +145,24 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
+/// A suggestion of the proactive brain (on hold: features.proactive) that passed its gate: a notification whose click
+/// asks the page what to open (a chat with a draft, or the New chat form).
+struct SuggestionNotice: Decodable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let body: String?
+}
+
 enum ServerEvent: Sendable, Equatable {
     case agents([Agent])
     case notify(AgentNotice)
+    case suggestion(SuggestionNotice)
 
     /// Decodes one frame; nil for unknown frame types or malformed JSON.
     static func decode(_ data: Data) -> ServerEvent? {
         struct Envelope: Decodable { let type: String }
         struct AgentsFrame: Decodable { let agents: [Lossy<Agent>] }
+        struct SuggestionFrame: Decodable { let suggestion: SuggestionNotice }
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
         switch envelope.type {
@@ -160,6 +170,8 @@ enum ServerEvent: Sendable, Equatable {
             return (try? decoder.decode(AgentsFrame.self, from: data)).map { .agents($0.agents.compactMap(\.value)) }
         case "notify":
             return (try? decoder.decode(AgentNotice.self, from: data)).map { .notify($0) }
+        case "suggestion":
+            return (try? decoder.decode(SuggestionFrame.self, from: data)).map { .suggestion($0.suggestion) }
         default:
             return nil
         }

@@ -1,10 +1,10 @@
-// The Usage tab: per account, the plan limits (the 5-hour window and the week, as the agent reports them) and what
+// The Usage tab: one card per signed-in account (every account Real knows, used by a Space or not), the plan limits (the 5-hour window and the week, as the agent reports them) and what
 // the chats used today and in the last 7 days. Claude: the cost at API prices; Codex: tokens. Refreshes every minute
 // while it is open.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, openAccountDialog } from '../state.js';
+import { useApp, openAddAccount, openSignIn } from '../state.js';
 import { Spinner } from './common.jsx';
 import { cx, relTime } from '../lib.js';
 
@@ -71,7 +71,7 @@ function Limits({ a, now }) {
     return (
       <p className="us-msg">
         Signed out.{' '}
-        <button type="button" className="link" onClick={() => openAccountDialog(a.spaces[0], a.agent)} disabled={!a.spaces.length}>
+        <button type="button" className="link" onClick={() => openSignIn(a.spaces[0] || null, a.id)}>
           Sign in
         </button>{' '}
         to see its limits.
@@ -214,6 +214,15 @@ export default function UsagePage() {
     }, 60e3);
     return () => clearInterval(t);
   }, [load]);
+  // A sign-in (Add Account… or a card's Sign in) just closed, or an account came or went: show the cards as they are now.
+  const signingIn = useApp((s) => !!s.signIn);
+  const accountIds = useApp((s) => (s.accounts || []).map((a) => a.id).join());
+  const seen = useRef(null);
+  useEffect(() => {
+    const now = `${signingIn}|${accountIds}`;
+    if (seen.current != null && seen.current !== now && !signingIn) load(false);
+    seen.current = now;
+  }, [signingIn, accountIds, load]);
   const accounts = data?.accounts || [];
   return (
     <div className="usage-page">
@@ -224,6 +233,9 @@ export default function UsagePage() {
         </div>
         <div className="us-top-right">
           {data && <span className="us-updated">Updated {ago(data.scannedAt || now)}</span>}
+          <button type="button" className="btn small us-add" onClick={() => openAddAccount('claude')} title="Sign in to another Claude or Codex account; the others stay signed in">
+            <Icon name="plus" size={12} /> Add Account…
+          </button>
           <button type="button" className="btn small" onClick={() => load(true)} disabled={busy}>
             {busy ? <Spinner size={10} /> : <Icon name="refresh" size={12} />} Refresh
           </button>
@@ -242,7 +254,8 @@ export default function UsagePage() {
         {data && (
           <p className="us-foot">
             Cost is an estimate: the tokens in your transcripts at API prices (Claude Code’s own price table). On a plan you pay the
-            plan, not this. A chat counts for the account that runs it, else for its Space’s account. Codex shows tokens: its
+            plan, not this. A chat counts for the account that runs it, else for its Space’s account. Folders signed in to the same
+            login and organization share one card. Codex shows tokens: its
             models have no local price table. Limits come from the agents themselves; Codex reports them with each turn.
           </p>
         )}

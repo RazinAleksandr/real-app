@@ -11,7 +11,12 @@ const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') 
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 // `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
 const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
-const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch') };
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch'), proactive: ON.has('proactive') };
+// The proactive brain's levels in the fixture world (features=proactive), and one suggestion to open.
+const proactiveLevels = { spaces: {}, projects: {} };
+const FIXTURE_SUGGESTIONS = [
+  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
+];
 function requireFeature(name) {
   if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
@@ -274,8 +279,9 @@ function buildState() {
     feedback: [],
     inferred,
     // Claude accounts (CLAUDE_CONFIG_DIR): the default ~/.claude is signed in to Fabrikam; Northwind has its own,
-    // signed out (just created with "Separate account for this Space"). Codex accounts (CODEX_HOME): the default
-    // ~/.codex is signed in with ChatGPT and used by every Space.
+    // signed out (just created with "Separate account for this Space"); two more that no Space uses: the same Fabrikam
+    // login in a second team (Fabrikam Labs, its own organization id) and another company's login (Contoso).
+    // Codex accounts (CODEX_HOME): the default ~/.codex is signed in with ChatGPT and used by every Space.
     // label = orgName || email || dir name (computed in accountView)
     accounts: DEMO
       ? [
@@ -284,8 +290,10 @@ function buildState() {
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ]
       : [
-          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgName: 'Fabrikam', authMethod: 'claude.ai' },
+          { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
           { id: 'northwind', agent: 'claude', configDir: `${HOME}/.claude-accounts/northwind`, path: '~/.claude-accounts/northwind', loggedIn: false, email: null, orgName: null, authMethod: null },
+          { id: 'fabrikam-labs', agent: 'claude', configDir: `${HOME}/.claude-accounts/fabrikam-labs`, path: '~/.claude-accounts/fabrikam-labs', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0006', orgName: 'Fabrikam Labs', authMethod: 'claude.ai' },
+          { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
@@ -361,7 +369,7 @@ export class FixtureHttpError extends Error {
 
 const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.path.split('/').pop().replace(/^\./, '');
 const accountView = (a) => ({
-  id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
+  id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
   plan: a.plan || null, problem: a.problem || null,
 });
 function accountOfSpace(spaceId, kind = 'claude') {
@@ -378,6 +386,7 @@ function accountsView() {
       isDefault: a.id === 'default' || a.id === 'codex',
       spaces: d.spaces.filter((s) => accountOfSpace(s.id, a.agent).id === a.id).map((s) => s.id),
     })),
+    loginChanges: d.loginChanges || [],
   };
 }
 
@@ -401,6 +410,20 @@ function usageView() {
         { id: 'research-login', path: '~/.claude-accounts/research', spaces: ['research'], today: { cost: 11.25, tokens: 14.3e6 }, week: { cost: 85.1, tokens: 121e6 } },
       ],
     },
+    'fabrikam-labs': {
+      plan: 'team',
+      limits: { source: 'claude', asOf: now, plan: 'team', available: true, fiveHour: { pct: 12, resetsAt: now + 4.1 * H },
+        week: { pct: 27.5, resetsAt: now + 101 * H }, more: [] },
+      today: claude(3.4, 4.2e6, [{ model: 'claude-sonnet-5-5', cost: 3.4, tokens: 4.2e6 }]),
+      week: claude(19.75, 26e6, [{ model: 'claude-sonnet-5-5', cost: 19.75, tokens: 26e6 }]),
+    },
+    contoso: {
+      plan: 'team',
+      limits: { source: 'claude', asOf: now, plan: 'team', available: true, fiveHour: { pct: 3, resetsAt: now + 1.5 * H },
+        week: { pct: 9, resetsAt: now + 30 * H }, more: [] },
+      today: claude(0, 0, []),
+      week: claude(6.1, 5.3e6, [{ model: 'claude-opus-5-5', cost: 6.1, tokens: 5.3e6 }]),
+    },
     northwind: {
       plan: null,
       limits: { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] },
@@ -417,7 +440,15 @@ function usageView() {
   };
   const accounts = accountsView().accounts.map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
-    ...(byId[a.id] || { plan: null, limits: { available: false, fiveHour: null, week: null, more: [] }, today: claude(0, 0, []), week: claude(0, 0, []) }),
+    ...(byId[a.id] || {
+      plan: null,
+      // an account without usage of its own here: signed out, or a fresh plan with nothing used yet
+      limits: a.agent === 'claude' && a.loggedIn === false ? { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] }
+        : a.agent === 'claude' && a.loggedIn ? { source: 'claude', asOf: now, available: true, fiveHour: { pct: 0, resetsAt: null }, week: { pct: 0, resetsAt: null }, more: [] }
+          : { available: false, fiveHour: null, week: null, more: [] },
+      today: claude(0, 0, []),
+      week: claude(0, 0, []),
+    }),
   }));
   return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
 }
@@ -461,7 +492,10 @@ function advanceLogin(l) {
     const firstSpace = d.spaces.find((s) => accountOfSpace(s.id).id === acc.id);
     acc.loggedIn = true;
     acc.email = l.email || (acc.id === 'default' ? 'user@fabrikam.example' : `user@${slugify(firstSpace?.title || acc.id) || 'personal'}.example`);
-    acc.orgName = acc.id === 'default' ? 'Fabrikam' : firstSpace?.title || 'Personal';
+    const domain = (acc.email.split('@')[1] || 'personal').split('.')[0];
+    // an added account: another team of the login (a new organization id), named after its domain
+    acc.orgName = acc.id === 'default' ? 'Fabrikam' : acc.created ? `${domain.charAt(0).toUpperCase()}${domain.slice(1)} Ops` : firstSpace?.title || 'Personal';
+    if (acc.created) acc.orgId = `${domain}-ops-${acc.id}`;
     acc.authMethod = l.sso ? 'sso' : 'claude.ai';
     l.state = 'done';
     l.needsCode = false;
@@ -475,8 +509,18 @@ function advanceLogin(l) {
     l.output = head;
   }
 }
+// An added account whose sign-in did not finish goes again (as the server removes its folder).
+function dropUnfinished(l) {
+  const d = getDb();
+  const i = d.accounts.findIndex((a) => a.id === l.accountId && a.created && !a.loggedIn);
+  if (i >= 0 && ['failed', 'cancelled'].includes(l.state)) {
+    d.accounts.splice(i, 1);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+  }
+}
 function loginView(l) {
   advanceLogin(l);
+  dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
   return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
 }
@@ -723,7 +767,13 @@ const plain = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
 const EXAMPLES_REPLY =
   '6 examples: voice-agents/baselines/echo/results/examples/ — two scenes from EXP-003 (exp003_s00_tavern.mp4, ' +
   'exp003_s07_park.mp4), the forge in all three conditions (exp005_forge_A.mp4, _B, _C) and tavern B.';
-const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY };
+// A file name with spaces and Cyrillic, named in inline code and as a Markdown link to file:// (percent-encoded).
+const REPORT = `${HOME}/work/projects/reports/Проактивный мозг Real — фреймворки.md`;
+const REPORT_REPLY =
+  'The report is in `~/work/projects/reports/Проактивный мозг Real — фреймворки.md`. ' +
+  `Open it: [the frameworks report](file://${encodeURI(REPORT)}), or the folder [reports](file://${HOME}/work/projects/reports/).`;
+const EXTRA_REPLY = { 'dash-gpu-usage': EXAMPLES_REPLY, 'laptop-cleanup': REPORT_REPLY };
+const EXTRA_TERMINAL = { 'laptop-cleanup': `The report is in "~/work/projects/reports/Проактивный мозг Real — фреймворки.md".` };
 // Files and folders that exist in the fixture world, for file links: path → 'file' | 'dir'. Every Space root and
 // project folder is a folder; Research has the results folder the reply above names.
 const EXAMPLE_FILES = ['exp003_s00_tavern.mp4', 'exp003_s07_park.mp4', 'exp005_forge_A.mp4', 'exp005_forge_B.mp4', 'exp005_forge_C.mp4', 'exp005_tavern_B.mp4'];
@@ -737,6 +787,7 @@ function fixtureTree(d) {
     if (!s.root) continue;
     tree.set(s.root, 'dir');
     for (const p of s.projects || []) tree.set(p.path || `${s.root}/${p.id}`, 'dir');
+    if (s.id === 'personal') addFile(s.root, REPORT);
     if (s.id === 'research') EXAMPLE_FILES.forEach((f) => addFile(s.root, `${s.root}/voice-agents/baselines/echo/results/examples/${f}`));
   }
   return tree;
@@ -1108,6 +1159,15 @@ function spaceTitle(value, exceptId) {
   return title;
 }
 
+// The name an agent gives a chat started without one: Claude a few words of the first message, Codex the message;
+// with no message yet, the folder-id8 stand-in (Codex: "codex").
+function agentsName(kind, prompt, cwd, short) {
+  const p = String(prompt || '').replace(/\s+/g, ' ').trim();
+  if (!p) return kind === 'codex' ? 'codex' : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
+  if (kind === 'codex') return p.length > 48 ? p.slice(0, 47) + '…' : p;
+  return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1126,6 +1186,20 @@ export async function fixtureRequest(method, rawPath, body) {
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
+    requireFeature('proactive');
+    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
+    if (method === 'PUT' && path === '/api/proactive/level') {
+      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
+      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+      else proactiveLevels.spaces[body.spaceId] = body.level;
+      return { levels: proactiveLevels };
+    }
+    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
+    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
+    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
+    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
+  }
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1213,6 +1287,14 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true };
   }
   if (method === 'GET' && path === '/api/accounts') return accountsView();
+  const keep = path.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
+  if (method === 'POST' && keep) {
+    const id = decodeURIComponent(keep[1]);
+    if (!(d.loginChanges || []).some((c) => c.id === id)) throw new FixtureHttpError(404, { error: 'not_found', message: 'That login change is already settled.' });
+    d.loginChanges = d.loginChanges.filter((c) => c.id !== id);
+    emit({ type: 'account_login_resolved', id });
+    return { ok: true };
+  }
   if (path === '/api/notes' || path.startsWith('/api/notes/')) {
     const r = notesRoute(d, method, path, q, body);
     if (r !== undefined) return r;
@@ -1259,6 +1341,16 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, account: accountView(accountOfSpace(s.id)) };
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
+  if (m && method === 'POST' && m[1] === 'new') {
+    // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
+    const agent = body?.agent === 'codex' ? 'codex' : 'claude';
+    const root = agent === 'codex' ? '.codex-accounts' : '.claude-accounts';
+    let n = 1;
+    while (d.accounts.some((a) => a.path === `~/${root}/account-${n}`)) n++;
+    const id = agent === 'codex' ? `codex-account-${n}` : `account-${n}`;
+    d.accounts.push({ id, agent, configDir: `${HOME}/${root}/account-${n}`, path: `~/${root}/account-${n}`, loggedIn: false, email: null, orgName: null, plan: null, authMethod: null, created: true });
+    m = [null, id];
+  }
   if (m && method === 'POST') {
     const acc = d.accounts.find((a) => a.id === m[1]);
     if (!acc) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown account ${m[1]}` });
@@ -1272,7 +1364,7 @@ export async function fixtureRequest(method, rawPath, body) {
         ? `https://auth.example/oauth/authorize?client=codex&state=${loginId}`
         : `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
     });
-    return { loginId };
+    return { loginId, accountId: acc.id, account: accountView(acc) };
   }
   m = path.match(/^\/api\/logins\/([^/]+)(\/code)?$/);
   if (m) {
@@ -1281,6 +1373,7 @@ export async function fixtureRequest(method, rawPath, body) {
     if (method === 'GET' && !m[2]) return loginView(l);
     if (method === 'DELETE' && !m[2]) {
       if (!['done', 'failed'].includes(l.state)) l.state = 'cancelled';
+      dropUnfinished(l);
       return { ok: true };
     }
     if (method === 'POST' && m[2]) {
@@ -1339,14 +1432,14 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, output: out };
   }
   if (method === 'POST' && path === '/api/agents') {
-    const { spaceId, projectId = null, name, prompt } = body || {};
+    const { spaceId, projectId = null, prompt } = body || {};
+    const name = String(body?.name || '').trim();
     const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
     const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
-    if (!name) throw new FixtureHttpError(400, { error: 'bad_request', message: 'name is required' });
     if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
-    if (d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
+    if (name && d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
     // body.account: the New chat form picked another account than the Space's
@@ -1361,8 +1454,9 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
     const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
-      id, short: kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8), name, spaceId, projectId, cwd, parent: null,
+      id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
       runsIn: inRoot ? 'root' : 'project', projectSource: projectId ? (inRoot ? 'manual' : 'folder') : null,
       status: prompt ? 'working' : 'idle', attachable: true, pid: 40000 + Math.floor(rnd() * 20000), account: acc.id, agentKind: kind,
       lastActive: Date.now(), lastPrompt: prompt || null, lastReply: null, userCount: prompt ? 1 : 0, pinned: false, archived: false,
@@ -1370,6 +1464,27 @@ export async function fixtureRequest(method, rawPath, body) {
     d.agents.push(a);
     emitAgents();
     if (prompt) finishLater(a);
+    return { ...a };
+  }
+  // Branch… (server Agents.branch): a new running chat with the conversation, in the same place; the agent names it
+  // (Claude keeps the first chat's name, Codex its thread name or first message) unless a name is given.
+  m = path.match(/^\/api\/agents\/([^/]+)\/branch$/);
+  if (m && method === 'POST') {
+    const src = d.agents.find((a) => a.id === decodeURIComponent(m[1]));
+    if (!src) throw new FixtureHttpError(404, { error: 'not_found', message: `unknown agent ${m[1]}` });
+    const name = String(body?.name || '').trim();
+    if (name && d.agents.some((a) => a.name === name && a.spaceId === src.spaceId && !a.archived)) {
+      throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
+    }
+    if (!src.userCount && !src.lastPrompt) throw new FixtureHttpError(409, { error: 'nothing_to_branch', message: `${src.name} has no messages yet. Send one first, then branch it.` });
+    const id = uuid();
+    const short = src.agentKind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
+    const a = {
+      ...src, id, short, name: name || (src.agentKind === 'codex' ? agentsName('codex', src.lastPrompt, src.cwd, short) : src.name), branchOf: src.id,
+      status: 'idle', attachable: true, job: src.agentKind === 'codex' ? null : short, pid: 40000 + Math.floor(rnd() * 20000), lastActive: Date.now(), pinned: false, pinnedAt: null, archived: false,
+    };
+    d.agents.push(a);
+    emitAgents();
     return { ...a };
   }
   // File links (server lib/files.js): a path is a file when it names a source file and not "missing", or a file or a
@@ -1382,7 +1497,10 @@ export async function fixtureRequest(method, rawPath, body) {
     const space = d.spaces.find((x) => x.id === a.spaceId);
     const places = [a.cwd, space && a.projectId && `${space.root}/${a.projectId}`, space?.root].filter(Boolean);
     const tree = fixtureTree(d);
-    const find = (file) => (file.startsWith('/') ? [normPath(file)] : places.map((b) => normPath(`${b}/${file}`))).find((p) => tree.has(p));
+    const find = (file) => {
+      const abs = file.startsWith('~/') ? `${HOME}${file.slice(1)}` : file;
+      return (abs.startsWith('/') ? [normPath(abs)] : places.map((b) => normPath(`${b}/${abs}`))).find((p) => tree.has(p));
+    };
     const named = (body?.bases || []).map(find).filter((p) => tree.get(p) === 'dir');
     const links = [];
     for (const text of body?.paths || []) {
@@ -1664,7 +1782,7 @@ function transcript(agent, cols) {
   L.push(`${GREEN}⏺${RESET} ${BOLD}Update${RESET}(src/index.ts)`);
   L.push(`  ${GREY}⎿  Updated src/index.ts with 6 additions and 2 removals${RESET}`);
   L.push('');
-  if (EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_REPLY[agent.name], w), '');
+  if (EXTRA_TERMINAL[agent.name] || EXTRA_REPLY[agent.name]) L.push(...said(EXTRA_TERMINAL[agent.name] || EXTRA_REPLY[agent.name], w), '');
   if (agent.status === 'needs_input') {
     const bw = Math.max(24, Math.min(cols - 1, 60));
     L.push(
@@ -1859,6 +1977,19 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
+globalThis.__orbitFixtureLoginChange = (accountId, to) => {
+  const d = getDb();
+  const acc = d.accounts.find((a) => a.id === accountId);
+  if (!acc) return null;
+  const from = { email: acc.email, orgId: acc.orgId || null, orgName: acc.orgName || null };
+  Object.assign(acc, to);
+  const change = { id: `chg-${accountId}-${Date.now()}`, accountId, label: labelOf(acc), spaces: accountsView().accounts.find((a) => a.id === accountId).spaces, from, to };
+  d.loginChanges = [...(d.loginChanges || []).filter((c) => c.accountId !== accountId), change];
+  emit({ type: 'account_login_changed', change });
+  return change;
 };
 
 // Test hook: a message typed into a chat's terminal (the desktop has no message field), as the server sees it.

@@ -87,6 +87,23 @@ if (argv[0] === 'agents') {
   fs.rmSync(path.join(JOBS, argv[1]), { recursive: true, force: true });
   save();
   console.log('removed ' + argv[1]);
+} else if (argv.includes('--fork-session')) {
+  // Branch…: a new session with a copy of the conversation and a job of its own; the source's job is untouched.
+  const src = argv[1];
+  const flags = argv.slice(argv.indexOf('--bg') + 1);
+  const id = 'dddddddd-0000-4000-8000-00000000000d';
+  const lines = fs.readFileSync(${JSON.stringify(projects)} + '/' + src + '.jsonl', 'utf8').trim().split('\\n').map((l) => JSON.stringify({ ...JSON.parse(l), sessionId: id }));
+  if (nameOf(flags)) lines.push(JSON.stringify({ type: 'custom-title', customTitle: nameOf(flags), sessionId: id }));
+  fs.writeFileSync(${JSON.stringify(projects)} + '/' + id + '.jsonl', lines.join('\\n') + '\\n');
+  jobs.dddddddd = { sessionId: id, resume: id, name: nameOf(flags) || (jobs[src.slice(0, 8)] || {}).name || 'fork', flags, running: true };
+  save();
+  console.log('backgrounded · dddddddd');
+} else if (argv[0] === '--bg') {
+  // A new chat: no -n, no prompt → Claude lists it under its id8 until its first message names it.
+  const id = 'eeeeeeee-0000-4000-8000-00000000000e';
+  jobs.eeeeeeee = { sessionId: id, resume: id, name: nameOf(argv) || 'eeeeeeee', flags: argv.slice(1), running: true };
+  save();
+  console.log('backgrounded · eeeeeeee' + (nameOf(argv) ? ' · ' + nameOf(argv) : '') + ' (idle — send a prompt to start)');
 } else if (argv[0] === '--resume' && argv.includes('--bg')) {
   const id = argv[1];
   const id8 = id.slice(0, 8);
@@ -197,6 +214,46 @@ try {
   // A resume that fails says what Claude said.
   const gone = await errOf(agents.resume(GONE));
   check('a failed resume shows Claude\'s words', /No conversation found/.test(gone?.message || ''), gone?.message || 'no error');
+
+  // ---- Branch… from Real: --fork-session, a new session and a job of its own ----
+  const SRC = '4444dddd-0000-4000-8000-000000000004';
+  const FORK = 'dddddddd-0000-4000-8000-00000000000d';
+  const NEW = 'eeeeeeee-0000-4000-8000-00000000000e';
+  const fork = (jobsNow) => {
+    for (const id of [FORK, NEW]) fs.rmSync(path.join(projects, `${id}.jsonl`), { force: true });
+    fs.writeFileSync(path.join(projects, `${SRC}.jsonl`), [...named(SRC, 'src-chat'), line(SRC, 'plan it'), line(SRC, 'now do it')].join('\n') + '\n');
+    writeJobs({ '4444dddd': { sessionId: SRC, resume: SRC, name: 'src-chat', flags: ['-n', 'src-chat', ...FLAGS], running: true }, ...jobsNow });
+    fs.rmSync(LOG, { force: true });
+  };
+  fork({});
+  ({ registry, agents } = await fresh());
+  let made = await agents.branch(SRC).catch((x) => x);
+  check('Branch… without a name: --resume <id> --fork-session --bg with the job\'s options, no -n', JSON.stringify(actions()) === JSON.stringify([`--resume ${SRC} --fork-session --bg ${FLAGS.join(' ')}`]), actions().join(' | '));
+  check('...a new running chat with the conversation, named as Claude named it (the first chat\'s name), branched from it', made?.id === FORK && made.attachable && made.job === 'dddddddd' && made.name === 'src-chat' && made.branchOf === SRC && made.userCount === 2, made instanceof Error ? made.message : JSON.stringify(made));
+  const src = registry.agents.get(SRC);
+  check('...the first chat keeps its id, its job and its name, and is not held', src?.attachable && src.job === '4444dddd' && src.name === 'src-chat' && !registry.heldBy?.(src), JSON.stringify(src));
+
+  fork({});
+  ({ registry, agents } = await fresh());
+  made = await agents.branch(SRC, { name: '  try-b ' }).catch((x) => x);
+  check('Branch… with a name: -n <name>', actions()[0] === `--resume ${SRC} --fork-session --bg -n try-b ${FLAGS.join(' ')}` && made?.name === 'try-b', `${actions().join(' | ')} | ${made?.name || made?.message}`);
+  e = await errOf(agents.branch(SRC, { name: 'try-b' }));
+  check('...a name in use in the Space is refused (409 name_taken) before Claude is asked', e?.body?.error === 'name_taken' && actions().length === 1, `${e?.message} | ${actions().join(' | ')}`);
+
+  fork({ eeeeeeee: { sessionId: NEW, resume: NEW, name: 'eeeeeeee', flags: [], running: true } });
+  ({ registry, agents } = await fresh());
+  e = await errOf(agents.branch(NEW));
+  check('a chat with no messages yet: 409 nothing_to_branch, nothing asked', e?.body?.error === 'nothing_to_branch' && actions().length === 0, `${e?.message} | ${actions().join(' | ')}`);
+  check('a chat started with no name and no message shows the folder-id8 stand-in, not a bare id', registry.agents.get(NEW)?.name === `${path.basename(CWD)}-eeeeeeee`, registry.agents.get(NEW)?.name);
+
+  // ---- New chat without a name: the agent names it ----
+  fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: { demo: { title: 'Demo', chrome_profile: 'Default', folders: [CWD] } } }));
+  fork({});
+  ({ registry, agents } = await fresh());
+  made = await agents.create({ spaceId: 'demo', name: '  ' }).catch((x) => x);
+  check('New chat without a name: claude --bg with no -n, and it is created', actions()[0] === `--bg ${config.claudeArgs.join(' ')}` && made?.id === NEW, `${actions().join(' | ')} | ${made?.message || made?.id}`);
+  e = await errOf(agents.create({ spaceId: 'demo', name: 'src-chat' }));
+  check('...a name that is given is still checked (409 name_taken)', e?.body?.error === 'name_taken', e?.message || 'created');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -26,6 +26,10 @@ struct ChatView: View {
   @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
+  /// Branch…: the name asked for (optional), and the Mac's refusal if any.
+  @State private var branching = false
+  @State private var branchName = ""
+  @State private var branchError: String?
   @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
@@ -91,6 +95,20 @@ struct ChatView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleDisplayMode(.inline)
     .toolbar { toolbar }
+    .alert("Branch Chat", isPresented: $branching) {
+      TextField("Name (optional)", text: $branchName)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+      Button("Cancel", role: .cancel) {}
+      Button("Branch") { Task { await branch() } }
+    } message: {
+      Text("A new chat with \(agent?.title ?? "this chat")’s conversation so far. This one goes on as it is.")
+    }
+    .alert("Could not branch", isPresented: Binding(get: { branchError != nil }, set: { if !$0 { branchError = nil } })) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(branchError ?? "")
+    }
     .sheet(isPresented: $switching) {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
@@ -115,7 +133,10 @@ struct ChatView: View {
       if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
     #if DEBUG
-      .task { if Fixtures.switcher { switching = true } }
+      .task {
+        if Fixtures.switcher { switching = true }
+        if Fixtures.branch { branching = true }
+      }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
         if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
@@ -476,12 +497,26 @@ struct ChatView: View {
             model.mapFocus = agent.spaceId
             model.tab = .map
           }
+          // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
+          Button("Branch…", systemImage: "arrow.triangle.branch") {
+            branchName = ""
+            branching = true
+          }
+          .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           Divider()
           Button("Archive", systemImage: "archivebox", role: .destructive) {
             Task { await model.patch(agent.id, ["archived": true]) }
           }
         }
       }
+    }
+  }
+
+  private func branch() async {
+    do {
+      openChat(try await model.branchChat(agentId, name: branchName))
+    } catch {
+      branchError = error.localizedDescription
     }
   }
 

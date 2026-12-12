@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, renameChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
+import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
@@ -171,7 +171,9 @@ function StarAsk({ ui }) {
   );
 }
 
+// Rename Chat, and Branch Chat (the same dialog; there the name may stay empty: the agent names the branch).
 function RenameChatDialog({ dialog }) {
+  const branch = dialog.kind === 'branch';
   const [name, setName] = useState(dialog.name);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -181,11 +183,11 @@ function RenameChatDialog({ dialog }) {
   const submit = async e => {
     e.preventDefault();
     const value = name.trim();
-    if (!value || busy) return;
-    if (value === dialog.name) return close();
+    if ((!value && !branch) || busy) return;
+    if (!branch && value === dialog.name) return close();
     setBusy(true);
     try {
-      await renameChat(dialog.id, value);
+      await (branch ? branchChat(dialog.id, value) : renameChat(dialog.id, value));
       if (getState().dialog === dialog) close();
     } catch (e) {
       setError(e.message);
@@ -198,13 +200,14 @@ function RenameChatDialog({ dialog }) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     }}>
       <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
-        <h3 id="rename-title">Rename Chat</h3>
-        <input ref={input} className="input rename-input" aria-label="Chat name" value={name}
+        <h3 id="rename-title">{branch ? 'Branch Chat' : 'Rename Chat'}</h3>
+        {branch && <p className="muted">A new chat with {dialog.from}’s conversation so far. {dialog.from} goes on as it is.</p>}
+        <input ref={input} className="input rename-input" aria-label="Chat name" value={name} placeholder={branch ? 'Name (optional)' : undefined}
           onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
         {error && <p className="muted" role="alert">{error}</p>}
         <div className="btn-row right">
           <button type="button" className="btn" onClick={close}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!name.trim() || busy}>Rename</button>
+          <button type="submit" className="btn primary" disabled={(!branch && !name.trim()) || busy}>{branch ? 'Branch' : 'Rename'}</button>
         </div>
       </form>
     </div>
@@ -221,7 +224,7 @@ export function Dialog() {
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
   }, [dialog]);
   if (!dialog) return null;
-  if (dialog.kind === 'rename') return <RenameChatDialog key={dialog.id} dialog={dialog} />;
+  if (dialog.kind === 'rename' || dialog.kind === 'branch') return <RenameChatDialog key={`${dialog.kind}:${dialog.id}`} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();

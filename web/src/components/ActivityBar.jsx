@@ -4,6 +4,7 @@ import {
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
+import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
 import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
 
@@ -43,6 +44,7 @@ export default function ActivityBar() {
       { label: 'New Space…', run: () => openNewSpace() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
+      ...(!sp.virtual ? proactiveMenuItems(sp.id) : []),
     ]);
   };
 
