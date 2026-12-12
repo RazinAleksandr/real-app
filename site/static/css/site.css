@@ -516,7 +516,7 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 .ip-end .ip-ctas { justify-content: center; }
 
 /* Privacy and Support: a readable column of text */
-.doc { width: min(760px, 100% - 40px); margin: 0 auto; padding: 130px 0 110px; font-size: 17px; line-height: 1.65; }
+.doc { width: min(760px, 100% - 40px); margin: 0 auto; padding: 130px 0 110px; font-size: 17px; line-height: 1.65; overflow-wrap: break-word; }
 .doc h1 { font-size: clamp(36px, 5vw, 54px); line-height: 1.08; letter-spacing: -0.032em; }
 .doc-date { margin-top: 10px !important; color: var(--dim); font-size: 14.5px; }
 .doc-lede { margin-top: 26px !important; font-size: 19.5px; line-height: 1.55; }
@@ -649,6 +649,11 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 }
 @media (max-width: 420px) {
   .nav-end:has(.btn-sm) .gh-link { display: none; }
+}
+/* Privacy/Support on narrow phones: the Russian title is one long word; lower the
+   size floor so it wraps into a balanced heading instead of dominating the column */
+@media (max-width: 480px) {
+  .doc h1 { font-size: clamp(24px, 8vw, 36px); }
 }
 /* The smallest phones: the hero's own "watch the demo" link stays, the header button goes */
 @media (max-width: 370px) {
