@@ -42,6 +42,8 @@ enum Fixtures {
     static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
     /// `-RealOpenFile <text>`: the chat opened with -RealOpen shows that link's file (`docs/streaming.md`).
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
+    /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
+    static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
   #endif
 
   static let pairing = Pairing(

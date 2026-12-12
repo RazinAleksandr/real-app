@@ -36,7 +36,7 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
     // A chat from the Mac (Notifications.swift), else a Journal reminder.
     if let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) {
-      await MainActor.run { PushInbox.shared.chat = chat }
+      await MainActor.run { PushInbox.shared.chat = .init(id: chat.id, host: chat.host) }
       return
     }
     if let id = await JournalReminders.respond(response) { await MainActor.run { JournalNotificationInbox.shared.entry = id } }
@@ -83,7 +83,7 @@ struct JournalReminderSheet: View {
           if due != nil, let note {
             Button("Remove reminder", role: .destructive) {
               JournalReminders.remove(note.id)
-              JournalNotificationInbox.clear(note.id, host: model.pairing?.hostId)
+              JournalNotificationInbox.clear(note.id, host: model.machines.first?.id)
               dismiss()
             }
           }
@@ -148,7 +148,7 @@ struct JournalReminderSheet: View {
         let place = [space?.title ?? entry.spaceId, entry.projectId ?? "General"].compactMap { $0 }.joined(separator: " › ")
         do {
           try await JournalReminders.schedule(entry.id, title: String((entry.title?.nonEmpty ?? entry.text ?? "Journal entry").prefix(100)), place: place, date: when)
-          JournalNotificationInbox.cache(entry, host: model.pairing?.hostId)
+          JournalNotificationInbox.cache(entry, host: model.machines.first?.id)
         } catch { self.error = "Entry saved. \(error.localizedDescription)"; return }
       }
       dismiss()

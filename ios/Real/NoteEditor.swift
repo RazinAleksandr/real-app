@@ -296,7 +296,7 @@ struct NoteEditor: View {
         }
       }
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty {
-      if let e = await model.journal.create(title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady) {
+      if let e = await model.journal.create(title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady(for: nil)) {
         error = e
         return
       }
@@ -321,7 +321,7 @@ struct PlaceMenu: View {
       } else {
         Button { place = .auto } label: { Label("Auto", systemImage: "sparkles") }
         Text("Real picks the Space and project")
-        ForEach(model.spaces.filter { !$0.isOther }) { sp in
+        ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
           Menu(sp.title) { spaceItems(sp) }
         }
       }

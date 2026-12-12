@@ -88,6 +88,28 @@ const server = spawn(process.execPath, ['index.js'], {
   },
 });
 
+// A second machine for the same phone: Real as a headless server (its own scratch HOME and token), on the same relay.
+const PORT_B = PORT + 1;
+const TOKEN_B = 'b'.repeat(64);
+const homeB = path.join(TMP, 'server');
+fs.mkdirSync(path.join(homeB, 'orbit'), { recursive: true });
+fs.writeFileSync(path.join(homeB, 'orbit', 'config.json'), JSON.stringify({ port: PORT_B, activeDays: 1, remote: { enabled: true, token: TOKEN_B }, classifyNotes: false }));
+fs.writeFileSync(path.join(homeB, 'contexts.json'), JSON.stringify({ contexts: {} }));
+const startServerB = () =>
+  spawn(process.execPath, ['index.js'], {
+    cwd: path.join(repo, 'server'),
+    stdio: 'ignore',
+    env: {
+      ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_PORT: String(PORT_B),
+      ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+    },
+  });
+let serverB = startServerB();
+const apiB = async (method, p, body) =>
+  (await fetch(`http://127.0.0.1:${PORT_B}${p}`, { method, headers: { 'content-type': 'application/json', 'x-orbit-token': TOKEN_B }, body: body ? JSON.stringify(body) : undefined })).json();
+const stopB = () => new Promise((r) => (serverB.exitCode !== null ? r() : (serverB.on('exit', r), serverB.kill('SIGTERM'))));
+
 let code = 1;
 try {
   for (let i = 0; i < 60; i++) {
@@ -104,12 +126,38 @@ try {
     else await sleep(150);
   }
   if (!link) throw new Error('the scratch Mac did not get online at the relay');
-  const test = simulator
-    ? spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
-      '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
-      '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
-      { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } })
-    : spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link], { stdio: 'inherit' });
+  // On a simulator: the Journal's offline test (xcodebuild); else the Swift client, with a second machine
+  let test;
+  if (simulator) {
+    test = spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
+        '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
+        '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
+        { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } });
+  } else {
+    await apiB('POST', '/api/relay', { enabled: true });
+    let linkB = null;
+    for (let i = 0; i < 80 && !linkB; i++) {
+      try {
+        const r = await apiB('GET', '/api/relay');
+        if (r.status === 'online') linkB = r.pair?.link;
+      } catch {}
+      if (!linkB) await sleep(150);
+    }
+    if (!linkB) throw new Error('the headless server did not get online at the relay');
+    const swift = (test = spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link, linkB], { stdio: ['ignore', 'pipe', 'inherit'] }));
+    // "@@ stop-server" / "@@ start-server" from the Swift side: the second machine goes away and comes back
+    let out = '';
+    swift.stdout.on('data', async (d) => {
+      process.stdout.write(d);
+      out += d;
+      const lines = out.split('\n');
+      out = lines.pop();
+      for (const l of lines) {
+        if (l === '@@ stop-server') await stopB();
+        if (l === '@@ start-server' && swift.exitCode === null) serverB = startServerB();
+      }
+    });
+  }
   code = await new Promise((r) => test.on('exit', r));
   const devices = (await api('GET', '/api/relay')).devices || [];
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
@@ -126,6 +174,7 @@ try {
   console.log(`FAIL  ${e.message}`);
   code = 1;
 } finally {
+  await stopB();
   server.kill('SIGTERM');
   await new Promise((r) => (server.exitCode !== null ? r() : server.on('exit', r)));
   await relay.close();

@@ -600,6 +600,8 @@ export async function pushToDevices(payload, { deviceId } = {}) {
   const msg = { t: String(payload.title || 'Real').slice(0, 120), b: String(payload.body || '').slice(0, 180) };
   if (payload.agentId) msg.a = String(payload.agentId);
   if (payload.kind) msg.k = String(payload.kind);
+  // which machine: a phone paired with several opens the chat on the one that sent it
+  msg.h = keys().hostId;
   let sent = 0;
   const gone = new Set();
   const errors = [];

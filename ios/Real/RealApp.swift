@@ -24,7 +24,7 @@ struct RootView: View {
 
   var body: some View {
     Group {
-      if model.pairing == nil {
+      if !model.hasMachines {
         PairView()
           .transition(.opacity)
       } else {
@@ -32,7 +32,7 @@ struct RootView: View {
           .transition(.opacity)
       }
     }
-    .animation(.smooth, value: model.pairing == nil)
+    .animation(.smooth, value: model.hasMachines)
   }
 }
 
@@ -56,7 +56,8 @@ struct MainView: View {
       guard let chat else { return }
       PushInbox.shared.chat = nil
       model.tab = .spaces
-      if model.opening != chat { model.opening = chat }
+      let id = model.chatId(chat.id, host: chat.host)
+      if model.opening != id { model.opening = id }
     }
     .onChange(of: PushInbox.shared.token) { Task { await model.sendPushToken() } }
     .tabBarMinimizeBehavior(.onScrollDown)

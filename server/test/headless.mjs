@@ -156,6 +156,13 @@ async function main() {
   const relay = await api('GET', '/api/relay');
   check('relay: a signed-in page gets the pairing QR', relayOn.status === 200 && !!relay.data.pair?.qrSvg && /^https:\/\/relay\.invalid/.test(relay.data.pair.link || ''), relay.data.pair?.link?.slice(0, 40));
   await api('POST', '/api/relay', { enabled: false });
+  // orbit pair: the same, from the server's shell (Add Machine… on the iPhone): the relay goes on, a QR code and a fresh link
+  const pairOut = execFileSync('node', [path.join(SERVER_DIR, 'bin', 'orbit.js'), 'pair'], { env: { ...serverEnv, ORBIT_URL: BASE }, encoding: 'utf8' });
+  const pairLink = /Link: (\S+)/.exec(pairOut)?.[1] || '';
+  const after = await api('GET', '/api/relay');
+  check('orbit pair turns the relay on and prints a QR code and a fresh link', after.data.enabled === true && /^https:\/\/relay\.invalid\/#pair=v1\./.test(pairLink)
+    && pairLink !== relay.data.pair?.link && /[█▀▄]/.test(pairOut), pairLink.slice(0, 40));
+  await api('POST', '/api/relay', { enabled: false });
 
   // Space accounts without ctx
   const ctxRead = () => JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.demo;

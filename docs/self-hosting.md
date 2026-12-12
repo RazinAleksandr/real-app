@@ -91,8 +91,9 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
 - **Codex:** from Real's account dialog (Sign in → it shows OpenAI's page and a one-time code), or
   `docker compose exec -it real codex login --device-auth`. Device code sign-in must be allowed in your ChatGPT
   security settings. An API key works too: `printenv OPENAI_API_KEY | codex login --with-api-key`.
-- **The phone:** open Remote in Real's page, turn on "Use from anywhere" and scan the QR code with the iPhone app or
-  the phone's camera, as with the Mac. The phone talks to the server through the relay, end-to-end encrypted; the way
+- **The phone:** `orbit pair` on the server (`docker compose exec real orbit pair`) turns the relay on and prints a
+  QR code; scan it in the iPhone app (Machines… → Add Machine…, next to your Mac) or with the phone's camera. Remote
+  in Real's page shows the same code. The phone talks to the server through the relay, end-to-end encrypted; the way
   in above is not involved.
 
 ### Update

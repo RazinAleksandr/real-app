@@ -99,10 +99,10 @@ final class JournalStore {
     withAnimation(.snappy) {
       if let id = deletedId {
         JournalReminders.remove(id)
-        JournalNotificationInbox.clear(id, host: demo ? Fixtures.pairing.hostId : Keychain.load()?.hostId)
+        JournalNotificationInbox.clear(id, host: demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId)
         notes.removeAll { $0.id == id }
       } else if let note {
-        let host = demo ? Fixtures.pairing.hostId : Keychain.load()?.hostId
+        let host = demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId
         if JournalNotificationInbox.cached(note.id, host: host) != nil { JournalNotificationInbox.cache(note, host: host) }
         if let i = notes.firstIndex(where: { $0.id == note.id }) { notes[i] = note } else { notes.insert(note, at: 0) }
         notes.sort { $0.createdAt > $1.createdAt }
@@ -267,7 +267,7 @@ final class JournalStore {
   func discard(_ kept: Kept, synced: Bool = false) {
     if !synced {
       JournalReminders.remove(kept.id)
-      JournalNotificationInbox.clear(kept.id, host: Keychain.load()?.hostId)
+      JournalNotificationInbox.clear(kept.id, host: MachineStore.load().first?.pairing.hostId)
     }
     try? FileManager.default.removeItem(at: Self.dir.appending(path: kept.id))
     outbox.removeAll { $0.id == kept.id }
