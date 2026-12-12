@@ -4621,6 +4621,78 @@ try {
         await wait(500);
         expect((await g.locator('.tour-card, .gs').count()) === 0, 'the tour starts with Spaces');
       });
+      await check('getting started, an old user: after the steps were done without the list, Help → Show checklist shows it (4 of 5) and Take the tour starts', async () => {
+        await g.keyboard.press('Meta+g'); // what an old user does anyway: the Map, a new chat
+        await g.click('.ab-space[title^="Research"]'); // signed in (Northwind's account is not)
+        await g.keyboard.press('Meta+n');
+        await g.click('.new-form textarea');
+        await g.keyboard.type('Write the tests.');
+        await g.keyboard.press('Meta+Enter');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        const r = await record(g);
+        expect(r.view === 'off' && ['space', 'project', 'chat', 'map'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-list');
+        await g.waitForSelector('.gs li.cur[data-step="palette"]');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
+        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-tour');
+        await card(g, 'Start a chat in a project'); // the Space stays checked off
+        expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    // The record as it is left after × or after every step: How Real works and Help bring the list back each time.
+    const seeded = async (rec) => {
+      const o = await open();
+      await o.g.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await o.g.evaluate((r) => localStorage.setItem('orbit.gettingStartedFixtures', JSON.stringify(r)), rec);
+      await o.g.reload();
+      await o.g.waitForSelector('.home-guide .guide-list');
+      await wait(400);
+      expect((await o.g.locator('.gs, .tour-card').count()) === 0, 'the list or the tour shows by itself');
+      return o;
+    };
+    ({ ctx, g } = await seeded({ view: 'closed', done: ['space', 'project', 'chat', 'map'], collapsed: true }));
+    try {
+      await check('checklist closed with × after its main steps: Show checklist on Home shows it unfolded (4 of 5), and again after × once more', async () => {
+        await g.click('.home-guide .guide-list');
+        await g.waitForSelector('.gs li.cur[data-step="palette"]');
+        await wait(400);
+        expect((await g.locator('.gs:not(.collapsed)').count()) === 1, 'the list went away or stays folded');
+        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        await g.click('.gs-close');
+        await g.waitForSelector('.gs', { state: 'detached' });
+        await g.click('.home-guide .guide-list');
+        await g.waitForSelector('.gs');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away the second time');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await seeded({ view: 'done', done: ['space', 'project', 'chat', 'map', 'palette'], collapsed: false }));
+    try {
+      await check('checklist with every step done: Help → Show checklist shows 5 of 5, kept until ×; Take the tour starts from the project step', async () => {
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-list');
+        await g.waitForSelector('.gs');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
+        expect(/5 of 5/.test(await g.locator('.gs-count').innerText()), 'not 5 of 5');
+        expect((await g.locator('.gs li.done').count()) === 5 && (await g.locator('.gs li.cur').count()) === 0, 'not every step checked off');
+        await g.reload();
+        await g.waitForSelector('.gs');
+        await g.click('.home-guide .guide-tour');
+        await card(g, 'Start a chat in a project');
+        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
+        expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
+      });
     } finally {
       await ctx.close();
     }

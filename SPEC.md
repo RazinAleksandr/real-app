@@ -338,7 +338,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
     tour, its bars and the list count the same steps.
   - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
-    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them.
+    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them. Show checklist always
+    shows the list, unfolded: after ×, after the tour, or with every step done ("5 of 5", nothing left to do). A list
+    opened with its steps done already stays until ×; it goes by itself only when its last step is done while it is on
+    screen.
   - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
     fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
