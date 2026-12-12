@@ -2375,6 +2375,55 @@ try {
     }
   }
 
+  await check('Machines: another machine\'s Space is labelled, Settings adds, renames and removes machines, its chats get no VS Code', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      const lab = p.locator('.ab-space[data-space="lab~Hm7kQ2xa"]');
+      await lab.waitFor();
+      // the machine's name comes with GET /api/machines, a moment after the Spaces
+      await p.waitForFunction(() => /Lab · Homelab/.test(document.querySelector('.ab-space[data-space="lab~Hm7kQ2xa"]')?.title || ''), null, { timeout: 4000 }).catch(() => {});
+      expect(/Lab · Homelab/.test(await lab.getAttribute('title')), `activity bar title: ${await lab.getAttribute('title')}`);
+      await lab.click();
+      await p.waitForSelector('.pane-title-machine:text-is("Homelab")');
+      // its chats: no Open in VS Code; a chat of this Mac has it
+      await p.click('.row-agent:has-text("nightly-import")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Branch…")');
+      expect((await p.locator('.cm-item:has-text("Open in VS Code")').count()) === 0, 'a chat of another machine offers VS Code');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('.sp-section[data-id="machines"] [data-setting^="machine:"]:has-text("Homelab")');
+      expect(/Online/.test(await p.locator('[data-setting^="machine:"]').first().innerText()), 'Homelab is not shown online');
+      // Add Machine…: a text that is no link → the error; a pair link → the machine
+      await p.click('.mc-add');
+      await p.keyboard.type('hello');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.toast:has-text("Paste the whole link")');
+      await p.fill('.mc-link', '');
+      await p.keyboard.type('https://relay.example/#pair=v1.abc');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Build box")');
+      expect(/Offline, last seen 5m ago/.test(await p.locator('[data-setting^="machine:"]:has-text("Build box")').innerText()), 'Build box status');
+      // Rename… in place
+      await p.click('[data-setting^="machine:"]:has-text("Homelab") button:has-text("Rename…")');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.type('Lab box');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Lab box")');
+      await p.waitForSelector('.pane-title-machine:text-is("Lab box")');
+      // Remove: a second click confirms; its Space leaves
+      const remove = p.locator('[data-setting^="machine:"]:has-text("Lab box") button:has-text("Remove")');
+      await remove.click();
+      await p.click('[data-setting^="machine:"]:has-text("Lab box") button:has-text("Click again to remove")');
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Lab box")', { state: 'detached' });
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"]', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     watch(p);

@@ -1,11 +1,13 @@
 // App-server and native remote client fixtures. Isolated CODEX_HOME only; no provider or account access.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { createServer } from 'node:http';
 import WebSocket, { WebSocketServer } from 'ws';
-const args = process.argv.slice(2), home = process.env.CODEX_HOME;
+// Real passes no CODEX_HOME for the default account: then ~/.codex, as the real Codex (a test's own HOME).
+const args = process.argv.slice(2), home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const files = () => { try { return fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).map(f => path.join(home, 'sessions', f)).filter(f => f.endsWith('.jsonl')); } catch { return []; } };
 const record = (t, type, payload) => fs.appendFileSync(t.path, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\n');

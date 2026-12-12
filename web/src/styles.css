@@ -7704,5 +7704,31 @@ button.jn-place-btn:hover,
   min-height: 38px;
 }
 
+/* Other machines in this Real (Settings → Machines; a Space of another machine) */
+.pane-title-machine {
+  margin-left: 8px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ab-space.offline .ab-initials { opacity: 0.45; }
+.mc-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--status-off);
+  vertical-align: 0;
+}
+.mc-dot.online { background: var(--status-open); }
+.mc-dot.connecting { background: var(--status-working); }
+.mc-dot.failed { background: var(--status-failed); }
+.input.mc-link { width: 300px; }
+.input.mc-name { width: 180px; }
+.acct-chip:disabled { cursor: default; opacity: 1; }
 /* A missing activity source is neutral, never a successful completion. */
 .dot-unknown { background: var(--fg-faint); }

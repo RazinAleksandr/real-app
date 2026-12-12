@@ -2,7 +2,8 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, addMachine, renameMachine, removeMachine, machineStatus, errorToast } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import { isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
@@ -15,6 +16,7 @@ const SECTIONS = [
   ['appearance', 'Appearance', 'sun'],
   ['terminal', 'Terminal', 'terminal'],
   ['chats', 'Chats', 'chat'],
+  ['machines', 'Machines', 'globe'],
   ['notifications', 'Notifications', 'bell'],
   ['keys', 'Keyboard Shortcuts', 'keyboard'],
   ['about', 'About', 'info'],
@@ -24,6 +26,91 @@ const pct = (z) => `${Math.round(z * 100)}%`;
 const CUSTOM = '\u0000custom';
 
 // ---------------------------------------------------------------- controls
+
+// Another machine in this Real: its name (Rename… edits it in place) and Remove (a second click confirms).
+function MachineControls({ mc }) {
+  const [name, setName] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!confirm) return undefined;
+    const t = setTimeout(() => setConfirm(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirm]);
+  if (name != null) {
+    const save = () => {
+      if (name.trim() && name.trim() !== mc.name) renameMachine(mc.id, name.trim());
+      setName(null);
+    };
+    return (
+      <span className="sp-btns">
+        <input
+          className="input mc-name"
+          aria-label={`New name for ${mc.name}`}
+          value={name}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+            if (e.key === 'Escape') setName(null);
+          }}
+          onBlur={save}
+        />
+      </span>
+    );
+  }
+  return (
+    <span className="sp-btns">
+      <button type="button" className="btn small" onClick={() => setName(mc.name)}>Rename…</button>
+      <button type="button" className={cx('btn small', confirm && 'danger')} onClick={() => (confirm ? removeMachine(mc.id) : setConfirm(true))}>
+        {confirm ? 'Click again to remove' : 'Remove'}
+      </button>
+    </span>
+  );
+}
+
+// Add Machine…: the button opens a field for the link `orbit pair` printed on the other machine.
+function AddMachine() {
+  const [link, setLink] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (link == null) {
+    return (
+      <button type="button" className="btn small mc-add" onClick={() => setLink('')}>
+        Add Machine…
+      </button>
+    );
+  }
+  const add = async () => {
+    if (!link.trim() || busy) return;
+    setBusy(true);
+    try {
+      await addMachine(link);
+      setLink(null);
+    } catch (e) {
+      errorToast(e, 'Could not add the machine');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="sp-btns">
+      <input
+        className="input mc-link"
+        aria-label="Pairing link"
+        placeholder="https://…/#pair=v1.…"
+        value={link}
+        autoFocus
+        disabled={busy}
+        onChange={(e) => setLink(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') add();
+          if (e.key === 'Escape') setLink(null);
+        }}
+      />
+      <button type="button" className="btn small primary" disabled={busy || !link.trim()} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
+      <button type="button" className="btn small" disabled={busy} onClick={() => setLink(null)}>Cancel</button>
+    </span>
+  );
+}
 
 function Segmented({ value, options, onChange, label }) {
   return (
@@ -192,6 +279,7 @@ function useRows() {
   const fixtures = useApp((st) => st.fixtures);
   const reason = useApp((st) => st.fixturesReason);
   const events = useApp((st) => st.events);
+  const machines = useApp((st) => st.machines);
   const lang = useGuideLang();
   const app = isApp();
 
@@ -388,6 +476,33 @@ function useRows() {
         keywords: 'other space',
         control: <Toggle label='Show the "Other" Space' checked={s.showOther} onChange={(v) => updateSettings({ showOther: v })} />,
       }),
+      // machines: not on a phone that reaches this Real through the relay (it cannot add any)
+      ...(RELAY_MODE
+        ? []
+        : [
+            ...machines.map((mc) => ({
+              section: 'machines',
+              id: `machine:${mc.id}`,
+              label: mc.name,
+              desc: (
+                <>
+                  <span className={cx('mc-dot', mc.status)} />
+                  {machineStatus(mc)}
+                  {mc.version ? ` · Real ${mc.version}` : ''}
+                </>
+              ),
+              keywords: 'machine server remote computer',
+              control: <MachineControls mc={mc} />,
+            })),
+            {
+              section: 'machines',
+              id: 'addMachine',
+              label: machines.length ? 'Another machine' : 'Other machines',
+              desc: 'Spaces and chats of Real on another computer, here next to these. On that computer run orbit pair and paste the link it prints.',
+              keywords: 'machine server remote computer pair link orbit pair add',
+              control: <AddMachine />,
+            },
+          ]),
       // notifications
       app
         ? {
@@ -448,7 +563,7 @@ function useRows() {
         ),
       },
     ];
-  }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
+  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app]);
 }
 
 // Real.app's own update (Updater.swift): where it is, and the one button that moves it on.

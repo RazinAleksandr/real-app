@@ -95,6 +95,9 @@ execFile('scutil', ['--get', 'ComputerName'], { timeout: 2000 }, (err, out) => {
   if (!err && out.trim()) macName = out.trim();
 });
 
+// This Real as the relay knows it: its hostId, and the name other machines and phones see.
+export const hostIdentity = () => ({ hostId: keys().hostId, name: macName });
+
 // ---- pairing offers (the QR code) -----------------------------------------------------------
 
 let offer = null;

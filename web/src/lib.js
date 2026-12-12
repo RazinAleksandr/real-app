@@ -354,7 +354,13 @@ export function setHostCaps(caps) {
   if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
 }
 export const isServerHost = () => hostCaps.host === 'server';
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
+// The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
+export const machineOf = (id) => {
+  const s = String(id || '');
+  const i = s.lastIndexOf('~');
+  return i > 0 ? s.slice(i + 1) : null;
+};
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;
