@@ -111,9 +111,12 @@ export async function terminal() {
     return result;
   };
   if (pos.length) await send(pos.join(' '));
+  // An idle Codex prompt can keep redrawing its cursor until the first input.
+  const cursor = !pos.length && setInterval(() => process.stdout.write('\x1b[?25l\x1b[?25h'), 100);
   let draft = '', pasting = false;
   process.stdin.setRawMode(true); process.stdin.setEncoding('utf8');
   process.stdin.on('data', d => {
+    clearInterval(cursor);
     while (d.length) {
       if (d.startsWith('\x1b[200~')) { pasting = true; d = d.slice(6); continue; }
       if (d.startsWith('\x1b[201~')) { pasting = false; d = d.slice(6); continue; }
