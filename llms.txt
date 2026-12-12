@@ -84,7 +84,7 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 
 ## Blog
 
-- [Building Real in Real: one week, from the logs](https://real-agents.dev/blog/built-real-in-real/): One lead chat writing briefs, task chats in their own branches, a lost CSS brace, a fix Codex finished after Claude ran out, and 784 messages across three Spaces: a week of building Real, from the transcripts and git.
+- [How I run ten coding agents at once without losing track of who's waiting](https://real-agents.dev/blog/many-coding-agents/): Five rules for running many Claude Code and Codex chats in parallel (a lead chat, one chat and one branch per task, a staging branch), a real brief, and three failures that each became a check.
 
 ## Pages
 

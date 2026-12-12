@@ -56,8 +56,11 @@ const PAGES = [
   { id: 'uc-separate-accounts', path: 'use-cases/separate-accounts/', title: 'ucAccTitle', description: 'ucAccDescription', langs: ['en'] },
   { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'] },
   { id: 'blog', path: 'blog/', title: 'blogTitle', description: 'blogDescription', langs: ['en'] },
-  { id: 'blog-built-real-in-real', path: 'blog/built-real-in-real/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12' },
+  { id: 'blog-many-agents', path: 'blog/many-coding-agents/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12' },
 ];
+// Old addresses of pages that moved: GitHub Pages can't send a 301, so each gets a stub with a canonical link and an
+// immediate refresh to the new page, which search engines treat as a permanent redirect. Not in the sitemap.
+const REDIRECTS = [{ from: 'blog/built-real-in-real/', to: 'blog/many-coding-agents/' }];
 const inLang = (page, lang) => !page.langs || page.langs.includes(lang);
 // The app's version, for the JSON-LD (softwareVersion)
 const VERSION = JSON.parse(readFileSync(path.join(here, '..', 'server', 'package.json'), 'utf8')).version;
@@ -230,6 +233,9 @@ function render(lang, page = null) {
     iphoneHref: href('iphone/'),
     privacyHref: href('privacy/'),
     supportHref: href('support/'),
+    // The blog is English-only: the Russian pages link to it too, labelled «Блог»
+    blogHref: base + 'blog/',
+    curBlogNav: page?.id.startsWith('blog') ? ' aria-current="page"' : '',
     ...Object.fromEntries(PAGES.map((p) => [`cur${p.id[0].toUpperCase()}${p.id.slice(1)}`, page?.id === p.id ? ' aria-current="page"' : ''])),
     pageTitle: page ? `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}` : '',
     pageDescription: page ? t[page.description] : '',
@@ -342,7 +348,7 @@ function notFound() {
   const t = T.en;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(t.notFoundTitle)} · Real</title><meta name="robots" content="noindex">
+<title>${esc(t.notFoundTitle)} · Real</title>
 <link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${basePath}css/site.css?v=${v}"></head>
 <body><main class="end" style="min-height:100vh;display:grid;place-items:center">
@@ -458,7 +464,7 @@ ${strip(e.ipLede)} ${e.ipFacts}.
 
 ## Blog
 
-- ${pageLink('blog-built-real-in-real')}
+- ${pageLink('blog-many-agents')}
 
 ## Pages
 
@@ -480,6 +486,16 @@ for (const lang of ['en', 'ru']) {
     await mkdir(path.join(dir, page.path), { recursive: true });
     await writeFile(path.join(dir, page.path, 'index.html'), render(lang, page));
   }
+}
+for (const r of REDIRECTS) {
+  const to = siteUrl + r.to;
+  const rel = '../'.repeat(r.from.split('/').filter(Boolean).length) + r.to;
+  await mkdir(path.join(dist, r.from), { recursive: true });
+  await writeFile(path.join(dist, r.from, 'index.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Moved</title><link rel="canonical" href="${to}">
+<meta http-equiv="refresh" content="0; url=${rel}"></head>
+<body><p>This page moved to <a href="${rel}">${to}</a>.</p></body></html>
+`);
 }
 await writeFile(path.join(dist, '404.html'), notFound());
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap);
