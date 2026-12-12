@@ -1,14 +1,20 @@
 #!/usr/bin/env node
-// Space names are unique; renaming changes only the title in this test's scratch contexts.json.
+// Space names and live project discovery, with scratch folders and stand-in agents only.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { mock } from 'node:test';
+import WebSocket from 'ws';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-space-names-'));
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
-const { createSpace, renameSpace, loadSpaces, locate } = await import('../lib/spaces.js');
+const { createSpace, renameSpace, loadSpaces, locate, discoverProjects, startProjectPolling } = await import('../lib/spaces.js');
 const original = {
   version: 1,
   contexts: {
@@ -72,8 +78,137 @@ try {
     assert.equal(read().contexts.acme.title, 'Acme Team');
     assert.equal(read().contexts['acme-2'].title, 'Acme');
   });
+  check('an API read cannot consume a project change; unchanged polls and stopped polling stay quiet', () => {
+    const root = path.join(tmp, 'polling');
+    const { id } = createSpace({ title: 'Polling', root });
+    const space = loadSpaces().find(s => s.id === id);
+    const events = [];
+    mock.timers.enable({ apis: ['setInterval'] });
+    const stop = startProjectPolling(() => events.push(discoverProjects(space).map(p => p.id)));
+    try {
+      fs.mkdirSync(path.join(root, 'first'));
+      discoverProjects(space, true); // Another consumer refreshes the cache before polling.
+      mock.timers.tick(2000);
+      assert.deepEqual(events, [['first']]);
+      mock.timers.tick(2000);
+      assert.equal(events.length, 1);
+      stop();
+      fs.mkdirSync(path.join(root, 'second'));
+      mock.timers.tick(2000);
+      assert.equal(events.length, 1);
+    } finally { stop(); mock.timers.reset(); }
+  });
+  await liveProjects();
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exitCode = failed ? 1 : 0;
+
+// Exercise the real HTTP/WebSocket wiring: discovery must update an idle client without a chat changing.
+async function liveProjects() {
+  const root = path.join(tmp, 'work');
+  const outside = path.join(tmp, 'shared');
+  const slow = path.join(tmp, 'slow');
+  const entered = path.join(tmp, 'entered');
+  fs.mkdirSync(root);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: {
+    demo: { folders: [root], ignore: ['ignored'], projects: { api: { title: 'API' } } },
+  } }));
+  const fake = path.join(tmp, 'agent');
+  fs.writeFileSync(fake, `#!${process.execPath}
+import fs from 'node:fs';
+if (process.argv[2] === 'agents' && fs.existsSync(${JSON.stringify(slow)})) {
+  fs.writeFileSync(${JSON.stringify(entered)}, '');
+  setTimeout(() => console.log('[]'), 8000);
+} else console.log(process.argv[2] === 'agents' ? '[]' : '{"loggedIn":false,"contexts":[]}');
+`, { mode: 0o755 });
+  const portServer = net.createServer();
+  portServer.listen(0, '127.0.0.1');
+  await once(portServer, 'listening');
+  const port = portServer.address().port;
+  await new Promise(resolve => portServer.close(resolve));
+  const child = spawn(process.execPath, ['index.js'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, HOME: path.join(tmp, 'home'), ORBIT_PORT: String(port), ORBIT_PARENT_PID: '',
+      ORBIT_CLAUDE_BIN: fake, ORBIT_CODEX_BIN: fake, ORBIT_CTX_BIN: fake,
+      ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(tmp, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(tmp, 'codex-accounts'),
+      ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
+  });
+  let log = '';
+  child.stdout.on('data', d => { log += d; });
+  child.stderr.on('data', d => { log += d; });
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async (fn, message, timeout = 5000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) { if (await fn()) return; await sleep(50); }
+    throw new Error(message);
+  };
+  const sockets = [];
+  const counts = [0, 0];
+  const projects = async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/spaces`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(res.status, 200);
+    return (await res.json()).find(s => s.id === 'demo').projects;
+  };
+  const test = async (name, fn) => {
+    await fn(); passed++; console.log(`PASS ${name}`);
+  };
+  const changed = async (mutate, expected) => {
+    const before = [...counts];
+    mutate();
+    await until(() => counts.every((n, i) => n > before[i]), 'no spaces event after an external folder change');
+    assert.deepEqual((await projects()).map(p => p.id).sort(), [...expected].sort());
+  };
+  try {
+    await until(() => log.includes('listening on'), 'test server did not start');
+    assert.deepEqual(await projects(), []); // Warm the cache before making a folder outside Real.
+    for (let i = 0; i < counts.length; i++) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/events`);
+      sockets.push(ws);
+      ws.on('message', data => { if (JSON.parse(data).type === 'spaces') counts[i]++; });
+      await once(ws, 'open');
+    }
+    await test('external folder appears in both idle clients while the agent scan is delayed', async () => {
+      fs.writeFileSync(slow, '');
+      await until(() => fs.existsSync(entered), 'stand-in agent was not polled');
+      await changed(() => fs.mkdirSync(path.join(root, 'api')), ['api']);
+      assert.equal((await projects())[0].title, 'API');
+      fs.rmSync(slow);
+    });
+    await test('a local git clone appears without recreating the Space', async () => {
+      const source = path.join(tmp, 'source.git');
+      execFileSync('git', ['init', '--bare', source], { stdio: 'ignore' });
+      await changed(() => execFileSync('git', ['clone', source, path.join(root, 'cloned')], { stdio: 'ignore' }), ['api', 'cloned']);
+    });
+    await test('renaming and deleting empty project folders updates clients', async () => {
+      await changed(() => fs.renameSync(path.join(root, 'cloned'), path.join(root, 'renamed')), ['api', 'renamed']);
+      await changed(() => fs.rmSync(path.join(root, 'renamed'), { recursive: true }), ['api']);
+    });
+    await test('hidden folders, ignored folders, files and project contents send no spaces events', async () => {
+      const before = [...counts];
+      fs.mkdirSync(path.join(root, '.hidden'));
+      fs.mkdirSync(path.join(root, 'ignored'));
+      fs.mkdirSync(path.join(root, 'api', 'src'));
+      fs.writeFileSync(path.join(root, 'README.md'), 'test');
+      await sleep(2500);
+      assert.deepEqual(counts, before);
+      assert.deepEqual((await projects()).map(p => p.id), ['api']);
+    });
+    await test('directory symlinks are projects, and a missing root can recover', async () => {
+      await changed(() => fs.symlinkSync(outside, path.join(root, 'shared')), ['api', 'shared']);
+      await changed(() => fs.renameSync(root, root + '-away'), []);
+      await changed(() => fs.renameSync(root + '-away', root), ['api', 'shared']);
+    });
+  } catch (e) {
+    failed++; console.log(`FAIL live project discovery: ${e.message}`);
+  } finally {
+    for (const ws of sockets) ws.terminate();
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGTERM');
+      await exited;
+    }
+  }
+}
