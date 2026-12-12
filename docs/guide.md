@@ -205,6 +205,9 @@ windows, Finder windows.
   editor. With an older one, Close closes the window as before, and VS Code asks about unsaved files itself.
 - In a plain browser, Enter and Close run `ctx open|focus|close` without desktops; *Windows* still shows what was
   saved.
+- A Space of another machine (a connected server) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the machine's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 ## Lay out your folders
 

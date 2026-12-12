@@ -7,10 +7,12 @@ import Foundation
 enum SpaceError: LocalizedError {
     case unknownSpace(String)
     case ctx(String)
+    case otherMachine(String)
 
     var errorDescription: String? {
         switch self {
         case .unknownSpace(let id): return "Unknown Space “\(id)”."
+        case .otherMachine(let title): return "“\(title)” is on another machine: its windows are not on this Mac."
         case .ctx(let message): return message.isEmpty ? "ctx failed." : message
         }
     }
@@ -212,6 +214,7 @@ final class SpaceController {
         leftOpen.remove(id)
         do {
             guard let space = try await api.spaces().first(where: { $0.id == id }) else { throw SpaceError.unknownSpace(id) }
+            if space.isRemote { throw SpaceError.otherMachine(space.title) }
             let remembered = store.desktops(for: id).filter(desktops.exists)
             if remembered.count != store.desktops(for: id).count { store.remember(remembered, for: id) }
 
@@ -327,6 +330,10 @@ final class SpaceController {
     private func performClose(_ id: String) async {
         emit(id, .closing, "Saving, then closing the windows…")
         do {
+            // the server would pass ctx on to the Space's machine
+            if let space = try await api.spaces().first(where: { $0.id == id }), space.isRemote {
+                throw SpaceError.otherMachine(space.title)
+            }
             let result = try await api.windows(.close, space: id)
             guard result.ok else { throw SpaceError.ctx(result.summary) }
             var notes = [result.summary]

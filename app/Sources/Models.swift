@@ -66,13 +66,21 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
     let savedAt: String?
     /// The server's catch-all Space ("other") for agents outside every root.
     let isVirtual: Bool
+    /// The Space's folder, on its machine.
+    let root: String?
+    /// The short id of the machine the Space is on, nil for this Mac's own (a connected server's Spaces are listed
+    /// too). Its windows are not on this Mac, so it has no Enter or Close.
+    let machine: String?
 
-    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false) {
+    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false,
+         root: String? = nil, machine: String? = nil) {
         self.id = id
         self.title = title
         self.windows = windows
         self.savedAt = savedAt
         self.isVirtual = isVirtual
+        self.root = root
+        self.machine = machine
     }
 
     init(from decoder: Decoder) throws {
@@ -82,12 +90,16 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
         windows = try? c.decodeIfPresent(Windows.self, forKey: .windows)
         savedAt = try? c.decodeIfPresent(String.self, forKey: .savedAt)
         isVirtual = (try? c.decodeIfPresent(Bool.self, forKey: .isVirtual)) ?? false
+        root = try? c.decodeIfPresent(String.self, forKey: .root)
+        machine = try? c.decodeIfPresent(String.self, forKey: .machine)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, windows, savedAt
+        case id, title, windows, savedAt, root, machine
         case isVirtual = "virtual"
     }
+
+    var isRemote: Bool { machine != nil }
 
     var hasOpenWindows: Bool {
         guard let windows else { return false }
@@ -95,6 +107,29 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
     }
 
     var lastSaved: Date? { ISODate.parse(savedAt ?? windows?.savedAt) }
+}
+
+/// Another machine this server is connected to (`GET /api/machines`); its Spaces carry its `short` id.
+struct Machine: Decodable, Sendable, Equatable {
+    let short: String
+    let name: String
+    /// online, connecting, offline or failed ("removed there").
+    let status: String
+
+    init(short: String, name: String, status: String) {
+        self.short = short
+        self.name = name
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        short = try c.decode(String.self, forKey: .short)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? short
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "offline"
+    }
+
+    private enum CodingKeys: String, CodingKey { case short, name, status }
 }
 
 struct Agent: Decodable, Sendable, Identifiable, Equatable {
