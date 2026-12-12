@@ -56,6 +56,12 @@ struct JournalTab: View {
       }
     }
     .sheet(item: $compose) { c in NoteEditor(compose: c) }
+    .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
+      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.machines.first?.id) else { return }
+      model.tab = .journal
+      compose = Compose(note: note)
+      JournalNotificationInbox.shared.entry = nil
+    }
     #if DEBUG
       .onAppear {
         // -RealRoute journal:all | journal:<space id> | note:<note id> | note:new
@@ -155,7 +161,7 @@ private struct JournalsCard: View {
     let unsorted = store.notes.filter { $0.spaceId == nil && $0.placing != true }.count
     VStack(spacing: 0) {
       row(.all, icon: AnyView(Icon(symbol: "book.closed.fill", color: Theme.accent)), "All Entries", store.notes.count + store.outbox.count)
-      ForEach(model.visibleSpaces.filter { !$0.isOther }) { sp in
+      ForEach(model.visibleSpaces.filter { !$0.isOther && MachineId.machine(of: $0.id) == nil }) { sp in
         Divider().padding(.leading, 60)
         row(.space(sp.id), icon: AnyView(SpaceMark(space: sp, size: 32)), sp.title, store.count(space: sp.id))
       }
@@ -254,7 +260,7 @@ private struct NoteList: View {
     let kept = route == .all && query.isEmpty ? model.journal.outbox : []
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
-        ForEach(kept) { k in KeptCard(kept: k) }
+        ForEach(kept) { k in KeptCard(kept: k).onTapGesture { compose = Compose(note: k.note) } }
         ForEach(months(notes), id: \.title) { month in
           if !month.title.isEmpty {
             Text(month.title)
@@ -446,7 +452,7 @@ struct MoveMenu: View {
 
   var body: some View {
     Menu("Move to", systemImage: "folder") {
-      ForEach(model.spaces.filter { !$0.isOther }) { sp in
+      ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
         Menu(sp.title) {
           Button("General") { move(.general(sp.id)) }
           ForEach(sp.projects ?? []) { p in Button(p.title) { move(.project(sp.id, p.id)) } }

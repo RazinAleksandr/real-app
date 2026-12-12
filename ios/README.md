@@ -25,6 +25,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
   Codex attach or read), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
+- **Remember This…** (off by default while on hold; shown when the Mac has `"features": {"journalActions": true}` in
+  `~/.config/orbit/config.json`) on a Chat message keeps its wording and source. Add a title, your own note or #tags, choose a reminder, then tap **Save entry**. You can set a local reminder even while the Mac is offline. **Work on this** in the entry opens a draft you can send after reconnecting.
 - **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
@@ -41,7 +43,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
   support, the source code and SwiftTerm's license.
 
-Not yet: notifications (they need APNs and a push service on the Mac's side).
+- **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
+  as on the Mac's phone web app. The app asks once after pairing. The notification is sealed on the Mac with a key
+  only this iPhone has; the relay and Apple carry "A chat is waiting for you", and the app's extension
+  (`RealNotify/`) shows the chat's name and text. A tap opens the chat. Off in iOS Settings → Notifications → Real.
+  They need the relay's APNs key (`relay/README.md` → iPhone notifications).
 
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
@@ -63,7 +69,10 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  the APNs token to the Mac, a tap opens the chat).
+- `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
+  key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
 ## Build and run on your iPhone
@@ -101,9 +110,12 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 ## Checks
 
 ```sh
-cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
-cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
+cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links, a sealed notification
+cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
+                                               # notifications reach a stand-in Apple
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
+# From ios/RealKit, run the disconnect, local capture, reconnect and work-link test on a simulator:
+# E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
@@ -113,6 +125,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
+- `-RealJournalActions YES` turns on the AJournal actions on hold (Remember This…, Work on this, reminders) in the demo.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
@@ -133,4 +146,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
-- `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
+  after another.
+- `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Machines….

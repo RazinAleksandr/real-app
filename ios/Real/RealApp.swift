@@ -3,8 +3,9 @@ import SwiftUI
 
 @main
 struct RealApp: App {
+  @UIApplicationDelegateAdaptor(JournalNotificationDelegate.self) private var notifications
   @State private var model = AppModel()
-  @State private var tour = GettingStarted(paired: Keychain.load() != nil)
+  @State private var tour = GettingStarted(paired: !MachineStore.load().isEmpty)
   @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
@@ -26,7 +27,7 @@ struct RootView: View {
 
   var body: some View {
     Group {
-      if model.pairing == nil {
+      if !model.hasMachines {
         PairView()
           .transition(.opacity)
       } else {
@@ -34,9 +35,9 @@ struct RootView: View {
           .transition(.opacity)
       }
     }
-    .animation(.smooth, value: model.pairing == nil)
+    .animation(.smooth, value: model.hasMachines)
     // the first pairing (or the demo) starts the tour once
-    .onChange(of: model.pairing == nil) { _, none in if !none { tour.paired() } }
+    .onChange(of: model.hasMachines) { _, has in if has { tour.paired() } }
   }
 }
 
@@ -54,10 +55,29 @@ struct MainView: View {
       Tab("Map", systemImage: "map.fill", value: AppTab.map) { MapTab() }
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }
+    .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
+      if entry != nil { model.tab = .journal }
+    }
+    .onChange(of: PushInbox.shared.chat, initial: true) { _, chat in
+      guard let chat else { return }
+      PushInbox.shared.chat = nil
+      model.tab = .spaces
+      let id = model.chatId(chat.id, host: chat.host)
+      if model.opening != id { model.opening = id }
+    }
+    .onChange(of: PushInbox.shared.token) { Task { await model.sendPushToken() } }
     .tabBarMinimizeBehavior(.onScrollDown)
     .overlay { TourLayer() }
     .onChange(of: model.tab, initial: true) { _, t in if t == .map { tour.mark(.map) } }
     // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
+    .sheet(item: $model.journalDraft) { note in
+      JournalDraftSheet(note: note) { id in
+        model.journalDraft = nil
+        model.tab = .spaces
+        if model.opening != id { model.opening = id }
+      }
+      .presentationDetents([.medium, .large])
+    }
     .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
     #if DEBUG
       .onAppear { if let t = AppTab.launch { model.tab = t } }

@@ -81,7 +81,7 @@ struct SpacesTab: View {
         guard let id else { return }
         model.opening = nil
         model.tab = .spaces
-        path.append(.chat(id))
+        if path.last != .chat(id) { path.append(.chat(id)) }
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
@@ -132,11 +132,18 @@ struct SpacesTab: View {
   private var subtitle: String {
     let working = model.live.filter { $0.status == "working" }.count
     let needs = model.live.filter { $0.status == "needs_input" }.count
-    guard model.isReady else { return model.macName }
-    var parts = [model.macName]
+    let names = model.machineCount.all > 1 ? machinesLine : model.macName
+    guard model.isReady else { return names }
+    var parts = [names]
     if working > 0 { parts.append("\(working) working") }
     if needs > 0 { parts.append("\(needs) waiting") }
     return parts.joined(separator: " · ")
+  }
+
+  /// Several machines: how many answer now.
+  private var machinesLine: String {
+    let (all, online) = model.machineCount
+    return online == all ? "\(all) machines" : "\(online) of \(all) machines online"
   }
 }
 
@@ -222,6 +229,7 @@ private struct LiveRow: View {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
             Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
+            if let m = model.machineInfo(for: space.id) { Text("· \(m.name)").foregroundStyle(.tertiary) }
           }
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -237,6 +245,7 @@ private struct LiveRow: View {
     .padding(.horizontal, 14)
     .padding(.vertical, 12)
     .contentShape(.rect)
+    .opacity(model.machineInfo(for: agent.id)?.online == false ? 0.5 : 1)
   }
 }
 
@@ -267,7 +276,12 @@ private struct SpaceCard: View {
       HStack(spacing: 14) {
         if !big { SpaceMark(space: space, size: 46) }
         VStack(alignment: .leading, spacing: 2) {
-          Text(space.title).font(.headline)
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(space.title).font(.headline)
+            if let m = model.machineInfo(for: space.id) {
+              Text(m.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
           Text(projects > 0 ? "\(plural(chats.count, "chat")) · \(plural(projects, "project"))" : plural(chats.count, "chat"))
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -299,6 +313,7 @@ private struct SpaceCard: View {
     }
     .padding(16)
     .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+    .opacity(model.machineInfo(for: space.id)?.online == false ? 0.5 : 1)
     .contentShape(.rect(cornerRadius: 22))
   }
 }
@@ -341,6 +356,13 @@ struct SpaceView: View {
   @State private var older: Set<String> = []
   /// The New project field is out, at the top of Projects.
   @State private var addingProject = false
+
+  /// The Space's folder; with several machines, its machine first (offline: and since when).
+  private var spaceSubtitle: String {
+    let path = shortPath(model.space(spaceId)?.root) ?? ""
+    guard let m = model.machineInfo(for: spaceId) else { return path }
+    return [m.online ? m.name : "\(m.name) · \(m.status.lowercased())", path].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
 
   var body: some View {
     let space = model.space(spaceId)
@@ -390,7 +412,7 @@ struct SpaceView: View {
               Button("New project", systemImage: "plus") { withAnimation(.snappy) { addingProject = true } }
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
-                .disabled(addingProject || !model.isReady)
+                .disabled(addingProject || !model.isReady(for: spaceId))
                 .accessibilityHint("A folder in \(shortPath(space?.root) ?? "the Space's folder").")
             }
           }
@@ -416,7 +438,7 @@ struct SpaceView: View {
     #endif
     .refreshable { await model.refresh() }
     .navigationTitle(space?.title ?? "Space")
-    .navigationSubtitle(shortPath(space?.root) ?? "")
+    .navigationSubtitle(spaceSubtitle)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId) }
       ToolbarSpacer(.fixed, placement: .topBarTrailing)

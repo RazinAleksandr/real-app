@@ -4,6 +4,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu,
+  machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -186,6 +187,7 @@ const RECENT = 5;
 
 function MobileHome() {
   const spaces = useApp((s) => s.spaces);
+  const machines = useApp((s) => s.machines);
   const showOther = useApp((s) => s.settings.showOther);
   const agents = useApp((s) => s.agents);
   const fixtures = useApp((s) => s.fixtures);
@@ -280,6 +282,7 @@ function MobileHome() {
                 </div>
                 <div className="m-row-sub">
                   {cc.total} chats · {sp.projects.length} projects
+                  {sp.machine && ` · ${machineLine(machineFor(sp, { machines }))}`}
                 </div>
               </div>
               <Icon name="chevronRight" size={16} className="m-chev" />
@@ -544,7 +547,7 @@ function MobileAgent({ id }) {
   const canTerm = !!agent?.attachable;
   const [mode, setMode] = useState('chat');
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
-  const chat = useChat(id, view === 'chat');
+  const chat = useChat(id, view === 'chat', agent?.status === 'working');
   const [text, setText] = useState('');
   const next = useApp((s) => nextWaiting(s.agents, id));
   useEffect(() => noteOpened(id), [id]);
