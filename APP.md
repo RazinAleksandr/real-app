@@ -54,10 +54,10 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 |---|---|
 | `{type:'enterSpace', spaceId}` | Native "enter Space" flow (see below). Progress comes back via `orbitApp.spaceEvent`. |
 | `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
-| `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
+| `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
-| `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. On hold, off by default: a `set` answers an error and schedules nothing unless `config.json` has `"features": {"journalActions": true}` (read at each request, as the server reads it at start); reading and removing always work, so reminders set before stay until they fire or are removed. |
+| `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. |
 | `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
@@ -70,14 +70,13 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 
 | method | Effect |
 |---|---|
-| `openAgent(agentId, {draft?, viewOnly?})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). A history result sets `viewOnly` to open even a dormant session for inspection. |
+| `openAgent(agentId, {draft})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). |
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
 | `openNote(noteId)` | A notification tap opens its Journal entry. Snooze and Done act on the reminder on this device. |
-| `openSuggestion(id)` | A proactive suggestion's notification was clicked (on hold: `features.proactive`); the page asks `POST /api/proactive/suggestions/:id/open` and opens the chat with the draft typed, or the New chat form. Real.app posts these notifications from `{type:'suggestion'}` frames (category `proactive.suggestion`); closing one unopened posts `…/close`. |
 | `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |

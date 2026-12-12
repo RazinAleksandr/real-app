@@ -1,7 +1,6 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -9,17 +8,6 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
-// `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
-const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
-const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch'), proactive: ON.has('proactive') };
-// The proactive brain's levels in the fixture world (features=proactive), and one suggestion to open.
-const proactiveLevels = { spaces: {}, projects: {} };
-const FIXTURE_SUGGESTIONS = [
-  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
-];
-function requireFeature(name) {
-  if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
-}
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -1054,7 +1042,6 @@ function notesRoute(d, method, path, q, body) {
   }
   const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
   if (work) {
-    requireFeature('journalActions');
     const n = requireNote(d, work[1]);
     if (method === 'GET') {
       if (q.has('link')) return n.work;
@@ -1185,21 +1172,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES };
-  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
-    requireFeature('proactive');
-    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
-    if (method === 'PUT' && path === '/api/proactive/level') {
-      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
-      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
-      else proactiveLevels.spaces[body.spaceId] = body.level;
-      return { levels: proactiveLevels };
-    }
-    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
-    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
-    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
-    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
-  }
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1229,13 +1202,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
-  }
-  if (method === 'POST' && path === '/api/agents/search') {
-    requireFeature('sessionSearch');
-    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
-      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
-    }));
-    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');

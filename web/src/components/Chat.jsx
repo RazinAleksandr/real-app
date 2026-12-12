@@ -5,7 +5,7 @@ import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
 import { journalAction } from './JournalActions.jsx';
-import { featureOn, openContextMenu, deliverText, noteForChat, errorToast } from '../state.js';
+import { openContextMenu, deliverText, noteForChat, errorToast } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -537,7 +537,7 @@ export function ChatView({ agent, chat }) {
     });
 
   const remember = (e, m) => {
-    if (e.defaultPrevented || !featureOn('journalActions')) return;
+    if (e.defaultPrevented) return;
     e.preventDefault();
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;

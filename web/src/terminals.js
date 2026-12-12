@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -261,7 +261,7 @@ class TermSession {
     this.term.onData((d) => this.send(d));
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -280,7 +280,7 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim() && featureOn('journalActions')) {
+        if (quote?.trim()) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => this.remember(quote) }]);

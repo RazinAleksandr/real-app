@@ -1,10 +1,9 @@
-// The Journal's chat draft, saved quotations and native reminder sheet. On hold: only with config.json
-// "features": {"journalActions": true} (state.features).
+// The Journal's chat draft, saved quotations and native reminder sheet.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { isApp, journalReminder } from '../app.js';
 import { newJournalId, quotedMessages, saveJournalQuote } from '../journal-quotes.js';
-import { closeNoteSheet, featureOn, getState, openJournalChat, refresh, setState, toast, upsertNote, useApp } from '../state.js';
+import { closeNoteSheet, getState, openJournalChat, refresh, setState, toast, upsertNote, useApp } from '../state.js';
 
 export function journalAction(type, data) {
   setState({ journalAction: { type, ...data, nonce: Date.now() }, contextMenu: null });
@@ -246,6 +245,6 @@ function Sheet({ action }) {
 }
 
 export default function JournalActions() {
-  const action = useApp((s) => featureOn('journalActions', s) && s.journalAction);
+  const action = useApp((s) => s.journalAction);
   return action ? <Sheet key={action.nonce} action={action}/> : null;
 }
