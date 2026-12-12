@@ -151,7 +151,7 @@ process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 
 const { Registry } = await import('../lib/registry.js');
-const { Agents } = await import('../lib/agents.js');
+const { Agents, withClaudeBrief } = await import('../lib/agents.js');
 
 const calls = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) : []);
 // What Real asked Claude to do (listing and auth checks aside).
@@ -254,13 +254,43 @@ try {
   check('a chat started with no name and no message shows the folder-id8 stand-in, not a bare id', registry.agents.get(NEW)?.name === `${path.basename(CWD)}-eeeeeeee`, registry.agents.get(NEW)?.name);
 
   // ---- New chat without a name: the agent names it ----
+  fs.mkdirSync(path.join(CWD, 'shop'), { recursive: true }); // a project of the Space (see the Space brief below)
   fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: { demo: { title: 'Demo', chrome_profile: 'Default', folders: [CWD] } } }));
   fork({});
   ({ registry, agents } = await fresh());
   made = await agents.create({ spaceId: 'demo', name: '  ' }).catch((x) => x);
-  check('New chat without a name: claude --bg with no -n, and it is created', actions()[0] === `--bg ${config.claudeArgs.join(' ')}` && made?.id === NEW, `${actions().join(' | ')} | ${made?.message || made?.id}`);
+  // Every chat Real starts in a Space is told how the Space is laid out (--append-system-prompt; General: no project).
+  const SPACE_BRIEF = `You are working in a Real Space "Demo" (${CWD}): an area of the user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level unless the user asks.`;
+  const brief = `--append-system-prompt ${SPACE_BRIEF}`;
+  check('New chat without a name: claude --bg with no -n, the Space brief (General: no project), and it is created', actions()[0] === `--bg ${brief} ${config.claudeArgs.join(' ')}` && made?.id === NEW, `${actions().join(' | ')} | ${made?.message || made?.id}`);
   e = await errOf(agents.create({ spaceId: 'demo', name: 'src-chat' }));
   check('...a name that is given is still checked (409 name_taken)', e?.body?.error === 'name_taken', e?.message || 'created');
+
+  // ---- the Space brief ----
+  fork({});
+  ({ registry, agents } = await fresh());
+  await agents.create({ spaceId: 'demo', projectId: 'shop', runIn: 'root' }).catch((x) => x);
+  check('Space brief: a project\'s chat is told its project and folder (here run in the Space root)', actions()[0] === `--bg ${brief} This chat belongs to project shop (${path.join(CWD, 'shop')}). ${config.claudeArgs.join(' ')}`, actions().join(' | '));
+  fork({});
+  ({ registry, agents } = await fresh());
+  await agents.branch(SRC).catch((x) => x);
+  check('Space brief: Branch… of a job started without it adds it', actions()[0] === `--resume ${SRC} --fork-session --bg ${brief} ${FLAGS.join(' ')}`, actions().join(' | '));
+  fork({ '4444dddd': { sessionId: SRC, resume: SRC, name: 'src-chat', flags: ['-n', 'src-chat', '--append-system-prompt', SPACE_BRIEF, ...FLAGS], running: true } });
+  ({ registry, agents } = await fresh());
+  await agents.branch(SRC).catch((x) => x);
+  check('Space brief: Branch… of a job that has it (respawnFlags) does not repeat it', actions()[0] === `--resume ${SRC} --fork-session --bg ${brief} ${FLAGS.join(' ')}`, actions().join(' | '));
+  fork({ '4444dddd': { sessionId: SRC, resume: SRC, name: 'src-chat', flags: ['-n', 'src-chat', '--append-system-prompt', SPACE_BRIEF, ...FLAGS], running: false } });
+  ({ registry, agents } = await fresh());
+  await agents.resume(SRC).catch((x) => x);
+  check('Space brief: a job Claude knows resumes with its saved options only (no second brief)', JSON.stringify(actions()) === JSON.stringify([`--resume ${SRC} --bg`]), actions().join(' | '));
+  fork({});
+  fs.rmSync(path.join(tmp, '.claude', 'jobs', '4444dddd'), { recursive: true, force: true });
+  writeJobs({});
+  ({ registry, agents } = await fresh());
+  await agents.resume(SRC).catch((x) => x);
+  check('Space brief: a chat from history (no job) resumes with it: a system prompt, not a message, so nothing repeats', JSON.stringify(actions()) === JSON.stringify([`--resume ${SRC} --bg -n src-chat ${brief} ${config.claudeArgs.join(' ')}`]), actions().join(' | '));
+  check('Space brief: left out when claudeArgs set a system prompt of their own, and outside a Space',
+    withClaudeBrief(['--append-system-prompt-file', 'mine.md'], 'brief').join(' ') === '--append-system-prompt-file mine.md' && withClaudeBrief(['-x'], null).join(' ') === '-x');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
