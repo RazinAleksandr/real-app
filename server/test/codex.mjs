@@ -347,13 +347,19 @@ async function main() {
   const done2 = await waitFor(async () => { const r = await api('GET', `/api/logins/${login2.data.loginId}`); return ['done', 'failed'].includes(r.data.state) && r.data; }, 15000);
   check('signing in again clears it', done2?.state === 'done' && done2.account?.loggedIn === true && !done2.account?.problem, `${done2?.state} ${JSON.stringify(done2?.account || {}).slice(0, 120)}`);
 
-  // The account's own developer_instructions win: an override would replace them.
-  fs.writeFileSync(path.join(home, 'config.toml'), 'developer_instructions = "my own rules"\n');
+  // The account's own developer_instructions win: an override would replace them. The account's config.toml is a link
+  // to ~/.codex/config.toml: take the link out and write a file of the test's own ('wx' never follows a link), then
+  // put the link back, so the user's config is never touched.
+  const cfg = path.join(home, 'config.toml');
+  const linked = fs.lstatSync(cfg, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(cfg) : null;
+  fs.rmSync(cfg, { force: true });
+  fs.writeFileSync(cfg, 'developer_instructions = "my own rules"\n', { flag: 'wx' });
   const own = (await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-own', prompt: 'hi', agentKind: 'codex' })).data;
   const ownArgs = launches().at(-1) || [];
   check('a Codex account whose config.toml sets developer_instructions gets no brief', own?.id && !ownArgs.some((x) => String(x).startsWith('developer_instructions=')), JSON.stringify(ownArgs).slice(0, 200));
   if (own?.id) await api('POST', `/api/agents/${own.id}/stop`);
-  fs.rmSync(path.join(home, 'config.toml'), { force: true });
+  fs.rmSync(cfg, { force: true });
+  if (linked) fs.symlinkSync(linked, cfg);
 
   const back = await api('PUT', '/api/spaces/cxdemo/account', { agent: 'codex', account: 'default' });
   const ctx2 = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;
