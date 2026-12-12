@@ -1,0 +1,49 @@
+<!-- /use-cases/many-sessions/: the question "how do I keep track of many Claude Code / Codex sessions?". Facts from
+     docs/guide.md and README (Limits). Screenshots: the fixture world (site/tools/make-media.mjs). -->
+<article class="doc">
+  <h1>Run many Claude Code and Codex sessions at once</h1>
+  <p class="doc-date">Updated December 11, 2026</p>
+  <p class="doc-lede">With five or ten agent sessions open in terminal tabs, the hard part is not the work. It's knowing which session is waiting for you and which one already has the context for the next task. Real (real-app), a free Mac app, puts every session in one window, grouped by the folders you already work in, and shows which ones need you.</p>
+
+  <h2 id="what">What you get</h2>
+  <ul>
+    <li><b>Every session in one list.</b> Claude Code background sessions and Codex chats on your Mac show up by Space → project → chat. A Space is a root folder such as <code>~/work/acme</code>; each folder inside it is a project; a chat lands in the project it runs in.</li>
+    <li><b>Who needs you.</b> Each chat has a status: blue is working, amber needs your answer, green is open, a grey ring is asleep. The Map (⌘G) shows all of them at once, and the home screen lists the ones waiting for you first.</li>
+    <li><b>The real session, not a copy.</b> Opening a chat attaches to the agent's own session. It keeps running when you close the window, and you can attach to the same session from a terminal or VS Code.</li>
+    <li><b>Send a task to the chat that has the context.</b> Press ⌥Space over any app and type. Real suggests the chat that already knows the code and types your words into it as you wrote them.</li>
+  </ul>
+  <figure class="doc-fig">
+    <img src="{{base}}media/map.webp" width="1280" height="800" alt="The Map: three Spaces as regions, their projects as blocks and chats as chips; one chat working, one waiting for an answer" loading="lazy" decoding="async">
+    <figcaption>The Map with sample data: three Spaces, nine chats, one working and one waiting.</figcaption>
+  </figure>
+
+  <h2 id="steps">Set it up</h2>
+  <ol>
+    <li>Install <a href="{{homeHref}}">Real</a> (a Mac with Apple silicon, macOS 13.3 or later) and have Claude Code or Codex installed and signed in.</li>
+    <li>Make a Space: <b>+</b> in the left bar, then pick a folder you work in. Real suggests the folders your earlier chats ran in. The chats that ran there show up in it.</li>
+    <li>Start new chats with ⌘N: pick Claude Code or Codex, the project, and optionally a first message.</li>
+    <li>Keep the Map (⌘G) or the home screen open. When a chip turns amber, double-click it: the session opens at the question it is asking.</li>
+    <li>From any app, ⌥Space sends a request to the right chat. Enter jumps in with the text typed; ⌘Enter sends it in the background.</li>
+  </ol>
+  <figure class="doc-fig">
+    <img src="{{base}}media/palette.webp" width="1280" height="800" alt="The ⌥Space palette over another app: the request 'add tests for login' goes to the write-tests chat" loading="lazy" decoding="async">
+    <figcaption>⌥Space: the request goes to the chat that has the context, as typed.</figcaption>
+  </figure>
+
+  <h2 id="limits">Limits</h2>
+  <ul>
+    <li>Mac only, Apple silicon, macOS 13.3 or later. No Linux or Windows.</li>
+    <li>Verified with two agents: Claude Code and Codex. A Codex chat stops when Real quits and resumes when you open it; it does not open in VS Code yet.</li>
+    <li>A Claude Code session started interactively in another terminal is read-only in Real. Type <code>/bg</code> there to hand it over.</li>
+    <li>Idle background sessions stop after about an hour without a client. They show as asleep and resume when you open or message them.</li>
+    <li>There is no code editor, diff view or pull-request flow. Real is for keeping many sessions moving; for close work on one project, use your editor.</li>
+  </ul>
+
+  <h2 id="more">More</h2>
+  <ul>
+    <li><a href="{{href use-cases/separate-accounts/}}">Separate Claude Code accounts for work and personal projects</a></li>
+    <li><a href="{{href compare/}}">Desktop apps for Claude Code and Codex, compared</a></li>
+    <li><a href="{{href blog/many-coding-agents/}}">How I run ten coding agents at once without losing track of who's waiting</a></li>
+    <li><a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">The full guide</a></li>
+  </ul>
+</article>

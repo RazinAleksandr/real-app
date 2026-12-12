@@ -31,9 +31,9 @@ Codex are named only in the description, as what Real works with.
 ## App information
 
 - **Category**: Developer Tools; secondary: Productivity.
-- **Privacy Policy URL**: https://razinaleksandr.github.io/real-app/privacy/
-- **Support URL**: https://razinaleksandr.github.io/real-app/support/
-- **Marketing URL**: https://razinaleksandr.github.io/real-app/iphone/
+- **Privacy Policy URL**: https://real-agents.dev/privacy/
+- **Support URL**: https://real-agents.dev/support/
+- **Marketing URL**: https://real-agents.dev/iphone/
 - **Copyright**: `2026 <the seller's name>` (the account the app is published from).
 - **Price**: Free. No in-app purchases.
 - **Content rights**: the app shows no third-party content. Answer "No".

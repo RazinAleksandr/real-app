@@ -9,9 +9,13 @@
   All your coding agents in one place.
 </p>
 
+<p align="center">Real: Agent Spaces is a free, open-source Mac app for people who run many Claude Code and Codex
+sessions at once. It groups them by Space, project and chat, shows which one is working and which one waits for you,
+gives each Space its own account, and lets you answer from your iPhone.</p>
+
 <p align="center">
   <a href="https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg"><b>Download for macOS</b></a> ·
-  <a href="https://razinaleksandr.github.io/real-app/">Website</a> ·
+  <a href="https://real-agents.dev/">Website</a> ·
   <a href="#see-it-in-40-seconds">40-second demo</a> ·
   <a href="docs/guide.md">Guide</a>
 </p>
@@ -50,8 +54,17 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 ## See it in 40 seconds
 
 <p align="center">
-  <a href="https://razinaleksandr.github.io/real-app/media/guide-en.mp4"><img src="site/static/readme/demo-en.webp" width="100%" alt="Watch the 40-second demo of Real"></a>
+  <a href="https://real-agents.dev/media/guide-en.mp4"><img src="site/static/readme/demo-en.webp" width="100%" alt="Watch the 40-second demo of Real"></a>
 </p>
+
+## Use cases
+
+- [Run many Claude Code and Codex sessions at once](https://real-agents.dev/use-cases/many-sessions/): see which session is working and
+  which one waits for you, across all your projects, and jump straight to it.
+- [Separate Claude Code accounts for work and personal projects](https://real-agents.dev/use-cases/separate-accounts/): one account per
+  Space, side by side, without signing out of the other.
+- [Desktop apps for Claude Code and Codex, compared](https://real-agents.dev/compare/): Real next to the other apps, dated and sourced.
+- [How I run ten coding agents at once without losing track of who's waiting](https://real-agents.dev/blog/many-coding-agents/): a lead chat that writes briefs, one chat and one branch per task, and three failures that each became a check.
 
 ## Install
 
@@ -173,7 +186,7 @@ flowchart LR
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - Real for iPhone has no account and collects no data (App Store label: Data Not Collected). It keeps its pairing in
-  the Keychain and talks only to your Mac. Details: the [privacy policy](https://razinaleksandr.github.io/real-app/privacy/).
+  the Keychain and talks only to your Mac. Details: the [privacy policy](https://real-agents.dev/privacy/).
 - Push notifications go through your phone's browser push service, only after you turn them on.
 - AJournal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
   account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.
@@ -212,7 +225,7 @@ are trademarks of OpenAI.
 - [The full guide](docs/guide.md): every screen, the shortcuts, the CLI
 - [CONTRIBUTING.md](CONTRIBUTING.md): build from source, branches, checks
 - [SPEC.md](SPEC.md) (server API and data model) · [APP.md](APP.md) (native app) · [ios/README.md](ios/README.md) (Real for iPhone)
-- [Support](https://razinaleksandr.github.io/real-app/support/) · [Privacy Policy](https://razinaleksandr.github.io/real-app/privacy/)
+- [Support](https://real-agents.dev/support/) · [Privacy Policy](https://real-agents.dev/privacy/)
 
 ## License
 

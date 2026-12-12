@@ -171,7 +171,9 @@ Space header → account chip, or "…" → *Claude account…*.
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
   pick another one to run just this chat on it. Chats already running keep the account they started with; Real
   lists every account's sessions together.
-- Two accounts of one organisation are shown by their email, so you can tell them apart.
+- Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
+  organizations of the same name adds the start of the organization id.
+- Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
 - Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
@@ -184,7 +186,9 @@ A file or folder path in a chat, in the terminal or in the Chat view, is a link 
 relative paths, with or without `:line`). A relative path is looked for in the chat's folder, then in its project's
 folder, then in the Space's folder, so a path an agent gives from the Space root works from any chat of the Space. A
 bare file name such as `clip_A.mp4` is also looked for in the folders named in the same message ("results/examples/ …
-clip_A.mp4, clip_B.mp4"). Real opens files; it shows only Markdown and HTML itself, read-only.
+clip_A.mp4, clip_B.mp4"). A path with spaces or non-Latin letters works when it is in `code` or in quotes, and so
+does a link like `[report](file:///Users/…/report.md)` or `[report](docs/report.md)`: it opens like any file link,
+not in a browser. Real opens files; it shows only Markdown and HTML itself, read-only.
 
 - In Real.app: **click** for Quick Look, **⌘-click** to open the file in its app, **right-click** for Quick Look,
   Open, Open in VS Code (a code file in a Space, when VS Code's `code` command is installed) and Copy Path. A folder
@@ -243,6 +247,25 @@ the right, laid out like Apple's Journal.
   Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
+
+## Proactive (on hold)
+
+Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
+coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
+for a project. It is off by default while on hold: `"features": {"proactive": true}` in
+`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+
+- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
+  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
+  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
+  next steps and ideas.
+- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
+  opens in its project with the draft. Nothing is sent until you send it.
+- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
+  5-hour window. What you ignore or close it suggests less of.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
+  every 20 minutes per Space. It only reads.
+- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 
@@ -374,9 +397,19 @@ each is used and when it resets, and what the chats used today and in the last 7
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
-- One card per account: two Spaces with their own login to the same account (same email and organisation) share one
+- Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
+  `~/.codex-accounts` (Codex). Hidden and `*.lock` folders there are not accounts.
+- `/login` typed in a chat signs in that chat's account folder (its Space's), not a new one: every chat of the Spaces
+  on that account switches with it. To add another login use **Add Account…**. When a folder's login changes outside
+  Real, a toast says so once ("Research: Claude account is now … (was …)"): **Sign in to … again** opens Sign In Again
+  for that account, **Keep** keeps the new login.
+- One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
-  folder's part.
+  folder's part. The same email in another organization or team is another account with a card of its own.
+- **Add Account…** (top right; also in Settings → General and in ⌘K) signs in another account without touching the
+  others. Pick Claude Code or Codex, press Start and sign in in the browser. If your login is in several organizations
+  or teams, add an account for each one and choose the organization on the sign-in page. A sign-in you cancel leaves
+  nothing behind. To use the new account in a Space, pick it in the Space's account dialog.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 

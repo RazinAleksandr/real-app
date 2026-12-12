@@ -5208,6 +5208,8 @@ html.palette-page #root {
 .sp-cursor.blink { animation: sp-blink 1s steps(1) infinite; }
 @keyframes sp-blink { 50% { opacity: 0; } }
 .sp-about-btns { display: flex; gap: 8px; margin-top: 12px; }
+.sp-btns { display: inline-flex; gap: 8px; }
+.sign-in .si-orgs { margin-top: 12px; }
 .sp-empty { padding: 48px 0; text-align: center; }
 @media (max-width: 760px) {
   .sp-nav { display: none; }

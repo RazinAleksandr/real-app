@@ -96,6 +96,8 @@ let state = {
   version: '',
   // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
   features: {},
+  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
+  proactive: { spaces: {}, projects: {} },
   events: 'connecting',
   spaces: [],
   agents: [],
@@ -134,7 +136,7 @@ let state = {
   moving: {}, // chat id -> true while Move here closes it in its other terminal
   accounts: null, // GET /api/accounts → accounts[]; null = not loaded / server without accounts
   accountDialog: null, // { spaceId, agent, nonce }: "Accounts…"
-  signIn: null, // { spaceId, accountId, nonce }: sign-in dialog
+  signIn: null, // { spaceId (null: no Space), accountId ('new': add one), agent, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
   fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
   done: {}, // agentId -> ts of the last "done" notify
@@ -422,6 +424,7 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
+  loadProactive();
   loadRemote();
   if (!RELAY_MODE) loadRelay();
   startEvents();
@@ -513,9 +516,18 @@ function startEvents() {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
+      } else if (msg.type === 'account_login_changed') {
+        showLoginChange(msg.change);
+      } else if (msg.type === 'account_login_resolved') {
+        const t = state.toasts.find((x) => x.key === `login-change:${msg.id}`);
+        if (t) dismissToast(t.id);
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'proactive' && msg.levels) {
+        setState({ proactive: msg.levels });
+      } else if (msg.type === 'suggestion' && msg.suggestion) {
+        onSuggestion(msg.suggestion);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -539,6 +551,49 @@ export function renameAgent(from, to) {
     screens,
     mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
+}
+
+// ------------------------------------------------------------------ the proactive brain (on hold)
+
+// Where the brain is on, when the server has the feature.
+export function loadProactive() {
+  if (!featureOn('proactive')) return;
+  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
+}
+
+// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
+export function proactiveLevel(spaceId, projectId = null, s = state) {
+  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
+  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
+}
+
+export async function setProactiveLevel(spaceId, projectId, level) {
+  try {
+    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
+    setState({ proactive: r.levels });
+  } catch (e) {
+    errorToast(e, 'Could not change the proactive level');
+  }
+}
+
+// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
+// only with desktop notifications on, like the chats' own.
+let openSuggestionHandler = () => {};
+export function onOpenSuggestion(fn) {
+  openSuggestionHandler = fn;
+}
+function onSuggestion(sug) {
+  if (window.webkit?.messageHandlers?.orbit) return;
+  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
+    n.onclick = () => {
+      window.focus();
+      openSuggestionHandler(sug.id);
+    };
+  } catch {
+    /* ignore */
+  }
 }
 
 function onNotify(msg) {
@@ -1712,11 +1767,34 @@ export async function loadAccounts() {
     const res = await api.accounts();
     const accounts = Array.isArray(res?.accounts) ? res.accounts : [];
     setState({ accounts });
+    (res?.loginChanges || []).forEach(showLoginChange);
     return accounts;
   } catch {
     return state.accounts; // non-fatal: the chips still come from /api/spaces
   }
 }
+// A Claude account folder signed in to another login outside Real (e.g. /login in a chat): say so once per change, with
+// the way back (Sign In Again for that folder) and Keep.
+function showLoginChange(c) {
+  if (!c?.id) return;
+  const seen = ls.get('loginChangesShown', []);
+  if (seen.includes(c.id)) return;
+  ls.set('loginChangesShown', [...seen, c.id].slice(-50));
+  const who = (w) => w?.orgName || w?.email || 'another login';
+  const spaces = (c.spaces || []).map((id) => state.spaces.find((s) => s.id === id)?.title || id);
+  toast({
+    key: `login-change:${c.id}`,
+    kind: 'warn',
+    title: `${spaces.length ? spaces.join(', ') : c.label || 'An account'}: Claude account is now ${who(c.to)} (was ${who(c.from)})`,
+    body: 'It was signed in again, e.g. with /login in a chat.',
+    timeout: 0,
+    actions: [
+      { label: `Sign in to ${who(c.from)} again`, run: () => openSignIn(c.spaces?.[0] || null, c.accountId) },
+      { label: 'Keep', run: () => api.keepLoginChange(c.id).catch((e) => errorToast(e, 'Could not keep the new login')) },
+    ],
+  });
+}
+
 export function refreshAccounts() {
   return Promise.all([refreshSpaces(), loadAccounts()]);
 }
@@ -1747,16 +1825,21 @@ export function closeWhatsNew() {
 export function closeAccountDialog() {
   if (state.accountDialog) setState({ accountDialog: null });
 }
-// Sign-in dialog for a Space's account (default: the account the Space uses now). resolve(signedIn) runs once
-// when it closes.
-export function openSignIn(spaceId, accountId, { resolve } = {}) {
+// Sign-in dialog for an account: a Space's (default: the one the Space uses now), any account by id (spaceId null,
+// from Usage), or accountId 'new' to add an account (agent: the one to start with). resolve(signedIn) runs once when
+// it closes.
+export function openSignIn(spaceId, accountId, { resolve, agent } = {}) {
   const acc = accountId || state.spaces.find((s) => s.id === spaceId)?.account?.id;
-  if (!spaceId || !acc) {
+  if (!acc) {
     resolve?.(false);
     return;
   }
   state.signIn?.resolve?.(false);
-  setState({ signIn: { spaceId, accountId: acc, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
+  setState({ signIn: { spaceId: spaceId || null, accountId: acc, agent: agent || null, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
+}
+// Add Account…: sign in to another Claude (or Codex) account in a folder of its own, without a Space.
+export function openAddAccount(agent = 'claude') {
+  openSignIn(null, 'new', { agent });
 }
 export function closeSignIn(signedIn = false) {
   const si = state.signIn;

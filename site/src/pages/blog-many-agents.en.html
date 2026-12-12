@@ -1,0 +1,74 @@
+<!-- /blog/many-coding-agents/: how the author runs many coding agents at once (moved from /blog/built-real-in-real/,
+     which now redirects here). Facts come from the author's Claude Code and Codex transcripts, Claude Code job
+     timelines and the git history of this repository, Dec 5–11, 2026. The brief is a real one, translated and
+     shortened. Screenshots: the live app on 2026-12-12, framed so that only the real-app project is in view. The dev.to
+     copy (canonical = this page) is kept in the owner's research folder. -->
+<article class="doc">
+  <h1>How I run ten coding agents at once without losing track of who's waiting</h1>
+  <p class="doc-date">December 12, 2026 · Aleksandr Razin</p>
+  <p class="doc-lede">Last week, in the busiest hour of each day, I had between four and eleven Claude Code and Codex chats going at once, for my day job, a research project and a side project. Here is the setup that made it work, and the three times it wasn't enough.</p>
+
+  <h2 id="problem">The problem</h2>
+  <p>If you use coding agents for more than one thing, you know this: five terminals. One agent asked you a question twenty minutes ago and has been sitting there since. Another one says "done", and nobody checked anything. You find out which is which by clicking through tabs.</p>
+  <p>Even with a tool built for exactly this, one wait in four still took me more than 17 minutes to answer.</p>
+
+  <h2 id="setup">The setup</h2>
+  <p>None of this needs a special app. It's five rules:</p>
+  <ol>
+    <li><b>One lead chat per project.</b> I talk to it. It doesn't write code: for each request it writes a brief and hands it to another chat.</li>
+    <li><b>One chat per task.</b> A clean context, and when the task is done, the chat is done.</li>
+    <li><b>One branch per chat</b>, in its own folder (a git worktree). Chats don't step on each other, and unfinished work outlives the chat. When Claude hit my weekly limit in the middle of a fix, a Codex chat found the half-done branch the next morning, finished it and merged it eleven minutes after I asked.</li>
+    <li><b>A staging branch.</b> Finished branches go into <code>deploy</code>, not <code>main</code>, and the test build is made from it.</li>
+    <li><b>I use the test build every day.</b> That's where the bugs below were found.</li>
+  </ol>
+  <p>On a good afternoon it looks like this: in four hours on December 10 the lead chat sent 12 briefs to 5 task chats, and 13 branches were merged into <code>deploy</code>, each 1 to 25 minutes after its brief.</p>
+  <figure class="doc-fig doc-fig-narrow">
+    <img src="{{base}}media/blog-real-sidebar.webp" width="290" height="460" alt="A sidebar listing one project, real-app, with 17 chats: real-main (the lead), real-marketing, real-proactive-harness, real-file-links, real-debugging, real-features, real-fast-fixes, real-mobile-nav-web, real-screenshot-drop, real-mobile-nav-ios and others" loading="lazy" decoding="async">
+    <figcaption>One project, 17 chats, one per task. <code>real-main</code> is the lead.</figcaption>
+  </figure>
+  <p>A brief always has the same three parts: what's broken, in my words; the decisions; how to work. Here is a real one, translated and shortened:</p>
+  <pre><code># Chat navigation on the phone and in a narrow window
+
+## What's broken (from the owner)
+1. In a narrow window the input field gets a scrollbar.
+2. Moving between chats is hard: back, back, find the Space,
+   the project, the chat.
+
+## Decisions
+- Home: every live chat, grouped Needs you / Working / Open.
+  Longest wait first, so the order doesn't jump.
+- The input grows to ~6 lines before it scrolls.
+
+## How to work
+- Repo rules: AGENTS.md. One branch per change from origin/main,
+  its own worktree, merge into deploy with --no-ff.
+  deploy → main only on the owner's word.
+- Every bug gets a check that failed before the fix.
+- Screenshots before and after: phone 390 px and narrow window,
+  dark and light. Paths in the report.
+- Report: what's done, checks with numbers, screenshots,
+  what you need from me.</code></pre>
+  <p>The lead wrote it after I complained that the narrow window was hard to use. Two chats picked it up in parallel, one for the web and one for the iPhone app. The iPhone branches were merged 15 minutes after I complained, the web ones 55.</p>
+
+  <h2 id="failures">Three failures, and what I took from them</h2>
+  <p><b>A merge lost a brace.</b> Two branches touched the same stylesheet, and resolving the conflict dropped one <code>}</code>. Every rule after it stopped applying, and the narrow window lost the styles of its Space chips and project headers. The test suite now fails if any rule in the stylesheet isn't closed, and it checks that the narrow home screen is actually styled.</p>
+  <p><b>"Did you check?" "No."</b> When I sent a screenshot of that broken screen and asked whether it had checked everything, the agent answered in four seconds: no, it hadn't. So now every bug gets a test that fails before the fix and passes after it, and every UI change comes with screenshots in both themes that someone looks at before the merge.</p>
+  <p><b>A fix tested against a guess.</b> After <code>/branch</code> in Claude Code, my app opened a copy instead of the original chat. The first fix landed 26 minutes after I reported it, and it was wrong. So was the second. Both were built on assumptions about what the Claude CLI does. The fix that worked came the next day and started by checking the real CLI. It removed what the earlier fixes had added "on wrong assumptions", made the fake CLI in the unit test behave like the real one, and added a test that runs the real CLI in a sandbox. If your code drives another program, test against that program at least once, not only against your idea of it.</p>
+
+  <h2 id="projects">Several projects at once</h2>
+  <p>That week I sent 784 messages to agents: 372 on the side project, 230 for my day job and 180 for the research project. I switched between projects 191 times. In the busiest hour I wrote in 11 different chats.</p>
+  <p>What made it possible was not having to look:</p>
+  <ul>
+    <li><b>One list of who needs me</b>, across all projects, longest wait first. Not a row of tabs. (How that works in Real, step by step: <a href="{{href use-cases/many-sessions/}}">running many Claude Code and Codex sessions at once</a>.)</li>
+    <li><b>Status comes from the agent.</b> Claude Code marks a chat as waiting for input on its own. I shouldn't have to remember which one asked.</li>
+    <li><b>Each project is its own workspace</b>, with its own folders and its own agent account, so the day job and the side project don't share limits or history. (Setup: <a href="{{href use-cases/separate-accounts/}}">separate Claude Code accounts for work and personal projects</a>.)</li>
+  </ul>
+  <p>When a chat stopped to wait for me, I answered in a median of 3.8 minutes, over 90 cases, and in under five minutes more than half the time.</p>
+  <figure class="doc-fig doc-fig-mid">
+    <img src="{{base}}media/blog-real-map.webp" width="515" height="200" alt="A map of one project, real-app: chips for real-main (open), real-marketing (working), real-proactive-harness, real-file-links, real-debugging and real-features, older chats as dots, a dashed line from one chat to another" loading="lazy" decoding="async">
+    <figcaption>The same project on a map: blue is working, green is open, amber would be waiting for me. The dashed line is a hand-off from one chat to another.</figcaption>
+  </figure>
+
+  <h2 id="real">The tool</h2>
+  <p>The app in the screenshots is Real, which I built for this, mostly with this setup. It shows every Claude Code and Codex chat across your projects, which ones are working and which are waiting for you, and gives each project its own account. It's free and open source: <a href="{{homeHref}}">real-agents.dev</a>, <a href="{{repo}}" rel="noopener">source on GitHub</a>.</p>
+</article>

@@ -328,7 +328,8 @@ try {
     await page.click('.row-section:has-text("General") .row-action');
     await page.waitForSelector('.new-form .nf-account-pick');
     const options = await page.locator('.new-form .nf-account-pick option').allInnerTexts();
-    expect(options.length === 2 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1]), `options: ${JSON.stringify(options)}`);
+    expect(options.length === 4 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1])
+      && options[2] === 'Fabrikam Labs' && options[3] === 'Contoso', `options: ${JSON.stringify(options)}`);
     await page.selectOption('.new-form .nf-account-pick', 'default');
     expect((await page.locator('.new-form .nf-account').count()) === 0, 'signed-out line stays for a signed-in pick');
     await page.locator('.new-form input').first().focus();
@@ -443,6 +444,46 @@ try {
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
   });
 
+  await check('account: a login changed outside Real (/login in a chat) shows a toast once, with Sign In Again and Keep; also in a narrow window', async () => {
+    const change = (p, to) => p.evaluate((t) => globalThis.__orbitFixtureLoginChange?.('northwind', t), to);
+    const other = { email: 'me@other.example', orgId: 'org-other', orgName: 'Other Org' };
+    const toastSel = '.toast:has-text("Northwind: Claude account is now Other Org (was Northwind)")';
+    const first = await change(page, other);
+    expect(first, 'no fixture hook');
+    await page.waitForSelector(toastSel, { timeout: 4000 });
+    expect((await page.locator(`${toastSel} .toast-text`).innerText()).includes('/login in a chat'), 'toast text');
+    await page.locator(`${toastSel} button:has-text("Sign in to Northwind again")`).click();
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    await accountDialog(); // loads the accounts again, with the change still open
+    await wait(300);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.acct-dialog', { state: 'detached' });
+    await wait(300);
+    expect((await page.locator(toastSel).count()) === 0, 'the same change was shown twice');
+    // the old login back, kept with Keep (the checks below use it)
+    const back = await change(page, first.from);
+    const backSel = '.toast:has-text("Northwind: Claude account is now Northwind (was Other Org)")';
+    await page.waitForSelector(backSel, { timeout: 4000 });
+    await page.locator(`${backSel} button:has-text("Keep")`).click();
+    await page.waitForFunction(() => globalThis.__orbitFixtureRequests.some((r) => /\/keep$/.test(r.path)));
+    const kept = await lastReq('POST', /^\/api\/accounts\/login-changes\/[^/]+\/keep$/);
+    expect(kept?.path.includes(encodeURIComponent(back.id)), `keep: ${JSON.stringify(kept)}`);
+    expect((await page.locator(backSel).count()) === 0, 'toast stayed after Keep');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-row');
+      await change(m, other);
+      await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
+      await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('account: "+ Separate account for this Space" sends new and goes straight to sign-in', async () => {
     await showSpace('personal', 'Personal');
     await accountDialog();
@@ -461,7 +502,8 @@ try {
     await page.waitForSelector(`${chip}.signed-out`);
     await accountDialog();
     const n = await page.locator('.acct-opt:not(.acct-new)').count();
-    expect(n === 3, `accounts listed: ${n}`);
+    expect(n === 5, `accounts listed: ${n}`); // with the two no Space uses
+    expect((await page.locator('.acct-opt[data-acct="contoso"]').innerText()).includes('not used by any Space'), 'an account no Space uses is missing');
     expect((await page.locator('.acct-opt[data-acct="personal"]').innerText()).includes('Not signed in'), 'new account not signed out');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.acct-dialog', { state: 'detached' });
@@ -956,6 +998,53 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('proactive (on hold): with the flag off, no Proactive items in the Space and project menus', async () => {
+    await page.click('.space-menu-btn');
+    await page.waitForSelector('.cm-item:has-text("New Chat")');
+    expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the Space menu offers Proactive');
+    await page.keyboard.press('Escape');
+    await page.click('.row-project:has-text("ledger")', { button: 'right' });
+    await page.waitForSelector('.cm-item:has-text("Copy Path")');
+    expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the project menu offers Proactive');
+    await page.keyboard.press('Escape');
+  });
+
+  await check('proactive (features=proactive): Off / Light / Medium for a Space and a project; a suggestion opens the New chat form with its draft', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive`);
+      await p.waitForSelector('.activity-bar');
+      if (!(await p.locator('.ab-space.selected[data-space="northwind"]').count())) await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+      await p.click('.space-menu-btn');
+      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
+      const items = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts();
+      expect(items.length === 3 && /Off\s*✓/.test(items[0]), `Space items: ${items.join(' | ')}`);
+      await p.click('.cm-item:has-text("Proactive: Medium")');
+      const put = await p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'PUT' && r.path === '/api/proactive/level').pop()?.body);
+      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
+      await p.waitForTimeout(400); // the fixture answers after 160 ms
+      await p.click('.row-project:has-text("atlas")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Path")');
+      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
+      { const t = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts(); expect(/Medium\s*✓ Space/.test(t.join('|')), `the project does not say it follows its Space: ${t.join(' | ').replace(/\n/g, ' ')}`); }
+      await p.click('.cm-item:has-text("Proactive: Off")');
+      await p.waitForTimeout(400);
+      await p.click('.row-project:has-text("atlas")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Proactive: Off")');
+      expect(/Off\s*✓$/.test((await p.locator('.cm-item:has-text("Proactive: Off")').innerText()).trim()), 'the project\'s own Off is not checked');
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => window.orbitApp.openSuggestion('sug-idea-1'));
+      await p.waitForSelector('.new-form .nf-prompt');
+      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
+      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
+      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/agents'))), 'a chat was created before the user confirmed');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
@@ -1390,13 +1479,13 @@ try {
     await page.waitForSelector('.tab.active:has-text("Usage")');
     await page.waitForSelector('.us-card');
     const cards = await page.locator('.us-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
-    expect(cards.length >= 3, `cards: ${cards.length}`); // the account checks above may have added one
+    expect(cards.length >= 5, `cards: ${cards.length}`); // the account checks above may have added one
     const codexCard = cards.find((c) => / Codex /.test(c)) || '';
-    const outCard = cards.find((c) => /^northwind /.test(c)) || '';
+    const outCard = cards.find((c) => /^northwind /i.test(c)) || '';
     expect(/Fabrikam.*Claude Code.*max/.test(cards[0]) && /5-hour window 62% used/.test(cards[0]) && /84% used · near the limit/.test(cards[0])
       && /Opus this week/.test(cards[0]) && /\$41\.37/.test(cards[0]) && /\$287/.test(cards[0]), `default: ${cards[0]}`);
-    expect(/Signed out\. Sign in to see its limits/.test(cards[1]), `signed out: ${cards[1]}`);
-    expect(/Codex.*plus/.test(cards[2]) && /1\.9M/.test(cards[2]) && /As of the last Codex turn, 25m ago/.test(cards[2]), `codex: ${cards[2]}`);
+    expect(/Signed out\. Sign in to see its limits/.test(outCard), `signed out: ${outCard}`);
+    expect(/Codex.*plus/.test(codexCard) && /1\.9M/.test(codexCard) && /As of the last Codex turn, 25m ago/.test(codexCard), `codex: ${codexCard}`);
     expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
     // one account signed in from two config folders (Personal and Research): one card, each folder's part under it
     const parts = await page.locator('.us-card').first().locator('.us-part').allInnerTexts();
@@ -1406,12 +1495,60 @@ try {
     await page.click('.us-top .btn:has-text("Refresh")');
     await page.waitForFunction(() => (globalThis.__orbitFixtureUsage || []).includes('refresh'));
     await page.click('.us-card:has-text("northwind") .link:has-text("Sign in")');
-    await page.waitForSelector('.modal, .account-dialog, [role="dialog"]:has-text("account")', { timeout: 3000 });
+    await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
     await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
     await page.keyboard.press('Meta+k');
     await page.keyboard.type('>usage');
     await page.waitForSelector('.pal-item:has-text("Open Usage")');
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+w');
+    await page.waitForSelector('.tab:has-text("Usage")', { state: 'detached' });
+  });
+
+  await check('Usage: a card per Claude account, also ones no Space uses; one login in two teams is two cards; Add Account… signs in a new one without a Space', async () => {
+    await page.click('.ab-usage');
+    await page.waitForSelector('.us-card');
+    const claudeCards = async () => (await page.locator('.us-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')))).filter((c) => / Claude Code /.test(c));
+    let cards = await claudeCards();
+    const labs = cards.find((c) => /^Fabrikam Labs /.test(c)) || '';
+    const contoso = cards.find((c) => /^Contoso /.test(c)) || '';
+    expect(cards.filter((c) => /5-hour window/.test(c)).length === 3, `Claude cards with limits: ${cards.join(' | ')}`);
+    expect(/^Fabrikam Claude Code/.test(cards[0]) && /team/.test(labs) && /5-hour window 12% used/.test(labs) && /\$19\.75/.test(labs) && /No Space uses it/.test(labs),
+      `same login, second team: ${labs}`);
+    expect(/5-hour window 3% used/.test(contoso) && /No Space uses it/.test(contoso), `contoso: ${contoso}`);
+    const before = cards.length;
+    await page.click('.us-add');
+    await page.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
+    expect((await page.locator('.sign-in .si-sub').innerText()).includes('Your other accounts stay signed in'), 'subtitle');
+    expect((await page.locator('.sign-in .si-orgs').innerText()).includes('choose the organization on the sign-in page'), 'organization hint');
+    await page.click('.si-email');
+    await page.keyboard.type('user@fabrikam.example');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-code input', { timeout: 4000 });
+    const login = await lastReq('POST', /^\/api\/accounts\/new\/login$/);
+    expect(login && login.body.agent === 'claude' && login.body.email === 'user@fabrikam.example', `login body: ${JSON.stringify(login?.body)}`);
+    expect((await page.locator('.sign-in .si-sub').innerText()).includes('~/.claude-accounts/account-1'), 'the new folder is not shown');
+    await page.click('.si-code input');
+    await page.keyboard.type('fixture-code-new');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.si-done:has-text("user@fabrikam.example")', { timeout: 4000 });
+    await page.waitForSelector('.sign-in', { state: 'detached', timeout: 4000 });
+    await page.waitForFunction((n) => [...document.querySelectorAll('.us-card')].filter((e) => / Claude Code /.test(e.innerText.replace(/\s+/g, ' '))).length === n + 1, before);
+    cards = await claudeCards();
+    expect(cards.some((c) => /^Fabrikam Ops Claude Code/.test(c)), `new card: ${cards.join(' | ')}`);
+    // Cancelled: nothing is added
+    await page.click('.us-add');
+    await page.click('.si-start');
+    await page.waitForSelector('.si-wait');
+    const loads = await page.evaluate(() => (globalThis.__orbitFixtureUsage || []).length);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.sign-in', { state: 'detached' });
+    await page.waitForFunction((n) => (globalThis.__orbitFixtureUsage || []).length > n, loads);
+    // the folder goes when the sign-in is cancelled; the cards follow
+    await page.waitForFunction(() => ![...document.querySelectorAll('.us-card .us-name')].some((e) => e.textContent === 'account-2'), null, { timeout: 4000 }).catch(() => {});
+    cards = await claudeCards();
+    expect(cards.length === before + 1 && !cards.some((c) => /account-2/.test(c)), `after a cancelled Add Account: ${cards.join(' | ')}`);
     await page.keyboard.press('Meta+w');
     await page.waitForSelector('.tab:has-text("Usage")', { state: 'detached' });
   });
@@ -1996,7 +2133,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,reminderResult,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,reminderResult,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3903,7 +4040,7 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.click('.m-row:has-text("atlas-evals")');
       await m.waitForSelector('.c-md a.file-link:text-is("src/index.ts")', { timeout: 5000 });
-      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md', 'only the files that exist');
+      expect((await m.locator('.c-md a.file-link').allTextContents()).join('|') === 'src/index.ts|README.md|View report|Earlier report', 'only the files that exist (and Markdown links to them)');
       expect((await m.locator('.c-md code a.file-link').count()) === 1, 'inside the inline code');
       await m.tap('.c-md a.file-link:text-is("src/index.ts")');
       const opened = await m.evaluate(() => window.__opened);
@@ -4013,6 +4150,101 @@ try {
         await p.mouse.move(5, 5);
         await p.waitForSelector(pointer, { state: 'detached', timeout: 4000 });
       }
+    } finally {
+      await ctx.close();
+    }
+  });
+  // A path with spaces and Cyrillic in inline code, and Markdown links to file:// (fixtures REPORT_REPLY, chat
+  // laptop-cleanup): the whole code span is a link; the file:// links open as file links, never a browser window.
+  const REPORT_NAME = 'Проактивный мозг Real — фреймворки.md';
+  const REPORT_TEXT = `~/work/projects/reports/${REPORT_NAME}`;
+  await check('File links, Chat view in Real.app: a path with spaces and Cyrillic in inline code and Markdown links to file:// are file links (a .md opens in the viewer, a folder in Finder)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 420, height: 860 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
+      await m.click('.m-row:has-text("laptop-cleanup")');
+      await m.waitForSelector('.c-md a.file-link:text-is("the frameworks report")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("The report is in") a.file-link').allTextContents();
+      expect(links.join('|') === [REPORT_TEXT, 'the frameworks report', 'reports'].join('|'), `links: ${links.join('|')}`);
+      expect((await m.locator(`.c-md code a.file-link:text-is("${REPORT_TEXT}")`).count()) === 1, 'the whole code span is one link');
+      expect((await m.locator('.c-md a.file-link[target]').count()) === 0, 'no file link opens a new window');
+      await m.click('.c-md a.file-link:text-is("the frameworks report")');
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.fv', { state: 'detached' });
+      await m.click(`.c-md a.file-link:text-is("${REPORT_TEXT}")`);
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.fv', { state: 'detached' });
+      await m.click('.c-md a.file-link:text-is("reports")');
+      const sent = await m.evaluate(() => window.__posted.filter((x) => /^(openFolder|previewFile|openFile)$/.test(x.type)));
+      expect(sent.length === 1 && sent[0].type === 'openFolder' && sent[0].path === '/Users/dev/work/projects/reports', `posted: ${JSON.stringify(sent)}`);
+      expect((await m.evaluate(() => window.__opened)).length === 0 && m.url().includes('fixtures=1'), 'no browser window, no navigation');
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links, Chat view on the phone: the code span with spaces and the file:// link are links; a file:// folder opens nothing', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+    });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Personal")');
+      await m.click('.m-row:has-text("laptop-cleanup")');
+      await m.waitForSelector('.c-md a.file-link:text-is("the frameworks report")', { timeout: 5000 });
+      const links = await m.locator('.c-md:has-text("The report is in") a.file-link').allTextContents();
+      expect(links.join('|') === [REPORT_TEXT, 'the frameworks report'].join('|'), `links: ${links.join('|')}`);
+      await m.tap('.c-md a:text-is("reports")');
+      expect((await m.evaluate(() => window.__opened)).length === 0 && m.url().includes('fixtures=1'), 'the folder opens nothing');
+      await m.tap('.c-md a.file-link:text-is("the frameworks report")');
+      await m.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('File links in the terminal (Real.app): a quoted path with spaces and Cyrillic is one link', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await stubApp(ctx);
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector('.row-agent:has-text("laptop-cleanup")');
+      await p.click('.row-agent:has-text("laptop-cleanup")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Real — фреймворки.md'));
+      // A point inside "мозг", in the middle of the path: only the whole quoted path can make it a link.
+      const xy = await p.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf('мозг');
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 1);
+          r.setEnd(n, i + 3);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      });
+      expect(xy, 'the path on screen');
+      await p.mouse.move(xy.x, xy.y);
+      await p.waitForSelector('.xterm-screen.xterm-cursor-pointer, .xterm .xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(xy.x, xy.y);
+      await p.waitForSelector(`.fv .fv-name:text-is("${REPORT_NAME}")`);
     } finally {
       await ctx.close();
     }

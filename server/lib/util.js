@@ -39,6 +39,8 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+// Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
+export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
 export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
   ? path.resolve(process.env.ORBIT_CODEX_ACCOUNTS_DIR)
@@ -96,7 +98,8 @@ const CONFIG_DEFAULTS = {
   // Features on hold: built and in the code, off until the owner lifts the hold ("features": {"journalActions": true}).
   // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
   // sessionSearch: the palette's history search and the router's history matches.
-  features: { journalActions: false, sessionSearch: false },
+  // proactive: the proactive brain (lib/brain.js) and its Proactive levels in the Space and project menus.
+  features: { journalActions: false, sessionSearch: false, proactive: false },
 };
 
 export function loadConfig() {
@@ -134,6 +137,11 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // where the proactive brain is on: {spaces: {spaceId: level}, projects: {"spaceId/projectId": level}}
+    proactive: {
+      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
+      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+    },
   };
 }
 

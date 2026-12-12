@@ -12,7 +12,10 @@ enum JournalReminders {
         let actions = [UNNotificationAction(identifier: snooze, title: "Snooze 1 hour"),
                        UNNotificationAction(identifier: done, title: "Done")]
         let c = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([c])
+        // A suggestion of the proactive brain: closing it unopened is a signal too, so the close is reported.
+        let s = UNNotificationCategory(identifier: NotificationController.suggestionCategory, actions: [],
+                                       intentIdentifiers: [], options: [.customDismissAction])
+        UNUserNotificationCenter.current().setNotificationCategories([c, s])
     }
 
     static func scheduled(_ id: String) async -> Double? {

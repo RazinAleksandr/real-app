@@ -97,7 +97,7 @@ async function startServer(ctxFile) {
   fs.rmSync(`${FAKE_GH}.log`, { force: true });
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_GH_BIN: FAKE_GH,
-      CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts') },
+      CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(HOME_DIR, 'codex-accounts') },
     stdio: ['ignore', log, log],
   });
   for (let i = 0; i < 50; i++) {
@@ -276,10 +276,13 @@ async function main() {
   try { linkOk = fs.readlinkSync(path.join(acctDir, 'projects')) === path.join(os.homedir(), '.claude', 'projects'); } catch {}
   const stateKeys = Object.keys(JSON.parse(fs.readFileSync(path.join(acctDir, '.claude.json'), 'utf8')));
   check('new account shares chat history, not the login', linkOk && !stateKeys.includes('oauthAccount'), `projects link=${linkOk} oauthAccount=${stateKeys.includes('oauthAccount')}`);
+  fs.mkdirSync(path.join(HOME_DIR, 'accounts', 'spare'), { recursive: true }); // an account no Space uses
   const accs = await api('GET', '/api/accounts');
   const dflt = accs.data.accounts?.find((a) => a.isDefault);
   const mine = accs.data.accounts?.find((a) => a.id === 'demo2');
-  check('GET /api/accounts lists default + the Space account', accs.status === 200 && dflt && mine && mine.spaces.join() === 'demo2' && !dflt.spaces.includes('demo2'),
+  const spare = accs.data.accounts?.find((a) => a.id === 'spare');
+  check('GET /api/accounts lists default + the Space account + an account folder no Space uses', accs.status === 200 && dflt && mine && mine.spaces.join() === 'demo2' && !dflt.spaces.includes('demo2')
+    && spare?.agent === 'claude' && spare.spaces.length === 0 && spare.configDir === path.join(HOME_DIR, 'accounts', 'spare'),
     (accs.data.accounts || []).map((a) => `${a.id}:${a.spaces.join('+')}:${a.loggedIn}`).join(' '));
   const sp2 = (await api('GET', '/api/spaces')).data;
   check('spaces carry their account', sp2.find((x) => x.id === 'demo2')?.account?.id === 'demo2' && sp2.find((x) => x.id === 'demo')?.account?.id === 'default',
