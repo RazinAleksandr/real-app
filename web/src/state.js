@@ -190,6 +190,12 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
+export function branchSource(a, s = state) {
+  return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
+}
+export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
+
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || null;
 }

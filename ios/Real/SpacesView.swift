@@ -435,6 +435,7 @@ struct SpaceView: View {
     let a = model.current(a)
     return NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }
       .modifier(ChatSwipes(agent: a))
+      .modifier(BranchHint(agent: a))
   }
 }
 

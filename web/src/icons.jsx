@@ -120,6 +120,15 @@ const P = {
     </>
   ),
   home: <path d="M2.5 7.5 8 3l5.5 4.5M4 6.5v7h8v-7" />,
+  // a branch (⑂): a chat branched from another
+  branch: (
+    <>
+      <circle cx="5" cy="3.5" r="1.5" />
+      <circle cx="5" cy="12.5" r="1.5" />
+      <circle cx="11" cy="4.5" r="1.5" />
+      <path d="M5 5v6M11 6c0 3-6 2.5-6 5" />
+    </>
+  ),
   stop: <rect x="4" y="4" width="8" height="8" rx="1" />,
   pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
   // the Journal: a notebook with a ribbon

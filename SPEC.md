@@ -112,7 +112,16 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
                                     // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
-                                    // show it as any chat (no nesting); its tooltip names that chat
+                                    // show it as any chat (no nesting) with a neutral ⑂ before its name; its tooltip
+                                    // (iPhone: long press) says "Branched from <name>", or "another chat" when that one
+                                    // is not listed
+            branchedAt: number|null,  // a branch: where it left that chat (ms). Branch… in Real: when it was made (the
+                                    // copied lines keep their times, older; its own messages are newer); /branch: the
+                                    // newest copied line; Codex's fork outside Real: the rollout's start. The Chat view
+                                    // puts a thin line "⑂ Branched from <name> ›" (a click opens that chat) before the
+                                    // first message newer than this, at the top when all are (a Codex branch shows only
+                                    // its own) and nothing older is left to load, at the end when none is yet. A branch
+                                    // of a branch names its own parent only
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session

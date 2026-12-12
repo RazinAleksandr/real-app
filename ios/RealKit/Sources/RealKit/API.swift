@@ -22,6 +22,10 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
   public let lastReply: String?
+  /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
+  /// up to then are that chat's.
+  public let branchOf: String?
+  public let branchedAt: Double?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
