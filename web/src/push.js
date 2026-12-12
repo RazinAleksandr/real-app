@@ -9,11 +9,10 @@ const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.p
 
 // Register sw.js (main page only, never in fixtures mode). A tapped notification while Real is open
 // arrives as {type:'open-agent', agentId}; with Real closed sw.js opens ./?agent=<id> instead.
-export function registerServiceWorker(onOpenAgent, onOpenSuggestion = () => {}) {
+export function registerServiceWorker(onOpenAgent) {
   if (!swOk()) return;
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data?.type === 'open-agent' && e.data.agentId) onOpenAgent(e.data.agentId);
-    if (e.data?.type === 'open-suggestion' && e.data.suggestionId) onOpenSuggestion(e.data.suggestionId);
   });
   navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
 }

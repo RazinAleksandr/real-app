@@ -15,7 +15,7 @@ import {
   AGENT_DND, sortChats, splitOlder, byTitle,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
+import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -329,8 +329,6 @@ function SpaceView() {
       { label: 'Show on Map', run: () => openMapAt(space.id) },
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
-      !space.virtual && { separator: true },
-      ...(!space.virtual ? proactiveMenuItems(space.id) : []),
       !space.virtual && { separator: true },
       !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
       !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },

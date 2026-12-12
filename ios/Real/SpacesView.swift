@@ -80,7 +80,7 @@ struct SpacesTab: View {
         guard let id else { return }
         model.opening = nil
         model.tab = .spaces
-        if path.last != .chat(id) { path.append(.chat(id)) }
+        path.append(.chat(id))
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
