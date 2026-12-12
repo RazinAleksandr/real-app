@@ -2238,6 +2238,8 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
       const lab = p.locator('.ab-space[data-space="lab~Hm7kQ2xa"]');
       await lab.waitFor();
+      // the machine's name comes with GET /api/machines, a moment after the Spaces
+      await p.waitForFunction(() => /Lab · Homelab/.test(document.querySelector('.ab-space[data-space="lab~Hm7kQ2xa"]')?.title || ''), null, { timeout: 4000 }).catch(() => {});
       expect(/Lab · Homelab/.test(await lab.getAttribute('title')), `activity bar title: ${await lab.getAttribute('title')}`);
       await lab.click();
       await p.waitForSelector('.pane-title-machine:text-is("Homelab")');
