@@ -205,16 +205,6 @@ final class SelfTest {
                   == .journalReminder(request: "r", id: "n", action: "get", due: nil, title: "", place: "")
               && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#)
               && JournalReminders.identifier("n") == "journal.n")
-        let featureDir = FileManager.default.temporaryDirectory.appendingPathComponent("real-features-\(UUID().uuidString)")
-        let featureConfig = featureDir.appendingPathComponent("config.json")
-        try? FileManager.default.createDirectory(at: featureDir, withIntermediateDirectories: true)
-        let offByDefault = !HeldFeature.journalActions.isOn(configFile: featureConfig)
-        try? Data(#"{"port":47800,"features":{"journalActions":1}}"#.utf8).write(to: featureConfig)
-        let onlyTrue = !HeldFeature.journalActions.isOn(configFile: featureConfig)
-        try? Data(#"{"features":{"journalActions":true}}"#.utf8).write(to: featureConfig)
-        let turnedOn = HeldFeature.journalActions.isOn(configFile: featureConfig) && !HeldFeature.sessionSearch.isOn(configFile: featureConfig)
-        try? FileManager.default.removeItem(at: featureDir)
-        check("features on hold (reminders) are off unless config.json sets them to true", offByDefault && onlyTrue && turnedOn)
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -755,13 +745,7 @@ final class SelfTest {
             checkServerEnvironment(pid: pid, paths: paths)
         }
 
-        if let health = await client.health() {
-            info("health", "version \(health.version ?? "?")")
-            if !devServer {
-                check("the bundled server keeps the features on hold off (scratch config)",
-                      health.features.map { !$0.journalActions && !$0.sessionSearch } == true)
-            }
-        }
+        if let health = await client.health() { info("health", "version \(health.version ?? "?")") }
         do {
             let spaces = try await client.spaces()
             check("GET /api/spaces decodes", true, "\(spaces.count) Spaces: \(spaces.map(\.id).joined(separator: ", "))")

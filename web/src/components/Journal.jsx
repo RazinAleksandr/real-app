@@ -9,7 +9,7 @@ import { isApp } from '../app.js';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
-  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces, featureOn,
+  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces,
 } from '../state.js';
 import { noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, initials } from '../lib.js';
@@ -941,7 +941,7 @@ export function noteMenuItems(note) {
   return [
     a && { label: `Add to ${a.name}`, run: () => addNotesToChat([note]) },
     a && { separator: true },
-    isApp() && featureOn('journalActions') && { label: 'Set Reminder…', run: () => journalAction('reminder', { note }) },
+    isApp() && { label: 'Set Reminder…', run: () => journalAction('reminder', { note }) },
     { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
@@ -1283,7 +1283,6 @@ export function NoteSheet({ inPanel = false }) {
   const sheet = useApp((s) => s.noteSheet);
   const note = useApp((s) => (s.noteSheet?.id ? s.notes.find((n) => n.id === s.noteSheet.id) || null : null));
   const actions = useRef(null);
-  const entryActions = useApp((s) => featureOn('journalActions', s));
   const gone = !!sheet?.id && !note;
   useEffect(() => {
     if (gone) closeNoteSheet(); // deleted on another device
@@ -1323,7 +1322,7 @@ export function NoteSheet({ inPanel = false }) {
         onDone={closeNoteSheet}
         onCancel={closeNoteSheet}
       />
-      {note && entryActions && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}
+      {note && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}
     </div>
   );
 }

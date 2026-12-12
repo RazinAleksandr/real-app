@@ -28,16 +28,11 @@ function add(id, agentKind, records, lastActive, spaceId = 'sample') {
 }
 const lookup = async (topic, options) => searchSessions(registry, { topic, ...options });
 try {
-  const history = { history: true };
-  const q = parseQuestion('session where I managed to create termina tasks for shell bench 4.1', history);
+  const q = parseQuestion('session where I managed to create termina tasks for shell bench 4.1');
   assert(q && q.kind === 'about' && q.topic.endsWith('4.1') && !q.latest);
-  assert.equal(parseQuestion('implement a history command', history), null);
-  assert.equal(parseQuestion('Найди сессию, где я создал задачи', history).kind, 'about');
-  assert(parseQuestion('open the last chat about first-token latency', history).latest);
-  // Session search off (the default while on hold): only the questions the palette answered from the chat list before.
-  assert.equal(parseQuestion('session where I managed to create termina tasks for shell bench 4.1'), null);
-  assert.equal(parseQuestion('Найди сессию, где я создал задачи'), null);
-  assert.equal(parseQuestion('open the last chat about first-token latency').kind, 'about');
+  assert.equal(parseQuestion('implement a history command'), null);
+  assert.equal(parseQuestion('Найди сессию, где я создал задачи').kind, 'about');
+  assert(parseQuestion('open the last chat about first-token latency').latest);
   const target = add('older-work', 'codex', [codex('Planning the run'), codex('Created twelve terminal tasks for Shell-Bench v4.1. All validation checks passed.'), codex('Published the notes')], 1);
   add('other-release', 'claude', [claude('Created terminal tasks for Shell-Bench 4.10.')], 5);
   add('wrong-context', 'claude', [claude('Terminal font preferences'), claude('Meal planner 4.1')], 7);
@@ -62,15 +57,7 @@ try {
   assert.equal((await lookup('midnight rounding'))[0].agent.id, 'claude-history');
   fs.writeFileSync(file, line(claude('New content')));
   assert.equal((await lookup('midnight rounding')).length, 0);
-  // Off: the router neither searches (the registry's transcripts are not touched) nor names a history match.
-  let transcriptsRead = 0;
-  const watched = { ...registry, get meta() { transcriptsRead++; return meta; } };
-  const off = await new Router({ registry: watched, config: { features: { sessionSearch: false } }, state: { routerExamples: [] } })
-    .route({ text: query, agentId: 'wrong-context' });
-  assert.equal(transcriptsRead, 0);
-  assert.equal(off.target.id, 'wrong-context');
-  assert.doesNotMatch(off.reason, /history/);
-  const router = new Router({ registry, config: { features: { sessionSearch: true } }, state: { routerExamples: [] } });
+  const router = new Router({ registry, state: { routerExamples: [] } });
   const result = await router.route({ text: query, agentId: 'wrong-context' });
   assert.equal(result.target.id, 'older-work');
   assert.match(result.reason, /history/);
@@ -78,5 +65,5 @@ try {
   const related = await lookup(query);
   assert.equal(related[0].agent.id, 'other-release');
   assert(related.every(hit => hit.related && hit.agent.id !== 'older-work'));
-  console.log('PASS history search: natural phrasing, earlier turns, versions, scope, updates, and removal; off by default');
+  console.log('PASS history search: natural phrasing, earlier turns, versions, scope, updates, and removal');
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

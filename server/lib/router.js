@@ -45,20 +45,14 @@ export class Router {
       .filter((a) => !a.archived && (a.spaceId !== 'other' || a.attachable || a.pinned || a.status === 'live_elsewhere'));
   }
 
-  // Chats whose conversation history matches the message, strongest first; none while session search is off.
-  async historyMatches(text, eligible) {
-    if (!this.config?.features?.sessionSearch) return [];
-    const hits = await searchSessions(this.registry, { topic: text.slice(0, 2000), includeOther: true }, eligible).catch(() => []);
-    return hits.filter((hit) => !hit.related).map((hit) => hit.agent);
-  }
-
   async route({ text, spaceId, agentId }) {
     text = String(text || '').trim();
     if (!text) throw new HttpError(400, { error: 'bad_text', message: 'text is required' });
     const space = spaceId ? getSpace(spaceId) : null;
 
     const eligible = this.candidates();
-    const matched = await this.historyMatches(text, eligible);
+    const hits = await searchSessions(this.registry, { topic: text.slice(0, 2000), includeOther: true }, eligible).catch(() => []);
+    const matched = hits.filter(hit => !hit.related).map(hit => hit.agent);
     const matchedIds = new Set(matched.map(a => a.id));
     const cards = [...matched, ...eligible.filter(a => !matchedIds.has(a.id))].slice(0, MAX_CARDS);
     const byShort = new Map(cards.map((a) => [a.short, a]));

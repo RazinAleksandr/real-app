@@ -50,7 +50,7 @@ struct NoteEditor: View {
                 .frame(minHeight: 120, alignment: .top)
               Spacer(minLength: 0)
               VStack(alignment: .leading, spacing: 14) { attachments }.id("attachments")
-              if let note, model.journalActions {
+              if let note {
                 if let source = note.source {
                   Button(source.role == "user" ? "Original message · You" : "Original message · Assistant") { action = .source }
                 }
@@ -92,7 +92,7 @@ struct NoteEditor: View {
               Button("Copy Text", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = [title, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
               }
-              if model.journalActions { Button("Set Reminder…", systemImage: "bell") { action = .reminder } }
+              Button("Set Reminder…", systemImage: "bell") { action = .reminder }
               Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
           }

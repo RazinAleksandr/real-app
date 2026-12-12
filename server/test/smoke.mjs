@@ -82,7 +82,6 @@ function setup() {
   fs.writeFileSync(ctxFile, JSON.stringify(real, null, 2));
   fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({
     port: PORT, claudeArgs: ['--dangerously-skip-permissions', '--model', 'haiku'], codexArgs: codexArgs(), activeDays: 21, remote: { enabled: false },
-    features: { journalActions: true, sessionSearch: true }, // on hold, off by default: this test exercises them
   }, null, 2));
   try { fs.unlinkSync(path.join(HOME_DIR, 'state.json')); } catch {}
   return ctxFile;
@@ -133,8 +132,7 @@ async function main() {
 
   // ---- read-only against the real config ----
   const health = await api('GET', '/api/health');
-  check('GET /api/health; config.json turns the features on hold on', health.data.ok && health.data.features?.journalActions === true
-    && health.data.features?.sessionSearch === true, JSON.stringify(health.data));
+  check('GET /api/health', health.data.ok, JSON.stringify(health.data));
   const spaces = await api('GET', '/api/spaces');
   const ids = spaces.data.map((s) => s.id);
   check('GET /api/spaces (real Spaces + sandbox)', [...REAL_IDS, 'demo', 'other'].every((x) => ids.includes(x)),

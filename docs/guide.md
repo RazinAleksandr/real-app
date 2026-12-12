@@ -116,14 +116,10 @@ The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про оплату*: the newest chats that mention it in their name,
-  project or last messages.
-- Session search is off by default while on hold (`"features": {"sessionSearch": true}` in
-  `~/.config/orbit/config.json` turns it on, then restart Real). With it on, *session where I fixed the empty cart* /
-  *найди сессию, где я исправил корзину* searches earlier prompts and replies in local Claude and Codex chats,
-  including older sessions outside the recent list. The palette shows a matching passage. Enter opens the selected
-  session. Use *open the last chat about billing* to order matches by date. For a release number such as 4.1, results
-  for an unconfirmed version are labelled separately.
+- *session where I fixed the empty cart* / *найди сессию, где я исправил корзину* searches earlier prompts
+  and replies in local Claude and Codex chats, including older sessions outside the recent list. The palette
+  shows a matching passage. Enter opens the selected session. Use *open the last chat about billing* to order
+  matches by date. For a release number such as 4.1, results for an unconfirmed version are labelled separately.
 
 The same palette opens over any app with ⌥Space.
 
@@ -227,9 +223,6 @@ the right, laid out like Apple's Journal.
   home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
   side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
   *Placing…*. Your choices teach Auto.
-- Captures from chats, **Work on this** and reminders are off by default while on hold: `"features":
-  {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
-  follows the Mac). Entries saved with them stay ordinary notes when they are off.
 - Select words in the Mac terminal and press **⇧⌘J**. On iPhone, hold a message in **Chat** and choose **Remember This…**. The editor keeps the quote and lets you add a title and your own note. Include a tag such as `#followup` in your note to find it in Journal search. If several messages contain the same words, you can choose the original message.
 - Choose **No reminder**, **In 1 hour**, **Tomorrow at 9:00 AM**, or **Choose date and time…**. Press **Save entry** (⌘Enter on Mac) to save the quote, note and reminder together. The reminder appears on the device where you set it. Tap it to open the entry. **Snooze 1 hour** reschedules it and **Done** keeps the entry. Open the entry’s reminder to change or remove it.
 - **Work on this** opens a draft addressed to a matching chat in the entry’s project. Choose **Change** to use a different chat. Tied matches ask you to choose. A new topic starts with a new-chat draft. Review the text and attachment paths, add instructions and press **Send**. The entry then shows **Open conversation**, which returns to the sent turn. **Original message** still opens the quotation’s source.
@@ -353,7 +346,7 @@ the right, laid out like Apple's Journal.
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
-| ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
+| ⇧⌘J | configure a Journal entry from the selected terminal text |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
