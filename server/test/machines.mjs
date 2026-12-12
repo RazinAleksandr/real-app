@@ -1,0 +1,227 @@
+#!/usr/bin/env node
+// One Real with another machine in it (lib/machines.js), end to end and offline: a local stand-in relay
+// (test/dev-relay.mjs), a headless Real "B" with a stand-in Codex (test/fake-codex.mjs) and a Real "A" as on a Mac,
+// both with scratch homes. A pairs with B from B's link, lists B's Spaces and chats under `<id>~<m>`, starts and drives
+// a chat there, streams its terminal, reads a file; B goes offline and comes back without pairing again; A removes B.
+// No model calls; nothing touches the user's own Real or sessions.
+//
+//   node test/machines.mjs            (MACHINES_TEST_PORT, default 47816; B on the next port)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { startDevRelay } from './dev-relay.mjs';
+
+const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PORT_A = Number(process.env.MACHINES_TEST_PORT || 47816);
+const PORT_B = PORT_A + 1;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-machines-test-'));
+const FAKE_CODEX = path.join(SERVER_DIR, 'test', 'fake-codex.mjs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+
+function check(name, ok, evidence = '') {
+  results.push(!!ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${String(evidence).replace(/\s+/g, ' ').slice(0, 220)}` : ''}`);
+}
+
+async function waitFor(fn, ms, step = 200) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    let v = null;
+    try { v = await fn(); } catch {}
+    if (v) return v;
+    await sleep(step);
+  }
+  return null;
+}
+
+let tokenB = null;
+async function call(port, method, p, body, headers = {}) {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
+    method,
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(port === PORT_B && tokenB ? { 'x-orbit-token': tokenB } : {}), ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+const A = (...a) => call(PORT_A, ...a);
+const B = (...a) => call(PORT_B, ...a);
+
+const { ORBIT_PARENT_PID: _p, CLAUDE_CONFIG_DIR: _c, ...baseEnv } = process.env;
+let relay;
+const servers = {};
+
+function home(name) {
+  const dir = path.join(TMP, name);
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(path.join(work, 'alpha'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'orbit'), { recursive: true });
+  return { dir, work, orbit: path.join(dir, 'orbit'), ctx: path.join(dir, 'orbit', 'contexts.json') };
+}
+const HA = home('a');
+const HB = home('b');
+
+async function start(name) {
+  const isB = name === 'b';
+  const h = isB ? HB : HA;
+  const port = isB ? PORT_B : PORT_A;
+  if (!fs.existsSync(h.ctx)) {
+    fs.writeFileSync(h.ctx, JSON.stringify({ contexts: { [isB ? 'lab' : 'desk']: { title: isB ? 'Lab' : 'Desk', folders: [h.work] } } }, null, 2));
+    fs.writeFileSync(path.join(h.orbit, 'config.json'), JSON.stringify({ port, activeDays: 1 }));
+  }
+  const env = {
+    ...baseEnv, HOME: h.dir, ORBIT_HOME: h.orbit, ORBIT_CONTEXTS_FILE: h.ctx, ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true',
+    ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(h.dir, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(h.dir, 'codex-accounts'),
+    ...(isB ? { ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '600' } : { ORBIT_CODEX_BIN: path.join(TMP, 'no-codex') }),
+  };
+  const log = fs.openSync(path.join(TMP, `${name}.log`), 'a');
+  servers[name] = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], { env, stdio: ['ignore', log, log] });
+  const up = await waitFor(async () => (await call(port, 'GET', '/api/health').catch(() => ({}))).status === 200, 15000, 250);
+  if (!up) throw new Error(`server ${name} did not start`);
+  if (isB) tokenB = JSON.parse(fs.readFileSync(path.join(h.orbit, 'config.json'), 'utf8')).remote.token;
+}
+
+async function stop(name) {
+  const s = servers[name];
+  if (!s || s.exitCode !== null) return;
+  s.kill('SIGTERM');
+  await new Promise((r) => s.once('exit', r));
+}
+
+const machine = async () => (await A('GET', '/api/machines')).data[0];
+
+async function main() {
+  fs.chmodSync(FAKE_CODEX, 0o755);
+  relay = await startDevRelay();
+  await start('b');
+  await start('a');
+
+  // B: relay on, a pairing link (what `orbit pair` prints)
+  await B('POST', '/api/relay', { enabled: true });
+  const linkB = (await B('POST', '/api/relay/pair')).data.pair?.link;
+  check('B gives a pairing link', /#pair=v1\./.test(linkB || ''));
+
+  check('a link that is not one → 400 bad_link', (await A('POST', '/api/machines', { link: 'https://relay.example/#nothing' })).data.error === 'bad_link');
+  await A('POST', '/api/relay', { enabled: true });
+  const linkA = (await A('POST', '/api/relay/pair')).data.pair?.link;
+  check('A\'s own link → 400 own_machine', (await A('POST', '/api/machines', { link: linkA })).data.error === 'own_machine');
+
+  const events = [];
+  const ev = new WebSocket(`ws://127.0.0.1:${PORT_A}/ws/events`);
+  ev.on('message', (d) => events.push(JSON.parse(d.toString())));
+  await new Promise((r) => ev.once('open', r));
+
+  const added = await A('POST', '/api/machines', { link: linkB });
+  const m = added.data.short;
+  check('A pairs with B from the link: online, an 8-character short id', added.status === 200 && added.data.status === 'online' && /^[A-Za-z0-9_-]{8}$/.test(m || ''),
+    `${added.status} ${JSON.stringify(added.data)}`);
+  check('the same link again → refused (one use)', (await A('POST', '/api/machines', { link: linkB })).status === 400);
+  const file = path.join(HA.orbit, 'machines.json');
+  const listed = (await A('GET', '/api/machines')).data;
+  check('machines.json is 0600; GET /api/machines shows no token', (fs.statSync(file).mode & 0o777) === 0o600 && !JSON.stringify(listed).includes(JSON.parse(fs.readFileSync(file, 'utf8')).machines[0].token));
+  const devicesB = (await B('GET', '/api/relay')).data.devices || [];
+  check('on B, A is a device named "Real on …"', devicesB.some((d) => /^Real on /.test(d.label)), devicesB.map((d) => d.label).join(', '));
+
+  const spaces = (await waitFor(async () => {
+    const s = (await A('GET', '/api/spaces')).data;
+    return s.some((x) => x.id === `lab~${m}`) ? s : null;
+  }, 8000)) || [];
+  const lab = spaces.find((x) => x.id === `lab~${m}`);
+  check('A lists B\'s Space as lab~m with machine m; its own Space unchanged; one Other', lab?.machine === m && lab.title === 'Lab' && spaces.some((x) => x.id === 'desk' && !x.machine)
+    && spaces.filter((x) => x.id.startsWith('other')).length === 1,
+    spaces.map((x) => x.id).join(', '));
+  check('… its projects keep their own ids', lab?.projects?.some((p) => p.id === 'alpha'));
+
+  // A chat on B, started from A
+  const cr = await A('POST', '/api/agents', { spaceId: `lab~${m}`, projectId: 'alpha', runIn: 'root', name: 'remote-cx', prompt: 'hello', agentKind: 'codex' });
+  const chatId = () => cr.data.id;
+  check('a Codex chat on B starts from A, its id ends with ~m', cr.status === 200 && cr.data.id?.endsWith(`~${m}`) && cr.data.spaceId === `lab~${m}` && cr.data.machine === m,
+    `${cr.status} ${JSON.stringify(cr.data).slice(0, 200)}`);
+  check('… a chat of B cannot move into a Space of A → 400 other_machine', (await A('PATCH', `/api/agents/${encodeURIComponent(chatId())}`, { spaceId: 'desk' })).data.error === 'other_machine');
+
+  const term = new WebSocket(`ws://127.0.0.1:${PORT_A}/ws/term?agent=${encodeURIComponent(chatId())}&cols=100&rows=30`);
+  let screen = '';
+  term.on('message', (d) => { screen += d.toString(); });
+  await new Promise((r, j) => { term.once('open', r); term.once('error', j); });
+  check('its terminal streams through A (first reply)', !!(await waitFor(async () => /PONG: hello/.test(screen), 12000)), screen.slice(-120));
+  term.send('again\r');
+  check('… and takes input typed on A', !!(await waitFor(async () => /PONG: again/.test(screen), 12000)), screen.slice(-120));
+  term.close();
+
+  // The Codex chat got its real id on B: A follows it (agent_renamed, then the list).
+  const inList = await waitFor(async () => {
+    const list = (await A('GET', '/api/agents')).data;
+    return list.find((a) => a.machine === m && a.name === 'remote-cx');
+  }, 10000);
+  check('A\'s chat list has it, with machine m', !!inList && inList.id.endsWith(`~${m}`), inList?.id);
+  const id = inList?.id || chatId();
+  check('/ws/events on A carried B\'s chats', events.some((e) => e.type === 'agents' && e.agents.some((a) => a.machine === m)));
+  const msgs = await A('GET', `/api/agents/${encodeURIComponent(id)}/messages`);
+  const texts = JSON.stringify(msgs.data);
+  check('its messages come through A, the page names the ~m id', msgs.status === 200 && texts.includes('PONG: hello') && msgs.data.agentId === id, `${msgs.status} ${texts.slice(0, 120)}`);
+  check('… a turn\'s end reached A as notify with the ~m id', !!(await waitFor(async () => events.find((e) => e.type === 'notify' && e.agentId?.endsWith(`~${m}`)), 8000)),
+    events.filter((e) => e.type !== 'agents').map((e) => e.type).join(','));
+  const st = await A('POST', `/api/agents/${encodeURIComponent(id)}/stop`);
+  const re = await A('POST', `/api/agents/${encodeURIComponent(id)}/resume`, {});
+  check('stop and resume through A', st.status === 200 && re.status === 200 && re.data.id?.endsWith(`~${m}`), `${st.status} ${re.status}`);
+  await A('POST', `/api/agents/${encodeURIComponent(id)}/stop`);
+
+  // Files: inside B's Spaces only, with the safe headers
+  fs.writeFileSync(path.join(HB.work, 'alpha', 'notes.md'), '# From B\n');
+  const f = await A('GET', `/api/m/${m}/files?path=${encodeURIComponent(path.join(HB.work, 'alpha', 'notes.md'))}`);
+  check('a file in B\'s Space through A, sandboxed', f.status === 200 && String(f.data).includes('# From B') && /sandbox/.test(f.headers.get('content-security-policy') || '') && f.headers.get('x-content-type-options') === 'nosniff',
+    `${f.status} ${f.headers.get('content-security-policy')}`);
+  const outside = await A('GET', `/api/m/${m}/files?path=${encodeURIComponent(path.join(HB.orbit, 'config.json'))}`);
+  check('… a file outside B\'s Spaces → refused by B', outside.status === 403 && !String(JSON.stringify(outside.data)).includes(tokenB), `${outside.status}`);
+
+  // Offline and back
+  await stop('b');
+  const off = await waitFor(async () => (await machine()).status === 'offline', 20000);
+  check('B stops → A shows it offline', !!off, (await machine()).status);
+  const cached = (await A('GET', '/api/agents')).data.some((a) => a.machine === m);
+  const offCall = await A('GET', `/api/agents/${encodeURIComponent(id)}`);
+  check('… its chats stay listed; a request for one → 503 machine_offline', cached && offCall.status === 503 && offCall.data.error === 'machine_offline', `${cached} ${offCall.status}`);
+  const offTerm = await new Promise((r) => {
+    const w = new WebSocket(`ws://127.0.0.1:${PORT_A}/ws/term?agent=${encodeURIComponent(id)}`);
+    w.on('close', (code) => r(code));
+    w.on('error', () => {});
+  });
+  check('… its terminal closes at once (4503)', offTerm === 4503, offTerm);
+  await start('b');
+  const back = await waitFor(async () => (await machine()).status === 'online', 30000, 300);
+  check('B back → online again, no pairing', !!back, (await machine()).status);
+  check('… and its chat answers again', (await A('GET', `/api/agents/${encodeURIComponent(id)}`)).status === 200);
+
+  check('rename', (await A('PATCH', `/api/machines/${encodeURIComponent((await machine()).id)}`, { name: 'Lab box' })).data.name === 'Lab box');
+  await stop('a');
+  await start('a');
+  const restarted = await waitFor(async () => (await machine())?.status === 'online' && (await machine()), 20000, 300);
+  check('A restarts → B is back from machines.json, with its name', restarted?.name === 'Lab box', JSON.stringify(restarted));
+
+  const rm = await A('DELETE', `/api/machines/${encodeURIComponent(restarted?.id || '')}`);
+  const after = (await A('GET', '/api/agents')).data.some((a) => a.machine === m) || (await A('GET', '/api/spaces')).data.some((s) => s.machine === m);
+  const devicesAfter = (await B('GET', '/api/relay')).data.devices || [];
+  check('Remove: B\'s Spaces and chats are gone from A, and A is off B\'s devices', rm.status === 200 && !after && !devicesAfter.some((d) => /^Real on /.test(d.label)),
+    devicesAfter.map((d) => d.label).join(', '));
+  ev.close();
+}
+
+main()
+  .catch((e) => check('test ran to the end', false, e.stack || e.message))
+  .finally(async () => {
+    await stop('a').catch(() => {});
+    await stop('b').catch(() => {});
+    await relay?.close();
+    if (results.some((ok) => !ok)) for (const n of ['a', 'b']) console.log(`--- ${n}.log\n${fs.readFileSync(path.join(TMP, `${n}.log`), 'utf8').slice(-1500)}`);
+    fs.rmSync(TMP, { recursive: true, force: true });
+    const failed = results.filter((ok) => !ok).length;
+    console.log(`\n${results.length - failed}/${results.length} passed`);
+    process.exit(failed ? 1 : 0);
+  });

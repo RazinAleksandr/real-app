@@ -343,7 +343,20 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 
 // ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
 // A Space can be entered when it is a real context (not the virtual "Other").
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other';
+// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real on a server (Linux,
+// Docker, Coder) has no Space windows, no VS Code and no LAN mode of its own; a server too old to say is a Mac.
+export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
+export function setHostCaps(caps) {
+  if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
+}
+export const isServerHost = () => hostCaps.host === 'server';
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
+// The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
+export const machineOf = (id) => {
+  const s = String(id || '');
+  const i = s.lastIndexOf('~');
+  return i > 0 ? s.slice(i + 1) : null;
+};
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;

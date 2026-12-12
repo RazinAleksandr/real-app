@@ -142,21 +142,23 @@ export function noteFileUrl(note, att) {
   return token ? `${u}?token=${encodeURIComponent(token)}` : u;
 }
 
-// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay.
-export function fileUrl(path) {
-  const u = `/api/files?path=${encodeURIComponent(path)}`;
+// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay. A chat
+// of another machine reads its files through it (machine: its short id, server lib/machines.js).
+const filePath = (path, machine) => `${machine ? `/api/m/${encodeURIComponent(machine)}/files` : '/api/files'}?path=${encodeURIComponent(path)}`;
+export function fileUrl(path, machine) {
+  const u = filePath(path, machine);
   return token ? `${u}&token=${encodeURIComponent(token)}` : u;
 }
 // A text file (the Markdown viewer): the fixture world, the relay, or the server on this origin.
-export async function fileText(path) {
-  if (fixtures) return (await fixtureRequest('GET', `/api/files?path=${encodeURIComponent(path)}`)).text;
-  if (RELAY_MODE) return (await fileBlob(path)).text();
-  const r = await fetch(fileUrl(path), { cache: 'no-store' });
+export async function fileText(path, machine) {
+  if (fixtures) return (await fixtureRequest('GET', filePath(path, machine))).text;
+  if (RELAY_MODE) return (await fileBlob(path, machine)).text();
+  const r = await fetch(fileUrl(path, machine), { cache: 'no-store' });
   if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
   return r.text();
 }
-export async function fileBlob(path) {
-  const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
+export async function fileBlob(path, machine) {
+  const r = await relayClient().request('GET', filePath(path, machine));
   if (r.status !== 200) {
     let body = null;
     try {
@@ -221,6 +223,11 @@ export const api = {
   setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
   relayNewCode: () => request('POST', '/api/relay/pair'),
   relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
+  // Other machines in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
+  machines: () => request('GET', '/api/machines'),
+  addMachine: (link) => request('POST', '/api/machines', { link }),
+  renameMachine: (id, name) => request('PATCH', `/api/machines/${encodeURIComponent(id)}`, { name }),
+  removeMachine: (id) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)
   push: () => request('GET', '/api/push'),
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
@@ -249,7 +256,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

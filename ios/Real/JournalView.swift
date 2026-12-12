@@ -155,7 +155,7 @@ private struct JournalsCard: View {
     let unsorted = store.notes.filter { $0.spaceId == nil && $0.placing != true }.count
     VStack(spacing: 0) {
       row(.all, icon: AnyView(Icon(symbol: "book.closed.fill", color: Theme.accent)), "All Entries", store.notes.count + store.outbox.count)
-      ForEach(model.visibleSpaces.filter { !$0.isOther }) { sp in
+      ForEach(model.visibleSpaces.filter { !$0.isOther && MachineId.machine(of: $0.id) == nil }) { sp in
         Divider().padding(.leading, 60)
         row(.space(sp.id), icon: AnyView(SpaceMark(space: sp, size: 32)), sp.title, store.count(space: sp.id))
       }
@@ -446,7 +446,7 @@ struct MoveMenu: View {
 
   var body: some View {
     Menu("Move to", systemImage: "folder") {
-      ForEach(model.spaces.filter { !$0.isOther }) { sp in
+      ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
         Menu(sp.title) {
           Button("General") { move(.general(sp.id)) }
           ForEach(sp.projects ?? []) { p in Button(p.title) { move(.project(sp.id, p.id)) } }
