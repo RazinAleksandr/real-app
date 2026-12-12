@@ -4,12 +4,14 @@ import SwiftUI
 @main
 struct RealApp: App {
   @State private var model = AppModel()
+  @State private var tour = GettingStarted(paired: Keychain.load() != nil)
   @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
     WindowGroup {
       RootView()
         .environment(model)
+        .environment(tour)
         .tint(Theme.accent)
     }
     .onChange(of: phase) { _, now in
@@ -20,6 +22,7 @@ struct RealApp: App {
 
 struct RootView: View {
   @Environment(AppModel.self) private var model
+  @Environment(GettingStarted.self) private var tour
 
   var body: some View {
     Group {
@@ -32,12 +35,15 @@ struct RootView: View {
       }
     }
     .animation(.smooth, value: model.pairing == nil)
+    // the first pairing (or the demo) starts the tour once
+    .onChange(of: model.pairing == nil) { _, none in if !none { tour.paired() } }
   }
 }
 
 /// The tabs: Spaces (home), Journal, Map, and Search in the tab bar's search slot.
 struct MainView: View {
   @Environment(AppModel.self) private var model
+  @Environment(GettingStarted.self) private var tour
 
   var body: some View {
     @Bindable var model = model
@@ -49,6 +55,8 @@ struct MainView: View {
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }
     .tabBarMinimizeBehavior(.onScrollDown)
+    .overlay { TourLayer() }
+    .onChange(of: model.tab, initial: true) { _, t in if t == .map { tour.mark(.map) } }
     // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
     .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
     #if DEBUG

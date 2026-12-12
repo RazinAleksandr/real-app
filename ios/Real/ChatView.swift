@@ -9,6 +9,7 @@ enum ChatMode: String { case chat, terminal }
 /// Mac's /messages, with one-tap answers for questions). The composer below types into the session either way, and
 /// "/" lists the chat's commands and skills.
 struct ChatView: View {
+  @Environment(GettingStarted.self) private var tour
   let agentId: String
   @Environment(AppModel.self) private var model
   @Environment(\.colorScheme) private var scheme
@@ -128,9 +129,12 @@ struct ChatView: View {
     .toolbar(.hidden, for: .tabBar)
     .task { await chat.run(model) }
     .onAppear {
+      tour.chats += 1
+      tour.mark(.chat)
       model.open(agentId)
       if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
+    .onDisappear { tour.chats -= 1 }
     #if DEBUG
       .task {
         if Fixtures.switcher { switching = true }

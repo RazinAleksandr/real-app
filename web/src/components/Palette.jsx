@@ -14,6 +14,7 @@ import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPat
 import { StatusDot, Spinner } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
+import { notePaletteShown } from '../tour.js';
 
 export default function Palette() {
   const palette = useApp((s) => s.palette);
@@ -35,6 +36,7 @@ export function PalettePage() {
     const show = () => {
       if (Date.now() - lastShow < 300) return;
       lastShow = Date.now();
+      notePaletteShown(); // the tour's ⌥Space step, in the main window
       setNonce((n) => n + 1);
       syncTheme();
       refresh().catch(() => {});
