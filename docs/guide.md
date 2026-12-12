@@ -108,7 +108,7 @@ The card shows the last prompt and reply with Markdown formatting.
   a screenshot or a copied file with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path;
   so does the thumbnail, whose own file macOS removes once it is dropped). Claude Code
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
-  In the Chat view the paths go into the message instead, after what you typed. A message you have not sent yet stays
+  In the Chat view each one is a card above the message instead (× takes it off); it is sent before your words. A message you have not sent yet stays
   in its chat when you go elsewhere.
   A link in the chat opens in your browser on click.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
@@ -268,12 +268,17 @@ the right, laid out like Apple's Journal.
   side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
   *Placing…*. Your choices teach Auto.
 - Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
-- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
-  input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
-  themselves: `orbit notes`.
+- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) attaches the note to the chat's
+  message the way a picture is attached: as its file, not its text. In the terminal it shows as a chip with the note's
+  title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
+  as pictures (`[Image #1]`); its voice notes and files are listed in the file. Nothing is sent: add your words or
+  press Enter.
+- **Part of a note**: select words in an entry and click **Add to …** over them (or right-click, *Add Selection to
+  …*; in an open entry, select in its text and use ⋯). Only those words go in, as a file of their own that says which
+  note they come from. Agents can also read notes themselves: `orbit notes`.
 - On the phone: the book icon (on the home screen or in a Space) opens the AJournal home; **+** to write, a tap to
   open an entry. In a chat, the book button next to the input lists the notes of its project and of its Space's
-  General; a tap puts one into your message.
+  General; a tap attaches one to your message, as a card above it (× takes it off).
   Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
