@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, forkBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
+import { createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE, spaceBrief } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -13,6 +13,7 @@ import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
+import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
@@ -283,6 +284,7 @@ export class Agents {
   // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
   async openInVscode(id) {
     if (this.require(id).agentKind === 'codex') throw new HttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Open in VS Code needs Real on a Mac.' });
     const a = await this.ensureAttachable(id);
     if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
     const args = ['attach', a.spaceId, a.id, '--agent-name', a.name, '--cwd', a.cwd];
@@ -365,7 +367,9 @@ export class Agents {
     } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
     else reason = 'Its folder no longer exists.';
     const page = file ? await readMessages(file, { ...query, format: codex ? 'codex' : 'claude' }) : { messages: [], cursor: '0', hasMore: false };
-    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, ...page };
+    // `live`: what a working chat does now, between the blocks its transcript has (see jobActivity)
+    const detail = !codex && a.status === 'working' ? jobActivity(a.job, a.configDir) : null;
+    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, live: detail ? { detail } : null, ...page };
   }
 
   async patch(id, body) {

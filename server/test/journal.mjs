@@ -146,6 +146,38 @@ async function unitChecks() {
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
 
+  // A retried phone save and a separate, concurrent work send keep one note and one sent turn.
+  const source = { agentId: chat.id, messageId: 'm99.1', role: 'assistant', quote: 'Keep both\nlines.' };
+  const entry = j.create({ id: '00000000-0000-4000-8000-000000000022', source, text: source.quote, spaceId: 'jdemo', projectId: 'alpha' });
+  check('a replay preserves the offline ID, original quote and edits', j.update(entry.id, { title: 'Edited' }).source.quote === source.quote && j.create({ id: entry.id }).title === 'Edited');
+  const { JournalWork } = await import('../lib/journal-work.js');
+  const sent = [];
+  const work = new JournalWork(j, {
+    messages: async (_, q) => q.after ? { messages: sent } : { cursor: '100' },
+    send: async (_, text) => { sent.push({ id: 'm101', role: 'user', text }); },
+  });
+  const plan = work.plan(entry.id);
+  check('planning suggests the source chat without sending', plan.matches.join() === chat.id && plan.draft.includes(source.quote) && !sent.length);
+  const alternate = { ...chat, id: 'alternate' };
+  const withoutSource = j.create({ text: 'alpha fix', spaceId: 'jdemo', projectId: 'alpha' });
+  const unrelated = j.create({ text: 'Microphone calibration', spaceId: 'jdemo', projectId: 'alpha' });
+  const list = registry.list;
+  registry.list = () => [chat, alternate, { ...chat, id: 'wrong-project', projectId: 'beta' }];
+  check('a tie asks which project chat; a new topic offers a fresh draft', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
+  registry.list = list;
+  j.remove(withoutSource.id);
+  j.remove(unrelated.id);
+  const delivery = work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
+  const duplicate = await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' }).catch((e) => e.status);
+  const result = await delivery;
+  await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
+  work.rename('another-chat', 'final-chat');
+  const link = await work.link(entry.id);
+  check('concurrent and repeated sends deliver once; a renamed work chat retains its turn', duplicate === 409 && sent.length === 1 && result.work && link.agentId === 'final-chat' && link.messageId === 'm101');
+  const loaded = new Journal({ registry, config: {} }).load().require(entry.id);
+  check('reload preserves independent source and work links', loaded.source.messageId === 'm99.1' && loaded.source.agentId === chat.id && loaded.work.messageId === 'm101');
+  j.remove(entry.id);
+
   // lists
   const ids = (o) => o.notes.map((n) => n.id);
   const all = j.list();
@@ -221,6 +253,23 @@ async function serverChecks() {
   const id = made.data.id;
   const placed = await waitFor(() => frames.find((f) => f.type === 'note' && f.note?.id === id && !f.note.placing), 5000);
   check('an event brings the placed note to every page', placed?.note.projectId === 'beta' && placed.note.placedBy === 'auto', JSON.stringify(placed?.note || frames.at(-1)).slice(0, 160));
+
+  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  // and an entry saved with a quotation while they were on still opens as a note.
+  const health = await api('GET', '/api/health');
+  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+    health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
+  const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
+    source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
+  const off = await Promise.all([
+    api('GET', `/api/notes/${quoted.data.id}/work`), api('GET', `/api/notes/${quoted.data.id}/work?link=1`),
+    api('POST', `/api/notes/${quoted.data.id}/work`, { text: 'Start here.' }), api('POST', '/api/agents/search', { topic: 'keep this' }),
+  ]);
+  check('off: Work on this and session search answer 404 feature_off', off.every((r) => r.status === 404 && r.data.error === 'feature_off'),
+    off.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const reopened = await api('GET', `/api/notes/${quoted.data.id}`);
+  check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
+  await api('DELETE', `/api/notes/${quoted.data.id}`);
 
   const audio = Buffer.from('0123456789');
   const up = await api('POST', `/api/notes/${id}/files?name=${encodeURIComponent('voice note.m4a')}`, audio, { 'content-type': 'audio/mp4' });

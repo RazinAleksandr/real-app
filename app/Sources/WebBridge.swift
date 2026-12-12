@@ -11,9 +11,10 @@ enum UpdateAction: String, Sendable {
 
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
+    case journalReminder(request: String, id: String, action: String, due: Double?, title: String, place: String)
     case enterSpace(spaceId: String)
     case closeSpace(spaceId: String)
-    case openAgent(agentId: String, draft: String?)
+    case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
@@ -28,6 +29,10 @@ enum BridgeMessage: Equatable, Sendable {
     case openFolder(path: String)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
+    /// A window in the Space's Windows list: show it (switch to its desktop, raise it) or go to desktop n.
+    case showSpaceWindow(spaceId: String, desktop: Int, wid: Int?)
+    /// Remove from Space, or Undo of "X is now in Space": the window stays where it is, out of the Space.
+    case removeSpaceWindow(spaceId: String, wid: Int)
 
     /// Parses a posted value; nil for unknown types or missing fields.
     init?(body: Any) {
@@ -36,7 +41,15 @@ enum BridgeMessage: Equatable, Sendable {
             guard let value = fields[key] as? String, !value.isEmpty else { return nil }
             return value
         }
+        func number(_ key: String) -> Int? { (fields[key] as? NSNumber).map(\.intValue) }
         switch type {
+        case "journalReminder":
+            guard let request = text("requestId"), let id = text("noteId"), let action = text("action"),
+                  ["get", "set", "remove"].contains(action) else { return nil }
+            let due = fields["due"] as? Double
+            guard action != "set" || due?.isFinite == true else { return nil }
+            self = .journalReminder(request: request, id: id, action: action, due: due,
+                                    title: text("title") ?? "", place: text("place") ?? "")
         case "enterSpace":
             guard let id = text("spaceId") else { return nil }
             self = .enterSpace(spaceId: id)
@@ -45,7 +58,7 @@ enum BridgeMessage: Equatable, Sendable {
             self = .closeSpace(spaceId: id)
         case "openAgent":
             guard let id = text("agentId") else { return nil }
-            self = .openAgent(agentId: id, draft: text("draft"))
+            self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -68,6 +81,12 @@ enum BridgeMessage: Equatable, Sendable {
             self = .openFolder(path: path)
         case "ready":
             self = .ready(page: text("page"))
+        case "showSpaceWindow":
+            guard let id = text("spaceId"), let desktop = number("desktop"), desktop > 0 else { return nil }
+            self = .showSpaceWindow(spaceId: id, desktop: desktop, wid: number("wid"))
+        case "removeSpaceWindow":
+            guard let id = text("spaceId"), let wid = number("wid") else { return nil }
+            self = .removeSpaceWindow(spaceId: id, wid: wid)
         default:
             return nil
         }
@@ -91,9 +110,21 @@ struct BridgeCall: Equatable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func openAgent(_ agentId: String, draft: String?) -> BridgeCall {
-        struct Options: Encodable { let draft: String? }
-        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
+    static func openAgent(_ agentId: String, draft: String?, viewOnly: Bool = false) -> BridgeCall {
+        struct Options: Encodable {
+            let draft: String?
+            let viewOnly: Bool?
+        }
+        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
+    }
+
+    static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+
+    /// A suggestion of the proactive brain was clicked: the page asks the server what to open.
+    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
+
+    static func reminderResult(_ request: String, due: Double?, error: String?) -> BridgeCall {
+        BridgeCall("reminderResult", [json(request), json(due), json(error)])
     }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
@@ -142,6 +173,12 @@ struct BridgeCall: Equatable, Sendable {
     /// The update state (Updater.swift) for Settings → About and the update toasts.
     static func updateState(_ state: UpdateState) -> BridgeCall {
         BridgeCall("updateState", [json(state)])
+    }
+
+    /// The user moved a window onto a Space's desktop: the page offers Undo.
+    static func spaceWindowAdded(spaceId: String, wid: Int, title: String, app: String) -> BridgeCall {
+        struct Added: Encodable { let spaceId: String; let wid: Int; let title: String; let app: String }
+        return BridgeCall("spaceWindowAdded", [json(Added(spaceId: spaceId, wid: wid, title: title, app: app))])
     }
 
     static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {
