@@ -108,6 +108,9 @@ xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -dest
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
 
+UI tests tap the app in the demo world (a Space's sections fold, open and stay so; the search finds a project in a
+folded section): `xcodebuild test -project Real.xcodeproj -scheme Real -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:RealUITests`.
+
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
@@ -120,6 +123,9 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in
   that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
   first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
+  `-RealManyProjects YES` gives Personal 36 projects (Cyrillic and long names, empty ones, General chats);
+  `-RealShowOlder YES|NO` opens a Space with its Older section open or folded; `-RealSearch <text>` with that typed
+  in Find a project; `-RealScrollTo <row id>` scrolled to that row (a project's id, a chat's id or `general`).
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).

@@ -527,16 +527,28 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   reply or prompt (green "Finished ·" after a working → open change the phone saw, until opened), age. Then the Space
   cards, with room under the last one for the floating tab bar. The order is held while touched, as below.
 - **iPhone app lists** (`ios/Real/SpacesView.swift`, rules in `ios/RealKit/Sources/RealKit/Navigation.swift`
-  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects as rows in one
-  inset grouped section (*A project's row* above; the order of the ↑↓ menu, `ChatOrder.ProjectSort`, Recent activity
-  by default), General last, with room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
+  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space (`SpaceView`) shows **Now** first: its chats
+  that need you (the longest waiting first), then the working ones (the newest first), each with its project after the
+  name (under it at the accessibility text sizes); no such chats, no section. Then the projects in sections, as Slack
+  and Linear group channels: **Active** (a chat in the last 14 days; when none moved lately, **Recent**: the 3 with
+  the newest chats; a project made on this screen stays), **Older** (the rest and the empty ones; `ChatOrder.spaceRows`)
+  and General last, on its own. Each section's header is a button: a chevron before the name, then how many rows; a
+  tap folds or opens it, animated. Older starts folded, the others open; this iPhone remembers each change per Space
+  (`UserDefaults` `spaceFolds`, one `<space>/<section>` per line for the sections that differ from their default).
+  Active's header ends with the ↑↓ menu (`ChatOrder.ProjectSort`, Recent activity by default) and + (New project);
+  at the accessibility text sizes they go under the name. A project's row, as Files lists folders: a folder icon (a
+  tray for General), the name (bold while a chat in it needs you or works; long names cut in the middle), its newest
+  chat and when; then an amber dot with how many need you, a blue one with how many work, and how many chats it has
+  (under the name at the accessibility text sizes). Empty projects are dimmed. **Find a project**, always above the
+  list, matches every word of the name (`ChatOrder.match`) in all sections, folded ones too, and shows the hits as one
+  list without sections; none: "No projects match". Rows and headers are a whole number of points high, so the
+  separators stay put (a fractional height left a hairline under a section's first row). A project's row opens its
+  chats on a screen of its own (`ProjectView`, `Route.project`). Both lists leave room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
   `lastActive`; asleep chats (dormant, or idle and not attachable: a grey dot) older than 2 days behind "Show N older"
-  (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
-  activity does not unfold it. While a list is touched or
+  (a project left empty shows its 3 newest). While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
-  New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
-  `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
+  New project (`NewProjectField`) and the projects' order (`ChatOrder.spaceProjects`) as in "Phone navigation"; in the demo they change only the
   demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
   them ("atlas-main · main", the main one first), *Project folder* when that is not one, *Space folder*; the default is
   the choice last made in that project (`UserDefaults` `newChatRunIn.<space>/<project>`), else the main copy; it sends
