@@ -49,7 +49,12 @@ extension View {
   func routes() -> some View {
     navigationDestination(for: Route.self) { route in
       switch route {
-      case .space(let id): SpaceView(spaceId: id)
+      case .space(let id):
+        #if DEBUG
+          if let v = SpaceVariant.chosen { SpaceVariantView(spaceId: id, variant: v) } else { SpaceView(spaceId: id) }
+        #else
+          SpaceView(spaceId: id)
+        #endif
       case .chat(let id): ChatView(agentId: id)
       }
     }
