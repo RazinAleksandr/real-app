@@ -51,7 +51,8 @@ brew install --cask razinaleksandr/real/real
 
 Пространство — часть вашей работы: своя корневая папка, свои аккаунты Claude Code и Codex и свой рабочий стол macOS
 с вкладками браузера и редактором, как вы их оставили. Каждая папка внутри — проект, каждый чат попадает в проект, в
-котором он работает.
+котором он работает. Клон репозитория и его worktree — один проект, и новый чат запускается в одной из копий, поэтому
+агент читает AGENTS.md и CLAUDE.md репозитория.
 
 <p align="center"><img src="site/static/readme/model-ru.webp" width="100%" alt="Три колонки: пространства (Acme, Side project, Personal), проекты Acme (website, api) и чаты website (dark-mode ждёт вас, fix-login-bug открыт)"></p>
 

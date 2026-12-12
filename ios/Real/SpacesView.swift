@@ -93,7 +93,7 @@ struct SpacesTab: View {
     #if DEBUG
       .onAppear {
         if Fixtures.newSpace != nil { newSpace = true }
-        if let s = Fixtures.newChat { model.newChat = .init(spaceId: s, projectId: nil) }
+        if let s = Fixtures.newChat { model.newChat = .init(spaceId: s, projectId: UserDefaults.standard.string(forKey: "RealNewChatProject")) }
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
         if let r = Fixtures.route, r.hasPrefix("space:"), path.isEmpty { path = [.space(String(r.dropFirst(6)))] }
       }
