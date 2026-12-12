@@ -25,6 +25,18 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
+  var journalDraft: Note?
+  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
+  /// `-RealJournalActions YES` (UI tests).
+  private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
+  private static let journalActionsKey = "features.journalActions"
+  private var linkedChats: [String: Agent] = [:]
+  func showJournalChat(_ agent: Agent) {
+    linkedChats[agent.id] = agent
+    tab = .spaces
+    opening = agent.id
+  }
 
   struct NewChat: Identifiable {
     let id = UUID()
@@ -78,7 +90,7 @@ final class AppModel {
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -329,6 +341,9 @@ final class AppModel {
     stop()
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
+    Fixtures.journalTurns = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -337,6 +352,8 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
@@ -368,9 +385,19 @@ final class AppModel {
   /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
   func forget() {
     if isDemo { return leaveDemo() }
+    // The Mac stops sending this phone notifications (it keeps it listed until it is removed there).
+    if let c = relay, c.state == .ready, PushKey.load() != nil {
+      relay = nil
+      Task {
+        try? await RealAPI(relay: c).unregisterPush()
+        c.stop()
+      }
+    }
+    PushKey.delete()
     stop()
     Keychain.delete()
     pairing = nil
+    linkedChats = [:]
     agents = []
     spaces = []
     loaded = false
@@ -403,6 +430,8 @@ final class AppModel {
         Task {
           await self.refresh()
           await self.journal.flush(self.api)
+          await self.setUpPush()
+          await self.sendPushToken()
         }
       case .failed:
         // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
@@ -437,8 +466,13 @@ final class AppModel {
 
   func refresh() async {
     guard let api else { return }
+    async let h = api.health()
     async let a = api.agents()
     async let s = api.spaces()
+    if let features = (try? await h)?.features {
+      journalActions = features.journalActions
+      UserDefaults.standard.set(journalActions, forKey: Self.journalActionsKey)
+    }
     var got = false
     if let a = try? await a {
       setAgents(a)

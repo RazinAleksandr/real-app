@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -94,9 +94,14 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
+  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
+  proactive: { spaces: {}, projects: {} },
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -191,6 +196,10 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A feature on hold (journalActions, sessionSearch): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
+}
 // A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
 export function branchSource(a, s = state) {
   return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
@@ -198,7 +207,12 @@ export function branchSource(a, s = state) {
 export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
 
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -279,6 +293,7 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
@@ -295,15 +310,23 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? 'requested with ?fixtures=1' : '';
   let version = '';
+  let features;
   if (!fixtures) {
     const probe = await probeServer();
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
-    } else version = probe.version || '';
+    } else {
+      version = probe.version || '';
+      features = probe.features;
+      setHostCaps(probe.capabilities);
+    }
   }
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -354,7 +377,10 @@ function onRelayState(st, error) {
     if (!navigator.standalone) clearOfferFromAddress();
     if (!relayLoaded) {
       relayLoaded = true;
-      api.health().then((h) => setState({ version: h?.version || '' }), () => {});
+      api.health().then((h) => {
+        setHostCaps(h?.capabilities);
+        setState({ version: h?.version || '', features: h?.features || {} });
+      }, () => {});
       loadAll(false);
     }
   } else if (st === 'failed') {
@@ -406,6 +432,7 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
+  loadProactive();
   loadRemote();
   if (!RELAY_MODE) loadRelay();
   startEvents();
@@ -505,6 +532,10 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'proactive' && msg.levels) {
+        setState({ proactive: msg.levels });
+      } else if (msg.type === 'suggestion' && msg.suggestion) {
+        onSuggestion(msg.suggestion);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -535,6 +566,50 @@ export function renameAgent(from, to) {
 }
 
 const notifiedTurns = new Set();
+
+// ------------------------------------------------------------------ the proactive brain (on hold)
+
+// Where the brain is on, when the server has the feature.
+export function loadProactive() {
+  if (!featureOn('proactive')) return;
+  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
+}
+
+// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
+export function proactiveLevel(spaceId, projectId = null, s = state) {
+  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
+  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
+}
+
+export async function setProactiveLevel(spaceId, projectId, level) {
+  try {
+    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
+    setState({ proactive: r.levels });
+  } catch (e) {
+    errorToast(e, 'Could not change the proactive level');
+  }
+}
+
+// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
+// only with desktop notifications on, like the chats' own.
+let openSuggestionHandler = () => {};
+export function onOpenSuggestion(fn) {
+  openSuggestionHandler = fn;
+}
+function onSuggestion(sug) {
+  if (window.webkit?.messageHandlers?.orbit) return;
+  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
+    n.onclick = () => {
+      window.focus();
+      openSuggestionHandler(sug.id);
+    };
+  } catch {
+    /* ignore */
+  }
+}
+
 function onNotify(msg) {
   if (msg.turnId) {
     const key = `${msg.agentId}:${msg.turnId}:${msg.kind}`;
@@ -587,10 +662,11 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
+  if (window.webkit?.messageHandlers?.orbit) import('./app.js').then(({ journalReminder }) => journalReminder('remove', id)).catch(() => {});
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
@@ -605,6 +681,8 @@ export function setJournalAt(at) {
 // that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
 // from Finder to attach (Real.app).
 export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  const saved = state.toasts.find((t) => t.key === 'journal-saved-' + id);
+  if (saved) dismissToast(saved.id);
   setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
@@ -941,6 +1019,12 @@ export function openMapAt(spaceId = null, projectId = null) {
   openTab('map');
 }
 
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
+}
+
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
   // Opening a chat leaves its other terminal running; only Move here takes it over.
@@ -988,7 +1072,15 @@ function onTabClosed(key) {
   onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
-  onSessionTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
@@ -1316,6 +1408,19 @@ export function defaultRunIn(spaceId, s = state) {
 export function rememberRunIn(spaceId, runIn) {
   ls.set('runIn', { ...ls.get('runIn', {}), [spaceId]: runIn });
 }
+// A project kept in Git: where its last new chat ran (a copy's path, 'project' or 'root') if that is still there,
+// else its main copy, so the agent reads the repository's AGENTS.md and CLAUDE.md.
+export function defaultRunInCopy(space, project) {
+  const copies = project?.checkouts || [];
+  if (!copies.length) return null;
+  const last = ls.get('runInCopy', {})[`${space.id}/${project.id}`];
+  return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
+}
+// New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
+export const inspectFolder = (path) => api.inspectFolder(path);
+export function rememberRunInCopy(space, project, value) {
+  ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
+}
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
 export function defaultAgentKind(spaceId) {
@@ -1437,8 +1542,13 @@ export async function sendChatDraft(key) {
 }
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
-  const body = { spaceId, projectId, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+// runIn: 'root', 'project' or 'checkout' (with `checkout`, a copy's path); none for a project: the server's default
+// (its main copy when it is in Git, else its folder).
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty }) {
+  const body = { spaceId, projectId };
+  if (!projectId || runIn === 'root') body.runIn = 'root';
+  else if (runIn === 'checkout' && checkout) Object.assign(body, { runIn, checkout });
+  else if (runIn) body.runIn = 'project';
   if (name) body.name = name;
   if (prompt) body.prompt = prompt;
   if (persistEmpty) body.persistEmpty = true;

@@ -1,19 +1,21 @@
 #!/usr/bin/env node
-// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth.
+// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth. Headless
+// (ORBIT_HEADLESS=1, lib/host.js): one listener on ORBIT_HOST, and every request needs the token.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
-  saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
+  run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
+import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -26,19 +28,31 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { clearDevicePush, hasPushDevices, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
+import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
+import { Brain } from './lib/brain.js';
+import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
+// A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
+if (HEADLESS) {
+  if (!config.remote.enabled || !config.remote.token) {
+    config.remote = { ...config.remote, enabled: true, token: config.remote.token || newToken() };
+    saveRemoteConfig({ enabled: true, token: config.remote.token });
+  }
+}
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -57,7 +71,23 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
-startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
+// The proactive brain (on hold: config "features": {"proactive": true}). It reads the chats of the Spaces and projects
+// where it is on and suggests; it never starts or types into a chat. Its budget is the 5-hour window of the account
+// it would call: the Space's Claude account, else its Codex account.
+const brain = new Brain({
+  registry, state, saveState,
+  judge: brainJudge,
+  context: brainContext({ registry, journal }),
+  enabled: () => config.features.proactive,
+  usedPct: async (spaceId) => {
+    const claude = accountForSpace(spaceId, 'claude');
+    if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
+    const card = (await usage.report()).accounts.find((a) => a.agent === 'codex' && a.spaces.includes(spaceId));
+    return card?.limits?.fiveHour?.pct ?? null;
+  },
+});
+if (config.features.proactive) brain.start();
+startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
 setInterval(cleanUploads, 6 * 3600 * 1000).unref();
@@ -86,10 +116,15 @@ function authorize(req, url) {
   const addr = req.socket.remoteAddress;
   // A phone through the relay (lib/relay.js replays its requests here with a secret only this process knows):
   // authenticated by its device token inside the encrypted session, independent of LAN remote access.
-  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
+  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) {
+    return { ok: true, relay: true, device: String(req.headers['x-real-device'] || '') || null };
+  }
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
-  if (isLoopback(addr) && local) return { ok: true, local: true };
+  // On a server, loopback is not proof of the owner (other users, a proxy that rewrites Host): the token decides.
+  // The orbit CLI and the chats on the server send it from config.json.
+  if (isLoopback(addr) && local && !HEADLESS) return { ok: true, local: true };
+  if (HEADLESS) return tokenOk(requestToken(req, url)) ? { ok: true, viaQuery: !!url.searchParams.get('token') } : { ok: false, status: 401, error: 'token_required' };
   // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
   // both are treated as remote clients.
   if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
@@ -104,6 +139,8 @@ function originOk(req) {
   try {
     const o = new URL(origin);
     const h = o.hostname.toLowerCase();
+    if (PUBLIC_URL && o.origin === PUBLIC_URL) return true;
+    if (HEADLESS) return o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
     return LOCAL_NAMES.has(h) || LOCAL_NAMES.has(`[${h}]`) || o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
   } catch {
     return false;
@@ -147,7 +184,7 @@ function spaceAccount(spaceId, kind = 'claude') {
 function spacesPayload(windows) {
   const listed = registry.list().filter((a) => !a.archived);
   const out = loadSpaces().map((s) => {
-    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, ...(p.checkouts && { checkouts: p.checkouts }), agentCount: 0, lastActive: null }]));
     for (const a of listed) {
       if (a.spaceId !== s.id || !a.projectId) continue;
       let p = projects.get(a.projectId);
@@ -277,7 +314,8 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
+  // features: what is on of the features on hold (config.json "features"); the pages and the phone show only those.
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features, capabilities: capabilities() };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -288,6 +326,7 @@ async function api(req, res, url, auth = {}) {
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
@@ -315,12 +354,16 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
+  if (m === 'POST' && p === '/api/agents/search') {
+    requireFeature(config, 'sessionSearch');
+    return searchSessions(registry, await readBody(req));
+  }
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
       agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
@@ -334,7 +377,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
-    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+    return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
   // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
@@ -367,8 +410,39 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
+  }
+  // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
+  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
+    requireFeature(config, 'proactive');
+    if (m === 'GET' && p === '/api/proactive') return { levels: brain.levels, suggestions: brain.list({ space: q.get('space') || undefined }), learned: brain.learned() };
+    if (m === 'PUT' && p === '/api/proactive/level') {
+      const b = await readBody(req);
+      const levels = brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
+      broadcast({ type: 'proactive', levels });
+      return { levels };
+    }
+    if (m === 'POST' && p === '/api/proactive/run') {
+      const b = await readBody(req);
+      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
+      return brain.run(b.spaceId, { force: true });
+    }
+    if ((mm = p.match(/^\/api\/proactive\/suggestions\/([^/]+)\/(open|dismiss|close|feedback)$/)) && m === 'POST') {
+      const id = decodeURIComponent(mm[1]);
+      const b = await readBody(req);
+      if (mm[2] === 'open') return brain.open(id);
+      if (mm[2] === 'dismiss') return brain.dismiss(id, b);
+      if (mm[2] === 'close') return brain.close(id);
+      return brain.feedback(id, b);
+    }
+    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
+    requireFeature(config, 'journalActions');
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return q.has('link') ? journalWork.link(id) : journalWork.plan(id);
+    if (m === 'POST') return journalWork.send(id, await readBody(req));
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -389,6 +463,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
     const space = getSpace(decodeURIComponent(mm[1]));
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
   if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
@@ -417,16 +492,17 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return remoteInfo(config);
     if (m === 'POST') {
       const b = await readBody(req);
+      if (HEADLESS) throw new HttpError(409, { error: 'headless', message: 'This Real runs on a server: it is always reached remotely, with its access token.' });
       return setRemote(!!b.enabled, res);
     }
   }
   // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
   if (p === '/api/relay') {
-    if (m === 'GET') return relayInfo({ local: !!auth.local });
+    if (m === 'GET') return relayInfo({ local: owner(auth) });
     if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
   }
   if (m === 'POST' && p === '/api/relay/pair') {
-    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
+    if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
     newOffer();
     return relayInfo({ local: true });
   }
@@ -437,9 +513,19 @@ async function api(req, res, url, auth = {}) {
     return subscribe(b.subscription, b.label);
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
+  // The Real iPhone app's notifications (APNs through the relay): only the phone itself, through the relay.
+  if (p === '/api/push/apns' && (m === 'POST' || m === 'DELETE')) {
+    if (!auth.relay || !auth.device) throw new HttpError(403, { error: 'relay_only', message: 'Only the Real iPhone app, paired through the relay, can turn on its notifications.' });
+    return m === 'POST' ? setDevicePush(auth.device, await readBody(req)) : clearDevicePush(auth.device);
+  }
   if (m === 'POST' && p === '/api/push/test') {
     const b = await readBody(req);
-    return sendPush({ title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' }, { endpoint: b.endpoint });
+    const test = { title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' };
+    // A web page names its own subscription; the iPhone app tests itself; the Mac (no endpoint) tests every phone.
+    if (b.endpoint) return sendPush(test, { endpoint: b.endpoint });
+    if (auth.relay) return pushToDevices(test, { deviceId: auth.device });
+    const [web, iphone] = await Promise.all([hasSubscriptions() ? sendPush(test) : null, pushToDevices(test)]);
+    return { sent: (web?.sent || 0) + iphone.sent, failed: (web?.failed || 0) + iphone.failed, removed: (web?.removed || 0) + iphone.removed, errors: [...(web?.errors || []), ...iphone.errors] };
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
@@ -447,6 +533,10 @@ async function api(req, res, url, auth = {}) {
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }
+
+// Who may pair a phone: a page on this Mac, or on a server anyone with the access token, but never a phone that came
+// in through the relay.
+const owner = (auth) => !!auth.local || (HEADLESS && !!auth.ok && !auth.relay);
 
 const CORS_HEADERS = {
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
@@ -469,7 +559,7 @@ async function handle(req, res) {
   const auth = authorize(req, url);
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
-  if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
+  if (auth.viaQuery) headers['set-cookie'] = tokenCookie(req);
   // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
   const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (fm) {
@@ -503,8 +593,10 @@ async function handle(req, res) {
   }
 }
 
-function tokenCookie() {
-  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+// Secure when the page came over https (a proxy in front says so in X-Forwarded-Proto, or ORBIT_PUBLIC_URL is https).
+function tokenCookie(req) {
+  const https = req.headers['x-forwarded-proto'] === 'https' || PUBLIC_URL?.startsWith('https:');
+  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${https ? '; Secure' : ''}`;
 }
 
 // Public: trade the 6-digit code from the Remote panel for the token (the Home Screen app on iPhone cannot see
@@ -517,7 +609,7 @@ async function pairDevice(req, res, cors) {
   if (r === 'bad_code') return sendJson(res, 401, { error: 'bad_code' }, cors);
   if (r === 'code_expired') return sendJson(res, 410, { error: 'code_expired' }, cors);
   console.log(`[orbit] paired a device from ${req.socket.remoteAddress}`);
-  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie() });
+  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie(req) });
 }
 
 // ---- WebSockets -----------------------------------------------------------------------------
@@ -554,6 +646,10 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+const stopProjectPolling = startProjectPolling(() => {
+  broadcast({ type: 'spaces' });
+  registry.refresh(true).catch(() => {});
+});
 journal.on('note', (note) => broadcast({ type: 'note', note }));
 journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
@@ -575,10 +671,18 @@ codexRuntime.on('exit', (proc) => {
 codexRuntime.on('activity', proc => registry.updateCodex(proc));
 codexRuntime.on('notice', ev => registry.notifyCodex(ev));
 codexRuntime.on('renamed', ({ from, to }) => {
+  journalWork.rename(from, to);
   registry.moveFlags(from, to);
   registry.updateCodex();
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
+});
+// A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
+// at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
+brain.on('suggestion', (sug) => {
+  broadcast({ type: 'suggestion', suggestion: sug });
+  osNotify(sug.title, sug.body);
+  phoneNotify({ suggestion: sug }).catch((e) => console.error('[orbit] push:', e.message));
 });
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
@@ -591,12 +695,18 @@ registry.on('notify', (ev) => {
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
 async function phoneNotify(ev) {
-  if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
+  if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await sendPush(notifyPayload(ev));
+  const payload = ev.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev);
+  await Promise.all([hasSubscriptions() && sendPush(payload), !ev.suggestion && hasPushDevices() && pushToDevices(payload)]);
+}
+
+function suggestionPayload(sug) {
+  return { title: sug.title, body: sug.body, kind: 'suggestion', suggestionId: sug.id, url: `./?suggestion=${encodeURIComponent(sug.id)}` };
 }
 
 async function macIdleSeconds() {
+  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server
   try {
     const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
     const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
@@ -607,7 +717,7 @@ async function macIdleSeconds() {
 }
 
 function osNotify(title, body) {
-  if (process.env.ORBIT_NO_OSNOTIFY) return;
+  if (process.env.ORBIT_NO_OSNOTIFY || HEADLESS || process.platform !== 'darwin') return;
   const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
   const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
   const subtitle = body ? ` subtitle ${s(title)}` : '';
@@ -706,14 +816,16 @@ const handler = (req, res) => {
   });
 };
 
+// On the Mac: 127.0.0.1, plus 0.0.0.0 while remote access is on (below). On a server: ORBIT_HOST only.
+const listenHost = HEADLESS ? LISTEN_HOST : '127.0.0.1';
 const local = http.createServer(handler);
 local.on('upgrade', onUpgrade);
 local.on('error', (e) => {
-  console.error(`[orbit] cannot listen on 127.0.0.1:${config.port}: ${e.message}`);
+  console.error(`[orbit] cannot listen on ${listenHost}:${config.port}: ${e.message}`);
   process.exit(1);
 });
-local.listen(config.port, '127.0.0.1', () => {
-  console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+local.listen(config.port, listenHost, () => {
+  console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
   startRelay(config.port);
 });
 
@@ -759,11 +871,12 @@ async function setRemote(enabled, res) {
   return remoteInfo(config);
 }
 
-if (config.remote.enabled) {
+if (config.remote.enabled && !HEADLESS) {
   setRemote(true).catch((e) => console.error('[orbit] remote listener failed:', e.message));
 }
 
 function shutdown() {
+  stopProjectPolling();
   registry.stop();
   flushCache();
   flushTopics();

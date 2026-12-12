@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct RealApp: App {
+  @UIApplicationDelegateAdaptor(JournalNotificationDelegate.self) private var notifications
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
 
@@ -48,8 +49,26 @@ struct MainView: View {
       Tab("Map", systemImage: "map.fill", value: AppTab.map) { MapTab() }
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }
+    .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
+      if entry != nil { model.tab = .journal }
+    }
+    .onChange(of: PushInbox.shared.chat, initial: true) { _, chat in
+      guard let chat else { return }
+      PushInbox.shared.chat = nil
+      model.tab = .spaces
+      if model.opening != chat { model.opening = chat }
+    }
+    .onChange(of: PushInbox.shared.token) { Task { await model.sendPushToken() } }
     .tabBarMinimizeBehavior(.onScrollDown)
     // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
+    .sheet(item: $model.journalDraft) { note in
+      JournalDraftSheet(note: note) { id in
+        model.journalDraft = nil
+        model.tab = .spaces
+        if model.opening != id { model.opening = id }
+      }
+      .presentationDetents([.medium, .large])
+    }
     .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
     #if DEBUG
       .onAppear { if let t = AppTab.launch { model.tab = t } }

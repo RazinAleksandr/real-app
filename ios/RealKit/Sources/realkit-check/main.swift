@@ -142,6 +142,11 @@ func offline() throws {
   // a branch: the chat it came from and when (the iPhone's ⑂ and its Chat view's line)
   let branch = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"b","status":"idle","branchOf":"src","branchedAt":1797000000000}"#.utf8))
   check("a branch decodes the chat it came from and when (branchOf, branchedAt)", branch.branchOf == "src" && branch.branchedAt == 1_797_000_000_000)
+  // a project in Git: its copies, the main one first (New chat's Runs in)
+  let inGit = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"api","title":"api","path":"/w/api","checkouts":[{"path":"/w/api/api-main","branch":"main","main":true},{"path":"/w/api/api-fix","branch":"fix"}]}"#.utf8))
+  let plain = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"notes","title":"notes"}"#.utf8))
+  check("a project in Git decodes its copies (path, branch, the main one first); a plain one has none",
+    inGit.checkouts?.map(\.name) == ["api-main", "api-fix"] && inGit.checkouts?.first?.main == true && inGit.path == "/w/api" && plain.checkouts == nil)
   let now = Date().timeIntervalSince1970 * 1000
   let world = [
     chat("waits-long", "needs_input", 30), chat("waits-short", "needs_input", 2), chat("busy", "working", 1),
@@ -211,6 +216,16 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
+  let pushKey = Data(0..<32)
+  let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
+  let opened = try? PushBox.open(sealed, key: pushKey)
+  check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
+    "\(opened?.t ?? "nil")")
+  check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil) == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey) == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
@@ -364,21 +379,32 @@ func e2e(_ link: String) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay preserves the same entry, source and unsent draft",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
@@ -499,6 +525,16 @@ func e2e(_ link: String) async {
     await fileLinksE2E(api, chat)
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
+  }
+  // Notifications: register a token and a key, then a test goes out (e2e.mjs: a stand-in Apple behind the relay)
+  do {
+    try await api.registerPush(token: String(repeating: "e2", count: 32), topic: "app.example.real", sandbox: true, key: Data((0..<32).map { _ in UInt8.random(in: 0...255) }))
+    let sent = try await api.testPush()
+    try await api.unregisterPush()
+    let none = try await api.testPush()
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", sent == 1 && none == 0, "sent \(sent), then \(none)")
+  } catch {
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", false, "\(error)")
   }
   c.stop()
 

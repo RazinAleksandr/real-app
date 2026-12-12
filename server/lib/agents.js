@@ -13,6 +13,7 @@ import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
+import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
@@ -40,8 +41,10 @@ export class Agents {
     if (clash) throw new HttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.`, id: clash.id });
   }
 
-  // `account`: the id of the account to run on (GET /api/accounts); by default the Space's.
-  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, agentKind = 'claude', account = null, persistEmpty = false }) {
+  // `account`: the id of the account to run on (GET /api/accounts); by default the Space's. `runIn`: "checkout" (one
+  // of the project's copies, `checkout` its path; the default for a project in Git: its main copy), "project" (its
+  // folder) or "root" (the Space root; the chat still belongs to the project).
+  async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, checkout, agentKind = 'claude', account = null, persistEmpty = false }) {
     if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
@@ -55,10 +58,14 @@ export class Agents {
       if (!project || !project.path || !fs.existsSync(project.path)) {
         throw new HttpError(400, { error: 'bad_project', message: `unknown project ${projectId} in ${space.id}` });
       }
-      // runIn "root": run in the Space root but belong to the project (the user's usual way of working).
-      if (runIn !== 'root') cwd = project.path;
+      if (!runIn && project.checkouts?.length) (runIn = 'checkout'), (checkout = project.checkouts[0].path);
+      if (runIn === 'checkout') {
+        const copy = project.checkouts?.find((c) => c.path === checkout);
+        if (!copy) throw new HttpError(400, { error: 'bad_checkout', message: `${checkout || 'That folder'} is not a copy of ${project.title}. Pick one in Run in.` });
+        cwd = copy.path;
+      } else if (runIn !== 'root') cwd = project.path;
     }
-    if (runIn && runIn !== 'root' && runIn !== 'project') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "root" or "project"' });
+    if (runIn && runIn !== 'root' && runIn !== 'project' && runIn !== 'checkout') throw new HttpError(400, { error: 'bad_run_in', message: 'runIn must be "checkout", "project" or "root"' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: `Space root ${cwd} does not exist` });
     if (name) this.checkName(name, space.id);
 
@@ -92,7 +99,8 @@ export class Agents {
     // New chats run on the Space's Claude account, or the one picked in the form.
     const configDir = acc ? acc.configDir : space.claudeConfigDir;
     await requireSignedIn(configDir);
-    const entry = await createBackground({ cwd, name: name || undefined, args: this.config.claudeArgs, prompt: prompt || undefined, configDir });
+    const launch = (args) => createBackground({ cwd, name: name || undefined, args, prompt: prompt || undefined, configDir });
+    const entry = await withInstructions(project, cwd, this.config.claudeArgs, launch);
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
       projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
@@ -166,7 +174,10 @@ export class Agents {
         }
         return this.freeJob(a, held, cwd);
       }
-      await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.config.claudeArgs, known, configDir });
+      const project = a.projectId ? findProject(getSpace(a.spaceId), a.projectId) : null;
+      // A known session keeps the options it started with; a chat from history starts with them now.
+      await withInstructions(known ? null : project, cwd, this.config.claudeArgs,
+        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known, configDir }));
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -268,6 +279,7 @@ export class Agents {
   // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
   async openInVscode(id) {
     if (this.require(id).agentKind === 'codex') throw new HttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Open in VS Code needs Real on a Mac.' });
     const a = await this.ensureAttachable(id);
     if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
     const args = ['attach', a.spaceId, a.id, '--agent-name', a.name, '--cwd', a.cwd];
@@ -406,6 +418,25 @@ export class Agents {
     if (!('projectSet' in patch) && !('spaceSet' in patch)) return out;
     await this.registry.refresh(true); // spaceId and projectId are derived in build()
     return this.require(a.id);
+  }
+}
+
+// ---- the repository's instructions --------------------------------------------------------------------------------
+
+// Claude started outside the project's copies (the Space root, or the folder that holds them) does not read the
+// repository's CLAUDE.md. It gets the main copy as an added folder, whose CLAUDE.md it then loads: the variable goes
+// in --settings, since a background session does not get the environment of `claude --bg`; both stay in the job's
+// options for resume and Branch…. A copy Claude does not trust yet would stop the start, so then it starts without.
+async function withInstructions(project, cwd, args = [], launch) {
+  const main = project?.checkouts?.[0]?.path;
+  const inCopy = !main || project.checkouts.some((c) => isUnder(cwd, c.path));
+  if (inCopy || !fs.existsSync(main) || args.includes('--add-dir')) return launch(args);
+  const env = args.includes('--settings') ? [] : ['--settings', JSON.stringify({ env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' } })];
+  try {
+    return await launch(['--add-dir', main, ...env, ...args]);
+  } catch (e) {
+    if (e.body?.error !== 'added_untrusted') throw e;
+    return launch(args);
   }
 }
 

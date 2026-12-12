@@ -14,7 +14,7 @@ const TEXT = {
     title: 'How Real works',
     lead: 'All your coding agents in one place.',
     steps: [
-      ['graph', 'Map', 'Spaces → projects → chats. See who is working and who needs you.'],
+      ['graph', 'Map', 'Space = an area of work, project = one product folder, chat = a session in it. See who is working and who needs you.'],
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],

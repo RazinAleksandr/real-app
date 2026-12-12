@@ -52,7 +52,11 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   branch from `main`. Check first with `git log --first-parent origin/deploy..origin/main` that each listed merge's
   branch is in `deploy`; one that is not is merged into `deploy` normally before.
 - **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
-  its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
+  its CI passes against the current `main`. The owner's word names the pull request after testing it: a question
+  about status is not one, and an earlier "merge everything" covers only the pull requests that were ready then.
+  **Green means every check ran and passed, `checks` included** (server units, web, relay, scan): a pull request that
+  shows only `scan` (✓ 1/1) has not been tested. Changing a pull request's base does not rerun CI; merge `origin/main`
+  into the branch and push, so it runs against `main`. A conflict is solved on the branch by merging `origin/main` into it, not
   `deploy`. `hold` pull requests are not merged.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
   bumped on a `chore/release-x.y.z` branch from `main` (`server/package.json`, `web/package.json`, both lockfiles and
@@ -84,7 +88,8 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server units | the module changed | `node test/<name>.mjs`: `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `headless`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |

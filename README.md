@@ -44,13 +44,17 @@ installed and signed in ([Codex](https://github.com/openai/codex) too, if you us
 pick a folder you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that
 ran there show up in them.
 
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## How it works
 
 ### Spaces, projects, chats
 
 A Space is a part of your work with its own root folder, its own Claude Code and Codex accounts, and its own macOS
 desktop with the browser tabs and editor you left there. Every folder inside it is a project, and every chat lands
-in the project it runs in.
+in the project it runs in. A clone and its worktrees are one project, and a new chat runs in one of its copies, so the
+agent reads the repository's AGENTS.md and CLAUDE.md.
 
 <p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="Three columns: Spaces (Acme, Side project, Personal), the projects of Acme (website, api), and the chats of website (dark-mode needs you, fix-login-bug is open)"></p>
 
@@ -90,14 +94,15 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 
 ## Limits
 
-- Mac only, Apple silicon, macOS 13.3 or later.
+- The app is Mac only, Apple silicon, macOS 13.3 or later. On a Linux server Real runs without the Mac's windows and
+  VS Code features ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
   quits (they resume when you open them).
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume
   when you open or message them.
 - Real for iPhone isn't in the App Store yet; until it is, build it from source ([ios/README.md](ios/README.md)) or
-  open Real in the phone's browser from the same QR code. It has no push notifications yet.
+  open Real in the phone's browser from the same QR code.
 - Building the Mac app from source needs `ctx`, whose sources aren't public yet. The server and the web UI build
   without it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
