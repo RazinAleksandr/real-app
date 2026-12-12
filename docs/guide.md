@@ -316,7 +316,11 @@ the right, laid out like Apple's Journal.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
-  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
+  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode.
+  In **Chat**, while the agent works, the dots under the last message say what it does now ("Running npm test"). Its
+  steps and replies appear as it writes them, each new reply typed out quickly. Claude Code hands over a reply a block
+  at a time, not word by word, so a long answer arrives whole at the end of its block. Touch and hold a message for
+  **Copy**, **Select Text** (pick any part of it) and **Share**. A chat that isn't running
   shows **Resume**. Type **/** in the message field, or **+** → **Skills and commands**, for the chat's skills
   and commands, under Skills, Commands and Built-in: yours and the project's, your enabled plugins', the agent's own
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
@@ -352,7 +356,8 @@ the right, laid out like Apple's Journal.
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). While a chat works, the dots in
+  Chat say what it does now ("Running npm test"). The same page shows in a Real
   window narrower than 768 px.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the

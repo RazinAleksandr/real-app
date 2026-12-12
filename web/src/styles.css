@@ -3289,7 +3289,23 @@ button.c-branch-chip:hover {
   font-size: 12px;
   color: var(--fg-muted);
 }
+.c-working {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.c-live {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
 .c-typing {
+  flex: none;
   align-self: flex-start;
   display: flex;
   gap: 4px;

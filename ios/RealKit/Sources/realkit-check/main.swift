@@ -523,6 +523,27 @@ func e2e(_ link: String) async {
   thief.stop()
 }
 
+/// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func chatTextChecks() {
+  let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
+  let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
+  check("a page says what a working chat does now", page?.live?.detail == "Running npm test" && idle != nil && idle?.live == nil)
+  let text = "Here is the plan: add a passkeys table, then register and verify with the server library."
+  let total = ChatText.revealDuration(text.count)
+  let half = ChatText.revealed(text, elapsed: total / 2)
+  check(
+    "a reply that arrives whole is typed out in whole words, then shown whole",
+    ChatText.revealed(text, elapsed: 0).isEmpty && text.hasPrefix(half) && half.count > 10 && half.count < text.count
+      && (half.last.map { !$0.isWhitespace } ?? false) && text[text.index(text.startIndex, offsetBy: half.count)].isWhitespace
+      && ChatText.revealed(text, elapsed: total) == text,
+    half)
+  check(
+    "typing takes 0.25 s for a word and at most 1.6 s for a long reply",
+    ChatText.revealDuration(3) == 0.25 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 1.6)
+  let sel = ChatText.forSelection("Run this:\n\n```sh\nnpm test\n```\n\nThen **ship** it.\n")
+  check("Select Text offers the message without its code fences", sel == "Run this:\n\nnpm test\n\nThen **ship** it.", sel)
+}
+
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
@@ -531,6 +552,7 @@ do {
     try offline()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    chatTextChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

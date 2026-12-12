@@ -14,7 +14,6 @@ struct UserBubble: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
-        .textSelection(.enabled)
     }
     .opacity(pending ? 0.55 : 1)
   }
@@ -25,6 +24,8 @@ struct UserBubble: View {
 struct MarkdownText: View {
   let text: String
   var agentId: String? = nil
+  /// Text selection on a long press; off in a chat, where the long press opens the message's menu.
+  var selectable = true
   var onFile: (FileLink) -> Void = { _ in }
   @Environment(AppModel.self) private var model
   @State private var links: [String: FileLink] = [:]
@@ -59,7 +60,7 @@ struct MarkdownText: View {
         }
       }
     }
-    .textSelection(.enabled)
+    .modifier(Selectable(on: selectable))
     .frame(maxWidth: .infinity, alignment: .leading)
     .environment(\.openURL, OpenURLAction { url in
       guard let t = FileLinks.text(of: url) else { return .systemAction }
@@ -275,5 +276,130 @@ struct TypingDots: View {
     .padding(.vertical, 12)
     .background(.quaternary.opacity(0.45), in: .capsule)
     .accessibilityLabel("Working")
+  }
+}
+
+private struct Selectable: ViewModifier {
+  let on: Bool
+  func body(content: Content) -> some View {
+    if on { content.textSelection(.enabled) } else { content }
+  }
+}
+
+/// The agent's text in a chat. One that arrived while you watch (`typed`) is typed out first, quickly, as chat apps
+/// stream a reply: Claude Code hands the Mac a block of its answer only when the block is done (ChatText).
+struct AgentText: View {
+  let text: String
+  let agentId: String
+  let typed: Bool
+  let done: () -> Void
+  let onFile: (FileLink) -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var start = Date.now
+
+  var body: some View {
+    if typed && !reduceMotion {
+      // no file links while it types: they would be looked up for every frame's text
+      TimelineView(.animation) { ctx in
+        MarkdownText(text: ChatText.revealed(text, elapsed: ctx.date.timeIntervalSince(start)), selectable: false)
+      }
+      .task {
+        try? await Task.sleep(for: .seconds(ChatText.revealDuration(text.count)))
+        done()
+      }
+    } else {
+      MarkdownText(text: text, agentId: agentId, selectable: false, onFile: onFile)
+    }
+  }
+}
+
+/// A message opened by Select Text.
+struct SelectableMessage: Identifiable {
+  let id = UUID()
+  let text: String
+}
+
+/// A long press on a message: it lifts on a rounded card (a bubble as itself) with Copy, Select Text and Share, as in
+/// chat apps.
+struct MessageMenu: ViewModifier {
+  let text: String
+  let bubble: Bool
+  @Binding var selecting: SelectableMessage?
+
+  func body(content: Content) -> some View {
+    // the agent's text has no bubble: the card around it reaches a little past the text, the layout stays
+    let inset: CGFloat = bubble ? 0 : 10
+    content
+      .padding(inset)
+      .background(bubble ? Color.clear : Color(.systemBackground))
+      .contentShape(.contextMenuPreview, .rect(cornerRadius: bubble ? 20 : 18, style: .continuous))
+      .contextMenu {
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+        Button("Select Text", systemImage: "selection.pin.in.out") { selecting = SelectableMessage(text: text) }
+        ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+      }
+      .padding(-inset)
+  }
+}
+
+/// Select Text: the message in a sheet where any part of it can be selected and copied.
+struct SelectTextSheet: View {
+  let text: String
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      SelectableTextView(text: ChatText.forSelection(text))
+        .navigationTitle("Select Text")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done", systemImage: "checkmark") { dismiss() }
+          }
+        }
+    }
+    .presentationDetents([.medium, .large])
+  }
+}
+
+/// SwiftUI's Text selects only all of itself; a read-only UITextView selects any part.
+private struct SelectableTextView: UIViewRepresentable {
+  let text: String
+
+  func makeUIView(context: Context) -> UITextView {
+    let v = UITextView()
+    v.isEditable = false
+    v.isSelectable = true
+    v.backgroundColor = .clear
+    v.textContainerInset = UIEdgeInsets(top: 16, left: 14, bottom: 24, right: 14)
+    v.adjustsFontForContentSizeCategory = true
+    v.accessibilityIdentifier = "select-text"
+    return v
+  }
+
+  func updateUIView(_ v: UITextView, context: Context) {
+    v.attributedText = Self.styled(text)
+  }
+
+  /// Inline Markdown as fonts (bold, italic, code), the markers gone; lines and blank lines as written.
+  static func styled(_ text: String) -> NSAttributedString {
+    let body = UIFont.preferredFont(forTextStyle: .body)
+    let parsed = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+      ?? AttributedString(text)
+    let out = NSMutableAttributedString()
+    for run in parsed.runs {
+      let intent = run.inlinePresentationIntent ?? []
+      var font = body
+      if intent.contains(.code) {
+        font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
+      } else {
+        var traits: UIFontDescriptor.SymbolicTraits = []
+        if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
+        if intent.contains(.emphasized) { traits.insert(.traitItalic) }
+        if !traits.isEmpty, let d = body.fontDescriptor.withSymbolicTraits(traits) { font = UIFont(descriptor: d, size: 0) }
+      }
+      out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: [.font: font, .foregroundColor: UIColor.label]))
+    }
+    return out
   }
 }

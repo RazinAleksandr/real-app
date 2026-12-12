@@ -32,6 +32,8 @@ struct ChatView: View {
   @State private var branchError: String?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
+  /// A message opened by Select Text.
+  @State private var selecting: SelectableMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -247,6 +249,38 @@ struct ChatView: View {
     }
   }
 
+  /// A message: yours in a bubble, the agent's as text; a long press opens its menu.
+  @ViewBuilder private func message(_ m: ChatMessage) -> some View {
+    let text = m.text ?? ""
+    if m.role == "user" {
+      UserBubble(text: text)
+        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting))
+    } else {
+      AgentText(text: text, agentId: agentId, typed: chat.fresh.contains(m.id)) {
+        chat.revealed(m.id)
+      } onFile: {
+        viewing = $0
+      }
+      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting))
+    }
+  }
+
+  /// The chat works: the dots, and what it does now next to them (the Mac's line for it: "Running npm test").
+  private var working: some View {
+    HStack(spacing: 10) {
+      TypingDots()
+      if let live = chat.live {
+        Text(live)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .contentTransition(.opacity)
+      }
+    }
+    .animation(.snappy, value: chat.live)
+    .transition(.opacity)
+  }
+
   private var transcript: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
@@ -259,11 +293,7 @@ struct ChatView: View {
           if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            if m.role == "user" {
-              UserBubble(text: m.text ?? "")
-            } else {
-              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
-            }
+            message(m)
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
@@ -277,13 +307,15 @@ struct ChatView: View {
         }
         if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
-        if agent?.status == "working" { TypingDots().transition(.opacity) }
+        if agent?.status == "working" || chat.live != nil { working }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .animation(.snappy, value: chat.messages.count)
     }
     .defaultScrollAnchor(.bottom)
+    .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
+    .onChange(of: agent?.status, initial: true) { _, s in chat.fast = s == "working" }
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($scroll)
     .scrollEdgeEffectStyle(.hard, for: .all)

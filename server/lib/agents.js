@@ -2,7 +2,7 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, forkBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
+import { createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -357,7 +357,9 @@ export class Agents {
     } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
     else reason = 'Its folder no longer exists.';
     const page = file ? await readMessages(file, { ...query, format: codex ? 'codex' : 'claude' }) : { messages: [], cursor: '0', hasMore: false };
-    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, ...page };
+    // `live`: what a working chat does now, between the blocks its transcript has (see jobActivity)
+    const detail = !codex && a.status === 'working' ? jobActivity(a.job, a.configDir) : null;
+    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, live: detail ? { detail } : null, ...page };
   }
 
   async patch(id, body) {
