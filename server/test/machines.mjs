@@ -3,7 +3,7 @@
 // (test/dev-relay.mjs), a headless Real "B" with a stand-in Codex (test/fake-codex.mjs) and a Real "A" as on a Mac,
 // both with scratch homes. A pairs with B from B's link, lists B's Spaces and chats under `<id>~<m>`, starts and drives
 // a chat there, streams its terminal, reads a file; B goes offline and comes back without pairing again; A removes B.
-// Then Connect a Server…: A reads its ~/.ssh/config and pairs with B over a stand-in ssh, no link pasted.
+// New Space on B from A (Where). Then Add Computer…: A reads its ~/.ssh/config and pairs with B over a stand-in ssh, no link pasted.
 // No model calls; nothing touches the user's own Real or sessions.
 //
 //   node test/machines.mjs            (MACHINES_TEST_PORT, default 47816; B on the next port)
@@ -154,6 +154,25 @@ async function main() {
     && spaces.filter((x) => x.id.startsWith('other')).length === 1,
     spaces.map((x) => x.id).join(', '));
   check('… its projects keep their own ids', lab?.projects?.some((p) => p.id === 'alpha'));
+
+  // New Space's Where: the folder picker, the folder check and New Space itself run on B, asked through A
+  const dirsB = await A('GET', `/api/dirs?path=${encodeURIComponent('~/work')}&machine=${m}`);
+  check('Where: Choose… lists B\'s folders (B\'s home), through A', dirsB.status === 200 && dirsB.data.path === fs.realpathSync(HB.work) && dirsB.data.dirs.includes('alpha'),
+    `${dirsB.status} ${JSON.stringify(dirsB.data).slice(0, 160)}`);
+  fs.mkdirSync(path.join(HB.dir, 'new-space', 'web'), { recursive: true });
+  const folderB = await A('GET', `/api/folder?path=${encodeURIComponent(path.join(HB.dir, 'new-space'))}&machine=${m}`);
+  check('… the folder check runs on B', folderB.status === 200 && folderB.data.exists === true, JSON.stringify(folderB.data));
+  check('… an unknown computer → 404 unknown_machine', (await A('GET', `/api/dirs?path=~&machine=nosuch12`)).data.error === 'unknown_machine');
+  const made = await A('POST', '/api/spaces', { title: 'Remote new', root: path.join(HB.dir, 'new-space'), machine: m });
+  const madeId = made.data.space?.id || '';
+  check('… New Space on B: made there, its id ends with ~m, its project is the folder on B', made.status === 200 && madeId.endsWith(`~${m}`) && made.data.space.machine === m
+    && made.data.space.projects.some((p) => p.id === 'web') && JSON.parse(fs.readFileSync(HB.ctx, 'utf8')).contexts[madeId.split('~')[0]]?.title === 'Remote new',
+    `${made.status} ${JSON.stringify(made.data).slice(0, 200)}`);
+  check('… A lists it as soon as the answer comes; A\'s own contexts.json is untouched', (await A('GET', '/api/spaces')).data.some((x) => x.id === madeId)
+    && !Object.values(JSON.parse(fs.readFileSync(HA.ctx, 'utf8')).contexts).some((c) => c.title === 'Remote new'));
+  await A('DELETE', `/api/spaces/${encodeURIComponent(madeId)}`);
+  check('… and Remove Space removes it on B', !!(await waitFor(async () => !(await A('GET', '/api/spaces')).data.some((x) => x.id === madeId), 5000))
+    && !JSON.parse(fs.readFileSync(HB.ctx, 'utf8')).contexts[madeId.split('~')[0]]);
 
   // A chat on B, started from A
   const cr = await A('POST', '/api/agents', { spaceId: `lab~${m}`, projectId: 'alpha', runIn: 'root', name: 'remote-cx', prompt: 'hello', agentKind: 'codex' });

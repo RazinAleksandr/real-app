@@ -228,7 +228,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code); `lan`: the Mac's local network mode. The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
-| GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` |
+| GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
 | POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
@@ -257,10 +257,10 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
-| POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
+| POST | `/api/spaces` | `{title, root, machine?}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` With `machine` (an other computer's short id, New Space's Where): made on that computer, `space.id` is `<id>~<m>`, its errors come back as they are; 404 `unknown_machine`, 503 `machine_offline`. |
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
-| GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
+| GET | `/api/folder` | `path`, `machine?` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only With `machine`: checked on that computer. |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus`/`autosave`; `open` takes `{desktop?}` | `{ok, output}`: runs `ctx <action> <id>`. `open` with `desktop: n` opens only the windows saved on the Space's desktop n (Real.app opens one desktop at a time). `close` runs `ctx close --json` and answers `{ok, output, need}` (falls back to plain `ctx close` with an older ctx); `autosave` saves only when something changed (Real.app sends it when the Space's windows change). 404 `not_available` without ctx |
 | POST | `/api/spaces/:id/windows/window/:action` | action = `show`/`close`; `{folder, save?}` | `{ok, output, need?}`: one VS Code or Cursor window that Close left open (`ctx show-window` / `ctx close-window [--save]`). 400 `bad_folder`; 404 `not_available` without ctx |
@@ -268,7 +268,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
-| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
+| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac Connect iPhone… shows it; opening that dialog turns the relay on first (`POST /api/relay`). |
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
@@ -384,7 +384,7 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 `{machines: [{id: hostId, name, relay, key, token, device, ssh, addedAt, lastSeen}]}`); the client is
 `server/lib/relay-client.js`, the one the relay web app uses.
 
-- **Connect a Server (`server/lib/ssh.js`).** The usual way in: pick a host of `~/.ssh/config` or type `user@host`,
+- **Add Computer (`server/lib/ssh.js`).** The usual way in: pick a host of `~/.ssh/config` or type `user@host`,
   and this server fetches the link itself. It runs `ssh -T -o BatchMode=yes -o ConnectTimeout=10 <host> sh -c '…'` as
   the user, with the user's keys and agent and known hosts: no password is asked for or kept, an unknown host key is
   refused (accept it once with `ssh <host>` in Terminal), and the host must be a plain name (no option, no shell). On
@@ -402,8 +402,9 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **Lists.** `GET /api/spaces` and `GET /api/agents` add each machine's last lists (kept while it is offline);
   `?all=1` asks the online ones again. `/ws/events` sends one `agents` list for all machines. `/api/graph`,
   `/api/notes`, `/api/usage`, `/api/accounts`, search and the router stay this machine's for now.
-- **Routing.** `/api/agents/<id>~<m>[/…]`, `/api/spaces/<id>~<m>[/…]`, `GET /api/agents?space=<id>~<m>` and
-  `POST /api/agents {spaceId: "<id>~<m>"}` go to machine m with the suffix taken off its ids (body included) and the
+- **Routing.** `/api/agents/<id>~<m>[/…]`, `/api/spaces/<id>~<m>[/…]`, `GET /api/agents?space=<id>~<m>`,
+  `POST /api/agents {spaceId: "<id>~<m>"}`, and New Space's Where (`POST /api/spaces {machine: m}`,
+  `GET /api/dirs?machine=m`, `GET /api/folder?machine=m`) go to machine m with the suffix taken off its ids (body included) and the
   answer's ids rewritten; its errors come back as they are. A chat cannot move to another machine's Space (400
   `other_machine`). A machine that is not online → 503 `machine_offline`; an unknown short id → 404
   `unknown_machine`. `/ws/term?agent=<id>~<m>` opens that machine's `/ws/term` through the session and passes frames
@@ -414,19 +415,32 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **States.** `online`; `connecting`; `offline` (its Real is not on the relay, or the relay is out of reach after two
   tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
   with a backoff; once ready, the lists are read again and the events reopened.
-- **UI.** **Connect a Server…** is next to New Space…: in the menu of the activity bar's +, its Spaces' context menu,
-  the start panel and home screen before the first Space, the home screen's New Space card and the palette (not on the
-  phone's web page). Its dialog lists the SSH hosts (a connected one says Connected), a `user@host` field, the error
-  of the last try (no Real there: a link to the self-hosting docs) and "Paste a link instead" for hosts without SSH.
-  Connected, the dialog closes and the machine's first Space opens. Settings → Machines lists the machines (a status
-  dot, the state, its Real version), with Rename… (in place), Remove (a second click confirms) and Connect a Server….
+- **UI.** The user-facing word is **Computer** (Add Computer…, Settings → Computers, "Where: This Mac / grace"); the
+  code keeps `machine`. **Add Computer…** is next to New Space… and Connect iPhone…: in the menu of the activity bar's +,
+  New Space's Where, its Spaces' context menu, the start panel and home screen before the first Space, the home
+  screen's New Space card and the palette (Computers: Add Computer…; not on the phone's web page). Its dialog lists the
+  SSH hosts (a connected one says Connected), a `user@host` field, the error of the last try (no Real there: a link to
+  the self-hosting docs) and "Paste a link instead" for hosts without SSH. Connected, the dialog closes: a computer
+  with Spaces opens its first one; one without Spaces (or one added from Where) opens New Space with Where set to it.
+  **New Space → Where**: This Mac ("This computer" on a server's page), then each computer by name; one that is not
+  online is greyed with its state ("grace · offline") and cannot be picked; then Add Computer… (Esc there comes back
+  to New Space with its name). Picking a computer clears the folder; Choose… then opens the folder browser on that
+  computer (`GET /api/dirs?machine=`, also in Real.app), the folder check asks it, and the suggestions are its chats'
+  folders. Settings → Computers lists the computers (a status dot, the state, its Real version), with Rename… (in
+  place), Remove (a second click confirms), Add Computer… and Connect iPhone….
   A Space of another machine has a small globe on its activity bar tile, coloured by the machine's state (online
   green, connecting blue, offline grey), and its machine's name in grey after its title in the sidebar header, on its
   home card and in the activity bar's tooltip; offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
   in VS Code; its Space's windows and account chips are that machine's (not opened or changed here); a file link
   opens read-only through `/api/m/<m>/files` (no Quick Look, Finder or VS Code: the file is not on this Mac). Fixtures:
   `?fixtures=1&machines=1` adds Homelab with the Space Lab; its SSH hosts are homelab (connected), build-box (connects
-  with the Space Build) and gpu (no Real).
+  with no Space, so New Space opens on it; its home has `~/projects/api`) and gpu (no Real); any pairing link adds
+  the offline "Build box".
+- **Connect iPhone…** (`PhoneDialog.jsx`, in the + menu, Settings → Computers and the palette; also on a server's own
+  page): the one place with the pairing QR of Real for iPhone. Opening it turns the relay on if it is off (the
+  Remote panel's Use from anywhere, the same switch), then shows the QR, its countdown, the copy-link button and the
+  paired phones with Remove (the Remote panel's `RelaySection`). The iPhone and the phone web page name it: "On your
+  Mac: + → Connect iPhone…".
 - **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
 ## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
@@ -437,9 +451,13 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
 `orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project) ·
 `orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base) ·
-`orbit pair [--json]`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`) with a
-terminal QR code, for Real for iPhone's Add Machine… on a server without a page open, or to paste in Connect a
-Server… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (what Connect a Server reads over SSH).
+`orbit pair [--json]`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`): a
+terminal QR code, the link under it (`Link: …`) and "Scan with Real on your iPhone: Add Computer → Scan." (in an SSH
+app on the iPhone itself: copy the link, Add Computer → Paste Link), for a server without a Mac, or to paste in Add
+Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (what Add Computer reads over SSH) ·
+`orbit serve`: Real as a server in this terminal (`ORBIT_HEADLESS=1`). A server's first start with nothing paired
+(headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
+`journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
@@ -782,13 +800,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the app strips before calling that machine; an item a hub passes on (`machine` set) is dropped when the phone is
   paired with that machine itself. With more than one machine a Space card and a chat row name the machine in grey,
   a machine that is offline dims its Spaces and chats, the Space's subtitle is "machine · folder", and the home's is
-  "N machines" or "N of M machines online". The banner shows only when no machine answers. The menu at the top right
-  lists the machines with their state; **Machines…** renames (a nickname on this iPhone) and removes them (unregisters
-  its notifications there), **Add Machine…** is the pairing screen (on a server: `orbit pair`). New Space asks which
-  machine; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
+  "N computers" or "N of M computers online". The banner shows only when no machine answers. The menu at the top right
+  lists the computers with their state; **Computers…** renames (a nickname on this iPhone) and removes them
+  (unregisters its notifications there), **Add Computer…** is the pairing screen with **Scan QR Code** and **Paste
+  Link** (the link `orbit pair` prints, for an SSH app on this iPhone that cannot scan its own screen; on a Mac:
+  + → Connect iPhone…). New Space asks Where; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
   removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
   Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
-  machines` opens Machines…; `-RealPair "<link> <link>"` pairs several.
+  machines` opens Computers…, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.
 - <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
   `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
   input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and

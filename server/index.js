@@ -28,7 +28,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { clearDevicePush, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
@@ -342,10 +342,18 @@ async function api(req, res, url, auth = {}) {
       return r.machine.call(m, `/api/${mm[1]}/${encodeURIComponent(r.id)}${mm[3] || ''}${url.search}`, body);
     }
   }
+  // New Space's Where: the folder check and the folder picker on another computer (`machine`: its short id).
+  if (m === 'GET' && (p === '/api/folder' || p === '/api/dirs') && q.get('machine')) {
+    const qs = new URLSearchParams(q);
+    qs.delete('machine');
+    return machines.require(q.get('machine')).call('GET', `${p}?${qs}`);
+  }
   if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
+    // on another computer: made there, its id comes back as <id>~<m>
+    if (b.machine) return machines.require(String(b.machine)).createSpace({ title: b.title, root: b.root });
     const { id, created } = createSpace({ title: b.title, root: b.root });
     await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
     broadcast({ type: 'spaces' });
@@ -578,7 +586,7 @@ async function machinesApi(req, m, p, auth) {
   const mm = p.match(/^\/api\/machines(?:\/([^/]+))?$/);
   if (!mm) throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
   if (m === 'GET' && !mm[1]) return machines.info();
-  if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Machines are added and removed in Real on this computer.' });
+  if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Computers are added and removed in Real on this computer.' });
   // Connect a Server…: the hosts of ~/.ssh/config, and pairing with one over SSH (lib/ssh.js)
   if (m === 'GET' && mm[1] === 'hosts') {
     return sshHosts().map((h) => ({ ...h, machine: machines.list.find((mc) => mc.rec.ssh === h.host)?.rec.id || null }));
@@ -948,6 +956,7 @@ local.listen(config.port, listenHost, () => {
   console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
   startRelay(config.port);
   machines.start();
+  if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));
 });
 
 let external = null;

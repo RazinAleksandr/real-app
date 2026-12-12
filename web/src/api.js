@@ -195,10 +195,11 @@ export const api = {
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
-  createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
-  inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  // machine: the short id of another computer (New Space's Where); the server makes the Space there
+  createSpace: (title, root, machine) => request('POST', '/api/spaces', { title, root, ...(machine ? { machine } : {}) }),
   // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
-  dirs: (path = '', hidden = false) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`),
+  dirs: (path = '', hidden = false, machine = null) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
+  inspectFolder: (path, machine = null) => request('GET', `/api/folder?path=${encodeURIComponent(path)}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
@@ -236,10 +237,10 @@ export const api = {
   setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
   relayNewCode: () => request('POST', '/api/relay/pair'),
   relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
-  // Other machines in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
+  // Other computers in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
   machines: () => request('GET', '/api/machines'),
   addMachine: (link) => request('POST', '/api/machines', { link }),
-  machineHosts: () => request('GET', '/api/machines/hosts'), // Connect a Server…: the hosts of ~/.ssh/config
+  machineHosts: () => request('GET', '/api/machines/hosts'), // Add Computer…: the hosts of ~/.ssh/config
   connectMachine: (host) => request('POST', '/api/machines/connect', { host }),
   renameMachine: (id, name) => request('PATCH', `/api/machines/${encodeURIComponent(id)}`, { name }),
   removeMachine: (id) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`),
