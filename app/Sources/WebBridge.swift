@@ -96,6 +96,9 @@ struct BridgeCall: Equatable, Sendable {
         return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
     }
 
+    /// A suggestion of the proactive brain was clicked: the page asks the server what to open.
+    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
+
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
     }

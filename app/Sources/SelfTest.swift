@@ -106,6 +106,10 @@ final class SelfTest {
         check("notify frame decodes", ServerEvent.decode(Data(notifyFrame.utf8))
               == .notify(AgentNotice(agentId: "a1", kind: .done, name: "fix", reply: "All green.")))
         check("unknown frame ignored", ServerEvent.decode(Data(#"{"type":"hello"}"#.utf8)) == nil)
+        let suggestionFrame = #"{"type":"suggestion","suggestion":{"id":"s1","title":"Finish the retry","body":"It stopped","kind":"unfinished"}}"#
+        check("proactive: a suggestion frame decodes; its click calls orbitApp.openSuggestion",
+              ServerEvent.decode(Data(suggestionFrame.utf8)) == .suggestion(SuggestionNotice(id: "s1", title: "Finish the retry", body: "It stopped"))
+              && BridgeCall.openSuggestion("s1").script.hasSuffix(#"openSuggestion("s1")"#))
 
         // "done" notifications only after ≥ 20 s of work (the server's rule).
         let state = AppState()

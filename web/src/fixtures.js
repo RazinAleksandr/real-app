@@ -8,6 +8,11 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// The proactive brain's levels in the fixture world, and one suggestion to open.
+const proactiveLevels = { spaces: {}, projects: {} };
+const FIXTURE_SUGGESTIONS = [
+  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
+];
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -1151,6 +1156,19 @@ export async function fixtureRequest(method, rawPath, body) {
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
+    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
+    if (method === 'PUT' && path === '/api/proactive/level') {
+      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
+      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+      else proactiveLevels.spaces[body.spaceId] = body.level;
+      return { levels: proactiveLevels };
+    }
+    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
+    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
+    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
+    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
+  }
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};

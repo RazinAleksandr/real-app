@@ -135,6 +135,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.onOpenSuggestion = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openSuggestion(id))
+        }
+        notifications.onCloseSuggestion = { [weak self] id in
+            guard let client = self?.client else { return }
+            Task { try? await client.closeSuggestion(id) }
+        }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -247,6 +255,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .suggestion(let suggestion):
+            notifications.post(suggestion)
         }
     }
 

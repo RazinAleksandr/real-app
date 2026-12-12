@@ -169,6 +169,10 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
+  // The proactive brain
+  proactive: () => request('GET', '/api/proactive'),
+  setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
+  openSuggestion: (id) => request('POST', `/api/proactive/suggestions/${encodeURIComponent(id)}/open`),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
