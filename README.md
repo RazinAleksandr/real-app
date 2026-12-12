@@ -53,7 +53,8 @@ and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 
 A Space is a part of your work with its own root folder, its own Claude Code and Codex accounts, and its own macOS
 desktop with the browser tabs and editor you left there. Every folder inside it is a project, and every chat lands
-in the project it runs in.
+in the project it runs in. A clone and its worktrees are one project, and a new chat runs in one of its copies, so the
+agent reads the repository's AGENTS.md and CLAUDE.md.
 
 <p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="Three columns: Spaces (Acme, Side project, Personal), the projects of Acme (website, api), and the chats of website (dark-mode needs you, fix-login-bug is open)"></p>
 
