@@ -54,7 +54,9 @@ The designated requirement is then the Developer ID team's.
 `release.sh` builds from `main` only (clean and pushed), installs server and web dependencies from the lockfiles,
 runs `build.sh dmg`, checks the image (the app's signature, no `/Users/<you>` paths, none of the private patterns)
 and publishes `Real.dmg` as release `v<version>` with `gh`. The website links to
-`releases/latest/download/Real.dmg`, so the asset keeps that name. Bump `server/package.json`'s version for the next
+`releases/latest/download/Real.dmg`, so the asset keeps that name. Then `tools/update-cask.sh` points the Homebrew cask (`Casks/real.rb` in
+[RazinAleksandr/homebrew-real](https://github.com/RazinAleksandr/homebrew-real)) at the new version and the image's
+sha256, so `brew install --cask razinaleksandr/real/real` gets it; run it by hand with the version if it fails. Bump `server/package.json`'s version for the next
 release. The DMG window (`dmg/settings.py`, background from `tools/make-dmg-background.swift`) is written by
 [dmgbuild](https://github.com/dmgbuild/dmgbuild), installed once into `build/.dmgbuild`, without scripting Finder.
 

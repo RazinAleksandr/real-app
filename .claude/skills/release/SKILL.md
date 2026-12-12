@@ -105,7 +105,7 @@ cd real-main && git pull -q --ff-only && ./app/release.sh
 Developer ID, has Apple notarize it (a few minutes; run it in the background), staples the ticket, checks it with
 Gatekeeper, and publishes `vX.Y.Z` with the CHANGELOG section on top, then the install steps and a link to every
 change. It refuses a version without a CHANGELOG section, and stops before building when the Developer ID identity or
-the `real-notary` profile is missing from the signing keychain (app/README.md "Release"). Releases are immutable once published, so the section must be right before this
+the `real-notary` profile is missing from the signing keychain (app/README.md "Release"). Last, it points the Homebrew cask (`Casks/real.rb` in RazinAleksandr/homebrew-real) at the new version and the image's sha256 with `app/tools/update-cask.sh`; if that fails it only warns, and the same command by hand (`app/tools/update-cask.sh X.Y.Z`) finishes it. Releases are immutable once published, so the section must be right before this
 step.
 
 Then check:
@@ -114,6 +114,7 @@ Then check:
 gh release view vX.Y.Z --json body,assets -q '.body[:400], [.assets[].name]'
 curl -s https://api.github.com/repos/RazinAleksandr/real-app/releases/latest | node -pe 'JSON.parse(require("fs").readFileSync(0)).tag_name'
 curl -sI https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg | grep -i '^location'
+brew update -q && brew info --cask razinaleksandr/real/real | head -1     # real (...): X.Y.Z
 ```
 
 ## 7. The owner's copy

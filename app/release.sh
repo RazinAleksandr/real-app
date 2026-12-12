@@ -98,3 +98,8 @@ step "Publishing $TAG"
 gh release create "$TAG" "$DMG" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes"
 rm -f "$notes"
 step "Released: $(gh release view "$TAG" --json url -q .url)"
+# Homebrew: brew install --cask razinaleksandr/real/real installs the release the cask names. The release is out
+# whatever happens here, so a failure only warns.
+step "Pointing the Homebrew cask at $VERSION"
+"$APP_DIR/tools/update-cask.sh" "$VERSION" "$DMG" \
+  || print -u2 -P "%F{yellow}warning:%f the cask is not updated: run app/tools/update-cask.sh $VERSION"
