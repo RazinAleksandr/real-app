@@ -157,7 +157,7 @@ their terminals, the Map and the phone app.
 | Variable | Default | What it does |
 |---|---|---|
 | `ORBIT_HEADLESS` | off | `1`: server mode (token always, no Mac features). The image, the unit and the Coder module set it |
-| `ORBIT_HOST` | `127.0.0.1` | the address Real listens on; the image sets `0.0.0.0` inside the container |
+| `ORBIT_HOST` | `127.0.0.1` | the address Real listens on; the image sets `0.0.0.0` inside the container. Keep loopback in it (`127.0.0.1` or `0.0.0.0`): the phone relay and `orbit` talk to Real there |
 | `ORBIT_PORT` | `47800` | the port |
 | `ORBIT_PUBLIC_URL` | none | the address people open: the one browser origin Real accepts besides its own Host, and the base of `orbit access` links |
 | `ORBIT_HOME` | `~/.config/orbit` | Real's settings, token, journal and caches |
