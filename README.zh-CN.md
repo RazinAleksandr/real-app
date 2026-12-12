@@ -102,4 +102,4 @@ Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift �
 [MIT](LICENSE)。Real 是独立项目，并非由 Anthropic 或 OpenAI 开发。作者：**Aleksandr Razin**
 （[LinkedIn](https://www.linkedin.com/in/a-razin)）。
 
-如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。
+如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。有问题或想法，欢迎到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions) 交流。

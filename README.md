@@ -115,4 +115,4 @@ to [Discussions](https://github.com/RazinAleksandr/real-app/discussions); securi
 [MIT](LICENSE). Real is an independent project, not made by Anthropic or OpenAI. Made by **Aleksandr Razin**
 ([LinkedIn](https://www.linkedin.com/in/a-razin)).
 
-If Real saves you time, a star helps others find it.
+If Real saves you time, a star helps others find it. Questions and ideas: [Discussions](https://github.com/RazinAleksandr/real-app/discussions).

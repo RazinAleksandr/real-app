@@ -119,4 +119,4 @@ Real — это сервер на Node (четыре зависимости, б�
 [MIT](LICENSE). Real — независимый проект, его делают не Anthropic и не OpenAI. Автор — **Александр Разин**
 ([LinkedIn](https://www.linkedin.com/in/a-razin)).
 
-Если Real экономит вам время, звезда поможет другим его найти.
+Если Real экономит вам время, звезда поможет другим его найти. Вопросы и идеи — в [Discussions](https://github.com/RazinAleksandr/real-app/discussions).
