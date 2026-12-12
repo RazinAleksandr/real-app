@@ -164,7 +164,13 @@ async function main() {
   const a = cr.data;
   check('POST /api/agents agentKind codex → running Codex chat in the Space account', cr.status === 200 && a.agentKind === 'codex' && a.attachable && a.account === 'codex-cxdemo' && a.name === 'cx-first' && a.projectId === 'alpha' && a.cwd === WORK,
     `${cr.status} ${JSON.stringify(cr.data).slice(0, 200)}`);
-  const rollouts = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl'));
+  // The protocol publishes the thread before the first prompt persists its journal.
+  const rollouts = await waitFor(() => {
+    const dir = path.join(home, 'sessions');
+    if (!fs.existsSync(dir)) return null;
+    const files = fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('.jsonl'));
+    return files.some(f => String(f).includes(a.id)) && files;
+  }, 4000, 50) || [];
   check('its rollout is in the Space\'s Codex home', rollouts.length === 1 && String(rollouts[0]).includes(a.id), rollouts.join());
   check('short id is the tail (Codex ids share their head)', a.short === a.id.replace(/-/g, '').slice(-8) && (await api('GET', `/api/agents/${a.short}`)).data.id === a.id, a.short);
   const working = await waitFor(async () => (await api('GET', `/api/agents/${a.id}`)).data.status === 'working', 4000, 150);
