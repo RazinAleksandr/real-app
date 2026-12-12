@@ -82,6 +82,7 @@ function setup() {
   fs.writeFileSync(ctxFile, JSON.stringify(real, null, 2));
   fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({
     port: PORT, claudeArgs: ['--dangerously-skip-permissions', '--model', 'haiku'], codexArgs: codexArgs(), activeDays: 21, remote: { enabled: false },
+    features: { journalActions: true, sessionSearch: true }, // on hold, off by default: this test exercises them
   }, null, 2));
   try { fs.unlinkSync(path.join(HOME_DIR, 'state.json')); } catch {}
   return ctxFile;
@@ -132,7 +133,8 @@ async function main() {
 
   // ---- read-only against the real config ----
   const health = await api('GET', '/api/health');
-  check('GET /api/health', health.data.ok, JSON.stringify(health.data));
+  check('GET /api/health; config.json turns the features on hold on', health.data.ok && health.data.features?.journalActions === true
+    && health.data.features?.sessionSearch === true, JSON.stringify(health.data));
   const spaces = await api('GET', '/api/spaces');
   const ids = spaces.data.map((s) => s.id);
   check('GET /api/spaces (real Spaces + sandbox)', [...REAL_IDS, 'demo', 'other'].every((x) => ids.includes(x)),
@@ -451,6 +453,12 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
 
   // ---- create (a General chat, then a worker it starts with --parent through the CLI) ----
+  if (cx) {
+    for (const dir of [DEMO, path.join(DEMO, 'alpha'), path.join(DEMO, 'beta')]) {
+      const trust = await api('POST', '/api/trust', { path: dir, agentKind: 'codex' });
+      check('Trust Codex test folder explicitly', trust.status === 200 && trust.data.ok, trust.data.message || trust.status);
+    }
+  }
   const leadName = `smoke-lead-${stamp}`;
   const lead = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: leadName, ...agentKind });
   if (lead.data.id) created.add(lead.data.id);
@@ -543,10 +551,10 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
   check('PONG visible in the attach output', !!pong, (strip(term.text).slice(before).match(new RegExp(`${REPLY.source}[^\\n]{0,20}`)) || [''])[0] || strip(term.text).slice(-160));
   // Codex: the first message gave the chat its real id
-  const workerId = cx ? await waitFor(() => realId(worker.id) !== worker.id && realId(worker.id), 10000) || worker.id : worker.id;
+  const workerId = worker.id;
   if (cx) {
     created.add(workerId);
-    check('Codex: the first message gives the chat its real id (agent_renamed)', workerId !== worker.id, `${worker.id} → ${workerId}`);
+    check('Codex: the first message keeps its native ID', realId(worker.id) === worker.id, `${worker.id} → ${workerId}`);
   }
   const sawWorking = await waitFor(() => events.messages.some((m) => { const o = JSON.parse(m); return o.type === 'agents' && o.agents.some((a) => (a.id === worker.id || a.id === workerId) && a.status === 'working'); }), 3000);
   const notified = await waitFor(() => events.messages.find((m) => { const o = JSON.parse(m); return o.type === 'notify' && (o.agentId === worker.id || o.agentId === workerId); }), 15000);
@@ -557,6 +565,25 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   const tail = cx ? JSON.stringify((await api('GET', `/api/agents/${workerId}/messages`)).data.messages || []) : cli('tail', workerName);
   check(cx ? 'GET /api/agents/:id/messages (the rollout) has PONG' : 'orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
+  // A real turn in one chat supplies the quote. The entry starts a distinct chat in that project.
+  const sourceTurn = (await api('GET', `/api/agents/${workerId}/messages`)).data.messages?.find((m) => m.role === 'assistant' && m.text.includes('PONG'));
+  if (sourceTurn) {
+    const source = { agentId: workerId, messageId: sourceTurn.id, role: sourceTurn.role, quote: 'PONG' };
+    const entry = (await api('POST', '/api/notes', { title: `smoke-journal-${stamp}`, text: source.quote, source, spaceId: 'demo', projectId: 'alpha' })).data;
+    const endpoint = '/api/notes/' + entry.id + '/work';
+    const prompt = 'Reply with exactly READY.';
+    const saved = await api('POST', endpoint, { agentKind: kind, text: prompt });
+    if (saved.data.work?.agentId) created.add(saved.data.work.agentId);
+    const link = saved.status === 200 && await waitFor(async () => {
+      const r = await api('GET', endpoint + '?link=1');
+      return r.data.messageId && r.data;
+    }, 25000);
+    const sentTurn = link && (await api('GET', `/api/agents/${link.agentId}/messages?at=${link.messageId}`)).data.messages[0];
+    const original = (await api('GET', `/api/agents/${workerId}/messages?at=${sourceTurn.id}`)).data.messages[0];
+    check('Journal opens both the saved reply and the sent turn in a fresh project chat', link && link.agentId !== workerId && sentTurn?.text === prompt && original?.id === sourceTurn.id,
+      saved.status === 200 ? `source=${!!original} work=${!!sentTurn}` : saved.data.message);
+    await api('DELETE', '/api/notes/' + entry.id);
+  } else check('Journal has the real reply to remember', false);
   // ---- route ----
   if (routerOk) {
     const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });
@@ -649,7 +676,8 @@ async function cleanup() {
   }
   if (server) server.kill('SIGTERM');
   await sleep(500);
-  const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
+  let left = [];
+  if (liveAgent === 'claude') left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
   const transcripts = removeSandboxTranscripts(HOME_DIR); // includes this checkout’s test router
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);

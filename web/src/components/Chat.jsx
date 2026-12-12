@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
+import { journalAction } from './JournalActions.jsx';
+import { featureOn, openContextMenu, deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -535,6 +536,13 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
+  const remember = (e, m) => {
+    if (e.defaultPrevented || !featureOn('journalActions')) return;
+    e.preventDefault();
+    const selection = window.getSelection();
+    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
+    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => journalAction('remember', { source: { agentId: id, messageId: m.id, role: m.role, quote } }) }]);
+  };
   // A branch: a thin line where it left its first chat (its messages up to `branchedAt` are that chat's), naming the
   // chat it came from; a click opens it. Before the first message newer than that; at the top when all are newer
   // (a Codex branch shows only its own) and nothing older is left to load; at the end when none is newer yet.
@@ -567,13 +575,13 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user">
+        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
           <div className="c-bubble">{it.msg.text}</div>
         </div>,
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant">
+        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );

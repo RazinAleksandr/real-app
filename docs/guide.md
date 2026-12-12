@@ -8,6 +8,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Sidebar and chats](#sidebar-and-chats)
 - [⌘K: send a request to the right chat](#k-send-a-request-to-the-right-chat)
 - [Spaces: enter and close](#spaces-enter-and-close)
+- [Lay out your folders](#lay-out-your-folders): repositories, worktrees, project instructions
 - [An account per Space](#an-account-per-space)
 - [VS Code](#vs-code)
 - [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
@@ -79,7 +80,9 @@ The card shows the last prompt and reply with Markdown formatting.
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. The name is optional: left empty, the agent names the chat
+  where it runs (**Run in**): the Space root or the project folder. For a project in Git, Run in lists its copies
+  first, with their branches: the main copy is picked, or the copy you picked last time in that project (see
+  [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
@@ -118,12 +121,18 @@ Type a request. The router suggests the chat that already has the context.
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
-  messages mention it; Enter opens the first.
+- *open the last chat about billing* / *последний чат про оплату*: the newest chats that mention it in their name,
+  project or last messages.
+- Session search is off by default while on hold (`"features": {"sessionSearch": true}` in
+  `~/.config/orbit/config.json` turns it on, then restart Real). With it on, *session where I fixed the empty cart* /
+  *найди сессию, где я исправил корзину* searches earlier prompts and replies in local Claude and Codex chats,
+  including older sessions outside the recent list. The palette shows a matching passage. Enter opens the selected
+  session. Use *open the last chat about billing* to order matches by date. For a release number such as 4.1, results
+  for an unconfirmed version are labelled separately.
 
 The same palette opens over any app with ⌥Space.
 
@@ -132,13 +141,19 @@ The same palette opens over any app with ⌥Space.
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+  sidebar's *Start with a Space*). Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
+  folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks it) or one of the
   folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
   The folder is created if it does not exist; the home folder itself is
-  refused. Its folders become projects, and the chats that ran in it leave Other for it. Real writes the Space to
+  refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
+  your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
+  become projects) or holds the copies of one repository (pick the folder above it). Real writes the Space to
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+  A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
+  within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
+  are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
 - **Rename Space**: "…" in the sidebar, or right-click the Space in the left bar → *Rename Space…*. On a narrow
   window, use "…" at the top of the Space. Enter a unique name and save. Its folder, chats, accounts and saved windows stay attached to it.
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
@@ -155,6 +170,37 @@ While the server runs, every Space with open windows is saved every 15 s (`autos
 `~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
 A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30). The Space header shows
 when it was last saved.
+
+## Lay out your folders
+
+A Space is an area of your work (a company, a client, personal). A project is one product: a folder in the Space.
+Its repository and all its copies (the clone, worktrees) live in that folder, or side by side in the Space root.
+
+```
+~/work/acme/              Space
+  website/                project: a plain clone
+  api/                    project: a bare repository and its worktrees
+    .git/
+    api-main/
+    api-fix-login/
+```
+
+- **Worktrees**: folders that are copies of one Git repository show as one project, wherever they are in the Space
+  root: a clone with worktrees next to it (`web/`, `web-feat-x/`), or a folder that holds a bare repository and its
+  worktrees (`api/` above). Real reads Git's own files for this and runs no `git`. The project takes the name of the
+  clone's folder (or the folder that holds the repository). A worktree that another app made outside the Space (the
+  Codex app, Conductor) belongs to that project too, not to Other. Chats keep their history, and a chat you moved to
+  a project yourself stays there. Folders that are not in Git stay one project each.
+- **Where a chat runs**: in New chat, **Run in** lists the project's copies, the main copy first, then *project
+  folder* (when it holds the copies) and *Space root*. The main copy is the default, or the copy you picked last time
+  in that project.
+- **Project instructions**: Claude Code and Codex read `AGENTS.md` and `CLAUDE.md` from the folder they start in and
+  the folders above it, not from the folders below. A chat that runs in a copy gets the repository's instructions. A
+  Claude Code chat that runs in the Space root or the folder that holds the copies gets the main copy as an added
+  folder with its `CLAUDE.md` (Real passes `--add-dir`; if Claude has not trusted that copy yet, the chat starts
+  without it). Codex has no such option, and the form says so. For Codex chats in the folder that holds the copies,
+  link the file once yourself: `ln -s api-main/AGENTS.md ~/work/acme/api/AGENTS.md`. Codex reads it at start; it
+  points to one branch's copy, and it breaks if that copy goes.
 
 ## An account per Space
 
@@ -227,6 +273,12 @@ the right, laid out like Apple's Journal.
   home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
   side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
   *Placing…*. Your choices teach Auto.
+- Captures from chats, **Work on this** and reminders are off by default while on hold: `"features":
+  {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
+  follows the Mac). Entries saved with them stay ordinary notes when they are off.
+- Select words in the Mac terminal and press **⇧⌘J**. On iPhone, hold a message in **Chat** and choose **Remember This…**. The editor keeps the quote and lets you add a title and your own note. Include a tag such as `#followup` in your note to find it in Journal search. If several messages contain the same words, you can choose the original message.
+- Choose **No reminder**, **In 1 hour**, **Tomorrow at 9:00 AM**, or **Choose date and time…**. Press **Save entry** (⌘Enter on Mac) to save the quote, note and reminder together. The reminder appears on the device where you set it. Tap it to open the entry. **Snooze 1 hour** reschedules it and **Done** keeps the entry. Open the entry’s reminder to change or remove it.
+- **Work on this** opens a draft addressed to a matching chat in the entry’s project. Choose **Change** to use a different chat. Tied matches ask you to choose. A new topic starts with a new-chat draft. Review the text and attachment paths, add instructions and press **Send**. The entry then shows **Open conversation**, which returns to the sent turn. **Original message** still opens the quotation’s source.
 - Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
 - **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
   input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
@@ -237,6 +289,25 @@ the right, laid out like Apple's Journal.
   Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
+
+## Proactive (on hold)
+
+Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
+coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
+for a project. It is off by default while on hold: `"features": {"proactive": true}` in
+`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+
+- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
+  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
+  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
+  next steps and ideas.
+- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
+  opens in its project with the draft. Nothing is sent until you send it.
+- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
+  5-hour window. What you ignore or close it suggests less of.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
+  every 20 minutes per Space. It only reads.
+- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 
@@ -263,8 +334,8 @@ the right, laid out like Apple's Journal.
   machine the folder is on. AJournal is the first machine's.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
-  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
-  the project's). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
+  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
+  project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
   work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
@@ -368,6 +439,7 @@ the right, laid out like Apple's Journal.
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
+| ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
@@ -422,6 +494,18 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+### Codex activity
+
+Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
+finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
+show Finished. Activity unknown means the connection was lost or Real only has imported history from another
+terminal; it does not mean the answer finished. Resume checks whether another process owns the chat first.
+Stopping one chat leaves the others running. A shared backend outside Real cannot be stopped through Move here;
+close that chat in its original terminal before opening it in Real.
+
+A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.
 
 ## Real on a server
 

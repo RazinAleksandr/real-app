@@ -15,7 +15,7 @@ import {
   AGENT_DND, sortChats, splitOlder, sortProjects, hostCaps,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
+import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -225,7 +225,7 @@ function SpaceView() {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
         out.push(...projRows);
         if (!projects.length && !f && !pForm)
-          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}` });
+          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}: one per product or repository` });
       }
     }
 
@@ -342,6 +342,8 @@ function SpaceView() {
       { label: 'Show on Map', run: () => openMapAt(space.id) },
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+      !space.virtual && { separator: true },
+      ...(!space.virtual ? proactiveMenuItems(space.id) : []),
       !space.virtual && { separator: true },
       !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
       !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
@@ -554,7 +556,7 @@ function SpaceView() {
                   <IconButton
                     className="row-action"
                     icon={<Icon name="plus" size={13} />}
-                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}` : `New General chat in ${rootLabel(space)}`}
+                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}, one per product or repository. A repository's copies (clone, worktrees) go inside it.` : `New General chat in ${rootLabel(space)}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (r.add === 'project') openNewProject(space.id);
