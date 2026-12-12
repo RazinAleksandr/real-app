@@ -365,7 +365,7 @@ func fileLinksE2E(_ api: RealAPI, _ chat: Agent) async {
 }
 
 @MainActor
-func e2e(_ link: String) async {
+func e2e(_ link: String, second: String? = nil) async {
   guard let offer = Offer.parse(link) else {
     check("the pairing link parses", false, link)
     return
@@ -542,6 +542,66 @@ func e2e(_ link: String) async {
     "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
     "\(thief.state.rawValue) \(thief.error ?? "")")
   thief.stop()
+  if let second { await machinesE2E(first: p, link: second) }
+}
+
+/// Wait up to `seconds` for a condition the relay sessions reach by themselves.
+@MainActor
+func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
+  let end = Date(timeIntervalSinceNow: seconds)
+  while !ok() && Date() < end { try? await Task.sleep(for: .milliseconds(200)) }
+  return ok()
+}
+
+/// Two machines on one phone (SPEC.md "iPhone app: several machines"): the scratch Mac and a headless server
+/// (scripts/e2e.mjs), each through the relay with its own pairing. The second one's ids carry its suffix both ways;
+/// when it goes away the Mac still answers, and it comes back by itself. Lines starting with "@@" ask e2e.mjs to stop
+/// and start the server.
+@MainActor
+func machinesE2E(first: Pairing, link: String) async {
+  guard let offer = Offer.parse(link) else { return check("the second machine's link parses", false, link) }
+  let mac = RelayClient(pairing: first)
+  mac.start()
+  let server = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  server.start()
+  await mac.whenSettled(timeout: .seconds(15))
+  await server.whenSettled(timeout: .seconds(15))
+  check("one phone, two machines: the Mac and a headless server, each through the relay", mac.state == .ready && server.state == .ready,
+    "\(mac.state.rawValue), \(server.state.rawValue) \(server.error ?? "")")
+  let suffix = MachineId.suffix(offer.hostId)
+  let a = RealAPI(relay: mac)
+  let b = RealAPI(relay: server, suffix: suffix)
+  do {
+    let (macChats, serverChats) = try await (a.agents(), b.agents())
+    let space = try await b.createSpace(title: "Server work", root: "~/server-work")
+    let spaces = try await b.spaces()
+    let merged = MachineMerge.agents([(nil, macChats.map { $0.offMachine(nil) }), (suffix, serverChats.map { $0.offMachine(suffix) })])
+    check("the server's chats and Spaces carry its suffix; the Mac's don't; one list holds both",
+      !serverChats.isEmpty && serverChats.allSatisfy { $0.id.hasSuffix(suffix) } && macChats.allSatisfy { !$0.id.contains("~") }
+        && space.id.hasSuffix(suffix) && spaces.contains { $0.id == space.id } && merged.count == macChats.count + serverChats.count,
+      "\(merged.map(\.id))")
+    if let chat = serverChats.first {
+      let page = try await b.messages(chat.id)
+      check("a call with the suffixed id reaches the server's own chat", page.agentId == MachineId.strip(chat.id, suffix), page.agentId ?? "-")
+    }
+  } catch {
+    check("the server through its own session", false, "\(error)")
+  }
+  print("@@ stop-server")
+  fflush(stdout)
+  let away = await until(20) { server.state == .waiting && mac.state == .ready }
+  check("the server goes away: its session waits for it, the Mac still answers", away, "\(server.state.rawValue), \(mac.state.rawValue)")
+  print("@@ start-server")
+  fflush(stdout)
+  let back = await until(40) {
+    if server.state != .ready { server.kick() }
+    return server.state == .ready
+  }
+  var count = -1
+  if back { count = (try? await b.spaces().count) ?? -1 }
+  check("the server comes back: the same pairing reconnects and its Spaces load again", back && count > 0, "\(server.state.rawValue), \(count) spaces")
+  mac.stop()
+  server.stop()
 }
 
 // Several machines on one phone (RealKit Machines.swift): ids of the machines after the first get "~" + 8 characters
@@ -571,7 +631,7 @@ func e2e(_ link: String) async {
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
-    await e2e(args[2])
+    await e2e(args[2], second: args.count >= 4 ? args[3] : nil)
   } else {
     try offline()
     machineChecks()
