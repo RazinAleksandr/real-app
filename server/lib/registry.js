@@ -156,6 +156,8 @@ export class Registry extends EventEmitter {
         cwd: cwd || null,
         // Claude's /branch marks the copied lines; a Branch… from Real (`--fork-session`, Codex's fork) is a flag.
         branchOf: f.branchOf || branchOf(id, t),
+        // Where it branched (ms): its messages up to then are the first chat's; the chat view marks the spot.
+        branchedAt: f.branchOf ? f.branchedAt || null : branchOf(id, t) ? t.branchedAt || null : null,
         parent: f.parent || null,
         status,
         attachable,
@@ -233,7 +235,7 @@ export class Registry extends EventEmitter {
       const name = flags[t.sessionId]?.name || t.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `codex-${codexShort(t.sessionId)}`);
       add(t.sessionId, {
         cwd: t.cwd, name, ...st, startedAt: t.startedAt, kind: 'codex', configDir: t.home,
-        t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom },
+        t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom, branchedAt: t.forkedFrom ? t.startedAt || null : null },
       });
     }
     // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.

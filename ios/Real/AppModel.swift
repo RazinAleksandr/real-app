@@ -59,6 +59,21 @@ final class AppModel {
     if let p = pairing { connect(RelayClient(pairing: p)) }
   }
 
+  /// Which paths in a chat's messages are files on the Mac (the demo: its fixture files).
+  @ObservationIgnored lazy var fileLinks = FileLinkCache { [weak self] id, paths, bases in
+    guard let self else { return [] }
+    if self.isDemo { return Fixtures.fileLinks(paths) }
+    guard let api = self.api else { throw RelayError.notReachable(nil) }
+    return try await api.filePaths(id, paths: paths, bases: bases)
+  }
+
+  /// A file from a chat's link, read-only: its type and bytes from the Mac (the demo: a fixture file).
+  func file(_ link: FileLink) async throws -> (type: String, data: Data) {
+    if isDemo, let f = Fixtures.file(link.path) { return f }
+    guard let api else { throw RelayError.notReachable(nil) }
+    return try await api.chatFile(link.path)
+  }
+
   var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
@@ -194,6 +209,10 @@ final class AppModel {
     return words.prefix(4).joined(separator: "-")
   }
 
+  /// A branch's first chat, when this iPhone knows it (nil: gone, or not listed).
+  func branchSource(_ a: Agent) -> Agent? { a.branchOf.flatMap { agent($0) } }
+  func branchedFrom(_ a: Agent) -> String { "Branched from \(branchSource(a)?.title ?? "another chat")" }
+
   /// Branch… (`POST /api/agents/:id/branch`): a new chat with this one's conversation so far; returns its id. No name:
   /// the agent's (it keeps the first chat's). The demo makes the copy itself.
   func branchChat(_ id: String, name: String) async throws -> String {
@@ -206,6 +225,7 @@ final class AppModel {
       a["short"] = String(newId.prefix(8))
       if !name.isEmpty { a["name"] = name }
       (a["status"], a["attachable"], a["pinned"], a["pinnedAt"]) = ("idle", true, false, NSNull())
+      (a["branchOf"], a["branchedAt"]) = (id, Date.now.timeIntervalSince1970 * 1000)
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
       withAnimation(.snappy) { agents.append(agent) }

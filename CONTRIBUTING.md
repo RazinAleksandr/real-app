@@ -6,6 +6,15 @@ branch flow and the checks a change must pass.
 Real is open source under the [MIT license](LICENSE); by sending a pull request you agree to license your change
 under it too.
 
+## Where to start
+
+- **A first change:** the [good first issues](https://github.com/RazinAleksandr/real-app/labels/good%20first%20issue)
+  are small, self-contained and say where to look.
+- **A bug or a request:** open an issue from its form; it asks for the version, the steps and what you saw.
+- **A question or an idea:** [Discussions](https://github.com/RazinAleksandr/real-app/discussions).
+- **A security problem:** privately, as [SECURITY.md](SECURITY.md) describes, never as a public issue.
+- **A larger change:** open an issue or a discussion first, so we agree on the shape before you build it.
+
 ## How it is built
 
 | Part | Path | What it is |
@@ -15,6 +24,7 @@ under it too.
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
+| Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |
 
 The app was called Orbit before. Internal names keep it: the `orbit` CLI, `~/.config/orbit`, the `ORBIT_*`
 variables and the bundle id `local.orbit.app` (keeping the bundle id keeps macOS permissions and settings).

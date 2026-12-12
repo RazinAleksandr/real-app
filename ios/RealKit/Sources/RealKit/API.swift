@@ -22,6 +22,10 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
   public let lastReply: String?
+  /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
+  /// up to then are that chat's.
+  public let branchOf: String?
+  public let branchedAt: Double?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -330,6 +334,26 @@ public struct RealAPI {
     guard (200..<300).contains(r.status) else { throw APIError(status: r.status, code: nil, message: String(data: r.body, encoding: .utf8)) }
     struct Saved: Decodable { let path: String }
     return try JSONDecoder().decode(Saved.self, from: r.body).path
+  }
+
+  /// Which of the texts found in a chat's messages are files or folders on the Mac (`POST /api/agents/:id/paths`):
+  /// relative ones from the chat's folder, then its project's and its Space's; a bare name also in `bases`, the
+  /// folders named in the same message.
+  public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
+    struct Out: Decodable { let links: [FileLink] }
+    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
+  }
+
+  /// A file from a chat's link, read-only (`GET /api/files`, inside a Space's folders only): its type and bytes.
+  /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
+  public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
+    let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
+    guard (200..<300).contains(r.status) else {
+      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
+      throw APIError(status: r.status, code: e?.error, message: e?.message)
+    }
+    return (r.contentType, r.body)
   }
 
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and

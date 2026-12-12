@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast } from '../state.js';
+import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -535,9 +535,28 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
+  // A branch: a thin line where it left its first chat (its messages up to `branchedAt` are that chat's), naming the
+  // chat it came from; a click opens it. Before the first message newer than that; at the top when all are newer
+  // (a Codex branch shows only its own) and nothing older is left to load; at the end when none is newer yet.
+  const source = useApp((s) => branchSource(agent, s));
+  const cut = agent.branchOf && chat.loaded ? items.findIndex((it) => !agent.branchedAt || !it.ts || it.ts > agent.branchedAt) : -2;
+  const branchMark = agent.branchOf && chat.loaded && !(cut === 0 && chat.hasMore) && (
+    <div key="branch-mark" className="c-branch" role="separator">
+      {source ? (
+        <button type="button" className="c-branch-chip" onClick={() => openAgent(source.id)} title={`Open ${source.name}`}>
+          <Icon name="branch" size={11} /> Branched from {source.name} <Icon name="chevronRight" size={10} />
+        </button>
+      ) : (
+        <span className="c-branch-chip">
+          <Icon name="branch" size={11} /> Branched from another chat
+        </span>
+      )}
+    </div>
+  );
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
+    if (branchMark && it === items[cut]) rows.push(branchMark);
     if (it.ts && (!prevTs || it.ts - prevTs > 20 * 60000)) {
       rows.push(
         <div key={`t-${it.key}`} className="c-time">
@@ -601,6 +620,7 @@ export function ChatView({ agent, chat }) {
           )}
           {chat.loaded && !chat.messages.length && !chat.pending.length && <div className="c-empty muted">No messages yet.</div>}
           {rows}
+          {branchMark && cut === -1 && branchMark}
           {chat.pending.map((p) => (
             <div key={p.id} className="c-user pending">
               <div className="c-bubble">{p.text}</div>

@@ -113,7 +113,16 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
                                     // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
-                                    // show it as any chat (no nesting); its tooltip names that chat
+                                    // show it as any chat (no nesting) with a neutral ⑂ before its name; its tooltip
+                                    // (iPhone: long press) says "Branched from <name>", or "another chat" when that one
+                                    // is not listed
+            branchedAt: number|null,  // a branch: where it left that chat (ms). Branch… in Real: when it was made (the
+                                    // copied lines keep their times, older; its own messages are newer); /branch: the
+                                    // newest copied line; Codex's fork outside Real: the rollout's start. The Chat view
+                                    // puts a thin line "⑂ Branched from <name> ›" (a click opens that chat) before the
+                                    // first message newer than this, at the top when all are (a Codex branch shows only
+                                    // its own) and nothing older is left to load, at the end when none is yet. A branch
+                                    // of a branch names its own parent only
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
@@ -284,7 +293,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
-  - Projects (A–Z, ignoring case; collapsible; every chat whose `projectId` is the project in the order of
+  - Projects (A–Z, ignoring case, by default; the ↑↓ button by the section's "+" is a menu Recent activity / Name /
+    Chats, kept on the device in `localStorage` `orbit.projectSort.sidebar`, `lib.js` `sortProjects`; projects without
+    chats after the others A–Z either way; while the pointer is over the tree and 1 s after, projects keep their
+    places; collapsible; every chat whose `projectId` is the project in the order of
     [Phone navigation](#phone-navigation) (pinned first, then most recent; old asleep ones behind "Show N older"), with a status dot, name, a pin mark when pinned, a grey
     agent mark (✻ Claude Code, `>_` Codex) and relative time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover = new chat in it).
     The section's own "+" is New Project: a name field at the top (Enter → `POST /api/spaces/:id/projects`, Esc cancels);
@@ -329,7 +341,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   and remembers the answers per chat (and, for a bare name, per set of bases). In Real.app a click is Quick Look
   (`previewFile`), ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code
   (`code`) and Copy Path; a folder opens in Finder (`openFolder`), and its menu is Open in Finder and Copy Path.
-  Folders are links only in Real.app. A browser or the phone opens `GET /api/files` in a new tab; through the relay
+  Folders are links only in Real.app. A browser or the phone page opens `GET /api/files` in a new tab (the iPhone app
+  in its own viewer: "iPhone app file links"); through the relay
   the page fetches the bytes and shows them as an inert type (text, an image, a PDF). A Markdown file (`.md`,
   `.markdown`, `.mdx`) opens instead in Real's own read-only viewer (`components/FileViewer.jsx`, also *Preview* in
   the link's menu): **Preview** renders it (markdown-it without raw HTML; tables, task lists, heading anchors;
@@ -405,19 +418,27 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     this visit; the sidebar remembers it per project.
   - *Pin* puts the chat at the top of its own project, with a pin mark. There is no Pinned section anywhere. The server
     keeps the time of pinning (`pinnedAt`); pinning a pinned chat again keeps it.
-  - *Projects* A–Z, ignoring case (`localeCompare`, base sensitivity), General last. Never by activity: a project keeps
-    its place.
-  - *Folding*: a tap on a project's header folds it; folded, it shows its counts (● needs input, ● working, ● open; no
-    zeros). Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
+  - *Projects* (`lib.js` `sortProjects`, RealKit `ChatOrder.spaceProjects`): the ones with chats by the ↑↓ menu by
+    *Projects*: **Recent activity** (the project's newest `lastActive` first; the default on the phone, the iPhone app
+    and the narrow window), **Name** (A–Z, ignoring case: `localeCompare`, base sensitivity; the sidebar's default) or
+    **Chats** (the most live chats first); ties by name. Then the projects without chats A–Z, General last. Kept per
+    device (`orbit.projectSort.phone` / `.sidebar`; the iPhone app's `UserDefaults` `projectSort`).
+  - *A project's row* (phone, narrow window, iPhone app): the name (semibold; dimmed without chats), under it the newest
+    chat and its age ("atlas-main · 2m"); on the right an amber count of chats that need input and a blue one of chats
+    that work (each only when > 0), the number of live chats in grey, and a chevron that turns when the project is open.
+    Its chats follow it, indented.
+  - *Folding*: a tap on a project's row folds it. Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
     so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
   - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
-    an empty group is not shown. Rows: dot, name, Space › project, the last reply or prompt (green "Finished ·" after a
+    an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
+    is on), the last reply or prompt (green "Finished ·" after a
     `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
     shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
-  - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every chat
+  - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
+    and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
@@ -444,8 +465,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
     the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
     projects also shows a **New project** row under the header.
-  - *Projects in a Space*, as the sidebar: the ones with chats A–Z, then the empty ones (in `space.projects`, no chats)
-    A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
+  - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
+    `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
     it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
     `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
@@ -467,15 +488,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   notifications, one line with "Send a test".
 - **iPhone app home** (`SpacesTab`): chips All + `visibleSpaces` (badge: its needs_input count; `UserDefaults`
   `homeSpace`) over Needs you (lastActive ascending), Working, Open (failed, live_elsewhere, idle and attachable) and
-  Recent (5 asleep), newest first, each up to 8 rows then "Show N more"; rows: dot, name, Space › project, the last
+  Recent (5 asleep), newest first, each up to 8 rows then "Show N more"; rows: dot, name, Space › project (only the
+  project while one Space's chip is on), the last
   reply or prompt (green "Finished ·" after a working → open change the phone saw, until opened), age. Then the Space
-  cards. The order is held while touched, as below.
+  cards, with room under the last one for the floating tab bar. The order is held while touched, as below.
 - **iPhone app lists** (`ios/Real/SpacesView.swift`, rules in `ios/RealKit/Sources/RealKit/Navigation.swift`
-  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects by name, General
-  last. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
+  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects as rows in one
+  inset grouped section (*A project's row* above; the order of the ↑↓ menu, `ChatOrder.ProjectSort`, Recent activity
+  by default), General last, with room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
   `lastActive`; asleep chats (dormant, or idle and not attachable: a grey dot) older than 2 days behind "Show N older"
-  (a project left empty shows its 3 newest). A tap on a project's header folds it (`UserDefaults` `collapsedProjects`);
-  folded, it shows ●needs ●working ●open counts, and new activity does not unfold it. While a list is touched or
+  (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
+  activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
@@ -509,6 +532,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+- **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
+  view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
+  `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
+  file extension and an optional `:line:col`, a whole inline code span or one-line code block (spaces and all), a
+  quoted path with spaces, a Markdown link to `file://` or to a path. A message asks `POST /api/agents/:id/paths`
+  through the relay with the folders it names as `bases`; the messages on screen ask together, and the answers are
+  remembered per chat (a bare name per set of bases, `FileLinkCache`). Files become links in the text (a
+  `real-file:` URL the view opens itself); folders do not, and a `file:` link to nothing opens nothing. A tap opens
+  the file read-only in a sheet from `GET /api/files` through the relay: Markdown rendered (**Preview**) or as text
+  (**Raw**, remembered in `fileRaw`; a `:line` link starts in Raw), other text and code with line numbers, scrolled to
+  a `:line` and that line marked, and the rest (images, PDF, audio, video, other files) in Quick Look, with markup
+  off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
+  `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
+  atlas-streaming chat).
 - <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
   `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
   input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and

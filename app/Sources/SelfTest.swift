@@ -174,6 +174,9 @@ final class SelfTest {
         }
         check("page zoom 125 % → CSS viewport 800 → 640 px", before == "800" && after == "640",
               "before=\(before ?? "nil") after=\(after ?? "nil")")
+        // The narrowest window must reach the phone layout (< 768 CSS px) even at the smallest zoom, 50 %.
+        check("narrowest window at 50 % zoom is under 768 CSS px", MainWindowController.minWidth / 0.5 < 768,
+              "minWidth=\(MainWindowController.minWidth)")
     }
 
     private func testBridgeEncoding() {

@@ -1,25 +1,28 @@
 ---
 name: release
-description: Ship a new version of Real (the Mac app). Write what is new in it (CHANGELOG.md, which the app shows in What's New before an update), bump the version, take deploy to main, publish the GitHub release and install it on the owner's Mac. Use when the owner asks for a release, a new version, to ship or roll out ("релиз", "выкатить", "катить в прод").
+description: Ship a new version of Real (the Mac app). Write what is new in it (CHANGELOG.md, which the app shows in What's New before an update), merge the ready pull requests into main, bump the version, publish the GitHub release and install it on the owner's Mac. Use when the owner asks for a release, a new version, to ship or roll out ("релиз", "выкатить", "катить в прод").
 ---
 
 # Releasing Real
 
 Releases are the owner's (AGENTS.md). Run this only when the owner asked for a release in this conversation. That
-request is also their go for `deploy` → `main`. Work from `~/work/projects/real-app` (paths below are relative to it);
+request is also their go to merge the `ready-for-main` pull requests into `main` (AGENTS.md: one pull request into
+`main` per change; `deploy` is never merged into `main`). Work from `~/work/projects/real-app` (paths below are relative to it);
 other sessions merge into `deploy` and rebuild `real-deploy` at the same time, so never build or test inside
 `real-deploy` itself.
 
 ## 1. What goes in
 
+The `ready-for-main` pull requests into `main` (the owner sets the label after testing on `deploy`). `hold` ones stay out.
+
 ```sh
+gh pr list --base main --state open --label ready-for-main --json number,title,headRefName
+gh pr list --base main --state open --label hold --json number,title      # say these are not in
+# merge each ready one (CI green against the current main; a conflict: merge origin/main into its branch, not deploy)
+gh pr merge <n> --merge --admin --match-head-commit <full sha>
 git -C real-deploy fetch -q origin --tags
-PREV=$(git -C real-deploy describe --tags --abbrev=0 origin/main)          # the last release, e.g. v0.4.0
-git -C real-deploy log --first-parent --merges --format='%h %s' $PREV..origin/deploy
-# for each merge m: what the branch did, in its own words (subjects say what changed for the user)
-git -C real-deploy log --no-merges --format='--- %s%n%b' m^1..m^2
-gh run list --branch deploy --limit 4        # checks and scan must be green on the deploy head
-git -C real-deploy worktree list             # branches still in progress: not waited for, say they are not in
+PREV=$(git -C real-deploy describe --tags --abbrev=0 origin/main)          # the last release
+git -C real-deploy log --first-parent --merges --format='%h %s' $PREV..origin/main   # what the release holds
 ```
 
 ## 2. Write what is new (CHANGELOG.md)
@@ -62,21 +65,21 @@ that order, and counts their items in the update toast ("3 new, 2 fixed"). So:
 ## 3. Bump on a release branch
 
 ```sh
-git -C real-deploy worktree add ../real-release-X.Y.Z -b chore/release-X.Y.Z origin/deploy
+git -C real-deploy worktree add ../real-release-X.Y.Z -b chore/release-X.Y.Z origin/main
 cd real-release-X.Y.Z
 (cd server && npm version X.Y.Z --no-git-tag-version) && (cd web && npm version X.Y.Z --no-git-tag-version)
 # + the CHANGELOG.md section from step 2
 git add -A && git commit    # "Release X.Y.Z: version and what's new", with the agent's Co-Authored-By trailer
+git push -u origin chore/release-X.Y.Z
 cd ../real-deploy && git pull -q --ff-only && git merge --no-ff -q chore/release-X.Y.Z -m "Merge branch 'chore/release-X.Y.Z' into deploy" && git push -q origin deploy
-git worktree remove ../real-release-X.Y.Z
 ```
 
 `npm version` changes `package.json` and the lockfile together. It does not need `node_modules`.
 
-## 4. Check deploy on the Mac
+## 4. Check the release branch on the Mac
 
-CI runs on the push to `deploy` (`checks` and `scan` must pass). The checks CI cannot run go on this Mac, in a
-detached copy of `origin/deploy` in a temporary folder (with `node_modules` linked from `real-deploy`):
+CI runs on its pull request (`checks` and `scan` must pass). The checks CI cannot run go on this Mac, in a
+detached copy of `chore/release-X.Y.Z` (= `main` + the bump) in a temporary folder (with `node_modules` linked from `real-deploy`):
 
 - `cd server && SMOKE_PORT=<free port> node test/smoke.mjs && node test/usage.mjs`
 - `cd web && npm run build`, then `cd app && ./build.sh` and the self-test against a scratch home on port 47803
@@ -84,16 +87,16 @@ detached copy of `origin/deploy` in a temporary folder (with `node_modules` link
 
 Keep the counts: they go in the pull request.
 
-## 5. deploy → main
+## 5. The release pull request into main
 
 ```sh
-gh pr create --base main --head deploy --title "Release X.Y.Z" --body-file <file>
+gh pr create --base main --head chore/release-X.Y.Z --title "Release X.Y.Z" --body-file <file>
 ```
 
-The body: the CHANGELOG section, the branches that are in it, and the checks with their counts (CI and the Mac ones).
-Wait for `checks` and `scan` on it. `main` needs the owner's approval; the owner asked for this release, so merge it as
-the owner with a merge commit: `gh pr merge <n> --merge --admin --match-head-commit <full sha>`. Never squash or
-rebase.
+The body: the CHANGELOG section, the pull requests that are in it (and the `hold` ones that are not), and the checks
+with their counts (CI and the Mac ones). Wait for `checks` and `scan` on it. `main` needs the owner's approval; the
+owner asked for this release, so merge it as the owner with a merge commit:
+`gh pr merge <n> --merge --admin --match-head-commit <full sha>`. Never squash or rebase. Remove the worktree after.
 
 ## 6. Publish
 
@@ -105,7 +108,7 @@ cd real-main && git pull -q --ff-only && ./app/release.sh
 Developer ID, has Apple notarize it (a few minutes; run it in the background), staples the ticket, checks it with
 Gatekeeper, and publishes `vX.Y.Z` with the CHANGELOG section on top, then the install steps and a link to every
 change. It refuses a version without a CHANGELOG section, and stops before building when the Developer ID identity or
-the `real-notary` profile is missing from the signing keychain (app/README.md "Release"). Releases are immutable once published, so the section must be right before this
+the `real-notary` profile is missing from the signing keychain (app/README.md "Release"). Last, it points the Homebrew cask (`Casks/real.rb` in RazinAleksandr/homebrew-real) at the new version and the image's sha256 with `app/tools/update-cask.sh`; if that fails it only warns, and the same command by hand (`app/tools/update-cask.sh X.Y.Z`) finishes it. Releases are immutable once published, so the section must be right before this
 step.
 
 Then check:
@@ -114,6 +117,7 @@ Then check:
 gh release view vX.Y.Z --json body,assets -q '.body[:400], [.assets[].name]'
 curl -s https://api.github.com/repos/RazinAleksandr/real-app/releases/latest | node -pe 'JSON.parse(require("fs").readFileSync(0)).tag_name'
 curl -sI https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg | grep -i '^location'
+brew update -q && brew info --cask razinaleksandr/real/real | head -1     # real (...): X.Y.Z
 ```
 
 ## 7. The owner's copy

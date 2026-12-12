@@ -112,8 +112,10 @@ export class Agents {
     }
     if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
     // Where it was: its project and Space when they came from the user or from the files it touched.
+    // Every line the copy has is older than this and every message it gets is newer: the chat view's branch mark.
     const flags = {
       branchOf: a.id,
+      branchedAt: Date.now(),
       projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
       spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
     };

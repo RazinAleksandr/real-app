@@ -393,7 +393,7 @@ lose track of which session is waiting for them.
 - ${e.q3} ${e.a3}
 - ${e.q4} ${e.a4}
 - ${e.q5} ${e.a5}
-- ${e.qInstall} ${e.aInstall}
+- ${e.qInstall} ${e.aInstall.replace(/<\/?code>/g, "`")}
 - ${e.q7} ${e.a7}
 - ${e.qOss} ${strip(e.aOss)}
 - ${e.q6} ${e.a6}
