@@ -334,7 +334,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   and remembers the answers per chat (and, for a bare name, per set of bases). In Real.app a click is Quick Look
   (`previewFile`), ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code
   (`code`) and Copy Path; a folder opens in Finder (`openFolder`), and its menu is Open in Finder and Copy Path.
-  Folders are links only in Real.app. A browser or the phone opens `GET /api/files` in a new tab; through the relay
+  Folders are links only in Real.app. A browser or the phone page opens `GET /api/files` in a new tab (the iPhone app
+  in its own viewer: "iPhone app file links"); through the relay
   the page fetches the bytes and shows them as an inert type (text, an image, a PDF). A Markdown file (`.md`,
   `.markdown`, `.mdx`) opens instead in Real's own read-only viewer (`components/FileViewer.jsx`, also *Preview* in
   the link's menu): **Preview** renders it (markdown-it without raw HTML; tables, task lists, heading anchors;
@@ -514,6 +515,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+- **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
+  view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
+  `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
+  file extension and an optional `:line:col`, a whole inline code span or one-line code block (spaces and all), a
+  quoted path with spaces, a Markdown link to `file://` or to a path. A message asks `POST /api/agents/:id/paths`
+  through the relay with the folders it names as `bases`; the messages on screen ask together, and the answers are
+  remembered per chat (a bare name per set of bases, `FileLinkCache`). Files become links in the text (a
+  `real-file:` URL the view opens itself); folders do not, and a `file:` link to nothing opens nothing. A tap opens
+  the file read-only in a sheet from `GET /api/files` through the relay: Markdown rendered (**Preview**) or as text
+  (**Raw**, remembered in `fileRaw`; a `:line` link starts in Raw), other text and code with line numbers, scrolled to
+  a `:line` and that line marked, and the rest (images, PDF, audio, video, other files) in Quick Look, with markup
+  off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
+  `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
+  atlas-streaming chat).
 
 ## Non-goals for v1
 

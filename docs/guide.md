@@ -281,6 +281,11 @@ the right, laid out like Apple's Journal.
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
   start of the message). A Codex chat lists its skills as **$name** (the repo's `.agents/skills`, `~/.agents/skills`,
   `~/.codex/skills`); type **$** for those alone.
+- **Files named in a chat**: in **Chat**, the files the agent names (`src/app.ts:42`, `docs/plan.md`, a picture, a
+  PDF) are links once the Mac finds them, from the chat's folder, its project or its Space. Tap one to read it here:
+  Markdown as a page (**Raw** shows its text), code with line numbers at the line named, pictures, PDFs and media in
+  Quick Look. Nothing can be changed from the iPhone. Only files inside a Space's folders open; folders are not
+  links.
 - **Photos and files in a message**: **+** at the start of the message field adds photos or files (Files: iCloud
   Drive, On My iPhone, other apps), up to 10, 30 MB each. Each goes to the Mac as you pick it (kept under
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes

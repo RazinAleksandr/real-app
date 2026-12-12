@@ -30,6 +30,8 @@ struct ChatView: View {
   @State private var branching = false
   @State private var branchName = ""
   @State private var branchError: String?
+  /// A file from a link in a message, read-only.
+  @State private var viewing: FileLink?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -112,6 +114,7 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -132,6 +135,10 @@ struct ChatView: View {
       .task {
         if Fixtures.switcher { switching = true }
         if Fixtures.branch { branching = true }
+        if let text = Fixtures.openFile {
+          try? await Task.sleep(for: .seconds(1))
+          viewing = await model.fileLinks.links(agentId, paths: [text], bases: [])[text]
+        }
       }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
@@ -252,7 +259,11 @@ struct ChatView: View {
           if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
+            if m.role == "user" {
+              UserBubble(text: m.text ?? "")
+            } else {
+              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
+            }
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):

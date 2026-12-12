@@ -199,6 +199,141 @@ func offline() throws {
 
 }
 
+// File links in a chat's messages: the rules of web/src/filelinks.js
+func fileLinkChecks() {
+  let texts = { (s: String) in FileLinks.findPaths(s).map(\.text) }
+  check("file links: a path with \"/\", a file name with an extension, :line; no URL, www., glob or punctuation",
+    texts("See src/app.js:12, README.md and https://x.example/a.js. Also www.site.example/x, a*b/c and docs/plan.md.")
+      == ["src/app.js:12", "README.md", "docs/plan.md"], "\(texts("See src/app.js:12, README.md and https://x.example/a.js. Also www.site.example/x, a*b/c and docs/plan.md."))")
+  check("file links: a dangling \":\" and words without a \"/\" or an extension are not paths",
+    texts("Edit flush.ts: then run it / and stop") == ["flush.ts"], "\(texts("Edit flush.ts: then run it / and stop"))")
+  let quoted = texts(#"Open "~/My Notes/plan v2.md" now, don't stop it's fine"#)
+  check("file links: a quoted path with spaces, whole; an apostrophe in a word opens nothing", quoted.contains("~/My Notes/plan v2.md") && quoted.allSatisfy { !$0.contains("t stop") },
+    "\(quoted)")
+  let s = "see results/examples/clip.mp4 now"
+  let found = FileLinks.findPaths(s) + [FileLinks.Found(text: "results/examples/", start: 4, end: 21)]
+  let ok = ["results/examples/clip.mp4": FileLink(text: "results/examples/clip.mp4", path: "/w/results/examples/clip.mp4", space: true),
+            "results/examples/": FileLink(text: "results/examples/", path: "/w/results/examples", space: true, dir: true)]
+  check("file links: the longest that exists wins where two overlap; a folder is no link on the phone",
+    FileLinks.pickHits(found, ok).map(\.text) == ["results/examples/clip.mp4"]
+      && FileLinks.pickHits([found[1]], ok).isEmpty)
+  check("file links: a Markdown link's target: file:// on this Mac, a path; no other protocol, anchor or host",
+    FileLinks.hrefPath("file:///Users/dev/a%20b.md") == "/Users/dev/a b.md" && FileLinks.hrefPath("docs/x%20y.md#top") == "docs/x y.md"
+      && FileLinks.hrefPath("https://x.example/a.md") == nil && FileLinks.hrefPath("#top") == nil && FileLinks.hrefPath("file://other/x.md") == nil
+      && FileLinks.hrefPath("//cdn.example/x.js") == nil)
+  let named = FileLinks.namedFolders(["results/examples/", "src/app.js", "clip_A.mp4", "src/app.js:3", "lib/stream"].map { FileLinks.Found(text: $0, start: 0, end: 0) })
+  check("file links: the folders named in a message are the bases for bare file names", named == ["lib/stream", "results/examples/"], "\(named)")
+  let message = """
+    Fixed in **src/stream/flush.ts:42**. The plan is [here](docs/plan%20v2.md), notes in `My Notes/a b.md`,
+    the clips in results/examples/ (clip_A.mp4, clip_B.mp4).
+
+    ```
+    src/one line.ts
+    ```
+    """
+  let asked = FileLinks.request(message)
+  check("file links: a message asks for its paths as shown, link targets, whole code spans and one-line blocks, with its folders",
+    Set(["src/stream/flush.ts:42", "docs/plan v2.md", "My Notes/a b.md", "results/examples/", "clip_A.mp4", "clip_B.mp4", "src/one line.ts"]).isSubset(of: Set(asked.paths))
+      && !asked.paths.contains("**src/stream/flush.ts:42**") && asked.bases.contains("results/examples/"), "\(asked.paths) bases \(asked.bases)")
+  let known: [String: FileLink] = [
+    "src/stream/flush.ts:42": FileLink(text: "src/stream/flush.ts:42", path: "/w/src/stream/flush.ts", line: 42, space: true),
+    "docs/plan v2.md": FileLink(text: "docs/plan v2.md", path: "/w/docs/plan v2.md", space: true),
+    "My Notes/a b.md": FileLink(text: "My Notes/a b.md", path: "/w/My Notes/a b.md", space: true),
+    "results/examples/": FileLink(text: "results/examples/", path: "/w/results/examples", space: true, dir: true),
+    "clip_A.mp4": FileLink(text: "clip_A.mp4", path: "/w/results/examples/clip_A.mp4", space: true),
+  ]
+  let shown = FileLinks.linked(MarkdownBlock.inline("Fixed in **src/stream/flush.ts:42**, see [the plan](docs/plan%20v2.md), `My Notes/a b.md`, results/examples/ (clip_A.mp4, clip_B.mp4) and [gone](file:///nope.md)."), known)
+  var links: [String: String] = [:]
+  var gone = true
+  for run in shown.runs {
+    let piece = String(shown[run.range].characters)
+    if let u = run.link { links[piece] = FileLinks.text(of: u) ?? u.absoluteString }
+    if piece == "gone" && run.link != nil { gone = false }
+  }
+  check("file links: what exists becomes a link in the text (bold, code, a Markdown link to a path); folders and missing files do not",
+    links == ["src/stream/flush.ts:42": "src/stream/flush.ts:42", "the plan": "docs/plan v2.md", "My Notes/a b.md": "My Notes/a b.md", "clip_A.mp4": "clip_A.mp4"]
+      && gone, "\(links)")
+  let odd = "~/Мои заметки/план #2 & more.md"
+  check("file links: a link's URL carries its text back, spaces and any letters", FileLinks.text(of: FileLinks.url(odd)) == odd
+    && FileLinks.text(of: URL(string: "https://x.example/?p=a")!) == nil)
+}
+
+@MainActor
+func fileLinkCacheChecks() async {
+  var asked: [[String]] = []
+  let cache = FileLinkCache { _, paths, bases in
+    asked.append(paths.sorted() + bases.map { "base:" + $0 })
+    return paths.filter { $0 != "missing.md" }.map { FileLink(text: $0, path: "/w/" + $0, space: true) }
+  }
+  async let one = cache.links("a1", paths: ["src/a.ts", "missing.md"], bases: [])
+  async let two = cache.links("a1", paths: ["src/b.ts"], bases: [])
+  let (a, b) = await (one, two)
+  check("file links: the messages on screen ask the Mac once, together", asked == [["missing.md", "src/a.ts", "src/b.ts"]] && a.keys.sorted() == ["src/a.ts"]
+    && b.keys.sorted() == ["src/b.ts"], "\(asked)")
+  _ = await cache.links("a1", paths: ["src/a.ts", "missing.md"], bases: [])
+  check("file links: answers are remembered, missing ones too", asked.count == 1, "\(asked)")
+  _ = await cache.links("a1", paths: ["src/a.ts", "clip.mp4"], bases: ["results/"])
+  check("file links: a bare name is asked again with other folders next to it; a path with \"/\" is not", asked.count == 2 && asked[1] == ["clip.mp4", "base:results/"],
+    "\(asked)")
+}
+
+/// File links through the session: the chat (it runs in the scratch Mac's ~/work) names files in the Space made
+/// above (~/work/phone-space); the Mac says which exist, the phone reads them read-only, never outside a Space.
+@MainActor
+func fileLinksE2E(_ api: RealAPI, _ chat: Agent) async {
+  guard let root = try? await api.spaces().first(where: { $0.id == "phone-space" })?.root, let cwd = chat.cwd else {
+    return check("file links through the session", false, "no phone-space or no folder for the chat")
+  }
+  let fm = FileManager.default
+  let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+  try? fm.createDirectory(atPath: root + "/src", withIntermediateDirectories: true)
+  try? fm.createDirectory(atPath: root + "/results", withIntermediateDirectories: true)
+  let notes = "# Notes\n\nThe plan.\n"
+  fm.createFile(atPath: root + "/notes.md", contents: Data(notes.utf8))
+  fm.createFile(atPath: root + "/src/app.swift", contents: Data("let a = 1\nlet b = 2\nprint(a + b)\n".utf8))
+  fm.createFile(atPath: root + "/shot.png", contents: png)
+  fm.createFile(atPath: root + "/results/clip_A.txt", contents: Data("clip".utf8))
+  fm.createFile(atPath: (cwd as NSString).deletingLastPathComponent + "/outside.txt", contents: Data("not in a Space".utf8))
+  let message = """
+    Notes in phone-space/notes.md, the code at `phone-space/src/app.swift:3`, the shot phone-space/shot.png,
+    the clips in phone-space/results/ (clip_A.txt) and ../outside.txt; phone-space/missing.md is gone.
+    """
+  let asked = FileLinks.request(message)
+  let cache = FileLinkCache { id, paths, bases in try await api.filePaths(id, paths: paths, bases: bases) }
+  let ok = await cache.links(chat.id, paths: asked.paths, bases: asked.bases)
+  check("file links through the session: the Mac says which exist (relative to the chat, a bare name in the folder next to it); not the missing one",
+    ok["phone-space/notes.md"]?.space == true && ok["phone-space/src/app.swift:3"]?.line == 3 && ok["phone-space/shot.png"] != nil
+      && ok["clip_A.txt"]?.path.hasSuffix("/phone-space/results/clip_A.txt") == true && ok["phone-space/results/"]?.dir == true
+      && ok["../outside.txt"]?.space == false && ok["phone-space/missing.md"] == nil, ok.keys.sorted().joined(separator: ", "))
+  var linked: [String] = []
+  for block in MarkdownBlock.parse(message) {
+    if case .paragraph(let s) = block {
+      let a = FileLinks.linked(MarkdownBlock.inline(s), ok)
+      for run in a.runs where run.link != nil { linked.append(String(a[run.range].characters)) }
+    }
+  }
+  check("file links through the session: the files are links in the message, the folder is not",
+    linked == ["phone-space/notes.md", "phone-space/src/app.swift:3", "phone-space/shot.png", "clip_A.txt", "../outside.txt"], "\(linked)")
+  do {
+    let md = try await api.chatFile(ok["phone-space/notes.md"]!.path)
+    let image = try await api.chatFile(ok["phone-space/shot.png"]!.path)
+    check("a file from a link, read-only through the session: text as text, an image as its bytes",
+      md.type.hasPrefix("text/plain") && String(decoding: md.data, as: UTF8.self) == notes && image.type == "image/png" && image.data == png,
+      "\(md.type) \(md.data.count) B, \(image.type) \(image.data.count) B")
+  } catch {
+    check("a file from a link, read-only through the session", false, "\(error)")
+  }
+  do {
+    _ = try await api.chatFile(ok["../outside.txt"]?.path ?? "/nope")
+    check("a file outside every Space is not read from the phone", false, "read it")
+  } catch let e as APIError {
+    check("a file outside every Space is not read from the phone: 403 outside_space, with the Mac's words", e.status == 403 && e.code == "outside_space" && !(e.message ?? "").isEmpty,
+      "\(e.status) \(e.code ?? "")")
+  } catch {
+    check("a file outside every Space is not read from the phone", false, "\(error)")
+  }
+}
+
 @MainActor
 func e2e(_ link: String) async {
   guard let offer = Offer.parse(link) else {
@@ -347,6 +482,7 @@ func e2e(_ link: String) async {
     } catch {
       check("what \"/\" lists for a chat", false, "\(error)")
     }
+    await fileLinksE2E(api, chat)
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }
@@ -374,6 +510,8 @@ do {
     await e2e(args[2])
   } else {
     try offline()
+    fileLinkChecks()
+    await fileLinkCacheChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

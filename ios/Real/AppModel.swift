@@ -59,6 +59,21 @@ final class AppModel {
     if let p = pairing { connect(RelayClient(pairing: p)) }
   }
 
+  /// Which paths in a chat's messages are files on the Mac (the demo: its fixture files).
+  @ObservationIgnored lazy var fileLinks = FileLinkCache { [weak self] id, paths, bases in
+    guard let self else { return [] }
+    if self.isDemo { return Fixtures.fileLinks(paths) }
+    guard let api = self.api else { throw RelayError.notReachable(nil) }
+    return try await api.filePaths(id, paths: paths, bases: bases)
+  }
+
+  /// A file from a chat's link, read-only: its type and bytes from the Mac (the demo: a fixture file).
+  func file(_ link: FileLink) async throws -> (type: String, data: Data) {
+    if isDemo, let f = Fixtures.file(link.path) { return f }
+    guard let api else { throw RelayError.notReachable(nil) }
+    return try await api.chatFile(link.path)
+  }
+
   var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }

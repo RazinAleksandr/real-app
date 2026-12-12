@@ -325,6 +325,26 @@ public struct RealAPI {
     return try JSONDecoder().decode(Saved.self, from: r.body).path
   }
 
+  /// Which of the texts found in a chat's messages are files or folders on the Mac (`POST /api/agents/:id/paths`):
+  /// relative ones from the chat's folder, then its project's and its Space's; a bare name also in `bases`, the
+  /// folders named in the same message.
+  public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
+    struct Out: Decodable { let links: [FileLink] }
+    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
+  }
+
+  /// A file from a chat's link, read-only (`GET /api/files`, inside a Space's folders only): its type and bytes.
+  /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
+  public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
+    let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
+    guard (200..<300).contains(r.status) else {
+      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
+      throw APIError(status: r.status, code: e?.error, message: e?.message)
+    }
+    return (r.contentType, r.body)
+  }
+
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and
   /// `{"type":"resize","cols":…,"rows":…}` fits it. A chat that isn't running is resumed on the Mac first.
   public func terminal(_ agentId: String, cols: Int, rows: Int) -> RelaySocket {
