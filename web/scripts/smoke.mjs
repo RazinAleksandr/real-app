@@ -841,6 +841,24 @@ try {
     await page.keyboard.press('Escape');
   });
 
+  await check('history lookup opens the chat from an earlier reply without drafting the search', async () => {
+    const p = await browser.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('session where I fixed the empty cart');
+      const match = p.locator('.pal-answer .pal-item').first();
+      await match.waitFor();
+      expect((await match.locator('.pal-label').innerText()) === 'write-tests', 'missed the earlier API test');
+      expect(/empty cart/i.test(await match.locator('.pal-reason').innerText()), 'missing matching passage');
+      expect(!(await p.locator('.pal-item.route').count()), 'search was routed as a message');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("write-tests")');
+      expect(!/session where I fixed/i.test(await p.locator('.xterm-rows').innerText()), 'drafted the search query');
+    } finally { await p.close(); }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();

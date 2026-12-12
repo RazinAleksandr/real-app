@@ -97,6 +97,7 @@ let state = {
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -191,7 +192,12 @@ export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -970,7 +976,15 @@ function onTabClosed(key) {
   onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
-  onSessionTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
