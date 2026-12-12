@@ -62,6 +62,11 @@ struct ChatView: View {
   }
 
   private var showsTerminal: Bool { mode == .terminal && termState == .live }
+  /// A file a message names, read from this chat's machine.
+  private func fileViewer(_ link: FileLink) -> FileViewer { FileViewer(link: link, chat: agentId) }
+  /// The calls to this chat's machine, and whether it answers now.
+  private var chatAPI: RealAPI? { model.api(for: agentId) }
+  private var machineReady: Bool { model.isReady(for: agentId) }
 
   var body: some View {
     Group {
@@ -114,7 +119,7 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
-    .sheet(item: $viewing) { FileViewer(link: $0) }
+    .sheet(item: $viewing, content: fileViewer)
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -129,7 +134,7 @@ struct ChatView: View {
     .task { await chat.run(model) }
     .onAppear {
       model.open(agentId)
-      if showsTerminal { term.start(model.api, fixture: model.isDemo) }
+      if showsTerminal { term.start(chatAPI, fixture: model.isDemo) }
     }
     #if DEBUG
       .task {
@@ -158,17 +163,17 @@ struct ChatView: View {
           if case .question(let m, false) = i { return m } else { return nil }
         }).first {
           sent += 1
-          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: model.api) } }
+          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: chatAPI) } }
         } else if !draft.isEmpty || !attached.isEmpty {
           send()
         }
       }
     #endif
     .onChange(of: showsTerminal) { _, on in
-      if on { term.start(model.api, fixture: model.isDemo) }
+      if on { term.start(chatAPI, fixture: model.isDemo) }
     }
     .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
-    .onChange(of: model.isReady) { _, ready in if ready { term.reconnect(model.api) } }
+    .onChange(of: machineReady) { _, ready in if ready { term.reconnect(chatAPI) } }
     .onChange(of: draft) { _, d in draftChanged(d) }
     .onDisappear { term.stop() }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
@@ -192,9 +197,9 @@ struct ChatView: View {
             HStack(spacing: 12) {
               Text(code == 1000 ? "The session detached" : "Disconnected")
                 .font(.footnote.weight(.medium))
-              Button("Reconnect") { term.reconnect(model.api) }
+              Button("Reconnect") { term.reconnect(chatAPI) }
                 .font(.footnote.weight(.semibold))
-                .disabled(!model.isReady)
+                .disabled(!machineReady)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -207,17 +212,17 @@ struct ChatView: View {
       ContentUnavailableView {
         Label("Not running", systemImage: "moon.zzz")
       } description: {
-        Text("Its terminal shows while it runs. Resume it to wake it on \(model.macName).")
+        Text("Its terminal shows while it runs. Resume it to wake it on \(model.machineName(for: agentId)).")
       } actions: {
         Button("Resume") { resumed = true }
           .buttonStyle(.glassProminent)
-          .disabled(!model.isReady)
+          .disabled(!machineReady)
       }
     case .elsewhere:
       ContentUnavailableView {
         Label("In another terminal", systemImage: "macwindow")
       } description: {
-        Text("This chat runs in a terminal on \(model.macName) that Real can’t show here.")
+        Text("This chat runs in a terminal on \(model.machineName(for: agentId)) that Real can’t show here.")
       } actions: {
         Button("Show Chat") { withAnimation(.snappy) { mode = .chat } }
           .buttonStyle(.glass)
@@ -251,7 +256,7 @@ struct ChatView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
-          Button("Earlier messages") { Task { await chat.loadOlder(model.api) } }
+          Button("Earlier messages") { Task { await chat.loadOlder(chatAPI) } }
             .buttonStyle(.glass)
             .frame(maxWidth: .infinity)
         }
@@ -271,7 +276,7 @@ struct ChatView: View {
               message: m, answered: answered, chosen: chat.chosen[m.id], enabled: chat.keysAllowed
             ) { n in
               sent += 1
-              Task { await chat.pick(m, option: n, api: model.api) }
+              Task { await chat.pick(m, option: n, api: chatAPI) }
             }
           }
         }
@@ -376,7 +381,7 @@ struct ChatView: View {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
           sent += 1
           if termOpen, term.key(seq) { return }
-          Task { await chat.key(seq, api: model.api) }
+          Task { await chat.key(seq, api: chatAPI) }
         } hide: {
           focused = false
         }
@@ -413,7 +418,7 @@ struct ChatView: View {
     }
     if termOpen, term.submit(text, files: sending) { return }
     Task {
-      if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: model.api)) {
+      if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: chatAPI)) {
         draft = text
         attached = sending
       }
@@ -455,7 +460,7 @@ struct ChatView: View {
     var item = item
     if model.isDemo { item.path = item.name }
     withAnimation(.snappy) { attached.append(item) }
-    guard !model.isDemo, let api = model.api else { return }
+    guard !model.isDemo, let api = chatAPI else { return }
     let id = item.id
     Task {
       do {
@@ -474,7 +479,7 @@ struct ChatView: View {
       commands = Fixtures.commands
       return
     }
-    guard let api = model.api, !loadingCommands else { return }
+    guard let api = chatAPI, !loadingCommands else { return }
     loadingCommands = true
     Task {
       commands = try? await api.commands(agentId)  // nil: asked again at the next key
