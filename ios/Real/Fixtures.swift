@@ -107,9 +107,7 @@ enum Fixtures {
       """)
   }
 
-  nonisolated(unsafe) static var journalTurns: [String: [ChatMessage]] = [:]
-  static func messages(_ agentId: String) -> [ChatMessage] { baseMessages(agentId) + (journalTurns[agentId] ?? []) }
-  private static func baseMessages(_ agentId: String) -> [ChatMessage] {
+  static func messages(_ agentId: String) -> [ChatMessage] {
     // a chat started in the demo (AppModel.createChat): its prompt, and what a paired Mac would do
     if agentId.hasPrefix("new-") {
       let first = started[agentId].map { [ChatMessage.demo("user", $0)] } ?? []

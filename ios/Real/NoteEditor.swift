@@ -18,12 +18,6 @@ struct NoteEditor: View {
   @State private var recorder = VoiceRecorder()
   @State private var saving = false
   @State private var error: String?
-  @State private var action: EntryAction?
-  @State private var due: Double?
-  private enum EntryAction: String, Identifiable {
-    case work, conversation, source, reminder
-    var id: String { rawValue }
-  }
   @State private var confirmDelete = false
   @FocusState private var focus: Field?
 
@@ -50,19 +44,6 @@ struct NoteEditor: View {
                 .frame(minHeight: 120, alignment: .top)
               Spacer(minLength: 0)
               VStack(alignment: .leading, spacing: 14) { attachments }.id("attachments")
-              if let note, model.journalActions {
-                if let source = note.source {
-                  Button(source.role == "user" ? "Original message · You" : "Original message · Assistant") { action = .source }
-                }
-                if let due {
-                  Button { action = .reminder } label: { Label(Date(timeIntervalSince1970: due / 1000).formatted() + " · iPhone", systemImage: "bell") }
-                }
-                Button(note.work == nil ? "Work on this" : "Open conversation") {
-                  Task { await save(then: note.work == nil ? .work : .conversation) }
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(saving)
-              }
             }
             .padding(.horizontal, 22)
             .padding(.top, 8)
@@ -92,7 +73,6 @@ struct NoteEditor: View {
               Button("Copy Text", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = [title, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
               }
-              if model.journalActions { Button("Set Reminder…", systemImage: "bell") { action = .reminder } }
               Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
           }
@@ -133,27 +113,10 @@ struct NoteEditor: View {
         focus = .text
       }
     }
-    .sheet(item: $action) { selected in
-      if let note {
-        switch selected {
-        case .reminder: JournalReminderSheet(source: nil, note: note)
-        case .work: EmptyView()
-        case .conversation, .source: JournalTurnSheet(note: note, original: selected == .source) { id in
-          action = nil
-          dismiss()
-          model.tab = .spaces
-          model.opening = id
-        }
-        }
-      }
-    }
-    .task(id: action) {
-      if let note, action == nil { due = await JournalReminders.scheduled(note.id) }
-    }
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
     // Deleted on another device while open.
-    .onChange(of: model.journal.notes.map(\.id)) { old, ids in
-      if let id = compose.note?.id, old.contains(id), !ids.contains(id), model.journal.note(id) == nil { dismiss() }
+    .onChange(of: model.journal.notes.map(\.id)) { _, ids in
+      if let id = compose.note?.id, !ids.contains(id) { dismiss() }
     }
     .interactiveDismissDisabled(!title.isEmpty || !text.isEmpty || !added.isEmpty)
   }
@@ -278,7 +241,7 @@ struct NoteEditor: View {
 
   // MARK: saving
 
-  private func save(then next: EntryAction? = nil) async {
+  private func save() async {
     if recorder.isRecording { keepRecording() }
     let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -301,10 +264,7 @@ struct NoteEditor: View {
         return
       }
     }
-    if next == .work, let entry = self.note {
-      dismiss()
-      model.journalDraft = entry
-    } else if let next { action = next } else { dismiss() }
+    dismiss()
   }
 }
 

@@ -169,10 +169,6 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
-  // The proactive brain (on hold: features.proactive)
-  proactive: () => request('GET', '/api/proactive'),
-  setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
-  openSuggestion: (id) => request('POST', `/api/proactive/suggestions/${encodeURIComponent(id)}/open`),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
@@ -182,9 +178,6 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
-  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
-  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
-  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
@@ -197,8 +190,6 @@ export const api = {
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
-  searchSessions: (topic, latest, includeOther) => request('POST', '/api/agents/search', { topic, latest, includeOther }),
-  agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
@@ -257,7 +248,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version, features: data.features } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

@@ -134,19 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
-        notifications.onOpenNote = { [weak self] id in
-            self?.showMainWindow()
-            self?.mainWindow.bridge.call(.openNote(id))
-        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
-        notifications.onOpenSuggestion = { [weak self] id in
-            self?.showMainWindow()
-            self?.mainWindow.bridge.call(.openSuggestion(id))
-        }
-        notifications.onCloseSuggestion = { [weak self] id in
-            guard let client = self?.client else { return }
-            Task { try? await client.closeSuggestion(id) }
-        }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -259,8 +247,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
-        case .suggestion(let suggestion):
-            notifications.post(suggestion)
         }
     }
 
@@ -272,30 +258,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft, let viewOnly):
+        case .openAgent(let id, let draft):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft, viewOnly: viewOnly)
+            openAgent(id, draft: draft)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
             zoom.apply(action)
         case .update(let action):
             update(action)
-        case .journalReminder(let request, let id, let action, let due, let title, let place):
-            let bridge = page == .main ? mainWindow.bridge : palette.bridge
-            // On hold: with journalActions off nothing new is scheduled; reminders set before stay and can be removed.
-            if action == "set", !HeldFeature.journalActions.isOn(configFile: paths.configFile) {
-                return bridge.call(.reminderResult(request, due: nil, error: "Reminders are off in this version of Real."))
-            }
-            Task {
-                do {
-                    if action == "set", let due {
-                        try await JournalReminders.schedule(id, title: title, place: place, date: Date(timeIntervalSince1970: due / 1000))
-                    } else if action == "remove" { JournalReminders.remove(id) }
-                    let value = action == "get" ? await JournalReminders.scheduled(id) : (action == "set" ? due : nil)
-                    bridge.call(.reminderResult(request, due: value, error: nil))
-                } catch { bridge.call(.reminderResult(request, due: nil, error: error.localizedDescription)) }
-            }
         case .pickFolder(let requestId, let start):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
@@ -359,9 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
+    private func openAgent(_ agentId: String, draft: String? = nil) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
     }
 
     private func showMainWindow() {

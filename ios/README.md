@@ -24,8 +24,6 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
   Codex attach or read), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
   send). A chat that isn't running shows Resume in place of its terminal.
-- **Remember This…** (off by default while on hold; shown when the Mac has `"features": {"journalActions": true}` in
-  `~/.config/orbit/config.json`) on a Chat message keeps its wording and source. Add a title, your own note or #tags, choose a reminder, then tap **Save entry**. You can set a local reminder even while the Mac is offline. **Work on this** in the entry opens a draft you can send after reconnecting.
 - **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
@@ -105,8 +103,6 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
-# From ios/RealKit, run the disconnect, local capture, reconnect and work-link test on a simulator:
-# E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
@@ -116,7 +112,6 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
-- `-RealJournalActions YES` turns on the AJournal actions on hold (Remember This…, Work on this, reminders) in the demo.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project

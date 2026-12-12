@@ -61,19 +61,6 @@ struct AppPaths: Sendable {
     }
 }
 
-/// Features on hold (the server's `CONFIG_DEFAULTS.features`): on only with `"features": {"<name>": true}` in
-/// `config.json`, the file the server reads too.
-enum HeldFeature: String {
-    case journalActions, sessionSearch
-
-    func isOn(configFile: URL) -> Bool {
-        guard let data = try? Data(contentsOf: configFile),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let value = (object["features"] as? [String: Any])?[rawValue] as? NSNumber else { return false }
-        return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue
-    }
-}
-
 /// The local Orbit server's address. Always loopback; the port comes from `--port`, `$ORBIT_PORT`,
 /// `config.json` or the default, in that order (the server resolves it the same way).
 struct ServerEndpoint: Sendable, Equatable {

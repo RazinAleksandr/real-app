@@ -230,41 +230,14 @@ const offsetOf = (id) => {
 //   {limit}          → the newest `limit` messages
 //   {after: cursor}  → messages after the cursor, plus tool messages whose result just arrived
 //   {before: msgId}  → `limit` messages older than that message
-export async function readMessages(file, { after, before, at, findUser, limit = 150, format = 'claude' } = {}) {
+export async function readMessages(file, { after, before, limit = 150, format = 'claude' } = {}) {
   limit = Math.max(1, Math.min(500, Number(limit) || 150));
   let size = 0;
   try { size = (await fs.promises.stat(file)).size; } catch { return { messages: [], cursor: '0', hasMore: false }; }
 
-  if (at) {
-    const start = /^m\d+(?:\.\d+)?$/.test(at) ? offsetOf(at) : null;
-    if (start !== null && start < size) {
-      // Read the one complete record even if it is older than the newest page or spans several chunks.
-      let end = start;
-      for await (const chunk of fs.createReadStream(file, { start })) {
-        const nl = chunk.indexOf(10);
-        end += nl < 0 ? chunk.length : nl + 1;
-        if (nl >= 0) break;
-      }
-      const page = await parseRange(file, start, end, { alignStart: false, format });
-      return { messages: page.messages.filter((m) => m.id === at), cursor: null, hasMore: false };
-    }
-    return { messages: [], cursor: null, hasMore: false };
-  }
   if (after !== undefined && after !== null && after !== '') {
     const from = Number(after);
-    if (!Number.isSafeInteger(from) || from < 0 || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
-    if (findUser) {
-      // A Journal link may first be opened weeks after Send. Stop at its turn without loading all later messages.
-      let start = from;
-      let end = Math.min(size, start + WINDOW);
-      while (start < size) {
-        const page = await parseRange(file, start, end, { alignStart: false, format });
-        const match = page.messages.find(findUser);
-        if (match || end === size) return { messages: match ? [match] : [], cursor: null, hasMore: false };
-        if (page.endOffset === start) end = Math.min(size, start + (end - start) * 2);
-        else { start = page.endOffset; end = Math.min(size, start + WINDOW); }
-      }
-    }
+    if (!Number.isFinite(from) || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
     if (from === size) return { messages: [], cursor: String(size), hasMore: false };
     const r = await parseRange(file, from, size, { alignStart: false, format });
     const ids = new Set(r.messages.map((m) => m.id));
@@ -273,7 +246,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   }
 
   // Newest page, or the page before a message: read windows backwards until there are enough messages.
-  const end = before ? Math.min(size, offsetOf(before) ?? size) : size;
+  const end = before ? offsetOf(before) ?? size : size;
   let start = end;
   let messages = [];
   let cursor = null;
