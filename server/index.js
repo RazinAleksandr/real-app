@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth.
+// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth. Headless
+// (ORBIT_HEADLESS=1, lib/host.js): one listener on ORBIT_HOST, and every request needs the token.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -31,9 +32,17 @@ import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
+import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 
 const config = loadConfig();
+// A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
+if (HEADLESS) {
+  if (!config.remote.enabled || !config.remote.token) {
+    config.remote = { ...config.remote, enabled: true, token: config.remote.token || newToken() };
+    saveRemoteConfig({ enabled: true, token: config.remote.token });
+  }
+}
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
@@ -57,7 +66,7 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
-startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
+startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
 setInterval(cleanUploads, 6 * 3600 * 1000).unref();
@@ -89,7 +98,10 @@ function authorize(req, url) {
   if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
-  if (isLoopback(addr) && local) return { ok: true, local: true };
+  // On a server, loopback is not proof of the owner (other users, a proxy that rewrites Host): the token decides.
+  // The orbit CLI and the chats on the server send it from config.json.
+  if (isLoopback(addr) && local && !HEADLESS) return { ok: true, local: true };
+  if (HEADLESS) return tokenOk(requestToken(req, url)) ? { ok: true, viaQuery: !!url.searchParams.get('token') } : { ok: false, status: 401, error: 'token_required' };
   // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
   // both are treated as remote clients.
   if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
@@ -104,6 +116,8 @@ function originOk(req) {
   try {
     const o = new URL(origin);
     const h = o.hostname.toLowerCase();
+    if (PUBLIC_URL && o.origin === PUBLIC_URL) return true;
+    if (HEADLESS) return o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
     return LOCAL_NAMES.has(h) || LOCAL_NAMES.has(`[${h}]`) || o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
   } catch {
     return false;
@@ -277,7 +291,7 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -389,6 +403,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
     const space = getSpace(decodeURIComponent(mm[1]));
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
   if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
@@ -417,16 +432,17 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return remoteInfo(config);
     if (m === 'POST') {
       const b = await readBody(req);
+      if (HEADLESS) throw new HttpError(409, { error: 'headless', message: 'This Real runs on a server: it is always reached remotely, with its access token.' });
       return setRemote(!!b.enabled, res);
     }
   }
   // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
   if (p === '/api/relay') {
-    if (m === 'GET') return relayInfo({ local: !!auth.local });
+    if (m === 'GET') return relayInfo({ local: owner(auth) });
     if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
   }
   if (m === 'POST' && p === '/api/relay/pair') {
-    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
+    if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
     newOffer();
     return relayInfo({ local: true });
   }
@@ -447,6 +463,10 @@ async function api(req, res, url, auth = {}) {
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }
+
+// Who may pair a phone: a page on this Mac, or on a server anyone with the access token, but never a phone that came
+// in through the relay.
+const owner = (auth) => !!auth.local || (HEADLESS && !!auth.ok && !auth.relay);
 
 const CORS_HEADERS = {
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
@@ -469,7 +489,7 @@ async function handle(req, res) {
   const auth = authorize(req, url);
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
-  if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
+  if (auth.viaQuery) headers['set-cookie'] = tokenCookie(req);
   // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
   const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (fm) {
@@ -503,8 +523,10 @@ async function handle(req, res) {
   }
 }
 
-function tokenCookie() {
-  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+// Secure when the page came over https (a proxy in front says so in X-Forwarded-Proto, or ORBIT_PUBLIC_URL is https).
+function tokenCookie(req) {
+  const https = req.headers['x-forwarded-proto'] === 'https' || PUBLIC_URL?.startsWith('https:');
+  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${https ? '; Secure' : ''}`;
 }
 
 // Public: trade the 6-digit code from the Remote panel for the token (the Home Screen app on iPhone cannot see
@@ -517,7 +539,7 @@ async function pairDevice(req, res, cors) {
   if (r === 'bad_code') return sendJson(res, 401, { error: 'bad_code' }, cors);
   if (r === 'code_expired') return sendJson(res, 410, { error: 'code_expired' }, cors);
   console.log(`[orbit] paired a device from ${req.socket.remoteAddress}`);
-  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie() });
+  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie(req) });
 }
 
 // ---- WebSockets -----------------------------------------------------------------------------
@@ -598,6 +620,7 @@ async function phoneNotify(ev) {
 }
 
 async function macIdleSeconds() {
+  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server
   try {
     const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
     const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
@@ -608,7 +631,7 @@ async function macIdleSeconds() {
 }
 
 function osNotify(title, body) {
-  if (process.env.ORBIT_NO_OSNOTIFY) return;
+  if (process.env.ORBIT_NO_OSNOTIFY || HEADLESS || process.platform !== 'darwin') return;
   const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
   const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
   const subtitle = body ? ` subtitle ${s(title)}` : '';
@@ -707,14 +730,16 @@ const handler = (req, res) => {
   });
 };
 
+// On the Mac: 127.0.0.1, plus 0.0.0.0 while remote access is on (below). On a server: ORBIT_HOST only.
+const listenHost = HEADLESS ? LISTEN_HOST : '127.0.0.1';
 const local = http.createServer(handler);
 local.on('upgrade', onUpgrade);
 local.on('error', (e) => {
-  console.error(`[orbit] cannot listen on 127.0.0.1:${config.port}: ${e.message}`);
+  console.error(`[orbit] cannot listen on ${listenHost}:${config.port}: ${e.message}`);
   process.exit(1);
 });
-local.listen(config.port, '127.0.0.1', () => {
-  console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+local.listen(config.port, listenHost, () => {
+  console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
   startRelay(config.port);
 });
 
@@ -760,7 +785,7 @@ async function setRemote(enabled, res) {
   return remoteInfo(config);
 }
 
-if (config.remote.enabled) {
+if (config.remote.enabled && !HEADLESS) {
   setRemote(true).catch((e) => console.error('[orbit] remote listener failed:', e.message));
 }
 

@@ -21,6 +21,7 @@ import {
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
+import { HEADLESS, hasCtx } from './host.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
@@ -263,6 +264,7 @@ export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
   const space = getSpace(spaceId);
   if (!space || spaceId === OTHER_SPACE) throw new HttpError(404, { error: 'not_found', message: `no Space ${spaceId}` });
   if (kind === 'codex') return setCodexAccount(space, choice);
+  if (!hasCtx()) return setClaudeAccountDirect(space, choice);
   let args;
   if (choice === 'default') args = ['--default'];
   else if (choice === 'new') args = ['--new'];
@@ -335,6 +337,36 @@ function newAccountDir(kind) {
   return dir;
 }
 
+// The same as `ctx account` where there is no ctx (a server): a Space's own Claude folder is
+// ~/.claude-accounts/<space>, set up like an added account; contexts.json gets its claude_config_dir.
+async function setClaudeAccountDirect(space, choice) {
+  let dir;
+  if (choice === 'default') dir = null;
+  else if (choice === 'new') {
+    dir = path.join(CLAUDE_ACCOUNTS_DIR, space.id.replace(/[^\w.-]+/g, '-'));
+    linkClaudeShared(dir);
+  } else {
+    const acc = getAccount(choice);
+    if (!acc || acc.agent !== 'claude') throw new HttpError(400, { error: 'bad_account', message: `no Claude account ${choice}` });
+    dir = acc.configDir;
+  }
+  writeSpaceAccount(space, 'claude_config_dir', dir && path.resolve(dir) !== CLAUDE_DIR ? dir : null);
+  const acc = accountForSpace(space.id, 'claude');
+  await refreshStatus(acc.configDir);
+  return accountForSpace(space.id, 'claude');
+}
+
+// contexts.json is shared with ctx, which writes it only in `ctx account` and `ctx init`.
+function writeSpaceAccount(space, field, dir) {
+  const raw = readJson(CONTEXTS_FILE, null);
+  const entry = raw?.contexts?.[space.id];
+  if (!entry) throw new HttpError(404, { error: 'not_found', message: `no Space ${space.id} in contexts.json` });
+  if (dir) entry[field] = tilde(dir);
+  else delete entry[field];
+  writeJsonAtomic(CONTEXTS_FILE, raw);
+  loadSpaces();
+}
+
 async function setCodexAccount(space, choice) {
   let dir;
   if (choice === 'default') dir = null;
@@ -346,14 +378,7 @@ async function setCodexAccount(space, choice) {
     if (!acc || acc.agent !== 'codex') throw new HttpError(400, { error: 'bad_account', message: `no Codex account ${choice}` });
     dir = acc.configDir;
   }
-  // contexts.json is shared with ctx, which writes it only in `ctx account` and `ctx init`.
-  const raw = readJson(CONTEXTS_FILE, null);
-  const entry = raw?.contexts?.[space.id];
-  if (!entry) throw new HttpError(404, { error: 'not_found', message: `no Space ${space.id} in contexts.json` });
-  if (dir && path.resolve(dir) !== CODEX_DIR) entry.codex_home = tilde(dir);
-  else delete entry.codex_home;
-  writeJsonAtomic(CONTEXTS_FILE, raw);
-  loadSpaces();
+  writeSpaceAccount(space, 'codex_home', dir && path.resolve(dir) !== CODEX_DIR ? dir : null);
   const acc = accountForSpace(space.id, 'codex');
   await refreshStatus(acc.configDir, 'codex');
   return accountForSpace(space.id, 'codex');
@@ -370,6 +395,7 @@ function loginView(l) {
     state: l.state,
     url: l.url,
     needsCode: l.needsCode,
+    deviceCode: l.deviceCode || null,
     output: l.output.slice(-2000),
     account: l.state === 'done' ? getAccount(l.accountId) : null,
   };
@@ -403,7 +429,9 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   let env;
   if (kind === 'codex') {
     if (acc.configDir) fs.mkdirSync(acc.configDir, { recursive: true, mode: 0o700 });
-    args = ['login'];
+    // `codex login` finishes through a page on localhost:1455, which a browser on another machine cannot reach: a
+    // server signs in with a one-time code typed on OpenAI's page instead.
+    args = HEADLESS ? ['login', '--device-auth'] : ['login'];
     env = codexEnv(acc.configDir);
   } else {
     args = ['auth', 'login'];
@@ -424,6 +452,9 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
     if (urls?.length) l.url = urls[urls.length - 1];
     if (l.state === 'starting') l.state = 'waiting';
     if (kind === 'claude' && /paste|enter (the )?code|authorization code/i.test(l.output.slice(-600))) l.needsCode = true;
+    // codex login --device-auth: "Enter this one-time code … XXXX-XXXXX"
+    const dc = kind === 'codex' && /one-time code[^\n]*\n\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})/.exec(l.output);
+    if (dc) l.deviceCode = dc[1];
   });
   l.pty.onExit(async ({ exitCode } = {}) => {
     l.pty = null;

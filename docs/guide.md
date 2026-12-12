@@ -414,3 +414,11 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.

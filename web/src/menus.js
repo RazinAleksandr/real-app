@@ -4,7 +4,7 @@ import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt,
 } from './state.js';
-import { runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
+import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -98,7 +98,7 @@ export function agentMenuItems(a, extra = []) {
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex,
+      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,

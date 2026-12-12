@@ -14,7 +14,7 @@ import {
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
-  spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
+  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
   isSignedOut,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -1459,7 +1459,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             Open to the Side
           </button>
         )}
-        {!mobile && a.agentKind !== 'codex' && (
+        {!mobile && a.agentKind !== 'codex' && hostCaps.vscode && (
           <button type="button" className="btn" disabled={a.status === 'live_elsewhere' || a.spaceId === 'other'} onClick={() => openInVscode(a.id)}>
             Open in VS Code
           </button>
