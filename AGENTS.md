@@ -76,20 +76,22 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size` |
+| server units | the module changed | `node test/<name>.mjs`: `brain`, `branch`, `chat`, `commands`, `files`, `journal`, `registry`, `spaces`, `topics`, `term-size` (Linux CI); `codex` and `remote` also need the Mac PTY/network listener and run locally |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 
-- **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
-  pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
-  `checks`, and the privacy `scan` must pass before a pull request can be merged. When GitHub has no macOS runner for
-  a job (it shows as cancelled, and `checks` passes with a warning), run that job's commands from the table above on
-  your Mac and write their counts in the pull request. The rest needs a signed-in Claude or Codex,
-  the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
-  asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
+- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
+  full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.
+  These jobs run for every pull request into `deploy` or `main` and every push to `deploy`, with Node 22 and
+  Playwright installed. The job names `server (units)`, `web (build, smoke)`,
+  `relay (phone through the relay)`, and the final required `checks` status stay stable for the rulesets. Every
+  listed test is invoked explicitly and a failure fails its job; the Linux runner assertion prevents a silent move
+  back to another platform. Mac-only work remains local: the signed-in live-agent server smoke test, `deliver.mjs`,
+  the private `ctx`, the Swift/app build and its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit
+  integrations.
 - **A bug gets a check that fails before the fix** and passes after it.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).

@@ -1,7 +1,7 @@
 # Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude
-# or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Real is a Mac app, so they run on
-# macOS runners, side by side; "checks" at the end is the one required status, so the jobs can change without
-# touching the rulesets.
+# or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Portable server and relay checks
+# run on Linux; the full web smoke remains on macOS because its UI/keyboard/terminal integration is Mac-sensitive.
+# "checks" at the end is the one required status, so the jobs can change without touching the rulesets.
 name: checks
 on:
   pull_request:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   server:
     name: server (units)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -33,13 +33,18 @@ jobs:
         working-directory: server
       - run: npm ci --no-audit --no-fund # relay.mjs loads the page's Noise code from web/src
         working-directory: web
-      # Stand-in claude and codex, scratch homes: no account, no model call. smoke.mjs and deliver.mjs start real
-      # Claude sessions and stay local. Every test runs; the job fails if any did.
+      - name: Verify Linux runner
+        run: |
+          test "$(uname -s)" = Linux
+          node --version
+      # Stand-in Claude/Codex and scratch homes: no account, no model call. The Codex PTY mode-reset check and
+      # remote listener test need the Mac's terminal/network binding and stay in the local Mac checks (AGENTS.md).
+      # Every Linux-portable test below runs; the job fails if any does.
       - name: node test/<name>.mjs
         working-directory: server
         run: |
           failed=""
-          for t in brain chat commands history-search registry topics usage codex journal files term-size branch noise relay remote spaces; do
+          for t in brain chat commands history-search registry topics usage journal files term-size branch noise relay spaces; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -70,7 +75,7 @@ jobs:
 
   relay:
     name: relay (phone through the relay)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +90,11 @@ jobs:
         working-directory: server
       - run: npm ci --no-audit --no-fund
         working-directory: web
-      - run: npx playwright install chromium
+      - name: Verify Linux runner
+        run: |
+          test "$(uname -s)" = Linux
+          node --version
+      - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: npm run build
         working-directory: web
@@ -97,15 +106,13 @@ jobs:
     needs: [server, web, relay]
     runs-on: ubuntu-latest
     steps:
-      # A failed, timed-out or skipped job fails the pull request. A job GitHub never gave a macOS runner to
-      # ("abandoned": no capacity) does not: it is a warning, and the same check runs on the developer's Mac instead,
-      # with its count in the pull request (AGENTS.md).
+      # A failed, timed-out or skipped job fails the pull request. Every portable job must run on Linux; Mac-only
+      # checks are listed in AGENTS.md.
       - name: all checks passed
         run: |
           echo '${{ toJSON(needs) }}' | jq -r 'to_entries[] | "\(.key) \(.value.result)"' | while read -r job result; do
             case "$result" in
               success) echo "$job: passed" ;;
-              abandoned) echo "::warning title=$job did not run::GitHub had no macOS runner for it. Run it on your Mac (AGENTS.md, Checks) and write the count in the pull request." ;;
               *) echo "::error title=$job::$result"; exit 1 ;;
             esac
           done
