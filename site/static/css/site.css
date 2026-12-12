@@ -578,7 +578,7 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 }
 @media (max-width: 720px) {
   body { font-size: 16px; }
-  .nav-links { margin-left: auto; }
+  .nav-links { margin-left: 0; }
   .nav-links a:not(.nav-blog) { display: none; }
   .nav-links { flex: none; }
   .nav-in { gap: 16px; }
