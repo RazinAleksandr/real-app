@@ -6,6 +6,7 @@ import { useApp, setState } from '../state.js';
 import { api, fileText, fileUrl, fileBlob, RELAY_MODE, isFixtures } from '../api.js';
 import { isApp, post } from '../app.js';
 import { openInVscode, openFileLink, isHtml } from '../filelinks.js';
+import { hostCaps } from '../lib.js';
 // The frame has its own opaque origin. Only the viewer’s keyboard handler gets a fresh script nonce.
 // The file supplies markup and inline styles; its scripts, form submissions and network requests are disabled.
 function htmlPreview(text) {
@@ -251,7 +252,7 @@ function Viewer({ view: request }) {
               Open
             </button>
           )}
-          {view.code && !isMobile && (
+          {view.code && !isMobile && hostCaps.vscode && (
             <button type="button" className="btn small" onClick={() => openInVscode(view)}>
               Open in VS Code
             </button>

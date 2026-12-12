@@ -1,0 +1,21 @@
+# Only what the image needs: server/, web/ (built in the image) and nothing machine-local or secret.
+**/node_modules
+**/.DS_Store
+.git
+.github
+.sandbox
+.env
+.env.*
+*.env
+*.pem
+*.key
+web/dist
+web/screenshots
+server/test
+app
+ios
+site
+demo
+relay
+contrib
+docs

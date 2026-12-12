@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { setHostCaps, store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -278,6 +278,7 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
@@ -299,8 +300,13 @@ export async function boot({ palette = false } = {}) {
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
-    } else version = probe.version || '';
+    } else {
+      version = probe.version || '';
+      setHostCaps(probe.capabilities);
+    }
   }
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   setFixtures(fixtures);
   setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
   await loadAll(palette);
@@ -353,7 +359,10 @@ function onRelayState(st, error) {
     if (!navigator.standalone) clearOfferFromAddress();
     if (!relayLoaded) {
       relayLoaded = true;
-      api.health().then((h) => setState({ version: h?.version || '' }), () => {});
+      api.health().then((h) => {
+        setHostCaps(h?.capabilities);
+        setState({ version: h?.version || '' });
+      }, () => {});
       loadAll(false);
     }
   } else if (st === 'failed') {

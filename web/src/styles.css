@@ -4811,6 +4811,20 @@ html.palette-page #root {
   gap: 6px;
   margin-bottom: 6px;
 }
+/* codex login --device-auth on a server: the code to type on OpenAI's page */
+.si-device {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.si-device-code {
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  color: var(--fg-strong);
+  user-select: all;
+}
 .si-code .input {
   flex: 1;
   height: 24px;
