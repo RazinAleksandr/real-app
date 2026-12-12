@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Real does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please leave out personal data: no real project or company names, e-mail addresses
+        or paths with your user name in screenshots and logs. A security problem goes to
+        [a private report](https://github.com/RazinAleksandr/real-app/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Real did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a Space with two projects
+        2. Right-click a chat, Branch…
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Mac app
+        - Real for iPhone
+        - A phone's browser
+        - The website
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - Not about an agent
+  - type: input
+    id: version
+    attributes:
+      label: Real version
+      description: Real → About Real (or the tag of the release you built from).
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS (and iOS) version
+      placeholder: "macOS 15.2, iOS 26.1"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: The end of `~/.config/orbit/server.log` often helps. Check it for personal data first.
+      render: text

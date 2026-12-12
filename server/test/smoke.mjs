@@ -82,7 +82,6 @@ function setup() {
   fs.writeFileSync(ctxFile, JSON.stringify(real, null, 2));
   fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({
     port: PORT, claudeArgs: ['--dangerously-skip-permissions', '--model', 'haiku'], codexArgs: codexArgs(), activeDays: 21, remote: { enabled: false },
-    features: { journalActions: true, sessionSearch: true }, // on hold, off by default: this test exercises them
   }, null, 2));
   try { fs.unlinkSync(path.join(HOME_DIR, 'state.json')); } catch {}
   return ctxFile;
@@ -133,8 +132,7 @@ async function main() {
 
   // ---- read-only against the real config ----
   const health = await api('GET', '/api/health');
-  check('GET /api/health; config.json turns the features on hold on', health.data.ok && health.data.features?.journalActions === true
-    && health.data.features?.sessionSearch === true, JSON.stringify(health.data));
+  check('GET /api/health', health.data.ok, JSON.stringify(health.data));
   const spaces = await api('GET', '/api/spaces');
   const ids = spaces.data.map((s) => s.id);
   check('GET /api/spaces (real Spaces + sandbox)', [...REAL_IDS, 'demo', 'other'].every((x) => ids.includes(x)),
@@ -559,25 +557,6 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   const tail = cx ? JSON.stringify((await api('GET', `/api/agents/${workerId}/messages`)).data.messages || []) : cli('tail', workerName);
   check(cx ? 'GET /api/agents/:id/messages (the rollout) has PONG' : 'orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
-  // A real turn in one chat supplies the quote. The entry starts a distinct chat in that project.
-  const sourceTurn = (await api('GET', `/api/agents/${workerId}/messages`)).data.messages?.find((m) => m.role === 'assistant' && m.text.includes('PONG'));
-  if (sourceTurn) {
-    const source = { agentId: workerId, messageId: sourceTurn.id, role: sourceTurn.role, quote: 'PONG' };
-    const entry = (await api('POST', '/api/notes', { title: `smoke-journal-${stamp}`, text: source.quote, source, spaceId: 'demo', projectId: 'alpha' })).data;
-    const endpoint = '/api/notes/' + entry.id + '/work';
-    const prompt = 'Reply with exactly READY.';
-    const saved = await api('POST', endpoint, { agentKind: kind, text: prompt });
-    if (saved.data.work?.agentId) created.add(saved.data.work.agentId);
-    const link = saved.status === 200 && await waitFor(async () => {
-      const r = await api('GET', endpoint + '?link=1');
-      return r.data.messageId && r.data;
-    }, 25000);
-    const sentTurn = link && (await api('GET', `/api/agents/${link.agentId}/messages?at=${link.messageId}`)).data.messages[0];
-    const original = (await api('GET', `/api/agents/${workerId}/messages?at=${sourceTurn.id}`)).data.messages[0];
-    check('Journal opens both the saved reply and the sent turn in a fresh project chat', link && link.agentId !== workerId && sentTurn?.text === prompt && original?.id === sourceTurn.id,
-      saved.status === 200 ? `source=${!!original} work=${!!sentTurn}` : saved.data.message);
-    await api('DELETE', '/api/notes/' + entry.id);
-  } else check('Journal has the real reply to remember', false);
   // ---- route ----
   if (routerOk) {
     const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });

@@ -2,7 +2,7 @@
 
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt, featureOn, proactiveLevel, setProactiveLevel,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt,
 } from './state.js';
 import { runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
@@ -139,27 +139,6 @@ export function agentMenuItems(a, extra = []) {
   ].filter((i) => !i.hidden);
 }
 
-// "Proactive: Off / Light / Medium" for a Space (its chats and every project without a level of its own) or for one
-// project. Only with the proactive brain on (features.proactive). The current level carries a check; a project that
-// follows its Space says so in the tooltip.
-export function proactiveMenuItems(spaceId, projectId = null) {
-  if (!featureOn('proactive') || !spaceId || spaceId === 'other') return [];
-  const { level, own } = proactiveLevel(spaceId, projectId);
-  const hint = (lv) =>
-    lv === 'off' ? 'The proactive brain stays silent here.'
-      : lv === 'light' ? 'At most 2 suggestions a day: a chat that waits for you, or work an agent left unfinished.'
-        : 'At most 3 suggestions a day, also next steps and ideas.';
-  return [
-    { separator: true },
-    ...['off', 'light', 'medium'].map((lv) => ({
-      label: `Proactive: ${lv[0].toUpperCase()}${lv.slice(1)}`,
-      kbd: level === lv ? (own ? '✓' : '✓ Space') : undefined,
-      hint: hint(lv),
-      run: () => setProactiveLevel(spaceId, projectId, lv),
-    })),
-  ];
-}
-
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
     { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id }) },
@@ -167,6 +146,5 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
-    ...proactiveMenuItems(space.id, project.id),
   ];
 }

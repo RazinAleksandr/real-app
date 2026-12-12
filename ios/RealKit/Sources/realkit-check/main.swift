@@ -347,32 +347,21 @@ func e2e(_ link: String) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.health()
+    let health = try await api.call("GET", "/api/health")
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
-    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
-    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
-      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
+      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let id = UUID().uuidString
-    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
-    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
-    let note = try await api.createNote(capture)
-    let again = try await api.createNote(capture)
-    let saved = try await api.notes().filter { $0.id == id }
-    let plan = try await api.workPlan(id)
-    check("offline replay through the relay preserves the same entry, source and unsent draft",
-      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
+    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")

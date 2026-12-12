@@ -30,7 +30,6 @@ struct ChatView: View {
   @State private var branching = false
   @State private var branchName = ""
   @State private var branchError: String?
-  @State private var remember: ChatMessage?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
   @State private var attached: [ChatAttachment] = []
@@ -114,9 +113,6 @@ struct ChatView: View {
     .sheet(isPresented: $switching) {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
-    }
-    .sheet(item: $remember) { m in
-      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
     }
     .sheet(item: $viewing) { FileViewer(link: $0) }
     .sheet(isPresented: $showNotes) {
@@ -242,15 +238,10 @@ struct ChatView: View {
         ForEach(chat.items) { item in
           switch item {
           case .message(let m):
-            Group {
-              if m.role == "user" {
-                UserBubble(text: m.text ?? "")
-              } else {
-                MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
-              }
-            }
-            .contextMenu {
-              if model.journalActions { Button("Remember This…", systemImage: "bookmark") { remember = m } }
+            if m.role == "user" {
+              UserBubble(text: m.text ?? "")
+            } else {
+              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
             }
           case .steps(let list):
             StepsRow(steps: list)

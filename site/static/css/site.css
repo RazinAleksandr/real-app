@@ -105,6 +105,8 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 /* downloads of Real.dmg (GitHub Releases), live: see site.js */
 .dl[hidden] { display: none; }
 .dl-n { font-variant-numeric: tabular-nums; }
+.brew { margin-top: 16px; font-size: 14px; color: var(--muted); }
+.brew code { font: 13px/1.5 var(--mono); padding: 4px 9px; border-radius: 7px; background: var(--bg-2); border: 1px solid var(--line); color: var(--fg); user-select: all; display: inline-block; max-width: 100%; }
 .demo-line { margin-top: 18px; font-size: 14.5px; color: var(--dim); }
 .demo-line a { color: var(--muted); }
 .demo-line a:hover { color: var(--fg); }
