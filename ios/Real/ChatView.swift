@@ -224,6 +224,26 @@ struct ChatView: View {
 
   // MARK: transcript
 
+  /// A branch's line: before the first item newer than `branchedAt` (its messages up to then are its first chat's);
+  /// "end" when none is newer yet; nil when it is no branch, or all are newer and older ones are still to load.
+  private var branchCut: String? {
+    guard let a = agent, a.branchOf != nil, chat.loaded else { return nil }
+    let items = chat.items
+    let i = items.firstIndex { item in
+      guard let at = a.branchedAt, let ts = item.ts else { return true }
+      return ts > at
+    }
+    guard let i else { return "end" }
+    return i == 0 && chat.hasMore ? nil : items[i].id
+  }
+
+  @ViewBuilder private var branchMark: some View {
+    if let a = agent {
+      let from = model.branchSource(a)
+      BranchMark(text: model.branchedFrom(a), open: from.map { f in { openChat(f.id) } })
+    }
+  }
+
   private var transcript: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
@@ -233,6 +253,7 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         ForEach(chat.items) { item in
+          if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
             Group {
@@ -252,6 +273,7 @@ struct ChatView: View {
             }
           }
         }
+        if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
         if agent?.status == "working" { TypingDots().transition(.opacity) }
       }

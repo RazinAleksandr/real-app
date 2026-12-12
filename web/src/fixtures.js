@@ -127,7 +127,7 @@ const AGENT_DEFS = [
   // Personal: mostly folder chats
   ['personal', 'orbit', 'orbit-web', 'working', 0, 'Build the Real web UI against SPEC.md', { uc: 70, reply: 'Map view is in; now checking the sidebar grouping against real data.' }],
   ['personal', 'orbit', 'orbit-server', 'live_elsewhere', 2, 'Build the Real server against SPEC.md', { pid: 60311, uc: 52 }],
-  ['personal', 'orbit', 'orbit-map-design', 'idle', 40, 'How should the Map show chats that run in the Space root?', { run: 'root', uc: 15 }],
+  ['personal', 'orbit', 'orbit-map-design', 'idle', 40, 'How should the Map show chats that run in the Space root?', { run: 'root', branch: '(deleted)', uc: 15 }],
   ['personal', 'orbit', 'orbit-spec-review', 'dormant', 1 * D, 'Review SPEC.md for contradictions', { run: 'root', uc: 6 }],
   ['personal', 'dotfiles', 'dotfiles-zsh', 'idle', 20 * H, 'Speed up zsh startup, it takes 900 ms', { uc: 9, reply: 'Down to 140 ms: lazy-load nvm and pyenv, cache compinit.' }],
   ['personal', 'home-lab', 'homelab-backup', 'dormant', 6 * D, 'Set up restic backups of the NAS to B2', { run: 'root', pinned: true, uc: 18 }],
@@ -217,6 +217,7 @@ function buildState() {
       cwd: root ? space.root : `${space.root}/${projectId}`,
       parent: null,
       branchOf: null,
+      branchedAt: null,
       status,
       attachable: !['live_elsewhere', 'dormant'].includes(status),
       pid: status === 'dormant' ? null : extra.pid || 40000 + Math.floor(rnd() * 20000),
@@ -253,7 +254,11 @@ function buildState() {
   heldBy.clear();
   agents.forEach((a) => {
     if (a._parentName) a.parent = byName[a._parentName].id;
-    if (a._branchName) a.branchOf = byName[a._branchName].id;
+    // A branch of a chat that is gone (deleted) names an id no chat has. Its last two messages are its own.
+    if (a._branchName) {
+      a.branchOf = byName[a._branchName]?.id || '0dd0c0de-0000-4000-8000-00000000dead';
+      a.branchedAt = a.lastActive - 70000;
+    }
     if (a._holds) heldBy.set(a.branchOf, a.id);
     delete a._parentName;
     delete a._branchName;
@@ -1393,11 +1398,12 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `A chat named “${name}” already exists in this Space.` });
     }
     if (!src.userCount && !src.lastPrompt) throw new FixtureHttpError(409, { error: 'nothing_to_branch', message: `${src.name} has no messages yet. Send one first, then branch it.` });
+    const at = Date.now(); // the copy's messages are this old; the branch's own come after
     const id = uuid();
     const short = src.agentKind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
-      ...src, id, short, name: name || (src.agentKind === 'codex' ? agentsName('codex', src.lastPrompt, src.cwd, short) : src.name), branchOf: src.id,
-      status: 'idle', attachable: true, job: src.agentKind === 'codex' ? null : short, pid: 40000 + Math.floor(rnd() * 20000), lastActive: Date.now(), pinned: false, pinnedAt: null, archived: false,
+      ...src, id, short, name: name || (src.agentKind === 'codex' ? agentsName('codex', src.lastPrompt, src.cwd, short) : src.name), branchOf: src.id, branchedAt: at,
+      status: 'idle', attachable: true, job: src.agentKind === 'codex' ? null : short, pid: 40000 + Math.floor(rnd() * 20000), lastActive: at, pinned: false, pinnedAt: null, archived: false,
     };
     d.agents.push(a);
     emitAgents();

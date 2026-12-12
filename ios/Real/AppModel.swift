@@ -206,6 +206,10 @@ final class AppModel {
     return words.prefix(4).joined(separator: "-")
   }
 
+  /// A branch's first chat, when this iPhone knows it (nil: gone, or not listed).
+  func branchSource(_ a: Agent) -> Agent? { a.branchOf.flatMap { agent($0) } }
+  func branchedFrom(_ a: Agent) -> String { "Branched from \(branchSource(a)?.title ?? "another chat")" }
+
   /// Branch… (`POST /api/agents/:id/branch`): a new chat with this one's conversation so far; returns its id. No name:
   /// the agent's (it keeps the first chat's). The demo makes the copy itself.
   func branchChat(_ id: String, name: String) async throws -> String {
@@ -218,6 +222,7 @@ final class AppModel {
       a["short"] = String(newId.prefix(8))
       if !name.isEmpty { a["name"] = name }
       (a["status"], a["attachable"], a["pinned"], a["pinnedAt"]) = ("idle", true, false, NSNull())
+      (a["branchOf"], a["branchedAt"]) = (id, Date.now.timeIntervalSince1970 * 1000)
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
       withAnimation(.snappy) { agents.append(agent) }

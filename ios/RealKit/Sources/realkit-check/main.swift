@@ -139,6 +139,9 @@ func offline() throws {
     if oldPin { f["pinned"] = true }
     return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: f))
   }
+  // a branch: the chat it came from and when (the iPhone's ⑂ and its Chat view's line)
+  let branch = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"b","status":"idle","branchOf":"src","branchedAt":1797000000000}"#.utf8))
+  check("a branch decodes the chat it came from and when (branchOf, branchedAt)", branch.branchOf == "src" && branch.branchedAt == 1_797_000_000_000)
   let now = Date().timeIntervalSince1970 * 1000
   let world = [
     chat("waits-long", "needs_input", 30), chat("waits-short", "needs_input", 2), chat("busy", "working", 1),
