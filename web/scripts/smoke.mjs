@@ -34,6 +34,22 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
   await page.waitForSelector('.activity-bar');
 
+  for (const scheme of ['dark', 'light']) {
+    await check(`Codex unknown activity (${scheme}): opening history does not resume or announce Finished`, async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+      const p = await ctx.newPage();
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForFunction(() => !!window.__orbitFixtureUnknown && !!window.orbitApp);
+        await p.evaluate(() => window.orbitApp.openAgent(window.__orbitFixtureUnknown('atlas-evals')));
+        await p.getByText('atlas-evals: activity unknown', { exact: false }).waitFor();
+        expect(await p.locator('.agent-panel .btn.primary').innerText() === 'Resume', 'explicit resume is offered');
+        expect(!(await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).some(r => r.path.endsWith('/resume') || r.path.endsWith('/take-over')))), 'opening unknown history started a session');
+        expect(!(await p.locator('.toast:has-text("finished")').count()), 'unknown history announced completion');
+      } finally { await ctx.close(); }
+    });
+  }
+
   // map helpers (window.__orbitMap is a fixtures-only test hook)
   const mapIdle = () => page.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
   const mapPoint = async (idOrName) => {
