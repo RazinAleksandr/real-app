@@ -96,8 +96,6 @@ let state = {
   version: '',
   // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
   features: {},
-  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
-  proactive: { spaces: {}, projects: {} },
   events: 'connecting',
   spaces: [],
   agents: [],
@@ -418,7 +416,6 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
-  loadProactive();
   loadRemote();
   if (!RELAY_MODE) loadRelay();
   startEvents();
@@ -518,10 +515,6 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
-      } else if (msg.type === 'proactive' && msg.levels) {
-        setState({ proactive: msg.levels });
-      } else if (msg.type === 'suggestion' && msg.suggestion) {
-        onSuggestion(msg.suggestion);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -545,49 +538,6 @@ export function renameAgent(from, to) {
     screens,
     mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
-}
-
-// ------------------------------------------------------------------ the proactive brain (on hold)
-
-// Where the brain is on, when the server has the feature.
-export function loadProactive() {
-  if (!featureOn('proactive')) return;
-  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
-}
-
-// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
-export function proactiveLevel(spaceId, projectId = null, s = state) {
-  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
-  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
-}
-
-export async function setProactiveLevel(spaceId, projectId, level) {
-  try {
-    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
-    setState({ proactive: r.levels });
-  } catch (e) {
-    errorToast(e, 'Could not change the proactive level');
-  }
-}
-
-// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
-// only with desktop notifications on, like the chats' own.
-let openSuggestionHandler = () => {};
-export function onOpenSuggestion(fn) {
-  openSuggestionHandler = fn;
-}
-function onSuggestion(sug) {
-  if (window.webkit?.messageHandlers?.orbit) return;
-  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
-  try {
-    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
-    n.onclick = () => {
-      window.focus();
-      openSuggestionHandler(sug.id);
-    };
-  } catch {
-    /* ignore */
-  }
 }
 
 function onNotify(msg) {

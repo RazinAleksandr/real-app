@@ -11,12 +11,7 @@ const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') 
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 // `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
 const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
-const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch'), proactive: ON.has('proactive') };
-// The proactive brain's levels in the fixture world (features=proactive), and one suggestion to open.
-const proactiveLevels = { spaces: {}, projects: {} };
-const FIXTURE_SUGGESTIONS = [
-  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
-];
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch') };
 function requireFeature(name) {
   if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
@@ -1186,20 +1181,6 @@ export async function fixtureRequest(method, rawPath, body) {
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES };
-  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
-    requireFeature('proactive');
-    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
-    if (method === 'PUT' && path === '/api/proactive/level') {
-      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
-      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
-      else proactiveLevels.spaces[body.spaceId] = body.level;
-      return { levels: proactiveLevels };
-    }
-    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
-    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
-    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
-    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
-  }
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};

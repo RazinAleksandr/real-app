@@ -98,8 +98,7 @@ const CONFIG_DEFAULTS = {
   // Features on hold: built and in the code, off until the owner lifts the hold ("features": {"journalActions": true}).
   // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
   // sessionSearch: the palette's history search and the router's history matches.
-  // proactive: the proactive brain (lib/brain.js) and its Proactive levels in the Space and project menus.
-  features: { journalActions: false, sessionSearch: false, proactive: false },
+  features: { journalActions: false, sessionSearch: false },
 };
 
 export function loadConfig() {
@@ -137,11 +136,6 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
-    // where the proactive brain is on: {spaces: {spaceId: level}, projects: {"spaceId/projectId": level}}
-    proactive: {
-      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
-      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
-    },
   };
 }
 

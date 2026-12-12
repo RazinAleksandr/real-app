@@ -109,9 +109,6 @@ struct BridgeCall: Equatable, Sendable {
 
     static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
 
-    /// A suggestion of the proactive brain was clicked: the page asks the server what to open.
-    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
-
     static func reminderResult(_ request: String, due: Double?, error: String?) -> BridgeCall {
         BridgeCall("reminderResult", [json(request), json(due), json(error)])
     }

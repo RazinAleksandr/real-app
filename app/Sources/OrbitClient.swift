@@ -91,15 +91,6 @@ final class OrbitClient: SpaceWindowsAPI {
                                  as: WindowsActionResult.self)
     }
 
-    /// A suggestion's notification was closed unopened (the proactive brain learns from it).
-    func closeSuggestion(_ id: String) async throws {
-        struct Closed: Decodable { let id: String }
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove("/")
-        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
-        _ = try await request("api/proactive/suggestions/\(path)/close", method: "POST", as: Closed.self)
-    }
-
     /// Raw GET, for checks of static files (self-test).
     func text(_ path: String) async throws -> (status: Int, body: String) {
         let (data, response) = try await load(URLRequest(url: endpoint.url(path), timeoutInterval: 5))

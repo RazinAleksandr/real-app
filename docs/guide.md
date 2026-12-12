@@ -244,25 +244,6 @@ the right, laid out like Apple's Journal.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 
-## Proactive (on hold)
-
-Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
-coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
-for a project. It is off by default while on hold: `"features": {"proactive": true}` in
-`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
-
-- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
-  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
-  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
-  next steps and ideas.
-- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
-  opens in its project with the draft. Nothing is sent until you send it.
-- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
-  5-hour window. What you ignore or close it suggests less of.
-- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
-  every 20 minutes per Space. It only reads.
-- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
-
 ## Phone (Remote)
 
 ### Real for iPhone

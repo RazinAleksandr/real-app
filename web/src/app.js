@@ -5,7 +5,6 @@ import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNoteSheet, toggleJournal, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
-  errorToast, openNewForm, onOpenSuggestion,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -201,14 +200,6 @@ async function selectSpaceFromApp(spaceId) {
 // Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
-  const suggestionId = params.get('suggestion');
-  if (suggestionId) {
-    params.delete('suggestion');
-    const rest = params.toString();
-    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-    openSuggestion(suggestionId);
-    return;
-  }
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
@@ -220,24 +211,6 @@ function openFromUrl() {
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
   openAgentFromApp(agentId, { draft, viewOnly });
 }
-
-// A suggestion of the proactive brain was clicked (a macOS notification, a push, a browser notification): ask the
-// server what it opens. A chat opens with the draft typed and not sent; an idea opens the New chat form in its project
-// with the draft as the first prompt.
-export async function openSuggestion(id) {
-  let r;
-  try {
-    r = await api.openSuggestion(id);
-  } catch (e) {
-    errorToast(e, 'Could not open the suggestion');
-    return;
-  }
-  if (r.action === 'chat' && r.agentId) return openAgentFromApp(r.agentId, { draft: r.draft });
-  const name = String(r.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  openNewForm({ spaceId: r.spaceId, projectId: r.projectId || null, name, prompt: r.draft });
-}
-
-onOpenSuggestion((id) => whenBooted(() => openSuggestion(id)));
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
@@ -332,10 +305,6 @@ export function initBridge({ page = 'main' } = {}) {
     },
     openSettings() {
       whenBooted(() => openSettings());
-    },
-    // A macOS notification of the proactive brain was clicked.
-    openSuggestion(id) {
-      whenBooted(() => openSuggestion(id));
     },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);
