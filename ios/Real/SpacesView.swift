@@ -96,6 +96,11 @@ struct SpacesTab: View {
         if let s = Fixtures.newChat { model.newChat = .init(spaceId: s, projectId: UserDefaults.standard.string(forKey: "RealNewChatProject")) }
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
         if let r = Fixtures.route, r.hasPrefix("space:"), path.isEmpty { path = [.space(String(r.dropFirst(6)))] }
+        if let r = Fixtures.route, r.hasPrefix("project:"), path.isEmpty {
+          // project:<space>/<project or general>
+          let parts = r.dropFirst(8).split(separator: "/").map(String.init)
+          if parts.count == 2 { path = [.space(parts[0]), .project(parts[0], parts[1] == "general" ? nil : parts[1])] }
+        }
       }
     #endif
   }
@@ -322,23 +327,21 @@ struct SpaceMark: View {
   }
 }
 
-/// One Space: its projects as rows (Settings-style), in the order picked in the ↑↓ menu (Recent activity by default,
-/// remembered on this iPhone), empty projects after them, General last. A tap on a project opens its chats under it:
-/// the pinned ones first, then the newest; chats asleep for more than two days wait behind "Show N older". This iPhone
-/// remembers which projects are open.
+/// One Space, as Mail lists its mailboxes and Files its folders: **Now** (the chats that wait for you, then the ones
+/// that work; none, no section), then **Projects**, one row each, in the order picked in the ↑↓ menu (Recent activity
+/// by default, remembered on this iPhone). Projects quiet for two weeks and empty ones wait behind "Show N older";
+/// General is last. A project opens its chats on a screen of its own (`ProjectView`).
 struct SpaceView: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
-  /// Folded projects, "<space>/<project or general>", one per line.
-  @AppStorage("collapsedProjects") private var collapsedRaw = ""
-  /// Projects without chats that were opened (they start folded, as in the sidebar), one per line.
-  @AppStorage("openedProjects") private var openedRaw = ""
   /// How the projects are ordered (ChatOrder.ProjectSort).
   @AppStorage("projectSort") private var sortRaw = ChatOrder.ProjectSort.phoneDefault.rawValue
-  /// Projects whose older chats are shown, until the screen closes.
-  @State private var older: Set<String> = []
+  /// The quiet projects are shown, until the screen closes.
+  @State private var older = false
   /// The New project field is out, at the top of Projects.
   @State private var addingProject = false
+  /// Projects made on this screen: they stay in view though they have no chats yet.
+  @State private var made: Set<String> = []
 
   var body: some View {
     let space = model.space(spaceId)
@@ -348,6 +351,9 @@ struct SpaceView: View {
     let projects = ChatOrder.spaceProjects((space?.projects ?? []).map(\.id), chats: chats, sort: sort) {
       model.projectTitle(space, $0)
     }
+    let rows = ChatOrder.spaceRows(projects, chats: chats, now: Date.now.timeIntervalSince1970 * 1000, keep: made)
+    let home = ChatOrder.home(chats)
+    let live = home.needs + home.working
     ScrollViewReader { scroller in
     List {
       if chats.isEmpty {
@@ -357,18 +363,41 @@ struct SpaceView: View {
             .foregroundStyle(.secondary)
         }
       }
+      if !live.isEmpty {
+        Section {
+          ForEach(live) { a in
+            let a = model.current(a)
+            NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a, showPlace: true, compact: true, inSpace: true) }
+              .modifier(ChatSwipes(agent: a))
+              .modifier(BranchHint(agent: a))
+          }
+        } header: {
+          Text("Now")
+        }
+      }
       Section {
         if addingProject {
           NewProjectField(spaceId: spaceId) { id in
             withAnimation(.snappy) {
-              if let id { setFolded("\(spaceId)/\(id)", false) }
+              if let id { made.insert(id) }
               addingProject = false
             }
           }
         } else if projects.allSatisfy({ $0 == nil }) && space?.root != nil && space?.isOther == false {
           Button { withAnimation(.snappy) { addingProject = true } } label: { Label("New project", systemImage: "plus") }
         }
-        ForEach(projects, id: \.self) { pid in projectRows(space, pid, byProject[pid] ?? []) }
+        ForEach(rows.shown, id: \.self) { projectRow(space, $0, byProject[$0] ?? []) }
+        if older {
+          ForEach(rows.older, id: \.self) { projectRow(space, $0, byProject[$0] ?? []) }
+        } else if !rows.older.isEmpty {
+          Button { withAnimation(.snappy) { older = true } } label: {
+            Text("Show \(rows.older.count) older")
+              .padding(.leading, ProjectRow.iconWidth + 12)
+          }
+          .accessibilityHint("Projects without a chat in the last two weeks.")
+          .id("older")
+        }
+        if rows.general { projectRow(space, nil, byProject[nil] ?? []) }
       } header: {
         if space?.isOther == false || projects.count > 1 {
           HStack(spacing: 18) {
@@ -392,22 +421,24 @@ struct SpaceView: View {
                 .accessibilityHint("A folder in \(shortPath(space?.root) ?? "the Space's folder").")
             }
           }
-          .font(.footnote.weight(.semibold))
         }
       }
     }
     .listStyle(.insetGrouped)
+    .contentMargins(.bottom, 24, for: .scrollContent)  // at the end, the last row stands clear of the floating tab bar
     #if DEBUG
       .task {
-        // -RealBottom: a List takes no default anchor, so scroll to its last chat
-        guard Fixtures.bottom, let last = projects.last, let id = (byProject[last] ?? []).last?.id else { return }
+        // -RealBottom: a List takes no default anchor, so scroll to its last row
+        guard Fixtures.bottom else { return }
+        if Fixtures.showOlder { older = true }
         try? await Task.sleep(for: .milliseconds(400))
-        scroller.scrollTo(id, anchor: .bottom)
+        let last = rows.general ? "general" : older ? rows.older.last ?? "" : rows.older.isEmpty ? rows.shown.last ?? "" : "older"
+        scroller.scrollTo(last, anchor: .bottom)
       }
     #endif
     }
     .animation(.snappy, value: projects)
-    .contentMargins(.bottom, 28, for: .scrollContent)  // the last row clears the floating tab bar
+    .animation(.snappy, value: live.map(\.id))
     .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
     #if DEBUG
       .onAppear { if Fixtures.newProject != nil { addingProject = true } }
@@ -427,118 +458,133 @@ struct SpaceView: View {
     }
   }
 
-  private func lines(_ raw: String) -> Set<String> { Set(raw.split(separator: "\n").map(String.init)) }
-
-  /// Folds or opens a project, remembered on this iPhone.
-  private func setFolded(_ key: String, _ fold: Bool) {
-    var (c, o) = (lines(collapsedRaw), lines(openedRaw))
-    if fold { (c, o) = (c.union([key]), o.subtracting([key])) } else { (c, o) = (c.subtracting([key]), o.union([key])) }
-    collapsedRaw = c.sorted().joined(separator: "\n")
-    openedRaw = o.sorted().joined(separator: "\n")
-  }
-
-  /// A project's row (nil: General), which opens and folds it, and when open its chats under it; one without chats
-  /// has a New chat row.
-  @ViewBuilder private func projectRows(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
-    let key = "\(spaceId)/\(pid ?? "general")"
-    let folded = ChatOrder.folded(key, empty: list.isEmpty, collapsed: lines(collapsedRaw), opened: lines(openedRaw))
-    let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
-    ProjectRow(title: model.projectTitle(space, pid), chats: list.map(model.current), folded: folded) {
-      withAnimation(.snappy) { setFolded(key, !folded) }
+  /// A project's row (nil: General), which opens its chats.
+  private func projectRow(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
+    NavigationLink(value: Route.project(spaceId, pid)) {
+      ProjectRow(title: model.projectTitle(space, pid), general: pid == nil, chats: list.map(model.current))
     }
-    if !folded {
+    .id(pid ?? "general")
+  }
+}
+
+/// One project's chats (nil: General): the pinned ones first, then the newest; chats asleep for more than two days
+/// wait behind "Show N older". One without chats offers New chat.
+struct ProjectView: View {
+  @Environment(AppModel.self) private var model
+  let spaceId: String
+  let projectId: String?
+  @State private var older = false
+
+  var body: some View {
+    let space = model.space(spaceId)
+    let list = model.ordering.filter { $0.spaceId == spaceId && $0.projectId == projectId }
+    let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
+    List {
       if list.isEmpty {
-        Button { model.newChat = .init(spaceId: spaceId, projectId: pid) } label: {
+        Button { model.newChat = .init(spaceId: spaceId, projectId: projectId) } label: {
           Label("New chat", systemImage: "square.and.pencil")
         }
-        .padding(.leading, 14)
-        .accessibilityHint("Starts a chat in \(model.projectTitle(space, pid)).")
+        .accessibilityHint("Starts a chat in \(model.projectTitle(space, projectId)).")
       }
-      ForEach(order.shown) { a in row(a) }
-      if older.contains(key) {
-        ForEach(order.older) { a in row(a) }
+      ForEach(order.shown) { row($0) }
+      if older {
+        ForEach(order.older) { row($0) }
       } else if !order.older.isEmpty {
-        Button("Show \(order.older.count) older") { _ = withAnimation(.snappy) { older.insert(key) } }
-          .padding(.leading, 14)
+        Button("Show \(order.older.count) older") { _ = withAnimation(.snappy) { older = true } }
       }
+    }
+    .listStyle(.insetGrouped)
+    .contentMargins(.bottom, 24, for: .scrollContent)  // at the end, the last row stands clear of the floating tab bar
+    .animation(.snappy, value: list.map(\.id))
+    .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
+    .refreshable { await model.refresh() }
+    .navigationTitle(model.projectTitle(space, projectId))
+    .navigationSubtitle(space?.title ?? "")
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId, projectId: projectId) }
     }
   }
 
   private func row(_ a: Agent) -> some View {
     let a = model.current(a)
-    return NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a).padding(.leading, 14) }
+    return NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }
       .modifier(ChatSwipes(agent: a))
       .modifier(BranchHint(agent: a))
   }
 }
 
-/// A project in a Space's list: its name and its newest chat with when; who waits for you (amber) and who works
-/// (blue), then how many chats it has; the chevron turns when it is open. Without chats it is dimmed.
+/// A project in a Space's list, as a folder in Files: its icon (a tray for General), name and its newest chat with
+/// when; who waits for you (amber) and who works (blue), then how many chats it has. Without chats it is dimmed. At
+/// the largest text sizes the counts go under the name.
 private struct ProjectRow: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
+  static let iconWidth: CGFloat = 26
   let title: String
+  let general: Bool
   let chats: [Agent]
-  let folded: Bool
-  let toggle: () -> Void
 
   var body: some View {
     let newest = ChatOrder.newestFirst(chats).first
     let needs = chats.filter { $0.state == .needs }.count
     let working = chats.filter { $0.state == .working }.count
-    Button(action: toggle) {
-      HStack(spacing: 8) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(title)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(chats.isEmpty ? .secondary : .primary)
-            .lineLimit(1)
-          if let newest {
-            TimelineView(.everyMinute) { ctx in
-              Text("\(newest.title) · \(Theme.ago(newest.lastActiveDate, now: ctx.date))")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
+    let big = typeSize.isAccessibilitySize
+    HStack(spacing: 12) {
+      if !big {
+        Image(systemName: general ? "tray" : "folder")
+          .font(.body)
+          .foregroundStyle(chats.isEmpty ? .tertiary : .secondary)
+          .frame(width: Self.iconWidth)
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(.body.weight(needs + working > 0 ? .semibold : .regular))
+          .foregroundStyle(chats.isEmpty ? .secondary : .primary)
+          .lineLimit(big ? 2 : 1)
+          .truncationMode(.middle)  // as Files: long names differ at their end as often as at their start
+        if let newest {
+          TimelineView(.everyMinute) { ctx in
+            Text("\(newest.title) · \(Theme.ago(newest.lastActiveDate, now: ctx.date))")
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
           }
         }
-        Spacer(minLength: 8)
-        if needs > 0 { CountBadge(count: needs, color: Theme.needs, text: .black) }
-        if working > 0 { CountBadge(count: working, color: Theme.working, text: .white) }
-        if !chats.isEmpty {
-          Text("\(chats.count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-        }
-        Image(systemName: "chevron.right")
-          .font(.footnote.weight(.semibold))
-          .foregroundStyle(.tertiary)
-          .rotationEffect(.degrees(folded ? 0 : 90))
+        if big { counts(needs, working).padding(.top, 2) }
       }
-      .contentShape(.rect)
+      Spacer(minLength: 8)
+      if !big { counts(needs, working) }
     }
-    .buttonStyle(.plain)
+    .padding(.vertical, 2)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(title)
     .accessibilityValue([
-      plural(chats.count, "chat"), needs > 0 ? "\(needs) need you" : nil, working > 0 ? "\(working) working" : nil,
-      folded ? "Collapsed" : "Expanded",
+      chats.isEmpty ? "No chats" : plural(chats.count, "chat"), needs > 0 ? "\(needs) need you" : nil,
+      working > 0 ? "\(working) working" : nil, newest.map { "Newest: \($0.title)" },
     ].compactMap { $0 }.joined(separator: ", "))
-    .accessibilityHint(folded ? "Shows its chats." : "Hides its chats.")
     .accessibilityAddTraits(.isButton)
+  }
+
+  private func counts(_ needs: Int, _ working: Int) -> some View {
+    HStack(spacing: 10) {
+      if needs > 0 { DotCount(count: needs, color: Theme.needs) }
+      if working > 0 { DotCount(count: working, color: Theme.working) }
+      if !chats.isEmpty {
+        Text("\(chats.count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+      }
+    }
   }
 }
 
-/// A count on its status color: how many chats wait for you or work.
-private struct CountBadge: View {
+/// How many chats wait for you or work: a dot and the number in its status color.
+private struct DotCount: View {
   let count: Int
   let color: Color
-  let text: Color
 
   var body: some View {
-    Text("\(count)")
-      .font(.caption.weight(.bold))
-      .monospacedDigit()
-      .foregroundStyle(text)
-      .padding(.horizontal, 7)
-      .padding(.vertical, 2)
-      .background(color, in: .capsule)
+    HStack(spacing: 4) {
+      Circle().fill(color).frame(width: 8, height: 8)
+      Text("\(count)").font(.subheadline.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+    }
   }
 }
 
