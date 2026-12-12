@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultAgentKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
@@ -9,6 +9,7 @@ export default function NewAgentForm({ form, space }) {
   const [name, setName] = useState(form.name || '');
   const [projectId, setProjectId] = useState(form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
+  const [copyPick, setCopyPick] = useState({}); // per project in Git: a copy's path, 'project' or 'root'
   const [prompt, setPrompt] = useState(form.prompt || '');
   const [busy, setBusy] = useState(false);
   // Codex is offered when the server knows Codex accounts.
@@ -26,21 +27,29 @@ export default function NewAgentForm({ form, space }) {
     nameRef.current?.select();
   }, [form.nonce]);
 
-  // General chats always run in the Space root.
-  const effectiveRunIn = projectId ? runIn : 'root';
+  // General chats always run in the Space root. A project in Git lists its copies (the main one first), then its
+  // folder when that holds them, then the Space root.
+  const project = projectId ? space.projects.find((p) => p.id === projectId) : null;
+  const copies = project?.checkouts || [];
+  const pick = copies.length ? copyPick[projectId] || defaultRunInCopy(space, project) : null;
+  const effectiveRunIn = !projectId ? 'root' : !copies.length ? runIn : pick === 'root' || pick === 'project' ? pick : 'checkout';
+  const checkout = effectiveRunIn === 'checkout' ? pick : undefined;
+  const choose = (value) => (copies.length ? setCopyPick({ ...copyPick, [projectId]: value }) : setRunIn(value));
+  const outside = copies.length > 0 && effectiveRunIn !== 'checkout';
 
   const submit = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const options = {
-        spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn,
+        spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn, checkout,
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
       if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
-      if (projectId) rememberRunIn(space.id, effectiveRunIn);
+      if (copies.length) rememberRunInCopy(space, project, pick);
+      else if (projectId) rememberRunIn(space.id, effectiveRunIn);
       if (offerAgents) rememberAgentKind(space.id, agentKind);
       closeNewForm();
       if (agent && agent.id) openAgent(agent.id);
@@ -63,6 +72,28 @@ export default function NewAgentForm({ form, space }) {
   };
 
   const projectLabel = projectId ? projectFolderLabel(space, projectId) : `${rootLabel(space)}<project>/`;
+  // a copy by its folder inside the project's (atlas-main/), the Space root's (web-feat-x/), or its full path
+  const under = (dir, p) => dir && p.startsWith(`${dir}/`) && p.slice(dir.length + 1);
+  const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
+  const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
+  // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
+  const outsideTitle = !outside ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+
+  // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
+  const projectButton = !copies.some((c) => c.path === project?.path) && (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={effectiveRunIn === 'project'}
+      className={cx('ri-opt', effectiveRunIn === 'project' && 'on')}
+      disabled={!projectId}
+      onClick={() => choose('project')}
+      title={projectId ? `Run in the project folder.${copies.length ? ` It holds the copies.${outsideTitle}` : ''}` : 'Pick a project to run inside its folder'}
+    >
+      <code>{projectLabel}</code>
+      <span className="ri-hint">project folder</span>
+    </button>
+);
 
   return (
     <div className="new-form" onKeyDown={onKey}>
@@ -116,32 +147,42 @@ export default function NewAgentForm({ form, space }) {
       </label>
       <div className="nf-field top">
         <span className="nf-label">Run in</span>
-        <div className="ri-group run-in" role="radiogroup" aria-label="Run in">
+        <div className={cx('ri-group run-in', copies.length > 0 && 'copies')} role="radiogroup" aria-label="Run in">
+          {copies.map((c, i) => (
+            <button
+              key={c.path}
+              type="button"
+              role="radio"
+              aria-checked={checkout === c.path}
+              className={cx('ri-opt', checkout === c.path && 'on')}
+              onClick={() => choose(c.path)}
+              title={`Run in ${shortPath(c.path)}${i === 0 ? ', the main copy' : ''}: the agent reads this copy's AGENTS.md and CLAUDE.md.`}
+            >
+              <code>{copyLabel(c)}</code>
+              <span className="ri-hint">{c.branch || 'copy'}</span>
+            </button>
+          ))}
+          {copies.length > 0 && projectButton}
           <button
             type="button"
             role="radio"
             aria-checked={effectiveRunIn === 'root'}
             className={cx('ri-opt', effectiveRunIn === 'root' && 'on')}
-            onClick={() => setRunIn('root')}
-            title={`Run in the Space root. ${projectId ? 'The chat still belongs to the project.' : ''}`}
+            onClick={() => choose('root')}
+            title={`Run in the Space root.${projectId ? ' The chat still belongs to the project.' : ''}${copies.length ? outsideTitle : ''}`}
           >
             <code>{rootLabel(space)}</code>
             <span className="ri-hint">Space root</span>
           </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={effectiveRunIn === 'project'}
-            className={cx('ri-opt', effectiveRunIn === 'project' && 'on')}
-            disabled={!projectId}
-            onClick={() => setRunIn('project')}
-            title={projectId ? 'Run inside the project folder' : 'Pick a project to run inside its folder'}
-          >
-            <code>{projectLabel}</code>
-            <span className="ri-hint">project folder</span>
-          </button>
+          {!copies.length && projectButton}
         </div>
       </div>
+      {outside && isCodex && (
+        <div className="nf-field">
+          <span />
+          <span className="nf-note">Codex won't read the repository's AGENTS.md here. Run it in a copy.</span>
+        </div>
+      )}
       <textarea
         className="input nf-prompt"
         rows={2}

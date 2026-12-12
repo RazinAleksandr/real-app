@@ -15,7 +15,7 @@ import { Agents, trustFolder } from './lib/agents.js';
 import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -184,7 +184,7 @@ function spaceAccount(spaceId, kind = 'claude') {
 function spacesPayload(windows) {
   const listed = registry.list().filter((a) => !a.archived);
   const out = loadSpaces().map((s) => {
-    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, ...(p.checkouts && { checkouts: p.checkouts }), agentCount: 0, lastActive: null }]));
     for (const a of listed) {
       if (a.spaceId !== s.id || !a.projectId) continue;
       let p = projects.get(a.projectId);
@@ -326,6 +326,7 @@ async function api(req, res, url, auth = {}) {
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
@@ -362,7 +363,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
       agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }

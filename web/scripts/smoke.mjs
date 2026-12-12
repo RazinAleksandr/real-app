@@ -1218,7 +1218,7 @@ try {
     const proj = await page.locator('.new-form select.nf-project').inputValue();
     expect(proj === 'ledger', `project preselected = ${proj}`);
     const runIn = await page.locator('.run-in button[aria-checked="true"] code').innerText();
-    expect(runIn === 'northwind/', `default run in = ${runIn} (most Northwind chats run in the root)`);
+    expect(runIn === 'ledger/', `default run in = ${runIn} (ledger is a clone: its copy)`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.new-form', { state: 'detached' });
   });
@@ -1324,29 +1324,29 @@ try {
   });
 
   await check('new chat: Run in sends runIn and is remembered per Space', async () => {
-    await page.hover('.row-project:has-text("Atlas")');
-    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.hover('.row-project:has-text("AIOps")');
+    await page.click('.row-project:has-text("AIOps") .row-action');
     await page.waitForSelector('.new-form');
     const labels = await page.locator('.run-in button code').allInnerTexts();
-    expect(labels[0] === 'northwind/' && labels[1] === 'northwind/atlas/', `labels: ${labels}`);
+    expect(labels[0] === 'northwind/' && labels[1] === 'northwind/aiops/', `labels: ${labels}`);
     await page.selectOption('.new-form select.nf-project', '');
     expect(await page.locator('.run-in button').nth(1).isDisabled(), 'project folder enabled for General');
-    await page.selectOption('.new-form select.nf-project', 'atlas');
-    await page.click('.run-in button:has-text("northwind/atlas/")');
+    await page.selectOption('.new-form select.nf-project', 'aiops');
+    await page.click('.run-in button:has-text("northwind/aiops/")');
     await page.fill('.new-form input', 'runin-folder');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.tab.active:has-text("runin-folder")');
     await page.waitForSelector('.row-agent:not(.root-run):has-text("runin-folder")');
     // remembered: the next form in Northwind defaults to the project folder
-    await page.hover('.row-project:has-text("Atlas")');
-    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.hover('.row-project:has-text("AIOps")');
+    await page.click('.row-project:has-text("AIOps") .row-action');
     const def = await page.locator('.run-in button[aria-checked="true"] code').innerText();
-    expect(def === 'northwind/atlas/', `remembered run in = ${def}`);
+    expect(def === 'northwind/aiops/', `remembered run in = ${def}`);
     await page.click('.run-in button:has-text("northwind/")');
     await page.fill('.new-form input', 'runin-root');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.tab.active:has-text("runin-root")');
-    await page.waitForSelector('.row-agent.root-run:has-text("runin-root")'); // belongs to Atlas, runs in the root
+    await page.waitForSelector('.row-agent.root-run:has-text("runin-root")'); // belongs to AIOps, runs in the root
   });
 
   await check('Map: click a project region zooms in with a breadcrumb, Esc steps out', async () => {
@@ -2354,6 +2354,100 @@ try {
       await ctx.close();
     }
   }
+
+  await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watch(p);
+    const rows = () => p.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`));
+    const openForm = async () => {
+      await p.hover('.row-section:has-text("General")');
+      await p.click('.row-section:has-text("General") .row-action');
+      await p.waitForSelector('.new-form');
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.ab-space[data-space="northwind"]');
+      if (!(await p.locator('.space-view .pane-title:has-text("Northwind")').count())) await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+      const newProject = await p.locator('.row-section:has-text("Projects") .row-action[title^="New project"]').getAttribute('title');
+      expect(/one per product or repository/.test(newProject), `New project row: ${newProject}`);
+      await openForm();
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      let got = (await rows()).join(' ; ');
+      expect(got === 'atlas-main/|true ; atlas-passkeys/|false ; atlas-streaming/|false ; northwind/atlas/|false ; northwind/|false', `Atlas: ${got}`);
+      const hints = (await p.locator('.new-form .run-in .ri-hint').allInnerTexts()).join(',');
+      expect(hints === 'main,feat/passkeys,fix/stream-flush,project folder,Space root', `hints: ${hints}`);
+      await p.selectOption('.new-form .nf-project', 'ledger');
+      got = (await rows()).join(' ; ');
+      expect(got === 'ledger/|true ; northwind/|false', `ledger (a plain clone): ${got}`);
+      await p.selectOption('.new-form .nf-project', 'aiops');
+      got = (await rows()).join(' ; ');
+      expect(/^northwind\/\|(true|false) ; northwind\/aiops\/\|(true|false)$/.test(got), `aiops (no Git), as before: ${got}`);
+      // Codex outside the copies: the form says it won't read AGENTS.md; Claude there gets the main copy (no note)
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      await p.click('.new-form .ri-opt:has-text("Space root")');
+      expect((await p.locator('.new-form .nf-note').count()) === 0, 'a note for Claude outside the copies');
+      await p.click('.new-form .nf-agent [data-agent="codex"]');
+      const note = await p.locator('.new-form .nf-note').innerText().catch(() => '');
+      expect(/Codex won't read the repository's AGENTS\.md here/.test(note), `Codex note: ${note}`);
+      // a copy picked and created: runIn checkout with its path; the next New chat in Atlas picks it again
+      await p.click('.new-form .ri-opt:has-text("atlas-passkeys/")');
+      expect((await p.locator('.new-form .nf-note').count()) === 0, 'the Codex note stays inside a copy');
+      await p.evaluate(() => { globalThis.__orbitFixtureRequests = []; });
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const sent = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+      expect(sent.length === 1 && sent[0].runIn === 'checkout' && sent[0].checkout === '/Users/dev/work/northwind/atlas/atlas-passkeys', `sent: ${JSON.stringify(sent)}`);
+      await openForm();
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      got = (await rows()).join(' ; ');
+      expect(got.startsWith('atlas-main/|false ; atlas-passkeys/|true'), `remembered copy: ${got}`);
+      await p.keyboard.press('Escape');
+      // New Space: the hint, and the folder check
+      await p.click('.ab-add');
+      await p.waitForSelector('.ns-dialog');
+      expect(/One folder per product/.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro does not say one folder per product');
+      expect((await p.locator('.ns-dialog .ns-hint:has-text("not a repository itself")').count()) === 1, 'no "not a repository" hint');
+      const folderNote = async (path) => {
+        await p.click('#ns-root');
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.type(path);
+        await p.waitForTimeout(450);
+        return (await p.locator('.ns-dialog .ns-note').count()) ? [await p.locator('.ns-dialog .ns-note').innerText(), await p.locator('.ns-dialog .ns-note.warn').count()] : null;
+      };
+      let n = await folderNote('~/work/northwind/atlas/atlas-main');
+      expect(n && /is a Git repository: its folders \(src, docs\) would become projects\. Pick the folder that holds it\./.test(n[0]) && n[1] === 1, `a repository: ${n}`);
+      n = await folderNote('~/work/northwind/atlas');
+      expect(n && /are copies of one repository\. Pick the folder above it/.test(n[0]) && n[1] === 1, `a folder of copies: ${n}`);
+      n = await folderNote('~/work/clients');
+      expect(n && n[0] === 'site and site-redesign are copies of one repository: they show as one project.' && n[1] === 0, `copies among projects: ${n}`);
+      n = await folderNote('~/work/elsewhere');
+      expect(n === null, `a plain new folder: ${n}`);
+      await p.keyboard.press('Escape');
+      // the guide's Map card
+      const guide = await p.evaluate(() => document.body.innerText);
+      expect(!guide.includes('Spaces → projects → chats'), 'the old Map card text');
+    } finally {
+      await p.close();
+    }
+    // the narrow window: the same Run in for Atlas
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      // the "New chat" row of an empty project, then Atlas in its project list
+      await m.click('.m-project-row:has(.m-group-title:text-is("design-system"))');
+      await m.click('.m-group:has(.m-group-title:text-is("design-system")) .m-new-chat-row');
+      await m.waitForSelector('.m-new-chat .new-form .run-in');
+      await m.selectOption('.new-form .nf-project', 'atlas');
+      const got = await m.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`).join(' ; '));
+      expect(got.startsWith('atlas-main/|true ; atlas-passkeys/|false ; atlas-streaming/|false'), `narrow Atlas: ${got}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('palette page in a browser: Enter opens the main page with the agent and the draft', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
