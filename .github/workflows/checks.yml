@@ -44,7 +44,11 @@ jobs:
         working-directory: server
         run: |
           failed=""
+<<<<<<< HEAD
           for t in brain chat commands history-search registry topics usage journal files term-size branch noise relay spaces; do
+=======
+          for t in chat commands registry topics usage codex journal files term-size branch noise relay remote spaces; do
+>>>>>>> origin/main
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -72,6 +76,12 @@ jobs:
         working-directory: web
       - run: npm run smoke
         working-directory: web
+      # The Codex runtime and the remote listener need a Mac PTY and network binding, so they run here, not on Linux.
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - name: node test/codex.mjs, test/remote.mjs (macOS)
+        working-directory: server
+        run: node test/codex.mjs && node test/remote.mjs
 
   relay:
     name: relay (phone through the relay)

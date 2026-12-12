@@ -20,112 +20,72 @@ struct UserBubble: View {
   }
 }
 
-/// The agent's text: Markdown blocks (paragraphs, headings, lists, quotes, code), inline Markdown inside them.
+/// The agent's text: Markdown blocks (paragraphs, headings, lists, quotes, code), inline Markdown inside them. In a
+/// chat (`agentId`) the paths in it that are files on the Mac are links (`FileLinks`): a tap hands the file to `onFile`.
 struct MarkdownText: View {
   let text: String
+  var agentId: String? = nil
+  var onFile: (FileLink) -> Void = { _ in }
+  @Environment(AppModel.self) private var model
+  @State private var links: [String: FileLink] = [:]
 
-  private enum Block: Hashable {
-    case paragraph(String)
-    case heading(String, Int)
-    case item(String, String, Int)  // marker, text, indent
-    case quote(String)
-    case code(String)
-    case table(String)
-  }
-
-  private var blocks: [Block] {
-    var out: [Block] = []
-    var para: [String] = []
-    var code: [String]?
-    var table: [String] = []
-    func flush() {
-      if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))) }
-      if !table.isEmpty { out.append(.table(table.joined(separator: "\n"))) }
-      para = []
-      table = []
-    }
-    for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
-      let line = String(raw)
-      let t = line.trimmingCharacters(in: .whitespaces)
-      if t.hasPrefix("```") {
-        if let c = code {
-          out.append(.code(c.joined(separator: "\n")))
-          code = nil
-        } else {
-          flush()
-          code = []
-        }
-        continue
-      }
-      if code != nil {
-        code!.append(line)
-        continue
-      }
-      if t.isEmpty {
-        flush()
-        continue
-      }
-      if t.hasPrefix("|") {
-        if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))); para = [] }
-        table.append(t)
-        continue
-      }
-      if let m = t.wholeMatch(of: #/(#{1,6})\s+(.+)/#) {
-        flush()
-        out.append(.heading(String(m.2), m.1.count))
-        continue
-      }
-      if let m = line.wholeMatch(of: #/(\s*)([-*+]|\d+[.)])\s+(.+)/#) {
-        flush()
-        let marker = m.2.first?.isNumber == true ? String(m.2) : "•"
-        out.append(.item(marker, String(m.3), min(m.1.count / 2, 3)))
-        continue
-      }
-      if t.hasPrefix(">") {
-        flush()
-        out.append(.quote(String(t.drop { $0 == ">" || $0 == " " })))
-        continue
-      }
-      para.append(line)
-    }
-    if let c = code { out.append(.code(c.joined(separator: "\n"))) }
-    flush()
-    return out
-  }
+  private var blocks: [MarkdownBlock] { MarkdownBlock.parse(text) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block {
         case .paragraph(let s):
-          Text(Self.inline(s))
+          Text(inline(s))
         case .heading(let s, let level):
-          Text(Self.inline(s))
+          Text(inline(s))
             .font(level <= 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold))
             .padding(.top, 4)
         case .item(let marker, let s, let indent):
           HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(marker).foregroundStyle(.secondary).monospacedDigit()
-            Text(Self.inline(s))
+            Text(inline(s))
           }
           .padding(.leading, CGFloat(indent) * 16)
         case .quote(let s):
-          Text(Self.inline(s))
+          Text(inline(s))
             .foregroundStyle(.secondary)
             .padding(.leading, 12)
             .overlay(alignment: .leading) { Capsule().fill(.tertiary).frame(width: 3) }
-        case .code(let s), .table(let s):
-          ScrollView(.horizontal, showsIndicators: false) {
-            Text(s)
-              .font(.system(.footnote, design: .monospaced))
-              .padding(12)
-          }
-          .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12, style: .continuous))
+        case .code(let s):
+          box(s, wholeCode: true)
+        case .table(let s):
+          box(s, wholeCode: false)
         }
       }
     }
     .textSelection(.enabled)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .environment(\.openURL, OpenURLAction { url in
+      guard let t = FileLinks.text(of: url) else { return .systemAction }
+      if let link = links[t] { onFile(link) }
+      return .handled
+    })
+    .task(id: agentId.map { "\($0)\n\(text)" }) {
+      guard let agentId else { return }
+      let asked = FileLinks.request(text)
+      guard !asked.paths.isEmpty else { return }
+      links = await model.fileLinks.links(agentId, paths: asked.paths, bases: asked.bases)
+    }
+  }
+
+  /// A code block (one line of it, whole, may be a path) or a table, as monospaced text.
+  private func box(_ s: String, wholeCode: Bool) -> some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      Text(FileLinks.linked(AttributedString(s), links, wholeCode: wholeCode))
+        .font(.system(.footnote, design: .monospaced))
+        .padding(12)
+    }
+    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12, style: .continuous))
+  }
+
+  private func inline(_ s: String) -> AttributedString {
+    Self.style(FileLinks.linked(MarkdownBlock.inline(s), links))
   }
 
   /// Space and chat rows are buttons. Keep the formatting and link labels inside the row's own action.
@@ -140,9 +100,8 @@ struct MarkdownText: View {
     return result
   }
 
-  static func inline(_ s: String) -> AttributedString {
-    var out =
-      (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+  static func style(_ parsed: AttributedString) -> AttributedString {
+    var out = parsed
     // `code`: a touch smaller than the text around it, on a faint fill.
     for run in out.runs where run.inlinePresentationIntent?.contains(.code) == true {
       out[run.range].font = .system(.callout, design: .monospaced)

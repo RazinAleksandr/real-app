@@ -54,8 +54,7 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
-const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
-const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
+const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,24}$/.test(id);
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 
 export class Journal extends EventEmitter {
@@ -177,14 +176,7 @@ export class Journal extends EventEmitter {
   // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
-  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
-    if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
-    if (id && this.notes.has(id)) return this.view(this.require(id));
-    if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
-        /^m\d+(?:\.\d+)?$/.test(source.messageId) && ['user', 'assistant'].includes(source.role) &&
-        typeof source.quote === 'string' && source.quote.trim() && source.quote.length <= MAX_TEXT)) {
-      throw new HttpError(400, { error: 'bad_source', message: 'Select text from a conversation message.' });
-    }
+  create({ title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
     text = String(text || '');
     title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
@@ -194,9 +186,9 @@ export class Journal extends EventEmitter {
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
-    const auto = !source && !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
+    const auto = !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
     const n = {
-      id: id ?? newId(), ...(source ? { source: { agentId: source.agentId, messageId: source.messageId, role: source.role, quote: source.quote } } : {}), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: newId(), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.

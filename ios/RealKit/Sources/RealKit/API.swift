@@ -22,6 +22,10 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
   public let lastReply: String?
+  /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
+  /// up to then are that chat's.
+  public let branchOf: String?
+  public let branchedAt: Double?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -112,20 +116,6 @@ public struct MessagesPage: Decodable, Sendable {
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
-  public struct Source: Codable, Hashable, Sendable {
-    public let agentId, messageId, role, quote: String
-    public init(agentId: String, messageId: String, role: String, quote: String) {
-      (self.agentId, self.messageId, self.role, self.quote) = (agentId, messageId, role, quote)
-    }
-    public var body: [String: String] { ["agentId": agentId, "messageId": messageId, "role": role, "quote": quote] }
-  }
-  public struct Link: Codable, Hashable, Sendable {
-    public let agentId: String
-    public let messageId: String?
-    public init(agentId: String, messageId: String?) { (self.agentId, self.messageId) = (agentId, messageId) }
-  }
-  public var source: Source?
-  public var work: Link?
   public struct Attachment: Codable, Sendable, Hashable {
     public let name: String
     /// image · audio · file
@@ -153,10 +143,9 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
 
   public init(
     id: String, title: String?, text: String?, createdAt: Double, spaceId: String?, projectId: String?, placedBy: String? = nil,
-    attachments: [Attachment]? = nil, source: Source? = nil
+    attachments: [Attachment]? = nil
   ) {
     (self.id, self.title, self.text, self.createdAt, self.spaceId, self.projectId) = (id, title, text, createdAt, spaceId, projectId)
-    self.source = source
     (self.placedBy, self.attachments) = (placedBy, attachments)
   }
 
@@ -238,15 +227,6 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
-  /// The Mac's server: its version, and the features on hold it has on (config.json "features" on the Mac).
-  public struct Health: Decodable, Sendable {
-    public struct Features: Decodable, Sendable { public let journalActions: Bool; public let sessionSearch: Bool }
-    public let ok: Bool
-    public let version: String?
-    public let features: Features?
-  }
-  public func health() async throws -> Health { try await get("/api/health") }
-
   public func agents() async throws -> [Agent] { try await get("/api/agents") }
   public func spaces() async throws -> [Space] { try await get("/api/spaces") }
 
@@ -264,12 +244,11 @@ public struct RealAPI {
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["name": name])).project
   }
 
-  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, at: String? = nil, limit: Int = 60) async throws
+  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, limit: Int = 60) async throws
     -> MessagesPage
   {
     var q = [URLQueryItem(name: "limit", value: String(limit))]
     if let cursor { q.append(URLQueryItem(name: "after", value: cursor)) }
-    if let at { q.append(URLQueryItem(name: "at", value: at)) }
     if let before { q.append(URLQueryItem(name: "before", value: before)) }
     var c = URLComponents()
     c.path = "/api/agents/\(Self.escape(agentId))/messages"
@@ -288,15 +267,6 @@ public struct RealAPI {
 
   public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
-  }
-
-  public struct WorkPlan: Decodable, Sendable { public let matches: [String]; public let draft: String }
-  public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
-  public func workLink(_ id: String) async throws -> Note.Link { try await get("/api/notes/\(Self.escape(id))/work?link=1") }
-  public func sendEntry(_ id: String, to: String?, kind: String, text: String) async throws -> Note {
-    var body = ["agentKind": kind, "text": text]
-    body["agentId"] = to
-    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: body))
   }
 
   public func deleteNote(_ id: String) async throws { try await call("DELETE", "/api/notes/\(Self.escape(id))") }
@@ -353,6 +323,26 @@ public struct RealAPI {
     guard (200..<300).contains(r.status) else { throw APIError(status: r.status, code: nil, message: String(data: r.body, encoding: .utf8)) }
     struct Saved: Decodable { let path: String }
     return try JSONDecoder().decode(Saved.self, from: r.body).path
+  }
+
+  /// Which of the texts found in a chat's messages are files or folders on the Mac (`POST /api/agents/:id/paths`):
+  /// relative ones from the chat's folder, then its project's and its Space's; a bare name also in `bases`, the
+  /// folders named in the same message.
+  public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
+    struct Out: Decodable { let links: [FileLink] }
+    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
+  }
+
+  /// A file from a chat's link, read-only (`GET /api/files`, inside a Space's folders only): its type and bytes.
+  /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
+  public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
+    let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
+    guard (200..<300).contains(r.status) else {
+      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
+      throw APIError(status: r.status, code: e?.error, message: e?.message)
+    }
+    return (r.contentType, r.body)
   }
 
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and

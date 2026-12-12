@@ -66,6 +66,10 @@ The card shows the last prompt and reply with Markdown formatting.
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
+  hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
+  *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch
+  names the chat it was made from. Branches stay ordinary rows in their project, by recency, never nested.
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
@@ -112,18 +116,12 @@ Type a request. The router suggests the chat that already has the context.
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-The palette also answers questions in English and Russian.
+It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про оплату*: the newest chats that mention it in their name,
-  project or last messages.
-- Session search is off by default while on hold (`"features": {"sessionSearch": true}` in
-  `~/.config/orbit/config.json` turns it on, then restart Real). With it on, *session where I fixed the empty cart* /
-  *найди сессию, где я исправил корзину* searches earlier prompts and replies in local Claude and Codex chats,
-  including older sessions outside the recent list. The palette shows a matching passage. Enter opens the selected
-  session. Use *open the last chat about billing* to order matches by date. For a release number such as 4.1, results
-  for an unconfirmed version are labelled separately.
+- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
+  messages mention it; Enter opens the first.
 
 The same palette opens over any app with ⌥Space.
 
@@ -227,12 +225,6 @@ the right, laid out like Apple's Journal.
   home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
   side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
   *Placing…*. Your choices teach Auto.
-- Captures from chats, **Work on this** and reminders are off by default while on hold: `"features":
-  {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
-  follows the Mac). Entries saved with them stay ordinary notes when they are off.
-- Select words in the Mac terminal and press **⇧⌘J**. On iPhone, hold a message in **Chat** and choose **Remember This…**. The editor keeps the quote and lets you add a title and your own note. Include a tag such as `#followup` in your note to find it in Journal search. If several messages contain the same words, you can choose the original message.
-- Choose **No reminder**, **In 1 hour**, **Tomorrow at 9:00 AM**, or **Choose date and time…**. Press **Save entry** (⌘Enter on Mac) to save the quote, note and reminder together. The reminder appears on the device where you set it. Tap it to open the entry. **Snooze 1 hour** reschedules it and **Done** keeps the entry. Open the entry’s reminder to change or remove it.
-- **Work on this** opens a draft addressed to a matching chat in the entry’s project. Choose **Change** to use a different chat. Tied matches ask you to choose. A new topic starts with a new-chat draft. Review the text and attachment paths, add instructions and press **Send**. The entry then shows **Open conversation**, which returns to the sent turn. **Original message** still opens the quotation’s source.
 - Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
 - **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
   input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
@@ -243,25 +235,6 @@ the right, laid out like Apple's Journal.
   Recording needs https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
-
-## Proactive (on hold)
-
-Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
-coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
-for a project. It is off by default while on hold: `"features": {"proactive": true}` in
-`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
-
-- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
-  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
-  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
-  next steps and ideas.
-- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
-  opens in its project with the draft. Nothing is sent until you send it.
-- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
-  5-hour window. What you ignore or close it suggests less of.
-- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
-  every 20 minutes per Space. It only reads.
-- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 
@@ -308,6 +281,11 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
   start of the message). A Codex chat lists its skills as **$name** (the repo's `.agents/skills`, `~/.agents/skills`,
   `~/.codex/skills`); type **$** for those alone.
+- **Files named in a chat**: in **Chat**, the files the agent names (`src/app.ts:42`, `docs/plan.md`, a picture, a
+  PDF) are links once the Mac finds them, from the chat's folder, its project or its Space. Tap one to read it here:
+  Markdown as a page (**Raw** shows its text), code with line numbers at the line named, pictures, PDFs and media in
+  Quick Look. Nothing can be changed from the iPhone. Only files inside a Space's folders open; folders are not
+  links.
 - **Photos and files in a message**: **+** at the start of the message field adds photos or files (Files: iCloud
   Drive, On My iPhone, other apps), up to 10, 30 MB each. Each goes to the Mac as you pick it (kept under
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes
@@ -372,7 +350,6 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
-| ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |

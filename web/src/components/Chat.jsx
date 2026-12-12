@@ -4,8 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { journalAction } from './JournalActions.jsx';
-import { featureOn, openContextMenu, deliverText, noteForChat, errorToast } from '../state.js';
+import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -536,16 +535,28 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
-  const remember = (e, m) => {
-    if (e.defaultPrevented || !featureOn('journalActions')) return;
-    e.preventDefault();
-    const selection = window.getSelection();
-    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
-    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => journalAction('remember', { source: { agentId: id, messageId: m.id, role: m.role, quote } }) }]);
-  };
+  // A branch: a thin line where it left its first chat (its messages up to `branchedAt` are that chat's), naming the
+  // chat it came from; a click opens it. Before the first message newer than that; at the top when all are newer
+  // (a Codex branch shows only its own) and nothing older is left to load; at the end when none is newer yet.
+  const source = useApp((s) => branchSource(agent, s));
+  const cut = agent.branchOf && chat.loaded ? items.findIndex((it) => !agent.branchedAt || !it.ts || it.ts > agent.branchedAt) : -2;
+  const branchMark = agent.branchOf && chat.loaded && !(cut === 0 && chat.hasMore) && (
+    <div key="branch-mark" className="c-branch" role="separator">
+      {source ? (
+        <button type="button" className="c-branch-chip" onClick={() => openAgent(source.id)} title={`Open ${source.name}`}>
+          <Icon name="branch" size={11} /> Branched from {source.name} <Icon name="chevronRight" size={10} />
+        </button>
+      ) : (
+        <span className="c-branch-chip">
+          <Icon name="branch" size={11} /> Branched from another chat
+        </span>
+      )}
+    </div>
+  );
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
+    if (branchMark && it === items[cut]) rows.push(branchMark);
     if (it.ts && (!prevTs || it.ts - prevTs > 20 * 60000)) {
       rows.push(
         <div key={`t-${it.key}`} className="c-time">
@@ -556,13 +567,13 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} className="c-user">
           <div className="c-bubble">{it.msg.text}</div>
         </div>,
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} className="c-assistant">
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
@@ -609,6 +620,7 @@ export function ChatView({ agent, chat }) {
           )}
           {chat.loaded && !chat.messages.length && !chat.pending.length && <div className="c-empty muted">No messages yet.</div>}
           {rows}
+          {branchMark && cut === -1 && branchMark}
           {chat.pending.map((p) => (
             <div key={p.id} className="c-user pending">
               <div className="c-bubble">{p.text}</div>

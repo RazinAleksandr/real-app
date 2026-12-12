@@ -6,12 +6,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
-  run, saveRemoteConfig, saveState,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
+  saveRemoteConfig,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
-import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
   OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
@@ -29,13 +28,10 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
-import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { Usage } from './lib/usage.js';
-import { Brain } from './lib/brain.js';
-import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
 const state = loadState();
@@ -43,7 +39,6 @@ const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
-const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -62,22 +57,6 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
-// The proactive brain (on hold: config "features": {"proactive": true}). It reads the chats of the Spaces and projects
-// where it is on and suggests; it never starts or types into a chat. Its budget is the 5-hour window of the account
-// it would call: the Space's Claude account, else its Codex account.
-const brain = new Brain({
-  registry, state, saveState,
-  judge: brainJudge,
-  context: brainContext({ registry, journal }),
-  enabled: () => config.features.proactive,
-  usedPct: async (spaceId) => {
-    const claude = accountForSpace(spaceId, 'claude');
-    if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
-    const card = (await usage.report()).accounts.find((a) => a.agent === 'codex' && a.spaces.includes(spaceId));
-    return card?.limits?.fiveHour?.pct ?? null;
-  },
-});
-if (config.features.proactive) brain.start();
 startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -298,8 +277,7 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  // features: what is on of the features on hold (config.json "features"); the pages and the phone show only those.
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features };
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -337,10 +315,6 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
-  if (m === 'POST' && p === '/api/agents/search') {
-    requireFeature(config, 'sessionSearch');
-    return searchSessions(registry, await readBody(req));
-  }
   if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
@@ -360,7 +334,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
-    return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
   // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
@@ -393,39 +367,8 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
-  }
-  // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
-  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
-    requireFeature(config, 'proactive');
-    if (m === 'GET' && p === '/api/proactive') return { levels: brain.levels, suggestions: brain.list({ space: q.get('space') || undefined }), learned: brain.learned() };
-    if (m === 'PUT' && p === '/api/proactive/level') {
-      const b = await readBody(req);
-      const levels = brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
-      broadcast({ type: 'proactive', levels });
-      return { levels };
-    }
-    if (m === 'POST' && p === '/api/proactive/run') {
-      const b = await readBody(req);
-      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
-      return brain.run(b.spaceId, { force: true });
-    }
-    if ((mm = p.match(/^\/api\/proactive\/suggestions\/([^/]+)\/(open|dismiss|close|feedback)$/)) && m === 'POST') {
-      const id = decodeURIComponent(mm[1]);
-      const b = await readBody(req);
-      if (mm[2] === 'open') return brain.open(id);
-      if (mm[2] === 'dismiss') return brain.dismiss(id, b);
-      if (mm[2] === 'close') return brain.close(id);
-      return brain.feedback(id, b);
-    }
-    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
-  }
-  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
-    requireFeature(config, 'journalActions');
-    const id = decodeURIComponent(mm[1]);
-    if (m === 'GET') return q.has('link') ? journalWork.link(id) : journalWork.plan(id);
-    if (m === 'POST') return journalWork.send(id, await readBody(req));
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -630,17 +573,9 @@ codexRuntime.on('exit', (proc) => {
 });
 // A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
 codexRuntime.on('renamed', ({ from, to }) => {
-  journalWork.rename(from, to);
   registry.moveFlags(from, to);
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
-});
-// A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
-// at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
-brain.on('suggestion', (sug) => {
-  broadcast({ type: 'suggestion', suggestion: sug });
-  osNotify(sug.title, sug.body);
-  phoneNotify({ suggestion: sug }).catch((e) => console.error('[orbit] push:', e.message));
 });
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
@@ -655,11 +590,7 @@ registry.on('notify', (ev) => {
 async function phoneNotify(ev) {
   if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await sendPush(ev.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev));
-}
-
-function suggestionPayload(sug) {
-  return { title: sug.title, body: sug.body, kind: 'suggestion', suggestionId: sug.id, url: `./?suggestion=${encodeURIComponent(sug.id)}` };
+  await sendPush(notifyPayload(ev));
 }
 
 async function macIdleSeconds() {

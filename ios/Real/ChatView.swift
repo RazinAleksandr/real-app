@@ -30,7 +30,8 @@ struct ChatView: View {
   @State private var branching = false
   @State private var branchName = ""
   @State private var branchError: String?
-  @State private var remember: ChatMessage?
+  /// A file from a link in a message, read-only.
+  @State private var viewing: FileLink?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -113,9 +114,7 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
-    .sheet(item: $remember) { m in
-      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
-    }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -136,6 +135,10 @@ struct ChatView: View {
       .task {
         if Fixtures.switcher { switching = true }
         if Fixtures.branch { branching = true }
+        if let text = Fixtures.openFile {
+          try? await Task.sleep(for: .seconds(1))
+          viewing = await model.fileLinks.links(agentId, paths: [text], bases: [])[text]
+        }
       }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
@@ -224,6 +227,26 @@ struct ChatView: View {
 
   // MARK: transcript
 
+  /// A branch's line: before the first item newer than `branchedAt` (its messages up to then are its first chat's);
+  /// "end" when none is newer yet; nil when it is no branch, or all are newer and older ones are still to load.
+  private var branchCut: String? {
+    guard let a = agent, a.branchOf != nil, chat.loaded else { return nil }
+    let items = chat.items
+    let i = items.firstIndex { item in
+      guard let at = a.branchedAt, let ts = item.ts else { return true }
+      return ts > at
+    }
+    guard let i else { return "end" }
+    return i == 0 && chat.hasMore ? nil : items[i].id
+  }
+
+  @ViewBuilder private var branchMark: some View {
+    if let a = agent {
+      let from = model.branchSource(a)
+      BranchMark(text: model.branchedFrom(a), open: from.map { f in { openChat(f.id) } })
+    }
+  }
+
   private var transcript: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
@@ -233,13 +256,13 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         ForEach(chat.items) { item in
+          if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            Group {
-              if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
-            }
-            .contextMenu {
-              if model.journalActions { Button("Remember This…", systemImage: "bookmark") { remember = m } }
+            if m.role == "user" {
+              UserBubble(text: m.text ?? "")
+            } else {
+              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
             }
           case .steps(let list):
             StepsRow(steps: list)
@@ -252,6 +275,7 @@ struct ChatView: View {
             }
           }
         }
+        if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
         if agent?.status == "working" { TypingDots().transition(.opacity) }
       }

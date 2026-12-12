@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/RazinAleksandr/real-app/discussions
+    about: How to set something up, how others use Real, ideas that aren't a concrete request yet.
+  - name: Security problem
+    url: https://github.com/RazinAleksandr/real-app/security/advisories/new
+    about: Report a vulnerability privately, not as a public issue.
+  - name: The guide
+    url: https://github.com/RazinAleksandr/real-app/blob/main/docs/guide.md
+    about: Every screen, shortcut and setting.

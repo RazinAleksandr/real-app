@@ -306,7 +306,9 @@ async function main() {
   }
 
   // Branch…: a new thread with the conversation (Codex's fork), running, in the same place; the first goes on.
+  const t0 = Date.now();
   const br = await api('POST', `/api/agents/${a.id}/branch`, {});
+  check('… branchedAt: when it was made (its Chat view starts there)', br.data?.branchedAt >= t0 && br.data.branchedAt <= Date.now(), `${br.data?.branchedAt} ${t0}`);
   check('Branch… a Codex chat: a new running chat in the same project, branched from it, named as Codex names it (its first message)',
     br.status === 200 && br.data.id !== a.id && br.data.attachable && br.data.branchOf === a.id && br.data.projectId === 'alpha' && br.data.name === 'hello',
     `${br.status} ${JSON.stringify(br.data).slice(0, 300)}`);

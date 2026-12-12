@@ -5,10 +5,9 @@
 
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -259,19 +258,6 @@ class TermSession {
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => this.send(d));
-    this.host.addEventListener('keydown', (e) => {
-      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.repeat) return;
-        const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) this.remember(quote);
-        else toast({ key: 'journal-selection', title: 'Select words in the terminal first.' });
-      } else if (!['Meta', 'Shift', 'Alt', 'Control'].includes(e.key)) {
-        this.mouseQuote = '';
-      }
-    }, true);
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -279,13 +265,6 @@ class TermSession {
     this.host.addEventListener(
       'contextmenu',
       (e) => {
-        const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim() && featureOn('journalActions')) {
-          e.preventDefault();
-          e.stopPropagation();
-          openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => this.remember(quote) }]);
-          return;
-        }
         if (!this.hoverLink) return;
         e.preventDefault();
         e.stopPropagation();
@@ -333,46 +312,6 @@ class TermSession {
       e.stopPropagation();
       this.attachFiles([...e.dataTransfer.files]);
     });
-  }
-
-  remember(quote) {
-    setState({ journalAction: { type: 'remember', agentId: this.agentId, quote, nonce: Date.now() }, contextMenu: null });
-  }
-
-  // In mouse-reporting mode Codex owns the drag. Read the selected cells without intercepting its mouse events.
-  watchMouseSelection() {
-    const screen = this.term.element.querySelector('.xterm-screen');
-    const cell = (e) => {
-      const bounds = screen.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return null;
-      const col = Math.round((e.clientX - bounds.left) * this.term.cols / bounds.width);
-      const row = Math.floor((e.clientY - bounds.top) * this.term.rows / bounds.height);
-      return { x: Math.max(0, Math.min(this.term.cols, col)),
-        y: this.term.buffer.active.viewportY + Math.max(0, Math.min(this.term.rows - 1, row)) };
-    };
-    screen.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      this.mouseQuote = '';
-      this.dragStart = this.term.modes.mouseTrackingMode !== 'none' && !e.altKey && !e.ctrlKey && !e.metaKey ? cell(e) : null;
-    }, true);
-    screen.addEventListener('mouseup', (e) => {
-      if (e.button !== 0 || !this.dragStart) return;
-      const start = this.dragStart;
-      this.dragStart = null;
-      const end = cell(e);
-      if (!end || (start.x === end.x && start.y === end.y)) return;
-      const [from, to] = start.y < end.y || (start.y === end.y && start.x < end.x) ? [start, end] : [end, start];
-      const buffer = this.term.buffer.active;
-      let text = '';
-      for (let y = from.y; y <= to.y; y++) {
-        const line = buffer.getLine(y);
-        if (!line) return;
-        if (y > from.y && !line.isWrapped) text += '\n';
-        text += line.translateToString(true, y === from.y ? from.x : 0, y === to.y ? to.x : this.term.cols);
-      }
-      this.mouseQuote = text;
-    }, true);
-    screen.addEventListener('wheel', () => { this.mouseQuote = ''; }, { passive: true });
   }
 
   // The file links on buffer line y (1-based). Cells, not characters, give the columns: a wide character (CJK,
@@ -472,7 +411,6 @@ class TermSession {
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
       this.term.open(this.host);
-      this.watchMouseSelection();
       // xterm activates a link on its screen, then reports mouse presses from the enclosing terminal to the CLI.
       // Let the link receive the gesture once. A click anywhere else still belongs to the terminal program.
       const screen = this.host.querySelector('.xterm-screen');
@@ -493,8 +431,6 @@ class TermSession {
 
   detach(container) {
     if (this.container !== container) return;
-    this.dragStart = null;
-    this.mouseQuote = '';
     if (this.ro) this.ro.disconnect();
     this.ro = null;
     if (this.host.parentNode === container) container.removeChild(this.host);

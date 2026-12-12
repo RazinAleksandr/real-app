@@ -25,18 +25,6 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  var journalDraft: Note?
-  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
-  /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
-  /// `-RealJournalActions YES` (UI tests).
-  private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
-  private static let journalActionsKey = "features.journalActions"
-  private var linkedChats: [String: Agent] = [:]
-  func showJournalChat(_ agent: Agent) {
-    linkedChats[agent.id] = agent
-    tab = .spaces
-    opening = agent.id
-  }
 
   struct NewChat: Identifiable {
     let id = UUID()
@@ -71,11 +59,26 @@ final class AppModel {
     if let p = pairing { connect(RelayClient(pairing: p)) }
   }
 
+  /// Which paths in a chat's messages are files on the Mac (the demo: its fixture files).
+  @ObservationIgnored lazy var fileLinks = FileLinkCache { [weak self] id, paths, bases in
+    guard let self else { return [] }
+    if self.isDemo { return Fixtures.fileLinks(paths) }
+    guard let api = self.api else { throw RelayError.notReachable(nil) }
+    return try await api.filePaths(id, paths: paths, bases: bases)
+  }
+
+  /// A file from a chat's link, read-only: its type and bytes from the Mac (the demo: a fixture file).
+  func file(_ link: FileLink) async throws -> (type: String, data: Data) {
+    if isDemo, let f = Fixtures.file(link.path) { return f }
+    guard let api else { throw RelayError.notReachable(nil) }
+    return try await api.chatFile(link.path)
+  }
+
   var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -206,6 +209,10 @@ final class AppModel {
     return words.prefix(4).joined(separator: "-")
   }
 
+  /// A branch's first chat, when this iPhone knows it (nil: gone, or not listed).
+  func branchSource(_ a: Agent) -> Agent? { a.branchOf.flatMap { agent($0) } }
+  func branchedFrom(_ a: Agent) -> String { "Branched from \(branchSource(a)?.title ?? "another chat")" }
+
   /// Branch… (`POST /api/agents/:id/branch`): a new chat with this one's conversation so far; returns its id. No name:
   /// the agent's (it keeps the first chat's). The demo makes the copy itself.
   func branchChat(_ id: String, name: String) async throws -> String {
@@ -218,6 +225,7 @@ final class AppModel {
       a["short"] = String(newId.prefix(8))
       if !name.isEmpty { a["name"] = name }
       (a["status"], a["attachable"], a["pinned"], a["pinnedAt"]) = ("idle", true, false, NSNull())
+      (a["branchOf"], a["branchedAt"]) = (id, Date.now.timeIntervalSince1970 * 1000)
       a["lastActive"] = Date.now.timeIntervalSince1970 * 1000
       let agent = try JSONDecoder().decode(Agent.self, from: try JSONSerialization.data(withJSONObject: a))
       withAnimation(.snappy) { agents.append(agent) }
@@ -321,9 +329,6 @@ final class AppModel {
     stop()
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
-    linkedChats = [:]
-    journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
-    Fixtures.journalTurns = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -332,8 +337,6 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
-    linkedChats = [:]
-    journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
@@ -368,7 +371,6 @@ final class AppModel {
     stop()
     Keychain.delete()
     pairing = nil
-    linkedChats = [:]
     agents = []
     spaces = []
     loaded = false
@@ -435,13 +437,8 @@ final class AppModel {
 
   func refresh() async {
     guard let api else { return }
-    async let h = api.health()
     async let a = api.agents()
     async let s = api.spaces()
-    if let features = (try? await h)?.features {
-      journalActions = features.journalActions
-      UserDefaults.standard.set(journalActions, forKey: Self.journalActionsKey)
-    }
     var got = false
     if let a = try? await a {
       setAgents(a)
