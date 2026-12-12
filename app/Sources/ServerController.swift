@@ -120,7 +120,7 @@ final class ServerController {
         process.terminationHandler = { [weak self] exited in
             let pid = exited.processIdentifier
             let status = exited.terminationStatus
-            Task { @MainActor in self?.childExited(pid: pid, status: status) }
+            Task { @MainActor [weak self] in self?.childExited(pid: pid, status: status) }
         }
         do {
             let log = try ServerLog.open(paths.serverLog)

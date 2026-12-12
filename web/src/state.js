@@ -94,9 +94,14 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
+  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
+  proactive: { spaces: {}, projects: {} },
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -193,6 +198,10 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A feature on hold (journalActions, sessionSearch): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
+}
 // A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
 export function branchSource(a, s = state) {
   return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
@@ -200,7 +209,12 @@ export function branchSource(a, s = state) {
 export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
 
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -221,7 +235,7 @@ export function inboxItems(s = state) {
 }
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
-  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, open: 0, total: 0 };
+  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
   for (const a of list) {
     if (a.archived) continue;
     c[a.status] = (c[a.status] || 0) + 1;
@@ -298,6 +312,7 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? 'requested with ?fixtures=1' : '';
   let version = '';
+  let features;
   if (!fixtures) {
     const probe = await probeServer();
     if (!probe.ok) {
@@ -305,13 +320,15 @@ export async function boot({ palette = false } = {}) {
       reason = `server unreachable (${probe.reason})`;
     } else {
       version = probe.version || '';
+      features = probe.features;
       setHostCaps(probe.capabilities);
     }
   }
   // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -364,7 +381,7 @@ function onRelayState(st, error) {
       relayLoaded = true;
       api.health().then((h) => {
         setHostCaps(h?.capabilities);
-        setState({ version: h?.version || '' });
+        setState({ version: h?.version || '', features: h?.features || {} });
       }, () => {});
       loadAll(false);
     }
@@ -492,6 +509,7 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
+  loadProactive();
   loadRemote();
   loadMachines();
   if (!RELAY_MODE) loadRelay();
@@ -594,6 +612,10 @@ function startEvents() {
         else if (msg.note) upsertNote(msg.note);
       } else if (msg.type === 'machines') {
         loadMachines(); // another machine came online, went offline, was added or removed
+      } else if (msg.type === 'proactive' && msg.levels) {
+        setState({ proactive: msg.levels });
+      } else if (msg.type === 'suggestion' && msg.suggestion) {
+        onSuggestion(msg.suggestion);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -603,7 +625,11 @@ function startEvents() {
 
 // A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
 // on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
+let onAgentRenamed = () => {};
+export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
 export function renameAgent(from, to) {
+  ++agentListVersion;
+  onAgentRenamed(from, to);
   const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
   const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
   const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
@@ -612,14 +638,65 @@ export function renameAgent(from, to) {
   const recent = ls.get('recentChats', []);
   if (recent.includes(from)) ls.set('recentChats', recent.map(id));
   setState({
-    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
+    agents: state.agents.some(a => a.id === to) ? state.agents.filter(a => a.id !== from) : state.agents.map(a => a.id === from ? { ...a, id: to } : a),
     groups: fix(state.groups),
     screens,
     mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
 }
 
+const notifiedTurns = new Set();
+
+// ------------------------------------------------------------------ the proactive brain (on hold)
+
+// Where the brain is on, when the server has the feature.
+export function loadProactive() {
+  if (!featureOn('proactive')) return;
+  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
+}
+
+// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
+export function proactiveLevel(spaceId, projectId = null, s = state) {
+  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
+  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
+}
+
+export async function setProactiveLevel(spaceId, projectId, level) {
+  try {
+    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
+    setState({ proactive: r.levels });
+  } catch (e) {
+    errorToast(e, 'Could not change the proactive level');
+  }
+}
+
+// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
+// only with desktop notifications on, like the chats' own.
+let openSuggestionHandler = () => {};
+export function onOpenSuggestion(fn) {
+  openSuggestionHandler = fn;
+}
+function onSuggestion(sug) {
+  if (window.webkit?.messageHandlers?.orbit) return;
+  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
+    n.onclick = () => {
+      window.focus();
+      openSuggestionHandler(sug.id);
+    };
+  } catch {
+    /* ignore */
+  }
+}
+
 function onNotify(msg) {
+  if (msg.turnId) {
+    const key = `${msg.agentId}:${msg.turnId}:${msg.kind}`;
+    if (notifiedTurns.has(key)) return;
+    notifiedTurns.add(key);
+    if (notifiedTurns.size > 256) notifiedTurns.delete(notifiedTurns.values().next().value);
+  }
   const a = agentById(msg.agentId);
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
@@ -665,10 +742,11 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
+  if (window.webkit?.messageHandlers?.orbit) import('./app.js').then(({ journalReminder }) => journalReminder('remove', id)).catch(() => {});
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
@@ -683,6 +761,8 @@ export function setJournalAt(at) {
 // that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
 // from Finder to attach (Real.app).
 export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+  const saved = state.toasts.find((t) => t.key === 'journal-saved-' + id);
+  if (saved) dismissToast(saved.id);
   setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
@@ -1019,6 +1099,12 @@ export function openMapAt(spaceId = null, projectId = null) {
   openTab('map');
 }
 
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
+}
+
 export function openAgent(id, opts = {}) {
   const a = agentById(id);
   // Opening a chat leaves its other terminal running; only Move here takes it over.
@@ -1066,7 +1152,15 @@ function onTabClosed(key) {
   onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
-  onSessionTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
@@ -1459,7 +1553,7 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account);
+        await api.trust(e.body.path, account, e.body.agent);
       } else if (isNotSignedIn(e)) {
         const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -1547,7 +1641,7 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
 
 export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId, agentById(id)?.account);
     upsertAgent(agent);
     return agent;
   } catch (e) {
@@ -1593,7 +1687,7 @@ export async function takeOverAgent(id, { open = true } = {}) {
   if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
-    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId, a?.account);
     upsertAgent(agent);
     if (open) openAgent(agent.id);
     toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
@@ -1652,7 +1746,7 @@ export function openBranchChat(agent) {
 }
 
 export async function branchChat(id, name) {
-  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId, agentById(id)?.account);
   upsertAgent(agent);
   openAgent(agent.id);
   return agent;
@@ -1738,7 +1832,7 @@ export async function assignProject(id, projectId) {
 
 // Type text into an agent through the server (resumes it when dormant); throws on failure.
 export function deliverText(id, text, submit = true) {
-  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId, agentById(id)?.account);
 }
 
 export async function sendToAgent(id, text, { submit = true } = {}) {

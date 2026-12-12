@@ -385,21 +385,32 @@ func e2e(_ link: String, second: String? = nil) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay preserves the same entry, source and unsent draft",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
@@ -633,6 +644,32 @@ func machinesE2E(first: Pairing, link: String) async {
     merged == ["m1", "c1~CoDeR000", "h1~HoMeLaB0"], merged.joined(separator: ", "))
 }
 
+/// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func chatTextChecks() {
+  let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
+  let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
+  check("a page says what a working chat does now", page?.live?.detail == "Running npm test" && idle != nil && idle?.live == nil)
+  let text = "Here is the plan: add a passkeys table, then register and verify with the server library."
+  let total = ChatText.revealDuration(text.count)
+  let half = ChatText.revealed(text, elapsed: total / 2)
+  check(
+    "a reply that arrives whole is typed out in whole words, then shown whole",
+    ChatText.revealed(text, elapsed: 0).isEmpty && text.hasPrefix(half) && half.count > 10 && half.count < text.count
+      && (half.last.map { !$0.isWhitespace } ?? false) && text[text.index(text.startIndex, offsetBy: half.count)].isWhitespace
+      && ChatText.revealed(text, elapsed: total) == text,
+    half)
+  check(
+    "a reply comes out at 40 characters a second at least, within half a second however long",
+    ChatText.revealDuration(4) == 0.1 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 0.5)
+  check(
+    "only a lone new reply comes out as it arrives; a burst or a tool step shows whole",
+    ChatText.toReveal([.init(id: "r", revealable: true)]) == "r"
+      && ChatText.toReveal([.init(id: "a", revealable: true), .init(id: "b", revealable: true)]) == nil
+      && ChatText.toReveal([.init(id: "t", revealable: false)]) == nil && ChatText.toReveal([]) == nil)
+  let sel = ChatText.forSelection("Run this:\n\n```sh\nnpm test\n```\n\nThen **ship** it.\n")
+  check("Select Text offers the message without its code fences", sel == "Run this:\n\nnpm test\n\nThen **ship** it.", sel)
+}
+
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
@@ -642,6 +679,7 @@ do {
     machineChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    chatTextChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

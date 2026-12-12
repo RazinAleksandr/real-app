@@ -6,6 +6,7 @@ import {
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
+import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
 import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps } from '../lib.js';
 
@@ -48,6 +49,7 @@ export default function ActivityBar() {
       !RELAY_MODE && { label: 'Connect a Server…', run: () => openConnectServer() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
+      ...(!sp.virtual ? proactiveMenuItems(sp.id) : []),
     ]);
   };
 
