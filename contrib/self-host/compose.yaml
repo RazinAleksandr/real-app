@@ -1,0 +1,30 @@
+# Real on a server, the base (docs/self-hosting.md). The port is published on the host's loopback only: reach it
+# through compose.caddy.yaml (a domain with single sign-on), compose.tailscale.yaml (your tailnet) or an SSH tunnel.
+#
+#   docker compose up -d --build
+#   docker compose exec real orbit access
+services:
+  real:
+    build:
+      context: ../..
+      args:
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+        CODEX_VERSION: ${CODEX_VERSION:-latest}
+    image: real-server:local
+    restart: unless-stopped
+    environment:
+      # The address people open, e.g. https://real.example.com (sign-in links, the allowed browser origin).
+      ORBIT_PUBLIC_URL: ${REAL_PUBLIC_URL:-}
+    ports:
+      - "127.0.0.1:${REAL_PORT:-47800}:47800"
+    volumes:
+      # Everything that must survive an update: Real's settings and access token, the Claude and Codex sign-ins,
+      # chats and transcripts, and the Spaces' folders (put projects under /home/real/work).
+      - real-home:/home/real
+    # Agents run builds and tests: give them room, but not the whole host.
+    mem_limit: ${REAL_MEM_LIMIT:-8g}
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  real-home:

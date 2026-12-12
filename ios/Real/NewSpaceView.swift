@@ -19,13 +19,27 @@ struct NewSpaceSheet: View {
   /// The Space that already has this folder (`exists`).
   @State private var existing: String?
   @FocusState private var nameFocused: Bool
+  /// The machine it goes on (several machines); nil: the first.
+  @State private var machineId: String?
 
-  private var roots: [String] { model.spaces.filter { !$0.isOther }.compactMap(\.root) }
-  private var canCreate: Bool { !trimmed(name).isEmpty && !trimmed(folder).isEmpty && !busy }
+  private var machine: Machine? { model.machines.first { $0.id == machineId } ?? model.machines.first }
+  /// The chats and Spaces of that machine: the folder suggestions and roots are its.
+  private func onMachine(_ id: String) -> Bool { model.isDemo || model.machine(for: id) === machine }
+  private var roots: [String] { model.spaces.filter { !$0.isOther && onMachine($0.id) }.compactMap(\.root) }
+  private var canCreate: Bool { !trimmed(name).isEmpty && !trimmed(folder).isEmpty && !busy && (model.isDemo || machine?.isReady == true) }
 
   var body: some View {
     NavigationStack {
       Form {
+        if model.machines.count > 1 {
+          Section("Machine") {
+            Picker("On", selection: Binding(get: { machine?.id ?? "" }, set: { machineId = $0 })) {
+              ForEach(model.machines) { m in
+                Text(m.isReady ? m.name : "\(m.name) · offline").tag(m.id)
+              }
+            }
+          }
+        }
         Section("Name") {
           TextField("Acme", text: $name)
             .focused($nameFocused)
@@ -42,9 +56,9 @@ struct NewSpaceSheet: View {
         } header: {
           Text("Folder")
         } footer: {
-          Text("A folder on \(model.macName); Real makes it if it isn’t there. Its folders become the Space’s projects.")
+          Text("A folder on \(machine?.name ?? model.macName); Real makes it if it isn’t there. Its folders become the Space’s projects.")
         }
-        let found = NewSpace.suggestions(model.agents, roots: roots)
+        let found = NewSpace.suggestions(model.agents.filter { onMachine($0.id) }, roots: roots)
         if !found.isEmpty {
           Section("Folders of chats outside your Spaces") {
             ForEach(found, id: \.path) { s in
@@ -117,12 +131,12 @@ struct NewSpaceSheet: View {
     busy = true
     Task {
       do {
-        let id = try await model.createSpace(title: name, root: folder)
+        let id = try await model.createSpace(title: name, root: folder, on: machine?.id)
         dismiss()
         open(id)
       } catch {
         self.error = error.localizedDescription
-        existing = (error as? APIError)?.spaceId
+        existing = MachineId.add((error as? APIError)?.spaceId, machine?.suffix)
       }
       busy = false
     }

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, errorToast, useApp, branchSource, openAgent } from '../state.js';
+import { journalAction } from './JournalActions.jsx';
+import { featureOn, openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
 import { noteItems, messageWith, isImagePath } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
@@ -13,6 +14,7 @@ import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
 const POLL_MS = 1500;
+const FAST_POLL_MS = 700;
 const POLL_ERROR_MS = 5000;
 const PENDING_MS = 20000;
 const DOWN = '\x1b[B';
@@ -40,9 +42,12 @@ function sendError(e) {
 
 // ---------------------------------------------------------------- data
 
-// Messages of one chat. While `live`, polls `after=<cursor>` every 1.5 s (paused while the page is hidden).
-export function useChat(id, live) {
-  const [st, setSt] = useState({ messages: [], hasMore: false, sendVia: undefined, reason: null, loaded: false, error: null });
+// Messages of one chat. While `live`, polls `after=<cursor>` every 1.5 s, or 0.7 s while the chat works (`fast`), so its
+// steps and replies show soon after the transcript has them (paused while the page is hidden).
+export function useChat(id, live, fast = false) {
+  const quick = useRef(fast);
+  quick.current = fast;
+  const [st, setSt] = useState({ messages: [], hasMore: false, sendVia: undefined, reason: null, live: null, loaded: false, error: null });
   const [pending, setPending] = useState([]); // sent, not in the transcript yet
   const cursor = useRef(null);
   const pollNow = useRef(() => {});
@@ -70,8 +75,10 @@ export function useChat(id, live) {
       const sendVia = mode === 'before' || res.sendVia === undefined ? s.sendVia : res.sendVia;
       const reason = mode === 'before' || res.reason === undefined ? s.reason : res.reason;
       const hasMore = mode === 'after' && !res.reset ? s.hasMore : !!res.hasMore;
-      if (messages === s.messages && sendVia === s.sendVia && reason === s.reason && hasMore === s.hasMore && s.loaded && !s.error) return s;
-      return { messages, hasMore, sendVia, reason, loaded: true, error: null };
+      // what a working chat does now, between the blocks of its transcript ("Running npm test")
+      const live = mode === 'before' ? s.live : res.live?.detail || null;
+      if (messages === s.messages && sendVia === s.sendVia && reason === s.reason && hasMore === s.hasMore && live === s.live && s.loaded && !s.error) return s;
+      return { messages, hasMore, sendVia, reason, live, loaded: true, error: null };
     });
   }, []);
 
@@ -84,7 +91,7 @@ export function useChat(id, live) {
       timer = null;
       if (stop || busy || document.hidden) return;
       busy = true;
-      let wait = POLL_MS;
+      let wait = quick.current ? FAST_POLL_MS : POLL_MS;
       try {
         const first = cursor.current == null;
         const res = await api.messages(id, first ? { limit: 150 } : { after: cursor.current });
@@ -576,6 +583,13 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
+  const remember = (e, m) => {
+    if (e.defaultPrevented || !featureOn('journalActions')) return;
+    e.preventDefault();
+    const selection = window.getSelection();
+    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
+    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => journalAction('remember', { source: { agentId: id, messageId: m.id, role: m.role, quote } }) }]);
+  };
   // A branch: a thin line where it left its first chat (its messages up to `branchedAt` are that chat's), naming the
   // chat it came from; a click opens it. Before the first message newer than that; at the top when all are newer
   // (a Codex branch shows only its own) and nothing older is left to load; at the end when none is newer yet.
@@ -608,7 +622,7 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user">
+        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
           <div className="c-bubble">
             <SentText text={it.msg.text} />
           </div>
@@ -616,7 +630,7 @@ export function ChatView({ agent, chat }) {
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant">
+        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
@@ -673,10 +687,13 @@ export function ChatView({ agent, chat }) {
             </div>
           ))}
           {working && (
-            <div className="c-typing" aria-label="Working">
-              <span />
-              <span />
-              <span />
+            <div className="c-working">
+              <div className="c-typing" aria-label="Working">
+                <span />
+                <span />
+                <span />
+              </div>
+              {chat.live && <div className="c-live">{chat.live}</div>}
             </div>
           )}
         </div>
