@@ -112,6 +112,9 @@ async function main() {
   await parserChecks();
 
   fs.rmSync(SANDBOX, { recursive: true, force: true });
+  // The Space uses a symlink. Native Codex can resolve it in the fork response only.
+  fs.mkdirSync(path.join(SANDBOX, 'physical'), { recursive: true });
+  fs.symlinkSync(path.join(SANDBOX, 'physical'), WORK, 'dir');
   fs.mkdirSync(path.join(WORK, 'alpha'), { recursive: true });
   fs.mkdirSync(path.join(WORK, 'beta'), { recursive: true });
   fs.mkdirSync(HOME_DIR, { recursive: true });
@@ -357,6 +360,8 @@ async function main() {
     return agent(ev.to);
   };
   const fork = await switchTo(source.id, '/fork');
+  check('/fork keeps the Space when Codex reports its resolved path',
+    fork.cwd === WORK && fork.spaceId === source.spaceId && fork.projectId === 'alpha', `${fork.spaceId}/${fork.projectId}`);
   const original = await agent(source.id);
   check('/fork keeps the source name, project and pin on the original thread',
     original.name === 'Pinned plan' && original.pinned && original.projectId === 'alpha' && !original.attachable);

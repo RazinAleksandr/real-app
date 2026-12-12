@@ -221,6 +221,13 @@ function developerInstructionsOf(args) {
 const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
 const promptArgs = prompt => !prompt ? [] : prompt.startsWith('-') ? ['--', prompt] : [prompt];
 
+// On a fork Codex can resolve a symlink in the Space root. Keep the path the Space knows if it is the same folder.
+function threadFolder(reported, known) {
+  if (!known || reported === known) return reported;
+  try { if (fs.realpathSync(known) === fs.realpathSync(reported)) return known; } catch {}
+  return reported;
+}
+
 class CodexRuntime extends PtyRuntime {
   constructor() {
     super({ bin: CODEX_BIN, env: codexEnv, ready: text => /›/.test(text), label: 'Codex' });
@@ -266,13 +273,14 @@ class CodexRuntime extends PtyRuntime {
             const switched = old && old !== p.id;
             if (switched) this.procs.delete(old);
             const forkedFrom = request === 'thread/fork' ? p.forkedFromId || old : null;
+            const knownFolder = switched && request === 'thread/resume' ? null : proc.info.cwd || cwd;
             proc.id = p.id;
             proc.file = p.path || (old === p.id ? proc.file : null);
             proc.activity = new CodexActivity(p);
             if (old !== p.id) proc.pending = request === 'thread/start' && (switched || !prompt) && !p.preview && !p.turns?.length;
             proc.info = {
               ...(switched ? { userCount: 0 } : proc.info),
-              sessionId: p.id, cwd: p.cwd || cwd, name: p.name, file: proc.file, home: home || null,
+              sessionId: p.id, cwd: threadFolder(p.cwd || cwd, knownFolder), name: p.name, file: proc.file, home: home || null,
               startedAt: (p.createdAt || Date.now() / 1000) * 1000,
               lastActive: (p.updatedAt || p.createdAt || Date.now() / 1000) * 1000,
               firstPrompt: p.preview || (!old && prompt) || null,

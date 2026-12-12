@@ -298,7 +298,8 @@ WebSocket:
   `{"type":"agent_renamed","from","to","reuse"?:true}` when the native Codex terminal switches threads
   (`/new`, `/resume`, `/fork`). The open tab follows the terminal. With `reuse` the destination already has a
   terminal and the old socket closes. Each saved chat keeps its ID, name, pin, location and history. A new
-  fork inherits the source's logical Space and project and records its direct parent.
+  fork inherits the source's logical Space and project and records its direct parent. If Codex resolves a symlink
+  on the fork, Real keeps the source's path after confirming both paths lead to the same folder.
   `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
   outside Real (Claude's `/login` in a chat signs in the chat's folder, for every Space and chat on it).
   `LoginChange = {id, accountId, label, spaces: [spaceId], from: {email, orgId, orgName}, to: {…}}`. The server keeps
