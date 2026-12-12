@@ -50,6 +50,31 @@ try {
     });
   }
 
+  await check('A Codex terminal switch follows the fork once and keeps its source on the Map', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+g');
+      await p.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
+      const ids = await p.evaluate(() => ['voice-latency', 'streaming-vocoder'].map(name => window.__orbitMap.idOf(name)));
+      await p.evaluate(([from, to]) => { window.orbitApp.openAgent(to); window.orbitApp.openAgent(from); }, ids);
+      await p.waitForSelector('.tab.active:has-text("voice-latency")');
+      await p.evaluate(([from, to]) => window.__orbitFixtureSwitch(from, to), ids);
+      await p.waitForSelector('.tab.active:has-text("streaming-vocoder")');
+      expect(await p.locator('.tab:has-text("streaming-vocoder")').count() === 1, 'duplicate target tab');
+      expect(!await p.locator('.tab:has-text("voice-latency")').count(), 'old terminal tab');
+      await p.keyboard.press('Meta+g');
+      await p.waitForFunction(() => window.__orbitMap?.connections().some(e => e.from === 'voice-latency' && e.to === 'streaming-vocoder'));
+      await p.waitForFunction(() => !window.__orbitMap.busy());
+      const pt = await p.evaluate(id => window.__orbitMap.point(id), ids[1]);
+      await p.mouse.click(pt.x, pt.y);
+      await p.click('.map-card button:has-text("voice-latency")');
+      await p.waitForSelector('.tab.active:has-text("voice-latency")');
+    } finally { await p.close(); }
+  });
+
   // map helpers (window.__orbitMap is a fixtures-only test hook)
   const mapIdle = () => page.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
   const mapPoint = async (idOrName) => {
@@ -158,6 +183,25 @@ try {
     expect(n > 50, `only ${n} chats on the map`);
     for (const t of ['Northwind', 'Research', 'Personal']) await page.waitForSelector(`.ml-space:has-text("${t}")`);
     await page.waitForSelector('.ml-root:has-text("northwind/")');
+  });
+
+  await check('Map points from a chat to its branch, separately from delegation, and names the source', async () => {
+    const connections = () => page.evaluate(() => window.__orbitMap.connections());
+    const links = await connections();
+    const branches = links.filter(e => e.type === 'branches' && e.to === 'streaming-vocoder');
+    expect(branches.length === 1 && branches[0].from === 'voice-latency' && branches[0].arrow === 'triangle', JSON.stringify(links));
+    expect(links.some(e => e.type === 'delegates' && e.from === 'research-planning' && e.to === 'voice-latency'), 'missing delegation');
+    expect(!links.some(e => e.to === 'orbit-map-design'), 'link to a deleted source');
+    const pt = await mapPoint('streaming-vocoder');
+    await page.mouse.move(pt.x, pt.y);
+    await page.waitForSelector('.map-tip:has-text("Branched from voice-latency")', { timeout: 2500 });
+    expect((await connections()).some(e => e.to === 'streaming-vocoder' && e.highlighted), 'edge not highlighted');
+    await page.mouse.click(pt.x, pt.y);
+    await page.waitForSelector('.map-card:has-text("Branched from") button:has-text("voice-latency")', { timeout: 2500 });
+    await page.keyboard.press('Escape');
+    await page.mouse.move(10, 10);
+    await page.waitForSelector('.map-card', { state: 'detached' });
+    await mapIdle(); // let the selection and hover animations finish before testing the blink clock
   });
 
   await check('project rows count need-input, working and open chats like their chat rows, also when folded', async () => {

@@ -132,6 +132,7 @@ export async function terminalGateway(backend, { developerInstructions = null } 
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const peers = new Set();
   let closed = false;
+  let initialThread;
   http.on('upgrade', async (req, stream, head) => {
     let upstream;
     try { upstream = await connect(backend.socket); } catch { stream.destroy(); return; }
@@ -143,13 +144,23 @@ export async function terminalGateway(backend, { developerInstructions = null } 
         try {
           const m = JSON.parse(data);
           const thread = outgoing && ['thread/start', 'thread/resume', 'thread/fork'].includes(m.method);
-          if (thread && developerInstructions && m.params && !m.params.developerInstructions) {
+          // The launch brief describes the first chat's project. /resume can open an unrelated project.
+          if (thread && developerInstructions && m.params && !m.params.ephemeral && !m.params.developerInstructions &&
+              (!initialThread || m.params.threadId === initialThread)) {
             m.params.developerInstructions = developerInstructions;
             data = JSON.stringify(m);
             binary = false;
           }
           if (thread && m.id !== undefined && !m.params?.ephemeral) requests.set(m.id, m.method);
-          if (!outgoing && requests.has(m.id)) { requests.delete(m.id); if (m.result?.thread) observe('bound', m.result.thread); }
+          if (!outgoing && requests.has(m.id)) {
+            const method = requests.get(m.id);
+            requests.delete(m.id);
+            const t = m.result?.thread;
+            if (t?.id && !t.ephemeral) {
+              initialThread ||= t.id;
+              observe('bound', t, method);
+            }
+          }
           if (!outgoing && m.method) observe(m.method, m.params);
           if (outgoing && m.method === 'turn/start') observe('prompt', m.params);
         } catch { /* malformed frames still reach Codex, which owns protocol validation */ }

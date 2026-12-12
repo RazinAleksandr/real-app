@@ -94,9 +94,15 @@ export async function terminal() {
   for (let i = 0; i < args.length; i++) { if (flags.has(args[i])) { if (args[i] === '-C') cwd = args[i + 1]; i++; } else if (!args[i].startsWith('-')) pos.push(args[i]); }
   const resume = pos[0] === 'resume'; if (resume) pos.shift();
   const id = resume ? pos.shift() : null;
-  const { thread } = await request(resume ? 'thread/resume' : 'thread/start', { cwd, threadId: id });
+  let { thread } = await request(resume ? 'thread/resume' : 'thread/start', { cwd, threadId: id });
   process.stdout.write(`>_ Fake Codex${resume ? ' (resumed)' : ''}\r\n› Ask Codex to do anything\r\n`);
   const send = async text => {
+    if (text === '/fork' || text === '/new' || text.startsWith('/resume ')) {
+      const method = text === '/fork' ? 'thread/fork' : text === '/new' ? 'thread/start' : 'thread/resume';
+      ({ thread } = await request(method, text === '/new' ? { cwd } : { cwd, threadId: text.split(' ')[1] || thread.id }));
+      process.stdout.write(`\r\nSwitched to ${thread.id}\r\n› Ask Codex to do anything\r\n`);
+      return;
+    }
     const result = await request('turn/start', { threadId: thread.id, input: [{ type: 'text', text }] });
     // Native Codex prefetches ephemeral threads while a root answer runs. They must not rename the tab.
     await request('thread/start', { cwd, ephemeral: true });

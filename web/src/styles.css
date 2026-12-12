@@ -2120,6 +2120,21 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   width: 16px;
   border-top: 1.5px dashed var(--status-working);
 }
+.legend-branch {
+  width: 16px;
+  height: 1px;
+  background: currentColor;
+  position: relative;
+}
+.legend-branch::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -2.5px;
+  border: 3px solid transparent;
+  border-right: 0;
+  border-left: 5px solid currentColor;
+}
 .fixtures-tag {
   font-size: 11px;
 }
