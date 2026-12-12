@@ -159,6 +159,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   already open, Enter brings its windows forward, and macOS switches to their desktop.
 - **Close** saves, closes the windows and removes the desktop Real created for the Space.
 - In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+- A Space of another machine (a connected server) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the machine's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
 `~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
