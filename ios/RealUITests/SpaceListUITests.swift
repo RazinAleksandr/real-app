@@ -11,6 +11,8 @@ final class SpaceListUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["-RealFixtures", "YES", "-RealManyProjects", "YES", "-RealRoute", "space:personal", "-projectSort", "recent"] + extra
     app.launch()
+    // the getting-started tour, where the app has one, covers the list's end: put it away
+    for name in ["Skip", "Close the List"] where app.buttons[name].waitForExistence(timeout: 1) { app.buttons[name].tap() }
     return app
   }
 
