@@ -126,6 +126,11 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // where the proactive brain is on: {spaces: {spaceId: level}, projects: {"spaceId/projectId": level}}
+    proactive: {
+      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
+      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+    },
   };
 }
 

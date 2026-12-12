@@ -6,6 +6,9 @@ import UserNotifications
 @MainActor
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     var onOpenAgent: ((String) -> Void)?
+    var onOpenSuggestion: ((String) -> Void)?
+    var onCloseSuggestion: ((String) -> Void)?
+    nonisolated static let suggestionCategory = "proactive.suggestion"
     /// False while the main window is key: the page shows its own toast then.
     var shouldPresentWhileActive: () -> Bool = { true }
 
@@ -17,6 +20,10 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         guard isSupported else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        // A suggestion of the proactive brain: closing it unopened is a signal too, so the close is reported.
+        // setNotificationCategories replaces the whole set: another category (e.g. Journal reminders) goes in here too.
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.suggestionCategory, actions: [],
+                                                                 intentIdentifiers: [], options: [.customDismissAction])])
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             if let error { Log.app.error("notifications: \(error.localizedDescription)") }
             if !granted { Log.app.info("notifications are not allowed") }
@@ -43,6 +50,21 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A suggestion of the proactive brain. Its click opens what the server says (nothing is sent to a chat).
+    func post(_ suggestion: SuggestionNotice) {
+        guard isSupported else { return }
+        let content = UNMutableNotificationContent()
+        content.title = suggestion.title
+        if let body = suggestion.body, !body.isEmpty { content.body = body.clipped(180) }
+        content.categoryIdentifier = Self.suggestionCategory
+        content.threadIdentifier = "proactive"
+        content.userInfo = ["suggestionId": suggestion.id]
+        let request = UNNotificationRequest(identifier: "suggestion.\(suggestion.id)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { Log.app.error("notification failed: \(error.localizedDescription)") }
+        }
+    }
+
     /// Withdraws notifications of agents that no longer need input.
     func withdraw(agentIds: [String]) {
         guard isSupported, !agentIds.isEmpty else { return }
@@ -55,6 +77,15 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
+        if response.notification.request.content.categoryIdentifier == Self.suggestionCategory {
+            guard let id = response.notification.request.content.userInfo["suggestionId"] as? String else { return }
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                await MainActor.run { onOpenSuggestion?(id) }
+            } else if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+                await MainActor.run { onCloseSuggestion?(id) }
+            }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let agentId = response.notification.request.content.userInfo["agentId"] as? String else { return }
         await MainActor.run { onOpenAgent?(agentId) }
