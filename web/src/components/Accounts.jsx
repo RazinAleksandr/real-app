@@ -10,7 +10,7 @@ import {
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, spaceAccount,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 
@@ -544,7 +544,16 @@ function SignInInner({ si }) {
           <>
             <p className="si-codex">
               {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
-              Sign in with your ChatGPT account: <code>codex login</code> opens the sign-in page in your browser and finishes on its own.
+              {isServerHost() ? (
+                <>
+                  Sign in with your ChatGPT account: open OpenAI&apos;s sign-in page and type the one-time code Real shows. Device code
+                  sign-in must be allowed in your ChatGPT security settings.
+                </>
+              ) : (
+                <>
+                  Sign in with your ChatGPT account: <code>codex login</code> opens the sign-in page in your browser and finishes on its own.
+                </>
+              )}
             </p>
             {error && <div className="acct-error">{error}</div>}
             <div className="btn-row right">
@@ -614,6 +623,13 @@ function SignInInner({ si }) {
                   Open sign-in page
                 </button>
                 <span className="si-hint">if the browser did not open</span>
+              </div>
+            )}
+            {status?.deviceCode && (
+              <div className="si-device">
+                <span className="si-label">One-time code</span>
+                <code className="si-device-code">{status.deviceCode}</code>
+                <span className="si-hint">type it on the sign-in page; it expires in 15 minutes</span>
               </div>
             )}
             {needsCode && (

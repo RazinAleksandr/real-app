@@ -187,6 +187,8 @@ export const api = {
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
+  dirs: (path = '', hidden = false) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`),
   inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
@@ -249,7 +251,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

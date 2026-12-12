@@ -135,7 +135,8 @@ The same palette opens over any app with ⌥Space.
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+  sidebar's *Start with a Space*). Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
+  folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks it) or one of the
   folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
@@ -451,3 +452,11 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.

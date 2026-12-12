@@ -1,7 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { slugify } from './lib.js';
+import { hostCaps, slugify } from './lib.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
@@ -460,8 +460,17 @@ function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
   if (l.codex) {
-    const head = 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
-    if (t >= LOGIN_CODE_MS + 600) {
+    // Real on a server signs Codex in with a device code (codex login --device-auth): a page and a one-time code
+    const device = hostCaps.host === 'server';
+    const head = device
+      ? 'Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   '
+      : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+    if (device) {
+      l.urlValue = 'https://auth.openai.com/codex/device';
+      l.deviceCode = 'FXTR-C0DE5';
+    }
+    // a device code waits for the person to type it, like Claude's pasted code
+    if (t >= (device ? LOGIN_DONE_MS : LOGIN_CODE_MS + 600)) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
       Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example', plan: acc.plan || 'plus', authMethod: 'chatgpt' });
       l.state = 'done';
@@ -519,7 +528,8 @@ function loginView(l) {
   advanceLogin(l);
   dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
-  return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
+  const deviceCode = l.state === 'waiting' ? l.deviceCode || null : null;
+  return { state: l.state, url: l.url, needsCode: l.needsCode, deviceCode, output: l.output, account: acc ? accountView(acc) : null };
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
@@ -1142,6 +1152,32 @@ function agentsName(kind, prompt, cwd, short) {
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
+// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more.
+function fixtureDirs(asked, hidden) {
+  const d = getDb();
+  const known = new Set([`${HOME}/.config/orbit`, `${HOME}/Documents`, `${HOME}/Downloads`, `${HOME}/work/sandbox`]);
+  for (const sp of d.spaces) {
+    if (!sp.root) continue;
+    known.add(sp.root);
+    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
+  }
+  const dir = (asked.replace(/^~(?=\/|$)/, HOME) || HOME).replace(/\/+$/, '');
+  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
+  if (dir !== HOME && !dir.startsWith(`${HOME}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
+  const names = new Set();
+  let exists = dir === HOME;
+  for (const k of known) {
+    if (k === dir) exists = true;
+    if (k.startsWith(`${dir}/`)) {
+      exists = true;
+      names.add(k.slice(dir.length + 1).split('/')[0]);
+    }
+  }
+  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
+  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return { path: dir, home: HOME, parent: dir === HOME ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1159,7 +1195,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1167,6 +1203,8 @@ export async function fixtureRequest(method, rawPath, body) {
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // The folder picker in a browser: the fixture home's folders (the Spaces' folders and their projects, a few more).
+  if (method === 'GET' && path === '/api/dirs') return fixtureDirs(q.get('path') || '', q.get('hidden') === '1');
   // New Space's folder check (server: spaces.js inspectFolder): Atlas holds the copies of one repository, a folder
   // inside it is a repository, ~/work/clients has two copies of one among its projects.
   if (method === 'GET' && path === '/api/folder') {
