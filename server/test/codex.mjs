@@ -203,7 +203,7 @@ async function main() {
   // No first message: Codex runs at once under a stand-in id; its first message gives it its real id.
   const ne = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-empty', agentKind: 'codex' });
   const tmp = ne.data;
-  check('a Codex chat with no first message → 200, running at once under codex-new-<uuid>, with its name and project', ne.status === 200 && /^codex-new-[0-9a-f-]{36}$/.test(tmp.id || '') && tmp.attachable === true && tmp.status === 'idle' && tmp.name === 'cx-empty' && tmp.projectId === 'alpha' && tmp.agentKind === 'codex',
+  check('a Codex chat with no first message → stable native ID before any rollout, with its name and project', ne.status === 200 && /^[0-9a-f-]{36}$/.test(tmp.id || '') && tmp.attachable === true && tmp.status === 'idle' && tmp.name === 'cx-empty' && tmp.projectId === 'alpha' && tmp.agentKind === 'codex',
     `${ne.status} ${JSON.stringify(ne.data).slice(0, 220)}`);
   check('… it is in the list of chats', (await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
   const tmsgs = (await api('GET', `/api/agents/${tmp.id}/messages`)).data;
@@ -212,12 +212,13 @@ async function main() {
   await tt.opened;
   check('… its terminal shows Codex', await waitFor(() => /Fake Codex/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(0, 120));
   const firstSend = await api('POST', `/api/agents/${tmp.id}/send`, { text: 'first words', submit: true });
-  const renamed = await waitFor(() => events.frames.map((f) => JSON.parse(f)).find((e) => e.type === 'agent_renamed' && e.from === tmp.id), 10000);
-  check('the first message → agent_renamed {from: the stand-in, to: the real id} over /ws/events', firstSend.data.ok && renamed && /^[0-9a-f-]{36}$/.test(renamed.to), JSON.stringify(renamed || firstSend.data));
-  const realId = renamed?.to;
+  await sleep(500);
+  const renamed = events.frames.map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === tmp.id);
+  check('the first message keeps its ID and terminal connection', firstSend.data.ok && !renamed && tt.readyState === WebSocket.OPEN);
+  const realId = tmp.id;
   const got = await waitFor(async () => { const x = (await api('GET', `/api/agents/${realId}`)).data; return x.lastReply === 'PONG: first words' && x; }, 10000);
   check('… the chat under its real id keeps its name and project and has the reply', got && got.name === 'cx-empty' && got.projectId === 'alpha' && got.attachable === true, JSON.stringify(got || {}).slice(0, 200));
-  check('… the stand-in id is gone', (await api('GET', `/api/agents/${tmp.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === tmp.id));
+  check('… the original ID remains reachable', (await api('GET', `/api/agents/${tmp.id}`)).status === 200);
   check('… the open terminal goes on (the same session)', await waitFor(() => /PONG: first words/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(-120));
   tt.close();
   await api('POST', `/api/agents/${realId}/stop`);
@@ -229,7 +230,7 @@ async function main() {
   const vanished = await waitFor(async () => (await api('GET', `/api/agents/${gone.id}`)).status === 404 && !(await api('GET', '/api/agents')).data.some((x) => x.id === gone.id), 5000);
   const state = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'state.json'), 'utf8'));
   const after = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl')).length;
-  check('a Codex chat closed before its first message disappears (no rollout, no name kept)', /^codex-new-/.test(gone.id || '') && vanished && !state.agents?.[gone.id] && after === before,
+  check('a Codex chat closed before its first message disappears (no rollout, no name kept)', /^[0-9a-f-]{36}$/.test(gone.id || '') && vanished && !state.agents?.[gone.id] && after === before,
     `${gone.id} vanished=${!!vanished} flags=${JSON.stringify(state.agents?.[gone.id])} rollouts ${before}→${after}`);
 
   // Stop, then a message brings it back

@@ -7,6 +7,8 @@ import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE } from './spaces
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
+import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
+import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
@@ -75,7 +77,7 @@ export class Agents {
     if (agentKind === 'codex') {
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
-      // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
+      // The native terminal creates the thread; its protocol response supplies the stable ID.
       const r = persistEmpty || String(prompt ?? '').trim()
         ? await codexRuntime.create({ cwd, home, args: this.config.codexArgs, name, prompt: String(prompt ?? '') })
         : await codexRuntime.createEmpty({ cwd, home, args: this.config.codexArgs });
@@ -225,7 +227,7 @@ export class Agents {
   async externalProcess(a) {
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;
-      return codexHolder(this.registry.meta.get(a.id)?.transcript);
+      return codexHolder(this.registry.meta.get(a.id)?.transcript, ownsCodexBackend);
     }
     return claudeProcess(a.id, accountDirs());
   }
@@ -240,6 +242,7 @@ export class Agents {
       throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });
     }
     if (pid) {
+      if (a.agentKind === 'codex' && await isSharedCodexBackend(pid)) throw new HttpError(409, { error: 'shared_codex_backend', message: 'This Codex backend serves other chats. Close this chat in its original terminal, then open it here.' });
       const r = await endProcess(pid);
       if (!r.ok) throw new HttpError(409, { error: 'still_running', pid, message: `${a.name} did not stop in its terminal (pid ${pid}). Close it there, then open it here.` });
     }
@@ -428,7 +431,7 @@ function isGitRootOf(root, dir) {
 
 // Run interactive `claude` in a PTY in `dir`, accept the workspace trust prompt, then exit it.
 // `account`: trust it for that Claude account (a chat started on another account than its Space's).
-export async function trustFolder(dir, account = null) {
+export async function trustFolder(dir, account = null, agentKind = 'claude') {
   dir = path.resolve(String(dir || ''));
   let st;
   try { st = fs.statSync(dir); } catch {}
@@ -436,6 +439,14 @@ export async function trustFolder(dir, account = null) {
   const space = loadSpaces().find((s) => [s.root, ...s.folders].some((r) => r && isUnder(dir, r)));
   if (!space) throw new HttpError(400, { error: 'outside_spaces', message: `${dir} is not inside any Space folder` });
   const acc = account ? getAccount(account) : null;
+  if (agentKind === 'codex') {
+    if (acc && acc.agent !== 'codex') throw new HttpError(400, { error: 'bad_account', message: 'Choose a Codex account.' });
+    const backend = await acquireBackend(acc ? acc.configDir : space.codexHome, dir);
+    try {
+      await backend.request('config/value/write', { keyPath: `projects.${JSON.stringify(dir)}.trust_level`, value: 'trusted', mergeStrategy: 'upsert' });
+      return { ok: true };
+    } finally { backend.release(); }
+  }
   const configDir = acc?.agent === 'claude' ? acc.configDir : space.claudeConfigDir;
 
   const p = spawnPty(CLAUDE_BIN, [], { cwd: dir, cols: 120, rows: 40, env: claudeEnv(configDir) });

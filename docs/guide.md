@@ -411,3 +411,15 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+### Codex activity
+
+Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
+finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
+show Finished. Activity unknown means the connection was lost or Real only has imported history from another
+terminal; it does not mean the answer finished. Resume checks whether another process owns the chat first.
+Stopping one chat leaves the others running. A shared backend outside Real cannot be stopped through Move here;
+close that chat in its original terminal before opening it in Real.
+
+A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.

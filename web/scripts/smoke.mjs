@@ -2858,7 +2858,7 @@ try {
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
       await p.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
       const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
-      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stand-in id until its first message)');
+      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stable native ID)');
       // Its first message gives it the real id: the same tab stays, now on that id (agent_renamed)
       const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'hello'));
       expect(realId && !realId.startsWith('codex-new-'), `the first message gave a real id: ${realId}`);
@@ -3592,7 +3592,7 @@ try {
       await m.click('.c-send');
       await m.waitForTimeout(400);
       const sends = (await reqs()).filter((r) => r.path.endsWith('/send')).map((r) => r.path.split('/')[3]);
-      expect(sends.length === 2 && /^codex-new-/.test(sends[0]) && /^[0-9a-f-]{36}$/.test(sends[1]), `sends: ${sends}`);
+      expect(sends.length === 2 && sends[0] === sends[1] && /^[0-9a-f-]{36}$/.test(sends[0]), `sends: ${sends}`);
       expect((await m.locator('.m-top:has-text("codex-quiet")').count()) === 1, 'the chat screen closed when the id changed');
     } finally {
       await ctx.close();

@@ -7,7 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -202,6 +202,14 @@ export async function jumpToAgent(id, text = '') {
   if (text) queueInput(target, text);
   openAgent(target);
 }
+
+setOnAgentRenamed((from, to) => {
+  const session = sessions.get(from);
+  if (!session) return;
+  sessions.delete(from);
+  if (sessions.has(to)) session.dispose();
+  else { session.agentId = to; sessions.set(to, session); }
+});
 
 setOnTabClosed((key) => {
   if (key.startsWith('agent:')) {

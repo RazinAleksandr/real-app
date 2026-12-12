@@ -1402,7 +1402,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1578,13 +1578,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1926,6 +1919,14 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
