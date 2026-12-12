@@ -273,7 +273,7 @@ function MobileHome() {
         {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
-            <button type="button" key={sp.id} className="m-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
+            <button type="button" key={sp.id} className="m-row m-space-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
               <span className="m-space-badge">{initials(sp.title)}</span>
               <div className="m-row-main">
                 <div className="m-row-line">
