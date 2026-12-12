@@ -97,7 +97,7 @@ or `git stash pop`.
 | machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
-| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
+| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build`; a list or navigation change: `xcodebuild test … -only-testing:RealUITests` on a simulator (ios/README.md) |
 
 - **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
   full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.

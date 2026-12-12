@@ -195,14 +195,17 @@ func offline() throws {
   let lively = [inProject("w1", "web", t - day), inProject("o1", "old", t - 20 * day), inProject("g2", nil, t - 30 * day),
                 inProject("m1", "mid", t - 13 * day)]
   let rows = ChatOrder.spaceRows(["web", "mid", "old", "empty", nil], chats: lively, now: t)
-  check("a Space on the phone: projects quiet for two weeks and empty ones go behind Show older, General stays last",
-    rows.shown == ["web", "mid"] && rows.older == ["old", "empty"] && rows.general, "\(rows)")
+  check("a Space on the phone: projects quiet for two weeks and empty ones go to Older, General stays, the section says Active",
+    rows.shown == ["web", "mid"] && rows.older == ["old", "empty"] && rows.general && !rows.quiet, "\(rows)")
   let made = ChatOrder.spaceRows(["web", "fresh"], chats: lively, now: t, keep: ["fresh"])
   check("a project made on this screen stays out though it has no chats yet", made.shown == ["web", "fresh"] && made.older.isEmpty, "\(made)")
   let sleepy = (1...5).map { inProject("s\($0)", "p\($0)", t - Double(20 + $0) * day) }
   let still = ChatOrder.spaceRows(["p5", "p1", "p3", "p2", "p4", "none"], chats: sleepy, now: t)
-  check("a Space where nothing moved lately still shows its newest three projects, in their order",
-    still.shown == ["p1", "p3", "p2"] && still.older == ["p5", "p4", "none"] && !still.general, "\(still)")
+  check("a Space where nothing moved lately still shows its newest three projects, in their order, as Recent",
+    still.shown == ["p1", "p3", "p2"] && still.older == ["p5", "p4", "none"] && !still.general && still.quiet, "\(still)")
+  let bare = ChatOrder.spaceRows(["a", "b"], chats: [], now: t)
+  check("a Space without chats: its projects are all Older, nothing is Recent",
+    bare.shown.isEmpty && bare.older == ["a", "b"] && !bare.quiet, "\(bare)")
   check("an empty project starts folded, a new one opens",
     ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
       && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))

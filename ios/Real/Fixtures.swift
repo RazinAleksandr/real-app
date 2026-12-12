@@ -32,9 +32,11 @@ enum Fixtures {
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
-    /// `-RealShowOlder YES` (with -RealBottom): a Space opens with its quiet projects shown.
+    /// `-RealShowOlder YES | NO`: a Space opens with its Older section open or folded (and remembers that).
     static var showOlder: Bool { UserDefaults.standard.bool(forKey: "RealShowOlder") }
-    /// `-RealManyProjects YES`: Personal has two dozen projects more, Cyrillic and long names among them.
+    /// `-RealSearch <text>`: a Space opens with this typed in its Find a project field.
+    static var search: String? { UserDefaults.standard.string(forKey: "RealSearch") }
+    /// `-RealManyProjects YES`: Personal has 34 projects more (36 in all), Cyrillic and long names among them, and General chats, Cyrillic and long names among them.
     static var manyProjects: Bool { UserDefaults.standard.bool(forKey: "RealManyProjects") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
@@ -78,9 +80,9 @@ enum Fixtures {
     ("дача-ремонт", [("смета-крыши", "working", 0.5, "Посчитай смету на крышу: металлочерепица, 120 м², с доставкой")]),
     ("рецепты", [("меню-на-неделю", "needs_input", 4, "Составь меню на неделю без глютена, список покупок отдельно")]),
     ("photo-archive-2019-2024-family-and-travel-full-resolution", [("dedupe-photos", "idle", 95, "Find duplicate photos by content, keep the largest file")]),
-    ("заметки-по-книгам-и-статьям-за-прошлый-год", [("конспект-глав", "dormant", 2900, "Сделай конспект глав 3–7 и выпиши цитаты")]),
+    ("заметки-по-книгам-и-статьям-за-прошлый-год", [("конспект-глав", "dormant", 25000, "Сделай конспект глав 3–7 и выпиши цитаты")]),
     ("home-lab", [("proxmox-backups", "idle", 400, "Nightly backups of the VMs to the NAS, keep 14 days"), ("dns-ad-block", "dormant", 9000, "Set up ad blocking on the home DNS")]),
-    ("bike-trip-planner", [("route-gpx", "dormant", 6000, "Merge the three GPX tracks and mark the water stops")]),
+    ("bike-trip-planner", [("route-gpx", "dormant", 26000, "Merge the three GPX tracks and mark the water stops")]),
     ("learning-swift", [("swiftui-lists", "dormant", 26000, "Explain List vs LazyVStack with an example")]),
     ("тренировки", [("план-на-май", "dormant", 31000, "План тренировок на май: три раза в неделю, бег и турник")]),
     ("budget", [("csv-import", "dormant", 52000, "Import the bank CSV and sort spending by category")]),
@@ -93,12 +95,28 @@ enum Fixtures {
     ("raspberry-pi-weather-station", [("sensor-logging", "dormant", 70000, "Log the sensor every minute to SQLite")]),
     ("translations", []),
     ("music-playlists", [("sort-by-bpm", "dormant", 21500, "Sort the running playlist by BPM")]),
-    ("tax-2025", [("receipts", "idle", 1700, "Collect the receipts from the mail into one folder")]),
-    ("квартира-переезд-и-ремонт-кухни", [("кухня-замеры", "dormant", 8000, "Сведи замеры кухни в одну таблицу и проверь, влезет ли посудомойка")]),
+    ("tax-2025", [("receipts", "dormant", 24000, "Collect the receipts from the mail into one folder")]),
+    ("квартира-переезд-и-ремонт-кухни", [("кухня-замеры", "dormant", 30000, "Сведи замеры кухни в одну таблицу и проверь, влезет ли посудомойка")]),
     ("newsletter", []),
     ("chess-engine", [("perft-tests", "dormant", 120000, "Add perft tests for the move generator")]),
     ("scanner-scripts", []),
     ("vacation-2026", [("маршрут", "idle", 600, "Маршрут на 10 дней: Тбилиси, Казбеги, Батуми")]),
+    ("ипотека-рефинансирование", [("сравнение-ставок", "dormant", 36000, "Сравни три предложения по рефинансированию, посчитай переплату")]),
+    ("kids-school-schedule", []),
+    ("car-maintenance-log", [("oil-change", "dormant", 48000, "Remind me of the service intervals from the manual")]),
+    ("подарки-на-новый-год", [("список-идей", "dormant", 27000, "Идеи подарков для родителей до 10 000 ₽")]),
+    ("podcast-notes", [("episode-42", "dormant", 64000, "Pull the timestamps and links from episode 42")]),
+    ("keyboard-firmware-qmk-custom-layout-split", [("layer-3", "dormant", 33000, "Move the arrows to layer 3 on the home row")]),
+    ("налоговый-вычет-за-лечение-и-обучение", [("документы", "dormant", 44000, "Какие документы нужны для вычета за лечение зубов")]),
+    ("smart-home", [("zigbee-sensors", "dormant", 29000, "Pair the new Zigbee door sensors")]),
+    ("reading-list", []),
+    ("languages-duolingo-export", [("export-words", "dormant", 100000, "Export the learned words to Anki")]),
+  ]
+
+  /// -RealManyProjects: Personal's chats outside its projects (General).
+  private static let manyGeneral: [(String, String, Double, String)] = [
+    ("быстрые-вопросы", "working", 1, "Переведи письмо арендодателю на английский, вежливо"),
+    ("покупки", "dormant", 3000, "Сравни два пылесоса по шуму и цене"),
   ]
 
   private static func json(_ s: String) -> String {
@@ -116,6 +134,8 @@ enum Fixtures {
       p.1.enumerated().map { j, c in
         #",{"id":"m\#(i)-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":"m\#(i)","status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
       }
+    }.joined() + manyGeneral.enumerated().map { j, c in
+      #",{"id":"mg-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":null,"status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
     }.joined()
   }
 

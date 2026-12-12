@@ -389,11 +389,13 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
-  none do, there is no Now. Under it, **Projects**, one row per project, like folders in Files: its name, its newest
-  chat and when, then how many chats wait for you (amber) and work (blue), and how many it has. The project with the
-  newest chat comes first; **↑↓** next to *Projects* orders them by Name or Chats instead, and the iPhone remembers it.
-  Projects without a chat for two weeks, and empty ones (dimmed), wait behind **Show N older**; General is last. Tap a
-  project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
+  none do, there is no Now. Under it the projects, one row each, like folders in Files: its name, its newest chat and
+  when, then how many chats wait for you (amber) and work (blue), and how many it has. **Active** has the projects
+  with a chat in the last two weeks (when nothing moved lately, **Recent** has the three newest), **Older** the rest
+  and the empty ones (dimmed), and General is last. Tap a section's name to fold or open it; Older starts folded, and
+  the iPhone remembers what you fold in each Space. The project with the newest chat comes first; **↑↓** next to
+  *Active* orders them by Name or Chats instead. **Find a project** above the list finds a project by name in every
+  section, folded ones too. Tap a project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
   days wait behind **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
