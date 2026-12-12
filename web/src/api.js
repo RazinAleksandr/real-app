@@ -237,6 +237,8 @@ export const api = {
   // Other machines in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
   machines: () => request('GET', '/api/machines'),
   addMachine: (link) => request('POST', '/api/machines', { link }),
+  machineHosts: () => request('GET', '/api/machines/hosts'), // Connect a Server…: the hosts of ~/.ssh/config
+  connectMachine: (host) => request('POST', '/api/machines/connect', { host }),
   renameMachine: (id, name) => request('PATCH', `/api/machines/${encodeURIComponent(id)}`, { name }),
   removeMachine: (id) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)

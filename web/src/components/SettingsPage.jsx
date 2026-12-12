@@ -2,7 +2,7 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, addMachine, renameMachine, removeMachine, machineStatus, errorToast } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, renameMachine, removeMachine, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import { isApp, zoomApp, updateApp } from '../app.js';
@@ -69,49 +69,6 @@ function MachineControls({ mc }) {
 }
 
 // Add Machine…: the button opens a field for the link `orbit pair` printed on the other machine.
-function AddMachine() {
-  const [link, setLink] = useState(null);
-  const [busy, setBusy] = useState(false);
-  if (link == null) {
-    return (
-      <button type="button" className="btn small mc-add" onClick={() => setLink('')}>
-        Add Machine…
-      </button>
-    );
-  }
-  const add = async () => {
-    if (!link.trim() || busy) return;
-    setBusy(true);
-    try {
-      await addMachine(link);
-      setLink(null);
-    } catch (e) {
-      errorToast(e, 'Could not add the machine');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <span className="sp-btns">
-      <input
-        className="input mc-link"
-        aria-label="Pairing link"
-        placeholder="https://…/#pair=v1.…"
-        value={link}
-        autoFocus
-        disabled={busy}
-        onChange={(e) => setLink(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') add();
-          if (e.key === 'Escape') setLink(null);
-        }}
-      />
-      <button type="button" className="btn small primary" disabled={busy || !link.trim()} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
-      <button type="button" className="btn small" disabled={busy} onClick={() => setLink(null)}>Cancel</button>
-    </span>
-  );
-}
-
 function Segmented({ value, options, onChange, label }) {
   return (
     <div className="sp-seg" role="radiogroup" aria-label={label}>
@@ -498,9 +455,13 @@ function useRows() {
               section: 'machines',
               id: 'addMachine',
               label: machines.length ? 'Another machine' : 'Other machines',
-              desc: 'Spaces and chats of Real on another computer, here next to these. On that computer run orbit pair and paste the link it prints.',
-              keywords: 'machine server remote computer pair link orbit pair add',
-              control: <AddMachine />,
+              desc: 'Spaces and chats of Real on another computer, here next to these. Real connects over SSH with your keys, or takes the link orbit pair prints there.',
+              keywords: 'machine server remote computer pair link orbit pair add connect ssh',
+              control: (
+                <button type="button" className="btn small mc-add" onClick={() => openConnectServer()}>
+                  Connect a Server…
+                </button>
+              ),
             },
           ]),
       // notifications

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { api } from '../api.js';
+import { api, RELAY_MODE } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
+  openConnectServer,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -162,6 +163,7 @@ function buildCommands(s) {
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
   ];
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Spaces: Connect a Server…', run: () => openConnectServer() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));

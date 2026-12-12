@@ -1,7 +1,8 @@
 // Create a Space from a folder, or rename it without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -248,9 +249,16 @@ export function StartPanel() {
         Claude Code or Codex chat that ran there shows up in it. One folder per product: keep its repository and worktrees
         in it.
       </p>
-      <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
-        <Icon name="plus" size={13} /> New Space…
-      </button>
+      <div className="start-btns">
+        <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
+          <Icon name="plus" size={13} /> New Space…
+        </button>
+        {!RELAY_MODE && (
+          <button type="button" className="btn start-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
+            <Icon name="globe" size={13} /> Connect a Server…
+          </button>
+        )}
+      </div>
       {suggestions.length > 0 && (
         <>
           <div className="ns-hint start-from">Or start from a folder your chats ran in</div>

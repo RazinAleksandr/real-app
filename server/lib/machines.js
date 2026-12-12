@@ -132,12 +132,12 @@ class Machine {
     const changed = status !== this.status || (error || null) !== this.error;
     this.status = status;
     this.error = status === 'failed' ? error || null : null;
-    if (s === 'ready') this.sync();
+    if (s === 'ready') this.synced = this.sync();
     if (changed) this.hub.emit('machines');
   }
 
   info() {
-    return { id: this.rec.id, short: this.m, name: this.rec.name, status: this.status, error: this.error, lastSeen: this.lastSeen, version: this.version };
+    return { id: this.rec.id, short: this.m, name: this.rec.name, ssh: this.rec.ssh || null, status: this.status, error: this.error, lastSeen: this.lastSeen, version: this.version };
   }
 
   // → { status, ct, body: Uint8Array }
@@ -276,9 +276,9 @@ class Machines extends EventEmitter {
     return mc;
   }
 
-  // Pair with a machine from its link, as a device named after this one. Pairing the same machine again replaces
+  // Pair with a machine from its link, as a device named after this one (`ssh`: the host it came from, Connect a Server…). Pairing the same machine again replaces
   // its token (after "Removed there", say).
-  async add({ link, name }, { ownHostId, label }) {
+  async add({ link, name, ssh }, { ownHostId, label }) {
     const parsed = parseLink(link);
     if (!parsed) throw new HttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that machine.' });
     const { base, offer } = parsed;
@@ -299,12 +299,14 @@ class Machines extends EventEmitter {
       old.stop();
       this.list = this.list.filter((x) => x !== old);
     }
-    const rec = { id: offer.hostId, name: String(name || '').trim().slice(0, 60) || old?.rec.name || mac || 'Machine', relay: base, key: offer.key, token: auth.token, device: device?.id || null, addedAt: Date.now() };
+    const rec = { id: offer.hostId, name: String(name || '').trim().slice(0, 60) || old?.rec.name || mac || 'Machine', relay: base, key: offer.key, token: auth.token, device: device?.id || null, ssh: ssh || old?.rec.ssh || null, addedAt: Date.now() };
     const mc = new Machine(rec, this);
     this.list.push(mc);
     this.save();
     mc.start();
     await mc.client.whenSettled(PAIR_TIMEOUT);
+    // its lists first, so the page that added it can open its first Space at once
+    if (mc.synced) await Promise.race([mc.synced, new Promise((r) => setTimeout(r, 8000))]);
     this.emit('machines');
     return mc.info();
   }

@@ -38,6 +38,7 @@ import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
+import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
@@ -567,6 +568,17 @@ async function machinesApi(req, m, p, auth) {
   if (!mm) throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
   if (m === 'GET' && !mm[1]) return machines.info();
   if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Machines are added and removed in Real on this computer.' });
+  // Connect a Server…: the hosts of ~/.ssh/config, and pairing with one over SSH (lib/ssh.js)
+  if (m === 'GET' && mm[1] === 'hosts') {
+    return sshHosts().map((h) => ({ ...h, machine: machines.list.find((mc) => mc.rec.ssh === h.host)?.rec.id || null }));
+  }
+  if (m === 'POST' && mm[1] === 'connect') {
+    const b = await readBody(req);
+    const host = String(b.host || '').trim();
+    const link = await fetchInvite(host);
+    const me = hostIdentity();
+    return machines.add({ link, name: b.name || host.split('@').pop(), ssh: host }, { ownHostId: me.hostId, label: `Real on ${me.name}`.slice(0, 40) });
+  }
   if (m === 'POST' && !mm[1]) {
     const b = await readBody(req);
     const me = hostIdentity();

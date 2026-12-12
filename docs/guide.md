@@ -526,10 +526,14 @@ one-time code to type there.
 
 ### That server in Real on your Mac
 
-Real on the Mac can show the server's Spaces and chats next to its own. On the server run `orbit pair` (in Docker:
-`docker compose exec real orbit pair`) and copy the link it prints. On the Mac open Settings → **Machines**, click
-**Add Machine…**, paste the link and press Enter. The server's Spaces appear in the activity bar and on the home
-screen, with the machine's name in grey after the title; its chats open, run and type as the Mac's own, and the
+Real on the Mac can show the server's Spaces and chats next to its own. Click **+** at the bottom of the Spaces in
+the activity bar and choose **Connect a Server…**. Pick the server from the list (the hosts of your `~/.ssh/config`)
+or type `user@host`. Real signs in over SSH with your keys, asks Real there for a one-time invitation and connects:
+nothing to copy. If `ssh <server>` asks for a password or a new host key in Terminal, sort that out there first: Real
+uses your keys only and never asks for a password. Signed in as root, Real finds the account that runs Real there.
+No SSH to it (Docker, Coder)? Choose **Paste a link instead**: run `orbit pair` on the server (in Docker:
+`docker compose exec real orbit pair`) and paste the link it prints. The server's Spaces appear in the activity bar and on the home
+screen, with the machine's name in grey after the title and a small globe on its tile (green online, grey offline); its chats open, run and type as the Mac's own, and the
 Inbox shows those that need you. The Mac reaches the server through the relay, encrypted end to end, like the phone;
 the server lists it as "Real on <your Mac>" and can remove it.
 
@@ -538,7 +542,7 @@ the server lists it as "Real on <your Mac>" and can remove it.
 - A file link in a server's chat opens read-only from the server (inside its Spaces); Quick Look, Finder and VS Code
   are only for the Mac's own files.
 - A server's chat moves only between that server's Spaces, and its accounts are changed on the server.
-- Rename… and Remove are in Settings → Machines. Remove also takes the Mac off the server's devices when it answers.
+- Rename…, Remove and Connect a Server… are in Settings → Machines too. Remove also takes the Mac off the server's devices when it answers.
 - The phone paired with the Mac sees the server's chats too. Notifications for them come from the server: pair the
   phone with the server as well (Machines… → Add Machine… in the iPhone app).
 - Journal, Usage and the Map show the Mac's own for now.

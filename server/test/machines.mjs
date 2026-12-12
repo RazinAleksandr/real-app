@@ -3,6 +3,7 @@
 // (test/dev-relay.mjs), a headless Real "B" with a stand-in Codex (test/fake-codex.mjs) and a Real "A" as on a Mac,
 // both with scratch homes. A pairs with B from B's link, lists B's Spaces and chats under `<id>~<m>`, starts and drives
 // a chat there, streams its terminal, reads a file; B goes offline and comes back without pairing again; A removes B.
+// Then Connect a Server…: A reads its ~/.ssh/config and pairs with B over a stand-in ssh, no link pasted.
 // No model calls; nothing touches the user's own Real or sessions.
 //
 //   node test/machines.mjs            (MACHINES_TEST_PORT, default 47816; B on the next port)
@@ -66,6 +67,21 @@ function home(name) {
 }
 const HA = home('a');
 const HB = home('b');
+const FAKE_SSH = path.join(TMP, 'ssh');
+const BIN = path.join(TMP, 'bin');
+fs.mkdirSync(BIN);
+fs.writeFileSync(path.join(BIN, 'orbit'), `#!/bin/sh\nORBIT_HOME='${HB.orbit}' ORBIT_PORT=${PORT_B} exec '${process.execPath}' '${path.join(SERVER_DIR, 'bin', 'orbit.js')}' "$@"\n`, { mode: 0o755 });
+fs.writeFileSync(FAKE_SSH, `#!/bin/sh
+# stand-in ssh: skip the options, then run the remote command here as the host
+while [ $# -gt 0 ]; do case "$1" in -T) shift;; -o) shift 2;; *) break;; esac; done
+host=$1; shift
+case "$host" in
+  nokey) echo "dev@nokey: Permission denied (publickey)." >&2; exit 255;;
+  bare) exec env -i HOME='${TMP}/nobody' PATH=/usr/bin:/bin sh -c "$1";;
+  lab-box) exec env -i HOME='${TMP}/nobody' PATH='${BIN}':/usr/bin:/bin sh -c "$1";;
+  *) echo "ssh: Could not resolve hostname $host" >&2; exit 255;;
+esac
+`, { mode: 0o755 });
 
 async function start(name) {
   const isB = name === 'b';
@@ -77,7 +93,7 @@ async function start(name) {
   }
   const env = {
     ...baseEnv, HOME: h.dir, ORBIT_HOME: h.orbit, ORBIT_CONTEXTS_FILE: h.ctx, ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
-    ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true',
+    ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true', ORBIT_SSH_BIN: FAKE_SSH,
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(h.dir, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(h.dir, 'codex-accounts'),
     ...(isB ? { ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '600' } : { ORBIT_CODEX_BIN: path.join(TMP, 'no-codex') }),
   };
@@ -210,6 +226,29 @@ async function main() {
   const devicesAfter = (await B('GET', '/api/relay')).data.devices || [];
   check('Remove: B\'s Spaces and chats are gone from A, and A is off B\'s devices', rm.status === 200 && !after && !devicesAfter.some((d) => /^Real on /.test(d.label)),
     devicesAfter.map((d) => d.label).join(', '));
+
+  // Connect a Server… (lib/ssh.js): A's ~/.ssh/config, and a stand-in ssh that runs the remote command here, as the
+  // host: "lab-box" is B (its orbit on PATH), "bare" has no Real, "nokey" refuses the key.
+  const sshDir = path.join(HA.dir, '.ssh');
+  fs.mkdirSync(path.join(sshDir, 'config.d'), { recursive: true });
+  fs.writeFileSync(path.join(sshDir, 'config'), [
+    'Include config.d/*', 'Host *', '  ServerAliveInterval 30', 'Host lab-box', '  HostName 10.0.0.7', '  User dev',
+    'Host bare nokey', '  HostName bare.example', 'Host *.internal !skip', '  User nobody', 'Host gh-work', '  HostName github.com', '  User git', ''].join('\n'));
+  fs.writeFileSync(path.join(sshDir, 'config.d', 'work'), 'Host=build\n  HostName build.example\nHost build2\n');
+  check('the hosts of ~/.ssh/config (Include too), no patterns, no GitHub', (await A('GET', '/api/machines/hosts')).data.map((h) => `${h.host}:${h.hostName || ''}:${h.user || ''}`).join(' ')
+    === 'build:build.example: build2:: lab-box:10.0.0.7:dev bare:bare.example: nokey:bare.example:', JSON.stringify((await A('GET', '/api/machines/hosts')).data));
+  const connect = (host) => A('POST', '/api/machines/connect', { host });
+  check('a host that looks like an option → 400 bad_host, no ssh run', (await connect('-oProxyCommand=touch')).data.error === 'bad_host');
+  const nokey = await connect('nokey');
+  check('the key refused → 401 ssh_auth, keys only, never a password', nokey.status === 401 && nokey.data.error === 'ssh_auth' && /never a password/.test(nokey.data.message), JSON.stringify(nokey.data));
+  const bare = await connect('bare');
+  check('no Real there → 404 no_real with the self-hosting docs', bare.status === 404 && bare.data.error === 'no_real' && /self-hosting\.md$/.test(bare.data.docs || ''), JSON.stringify(bare.data));
+  const viaSsh = await connect('lab-box');
+  check('lab-box: Real fetches the link over SSH (orbit pair --json) and pairs: online, named after the host', viaSsh.status === 200 && viaSsh.data.status === 'online'
+    && viaSsh.data.name === 'lab-box' && viaSsh.data.ssh === 'lab-box', `${viaSsh.status} ${JSON.stringify(viaSsh.data)}`);
+  check('… the host list marks it connected; its Space is in A as the answer comes (the page opens it at once)', (await A('GET', '/api/machines/hosts')).data.find((h) => h.host === 'lab-box')?.machine === viaSsh.data.id
+    && (await A('GET', '/api/spaces')).data.some((x) => x.id === `lab~${m}`));
+  await A('DELETE', `/api/machines/${encodeURIComponent(viaSsh.data.id || '')}`);
   ev.close();
 }
 

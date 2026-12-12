@@ -13,7 +13,13 @@ const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('dem
 // ids end with ~<short id>, as the server lists them.
 const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
 const LAB = 'Hm7kQ2xa';
-const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
+// Connect a Server…: the hosts of the fixture ~/.ssh/config (homelab is the machine above when it is on)
+const FIXTURE_SSH_HOSTS = [
+  { host: 'homelab', hostName: '10.0.0.7', user: 'dev' },
+  { host: 'build-box', hostName: 'build.example', user: 'dev' },
+  { host: 'gpu', hostName: 'gpu.example', user: null },
+];
+const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
 const LAB_SPACE_DEFS = [
   { id: `lab~${LAB}`, title: 'Lab', root: '/home/dev/lab', chromeProfile: null, projects: ['models', 'pipeline'], titles: {}, windows: null, machine: LAB },
 ];
@@ -1331,6 +1337,26 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   // Other machines (server lib/machines.js). Any pair link adds an offline "Build box"; Remove drops its Spaces and chats.
   if (path === '/api/machines' && method === 'GET') return d.machines.map((x) => ({ ...x }));
+  // Connect a Server… (server lib/ssh.js): build-box connects and brings its Space "Build"; gpu has no Real; others refuse the key.
+  if (path === '/api/machines/hosts' && method === 'GET') {
+    return FIXTURE_SSH_HOSTS.map((h) => ({ ...h, machine: d.machines.find((x) => x.ssh === h.host)?.id || null }));
+  }
+  if (path === '/api/machines/connect' && method === 'POST') {
+    const host = String(body?.host || '').trim();
+    await delay(700);
+    if (host === 'gpu') throw new FixtureHttpError(404, { host, error: 'no_real', docs: 'https://github.com/RazinAleksandr/real-app/blob/main/docs/self-hosting.md', message: 'gpu has no Real yet.' });
+    if (host !== 'build-box') throw new FixtureHttpError(401, { host, error: 'ssh_auth', message: `${host} did not accept your SSH key. Real signs in with your keys only, never a password: check that ssh ${host} works in Terminal without one (ssh-add for a key with a passphrase).` });
+    const short = 'Cn5rT2vy';
+    const mc = { id: `${short}Qp8wLm3xK0dHs6`, short, name: 'build-box', ssh: 'build-box', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== mc.id), mc];
+    if (!d.spaces.some((x) => x.machine === short)) {
+      d.spaces.push({ machine: short, id: `build~${short}`, title: 'Build', root: '/home/dev/build', chromeProfile: null, folders: ['/home/dev/build'], windows: null,
+        projects: ['ci', 'images'].map((id) => ({ id, title: id, path: `/home/dev/build/${id}`, agentCount: 0, lastActive: null })) });
+    }
+    emit({ type: 'machines' });
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { ...mc };
+  }
   if (path === '/api/machines' && method === 'POST') {
     if (!/[#?&]pair=v1\./.test(body?.link || '')) throw new FixtureHttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that machine.' });
     const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0' };

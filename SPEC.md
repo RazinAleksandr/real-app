@@ -262,8 +262,10 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
-| GET | `/api/machines` | | `[{id, short, name, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
+| GET | `/api/machines` | | `[{id, short, name, ssh, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
 | POST | `/api/machines` | `{link, name?}` | pairs with another Real from the link `orbit pair` printed there → the machine. This Mac only (403 `local_only`); 400 `bad_link`, `own_machine` (this Real's own link), `offer_expired`/`bad_secret` (a used or old link), `too_many_devices`; 504 `machine_unreachable`. The same machine again replaces its token |
+| GET | `/api/machines/hosts` | | `[{host, hostName, user, machine}]`: the concrete `Host` names of `~/.ssh/config` (and its `Include`s; no patterns, no Git hosting such as github.com), `machine` the id of the machine connected from it. This Mac only |
+| POST | `/api/machines/connect` | `{host, name?}` | Connect a Server: over SSH to `host` (an alias or `user@host`), runs `orbit pair --json` there and pairs from that link (as `POST /api/machines`, `ssh: host`). This Mac only; 400 `bad_host`, `ssh_unknown_host`, `ssh_host_key`; 401 `ssh_auth`; 404 `no_real` (with `docs`); 409 `several_users` (with `users`); 502 `ssh_failed`, `no_invite`; 504 `ssh_timeout`; then the errors of `POST /api/machines` |
 | PATCH | `/api/machines/:id` | `{name}` | renames it here (400 `bad_name`); this Mac only |
 | DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
 | GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
@@ -357,14 +359,23 @@ WebSocket:
 ### <a id="machines"></a>Machines: other computers' Real in this one (`server/lib/machines.js`)
 
 Real on another computer (a server, a Coder workspace, another Mac) shows here next to this Real's Spaces. This server
-pairs with it through the relay as an ordinary device, with the link `orbit pair` prints there (Settings → Machines →
-**Add Machine…**): the same Noise NK session against the key in the link, then its device token, as a phone. So the
+pairs with it through the relay as an ordinary device, with the link `orbit pair` prints there: the same Noise NK session against the key in the link, then its device token, as a phone. So the
 other machine trusts it as much as a phone: it cannot make pairing codes there, reads files only inside that
 machine's Spaces, and is removed there like a phone ("Real on <this Mac>" in its devices). The relay sees only
 ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json` (mode 0600:
-`{machines: [{id: hostId, name, relay, key, token, device, addedAt, lastSeen}]}`); the client is
+`{machines: [{id: hostId, name, relay, key, token, device, ssh, addedAt, lastSeen}]}`); the client is
 `server/lib/relay-client.js`, the one the relay web app uses.
 
+- **Connect a Server (`server/lib/ssh.js`).** The usual way in: pick a host of `~/.ssh/config` or type `user@host`,
+  and this server fetches the link itself. It runs `ssh -T -o BatchMode=yes -o ConnectTimeout=10 <host> sh -c '…'` as
+  the user, with the user's keys and agent and known hosts: no password is asked for or kept, an unknown host key is
+  refused (accept it once with `ssh <host>` in Terminal), and the host must be a plain name (no option, no shell). On
+  the host the script runs `orbit pair --json` (on `PATH` or `~/.local/bin/orbit`); signed in as root, where Real runs
+  as an ordinary user, it runs the one `/home/*/.local/bin/orbit` there as its owner (`su - <user>`), and several such
+  accounts → 409 `several_users` (connect as one of them). An `orbit` older than `--json` prints `Link: …`, which works
+  the same. No `orbit` → 404 `no_real`. The link is one-time, as with `orbit pair`, travels on SSH's stdout and is
+  never logged or shown; the machine is named after the host and keeps it (`ssh`). Real in Docker or a Coder
+  workspace without SSH: paste the link `orbit pair` printed there instead (`POST /api/machines`).
 - **Ids.** A Space or chat of another machine is `<id>~<m>`, `m` the first 8 characters of its hostId, and has
   `machine: m`; this machine's ids never change. Rewritten: a Space's `id`; a chat's `id`, `spaceId`, `folderSpaceId`,
   `parent`, `branchOf`; `agentId` wherever it names a chat (a page of messages, `notify`), `agent_renamed.from/to`.
@@ -385,13 +396,19 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **States.** `online`; `connecting`; `offline` (its Real is not on the relay, or the relay is out of reach after two
   tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
   with a backoff; once ready, the lists are read again and the events reopened.
-- **UI.** Settings → Machines lists them (a status dot, the state, its Real version), with Rename… (in place) and
-  Remove (a second click confirms), and **Add Machine…**: a field for the link. A Space of another machine has its
-  machine's name in grey after its title in the sidebar header, on its home card and in the activity bar's tooltip;
-  offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
+- **UI.** **Connect a Server…** is next to New Space…: in the menu of the activity bar's +, its Spaces' context menu,
+  the start panel and home screen before the first Space, the home screen's New Space card and the palette (not on the
+  phone's web page). Its dialog lists the SSH hosts (a connected one says Connected), a `user@host` field, the error
+  of the last try (no Real there: a link to the self-hosting docs) and "Paste a link instead" for hosts without SSH.
+  Connected, the dialog closes and the machine's first Space opens. Settings → Machines lists the machines (a status
+  dot, the state, its Real version), with Rename… (in place), Remove (a second click confirms) and Connect a Server….
+  A Space of another machine has a small globe on its activity bar tile, coloured by the machine's state (online
+  green, connecting blue, offline grey), and its machine's name in grey after its title in the sidebar header, on its
+  home card and in the activity bar's tooltip; offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
   in VS Code; its Space's windows and account chips are that machine's (not opened or changed here); a file link
   opens read-only through `/api/m/<m>/files` (no Quick Look, Finder or VS Code: the file is not on this Mac). Fixtures:
-  `?fixtures=1&machines=1` adds Homelab with the Space Lab.
+  `?fixtures=1&machines=1` adds Homelab with the Space Lab; its SSH hosts are homelab (connected), build-box (connects
+  with the Space Build) and gpu (no Real).
 - **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
 ## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
@@ -402,9 +419,9 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
 `orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project) ·
 `orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base) ·
-`orbit pair`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`) with a
-terminal QR code, for Real for iPhone's Add Machine… on a server without a page open, or for Settings → Machines
-→ Add Machine… in Real on a Mac.
+`orbit pair [--json]`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`) with a
+terminal QR code, for Real for iPhone's Add Machine… on a server without a page open, or to paste in Connect a
+Server… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (what Connect a Server reads over SSH).
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
