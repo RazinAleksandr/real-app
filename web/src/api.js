@@ -257,7 +257,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version, features: data.features } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, features: data.features, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

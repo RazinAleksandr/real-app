@@ -11,6 +11,7 @@ import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
+import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
@@ -265,6 +266,7 @@ export class Agents {
   // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
   async openInVscode(id) {
     if (this.require(id).agentKind === 'codex') throw new HttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Open in VS Code needs Real on a Mac.' });
     const a = await this.ensureAttachable(id);
     if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
     const args = ['attach', a.spaceId, a.id, '--agent-name', a.name, '--cwd', a.cwd];

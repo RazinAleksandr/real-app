@@ -1,6 +1,6 @@
 import Icon from '../icons.jsx';
 import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
-import { MOD, cx, STATUS_LABEL } from '../lib.js';
+import { MOD, cx, STATUS_LABEL, hostCaps } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
 
@@ -30,7 +30,9 @@ export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
-  const remote = useApp((s) => s.remote);
+  // On a server remote access is always on (it is the only way in): the item shows the phone relay alone.
+  const remoteState = useApp((s) => s.remote);
+  const remote = hostCaps.lan || !remoteState ? remoteState : { ...remoteState, enabled: false };
   const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
   const fixtures = useApp((s) => s.fixtures);
   const events = useApp((s) => s.events);

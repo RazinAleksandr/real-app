@@ -167,7 +167,21 @@ Status mapping:
 
 Auth: requests from loopback with a local Host need no token. Any other request, including a loopback request with
 a foreign Host (DNS rebinding, or `tailscale serve` proxying `https://<mac>.<tailnet>.ts.net`), needs remote to be on
-and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie.
+and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie. The cookie is
+HttpOnly, SameSite=Strict, and Secure when the request came over https (`X-Forwarded-Proto: https`, or
+`ORBIT_PUBLIC_URL` is https).
+
+Headless server (`ORBIT_HEADLESS=1`, `server/lib/host.js`, [docs/self-hosting.md](docs/self-hosting.md)): Real on a
+Linux machine, in Docker or in a Coder workspace, used only from browsers and the phone. One listener on `ORBIT_HOST`
+(default 127.0.0.1; the Docker image sets 0.0.0.0 and publishes the port on the host's loopback only). Remote access is
+always on: the token is made on first start (`config.json`) and every request needs it, loopback too (the `orbit` CLI
+sends it from `config.json`); only the relay's own replays (`x-real-relay`) and `/api/health`, `/api/pair` go without
+it. Browsers' `Origin` must equal the request's Host or `ORBIT_PUBLIC_URL` (no localhost exception). `orbit access`
+prints a 6-digit code (the same one `/api/pair` takes) and the `#token=` link. Pages signed in with the token count as
+the owner for the relay (pairing QR, new code); phones that come through the relay never do. Codex signs in with
+`codex login --device-auth`. Without ctx (any server, or a Mac without it) Space windows and Open in VS Code answer
+404 `not_available`, and Space accounts are written to contexts.json directly. Without `ORBIT_HEADLESS` Real behaves as
+on the Mac on any OS.
 
 Typing into a VS Code terminal: each VS Code window's Contexts extension (0.1.6+) keeps `/ws/events?client=vscode`
 open (loopback only; it gets no agent frames). A send to a `live_elsewhere` chat goes to all of them as
@@ -187,6 +201,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
+| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code); `lan`: the Mac's local network mode. The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
@@ -221,14 +236,14 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
-| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
+| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>`. 404 `not_available` without ctx |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
-| POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
+| POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
 | GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
-| POST | `/api/relay/pair` | | a new pairing code (this Mac only, else 403 `local_only`) |
+| POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
@@ -250,7 +265,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
 | POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
-| GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
+| GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, deviceCode, output, account}`. `deviceCode`: the one-time code of `codex login --device-auth` (headless server), to type on `url` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
 
@@ -299,7 +314,9 @@ WebSocket:
 `orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
-`orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project).
+`orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project) ·
+`orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base).
+The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
 ## UI (web/, served by the server from web/dist)

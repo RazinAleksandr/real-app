@@ -45,6 +45,9 @@ brew install --cask razinaleksandr/real/real
 выберите папку, в которой работаете, например `~/work/acme`: она станет пространством, её папки — проектами, а чаты,
 которые в них запускались, появятся внутри.
 
+Нет Mac под рукой? Real работает и на Linux-сервере (Docker, домашний сервер, workspace в Coder), а пользуетесь вы им из
+браузера и с телефона: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## Как это устроено
 
 ### Пространства, проекты, чаты
@@ -93,7 +96,8 @@ brew install --cask razinaleksandr/real/real
 
 ## Ограничения
 
-- Только Mac на Apple silicon, macOS 13.3 или новее.
+- Приложение только для Mac на Apple silicon, macOS 13.3 или новее. На Linux-сервере Real работает без функций окон
+  Mac и VS Code ([docs/self-hosting.md](docs/self-hosting.md)).
 - Проверено с Claude Code и Codex. Чаты Codex пока не открываются в VS Code и останавливаются, когда Real
   закрывается (продолжаются, когда вы их открываете).
 - Сессии, запущенные интерактивно в другом терминале, в Real только для чтения, пока вы не передадите их командой

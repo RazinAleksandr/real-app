@@ -8,11 +8,20 @@ import { spawn } from 'node:child_process';
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
 
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')); } catch { return {}; }
+}
+
+// The access token, for a headless server, which wants it from loopback too (the Mac ignores it there).
+function token() {
+  return process.env.ORBIT_TOKEN || readConfig().remote?.token || null;
+}
+
 function baseUrl() {
   if (process.env.ORBIT_URL) return process.env.ORBIT_URL.replace(/\/+$/, '');
   let port = Number(process.env.ORBIT_PORT) || 0;
   if (!port) {
-    try { port = JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')).port || 0; } catch {}
+    port = readConfig().port || 0;
   }
   return `http://127.0.0.1:${port || 47800}`;
 }
@@ -27,7 +36,10 @@ const USAGE = `usage:
       journal notes, newest first; with no place given, those of the current folder's Space and project
       (--chat: those of the chat's project)
   orbit note "text" [--space S] [--project P] [--chat NAME|ID]
-      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)`;
+      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)
+  orbit access [--url https://real.example.com]
+      sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
+      (--url, or ORBIT_PUBLIC_URL, is the address people open)`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -55,7 +67,7 @@ async function call(method, p, body) {
   try {
     res = await fetch(baseUrl() + p, {
       method,
-      headers: body ? { 'content-type': 'application/json' } : {},
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token() ? { 'x-orbit-token': token() } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
@@ -186,6 +198,16 @@ async function main() {
       console.log('');
     }
     if (total > notes.length) console.log(`(${total - notes.length} more)`);
+    return;
+  }
+
+  if (cmd === 'access') {
+    const info = await call('GET', '/api/remote');
+    if (!info.enabled || !info.token) die('orbit: remote access is off. A server runs with ORBIT_HEADLESS=1; on a Mac turn it on in Remote.');
+    const base = (flags.url || process.env.ORBIT_PUBLIC_URL || baseUrl()).replace(/\/+$/, '');
+    console.log(`Code: ${info.pair.code}  (type it on the sign-in page; valid 10 minutes, once)`);
+    console.log(`Link: ${base}/#token=${info.token}`);
+    console.log('The link holds the access token: open it only in your own browser, never share it.');
     return;
   }
 

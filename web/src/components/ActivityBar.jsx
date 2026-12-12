@@ -6,7 +6,7 @@ import {
 import { useChatNoteCount } from './Journal.jsx';
 import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -16,7 +16,8 @@ export default function ActivityBar() {
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
-  const remoteOn = useApp((s) => !!s.remote?.enabled);
+  // On a server remote access is always on (the only way in): the mark shows the phone relay instead.
+  const remoteOn = useApp((s) => (hostCaps.lan ? !!s.remote?.enabled : !!s.relay?.enabled));
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');

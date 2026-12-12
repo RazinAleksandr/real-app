@@ -1,0 +1,21 @@
+# Real behind single sign-on (oauth2-proxy's Caddy integration). Caddy gets the certificate for REAL_DOMAIN, keeps
+# the Host header (Real compares it with the page's Origin) and passes WebSockets through.
+{$REAL_DOMAIN} {
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Uri {uri}
+		}
+	}
+	handle {
+		forward_auth oauth2-proxy:4180 {
+			uri /oauth2/auth
+			header_up X-Real-IP {remote_host}
+			@error status 401
+			handle_response @error {
+				redir * /oauth2/sign_in?rd={scheme}://{hostport}{uri}
+			}
+		}
+		reverse_proxy real:47800
+	}
+}
