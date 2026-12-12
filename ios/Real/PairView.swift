@@ -3,8 +3,10 @@ import RealKit
 import SwiftUI
 import VisionKit
 
-/// First start (or after the Mac removed this phone): scan the QR code from the Mac's Remote panel.
+/// First start (or after the Mac removed this phone): scan the QR code from the Mac's Remote panel. `adding`: Add
+/// Machine…, one more machine (a Mac, or Real on a server, whose `orbit pair` prints the code).
 struct PairView: View {
+  var adding = false
   @Environment(AppModel.self) private var model
   @State private var scanning = false
   @State private var badCode = false
@@ -24,11 +26,13 @@ struct PairView: View {
         .ignoresSafeArea()
     }
     .overlay(alignment: .topTrailing) {
-      Button("About Real", systemImage: "info.circle") { about = true }
+      if !adding {
+        Button("About Real", systemImage: "info.circle") { about = true }
         .labelStyle(.iconOnly)
         .font(.title3)
         .frame(width: 44, height: 44)
         .padding(.trailing, 16)
+      }
     }
     .fullScreenCover(isPresented: $scanning) {
       ScannerSheet { code in
@@ -56,15 +60,18 @@ struct PairView: View {
         .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .shadow(color: Theme.accent.opacity(0.35), radius: 28, y: 10)
         .padding(.bottom, 28)
-      Text("Pair with your Mac")
+      Text(adding ? "Add a Machine" : "Pair with your Mac")
         .font(.largeTitle.weight(.bold))
         .multilineTextAlignment(.center)
-      Text("On your Mac, open **Real → Remote**, turn on **Use from anywhere**, and scan the code.")
+      Text(adding
+        ? "On a Mac, open **Real → Remote** and turn on **Use from anywhere**. On a server, run **orbit pair**. Then scan the code."
+        : "On your Mac, open **Real → Remote**, turn on **Use from anywhere**, and scan the code.")
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
         .padding(.top, 10)
         .padding(.horizontal, 12)
+      if !adding {
       Link(destination: Links.site) {
         Text("No Real on your Mac yet? It’s free: **Get Real for Mac**")
           .font(.footnote)
@@ -73,12 +80,13 @@ struct PairView: View {
           .contentShape(.rect)
       }
       .padding(.top, 2)
+      }
       Spacer()
       VStack(spacing: 14) {
         if model.isPairing {
           HStack(spacing: 10) {
             ProgressView()
-            Text("Pairing with your Mac…").foregroundStyle(.secondary)
+            Text(adding ? "Pairing…" : "Pairing with your Mac…").foregroundStyle(.secondary)
           }
           .frame(height: 56)
         } else {
@@ -105,11 +113,13 @@ struct PairView: View {
           .labelStyle(.titleAndIcon)
           .buttonBorderShape(.capsule)
           .tint(.secondary)
-          Button { model.startDemo() } label: {
-            Text("Try the Demo").frame(minWidth: 120, minHeight: 44).contentShape(.rect)
+          if !adding {
+            Button { model.startDemo() } label: {
+              Text("Try the Demo").frame(minWidth: 120, minHeight: 44).contentShape(.rect)
+            }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityHint("Opens sample Spaces, chats and notes. Nothing is sent anywhere.")
           }
-          .font(.subheadline.weight(.semibold))
-          .accessibilityHint("Opens sample Spaces, chats and notes. Nothing is sent anywhere.")
         }
         Label("End-to-end encrypted", systemImage: "lock.fill")
           .font(.footnote)

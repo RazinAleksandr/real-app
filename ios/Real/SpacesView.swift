@@ -20,11 +20,12 @@ struct SpacesTab: View {
         VStack(alignment: .leading, spacing: 26) {
           let space = model.visibleSpaces.contains { $0.id == filter } ? filter : nil
           let home = ChatOrder.home(model.ordering.filter { space == nil || $0.spaceId == space })
+          let first = (home.needs + home.working + home.open + home.recent).first?.id  // the tour's chat step
           if model.visibleSpaces.count > 1 { SpaceChips(selected: $filter, current: space) }
-          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil)
-          group("Working", home.working, inSpace: space != nil)
-          group("Open", home.open, inSpace: space != nil)
-          group("Recent", home.recent, inSpace: space != nil)
+          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil, first: first)
+          group("Working", home.working, inSpace: space != nil, first: first)
+          group("Open", home.open, inSpace: space != nil, first: first)
+          group("Recent", home.recent, inSpace: space != nil, first: first)
           if !model.visibleSpaces.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
               HStack {
@@ -80,7 +81,7 @@ struct SpacesTab: View {
         guard let id else { return }
         model.opening = nil
         model.tab = .spaces
-        path.append(.chat(id))
+        if path.last != .chat(id) { path.append(.chat(id)) }
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
@@ -106,8 +107,8 @@ struct SpacesTab: View {
   }
 
   /// One group of chats in a card; nothing when it is empty. `inSpace`: one Space's chip is on, so a row names only
-  /// the project.
-  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool) -> some View {
+  /// the project. `first`: the chat on top of the home, which the tour points at.
+  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool, first: String?) -> some View {
     if !chats.isEmpty {
       let open = more.contains(title) || chats.count <= rows
       VStack(alignment: .leading, spacing: 10) {
@@ -117,6 +118,7 @@ struct SpacesTab: View {
             if i > 0 { Divider().padding(.leading, 38) }
             NavigationLink(value: Route.chat(a.id)) { LiveRow(agent: model.current(a), inSpace: inSpace) }
               .buttonStyle(.plain)
+              .tourTarget(.chat, a.id == first)
           }
           if !open {
             Divider().padding(.leading, 38)
@@ -135,11 +137,18 @@ struct SpacesTab: View {
   private var subtitle: String {
     let working = model.live.filter { $0.status == "working" }.count
     let needs = model.live.filter { $0.status == "needs_input" }.count
-    guard model.isReady else { return model.macName }
-    var parts = [model.macName]
+    let names = model.machineCount.all > 1 ? machinesLine : model.macName
+    guard model.isReady else { return names }
+    var parts = [names]
     if working > 0 { parts.append("\(working) working") }
     if needs > 0 { parts.append("\(needs) waiting") }
     return parts.joined(separator: " · ")
+  }
+
+  /// Several machines: how many answer now.
+  private var machinesLine: String {
+    let (all, online) = model.machineCount
+    return online == all ? "\(all) machines" : "\(online) of \(all) machines online"
   }
 }
 
@@ -225,6 +234,7 @@ private struct LiveRow: View {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
             Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
+            if let m = model.machineInfo(for: space.id) { Text("· \(m.name)").foregroundStyle(.tertiary) }
           }
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -240,6 +250,7 @@ private struct LiveRow: View {
     .padding(.horizontal, 14)
     .padding(.vertical, 12)
     .contentShape(.rect)
+    .opacity(model.machineInfo(for: agent.id)?.online == false ? 0.5 : 1)
   }
 }
 
@@ -270,7 +281,12 @@ private struct SpaceCard: View {
       HStack(spacing: 14) {
         if !big { SpaceMark(space: space, size: 46) }
         VStack(alignment: .leading, spacing: 2) {
-          Text(space.title).font(.headline)
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(space.title).font(.headline)
+            if let m = model.machineInfo(for: space.id) {
+              Text(m.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
           Text(projects > 0 ? "\(plural(chats.count, "chat")) · \(plural(projects, "project"))" : plural(chats.count, "chat"))
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -302,6 +318,7 @@ private struct SpaceCard: View {
     }
     .padding(16)
     .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+    .opacity(model.machineInfo(for: space.id)?.online == false ? 0.5 : 1)
     .contentShape(.rect(cornerRadius: 22))
   }
 }
@@ -347,6 +364,13 @@ struct SpaceView: View {
   /// Projects made on this screen: they stay in view though they have no chats yet.
   @State private var made: Set<String> = []
   @State private var query = ""
+
+  /// The Space's folder; with several machines, its machine first (offline: and since when).
+  private var spaceSubtitle: String {
+    let path = shortPath(model.space(spaceId)?.root) ?? ""
+    guard let m = model.machineInfo(for: spaceId) else { return path }
+    return [m.online ? m.name : "\(m.name) · \(m.status.lowercased())", path].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
 
   var body: some View {
     let space = model.space(spaceId)
@@ -448,7 +472,7 @@ struct SpaceView: View {
     #endif
     .refreshable { await model.refresh() }
     .navigationTitle(space?.title ?? "Space")
-    .navigationSubtitle(shortPath(space?.root) ?? "")
+    .navigationSubtitle(spaceSubtitle)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId) }
       ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -513,7 +537,7 @@ struct SpaceView: View {
       Button("New project", systemImage: "plus") { withAnimation(.snappy) { addingProject = true } }
         .labelStyle(.iconOnly)
         .font(.body.weight(.semibold))
-        .disabled(addingProject || !model.isReady)
+        .disabled(addingProject || !model.isReady(for: spaceId))
         .accessibilityHint("A folder in \(shortPath(space.root) ?? "the Space's folder").")
     }
   }

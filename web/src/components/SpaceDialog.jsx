@@ -1,10 +1,12 @@
 // Create a Space from a folder, or rename it without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { FolderBrowser } from './FolderBrowser.jsx';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -82,6 +84,7 @@ function SpaceDialogInner({ d }) {
   const [named, setNamed] = useState(!!d.title); // the user typed a name: the folder no longer changes it
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [browsing, setBrowsing] = useState(false); // Choose… without Real.app: the server's folders below the field
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const app = isApp();
@@ -109,6 +112,7 @@ function SpaceDialogInner({ d }) {
     setError('');
   };
   const choose = async () => {
+    if (!app) return setBrowsing(true);
     const p = await pickFolder(root);
     if (p) {
       setFolder(p);
@@ -145,7 +149,7 @@ function SpaceDialogInner({ d }) {
         <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
         {!renaming && (
           <>
-            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
+            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
             <label className="ns-label" htmlFor="ns-root">
               Folder
             </label>
@@ -164,25 +168,37 @@ function SpaceDialogInner({ d }) {
                 spellCheck={false}
                 autoComplete="off"
               />
-              {app && (
-                <button type="button" className="btn ns-choose" onClick={choose}>
-                  Choose…
-                </button>
-              )}
+              <button type="button" className="btn ns-choose" onClick={choose} disabled={browsing}>
+                Choose…
+              </button>
             </div>
-            <div className="ns-hint">The folder that holds your projects, not a repository itself.</div>
+            {browsing && (
+              <FolderBrowser
+                start={root}
+                onCancel={() => {
+                  setBrowsing(false);
+                  rootRef.current?.focus();
+                }}
+                onPick={(p) => {
+                  setBrowsing(false);
+                  setFolder(p);
+                  titleRef.current?.focus();
+                }}
+              />
+            )}
+            {!browsing && <div className="ns-hint">The folder that holds your projects.</div>}
             {note && (
               <p className={cx('ns-note', note.warn && 'warn')} role="status">
                 {note.text}
               </p>
             )}
-            {suggestions.length > 0 && (
+            {!browsing && suggestions.length > 0 && (
               <>
                 <div className="ns-hint">From your chats</div>
                 <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
               </>
             )}
-            <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
+            {!browsing && <div className="ns-hint">Or type a path. A folder that does not exist yet is created.</div>}
           </>
         )}
         <label className="ns-label" htmlFor="ns-title-input">
@@ -230,18 +246,26 @@ export function StartPanel() {
       <h2>Start with a Space</h2>
       <p>
         A Space is a folder you work in, such as <code>~/work/acme</code>. The folders inside it are its projects, and every
-        Claude Code or Codex chat that ran there shows up in it. One folder per product: keep its repository and worktrees
-        in it.
+        Claude Code or Codex chat that ran there shows up in it.
       </p>
-      <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
-        <Icon name="plus" size={13} /> New Space…
-      </button>
-      {suggestions.length > 0 && (
-        <>
-          <div className="ns-hint start-from">Or start from a folder your chats ran in</div>
-          <SuggestionList items={suggestions} onPick={(f) => openNewSpace({ root: f.path })} />
-        </>
-      )}
+      <div className="start-actions">
+        <div className="start-btns">
+          <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
+            <Icon name="plus" size={13} /> New Space…
+          </button>
+          {!RELAY_MODE && (
+            <button type="button" className="btn start-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
+              <Icon name="globe" size={13} /> Connect a Server…
+            </button>
+          )}
+        </div>
+        {suggestions.length > 0 && (
+          <>
+            <div className="ns-hint start-from">Or start from a folder your chats ran in</div>
+            <SuggestionList items={suggestions} onPick={(f) => openNewSpace({ root: f.path })} />
+          </>
+        )}
+      </div>
       {loose > 0 && (
         <button
           type="button"

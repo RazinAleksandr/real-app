@@ -243,7 +243,8 @@ struct StatusCounts: View {
   }
 }
 
-/// While the session to the Mac is not up, or in the demo: a glass capsule under the title.
+/// While no machine answers, or in the demo: a glass capsule under the title. One machine of several being away
+/// is no banner: its Spaces show dimmed.
 struct ConnectionBanner: View {
   @Environment(AppModel.self) private var model
 
@@ -277,21 +278,23 @@ struct ConnectionBanner: View {
 
   private var text: String? {
     if model.isDemo { return model.demoBadge ? "Demo · sample data, nothing is sent" : nil }
-    guard let relay = model.relay else { return nil }
-    switch relay.state {
-    case .ready, .failed, .stopped: return nil
-    // the relay answers, the Mac doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
-    case .waiting: return "\(model.macName) is offline · open Real on it"
-    case .connecting where relay.retries >= 3: return "No connection · check your network"
-    default: return "Connecting to \(model.macName)…"
+    let relays = model.machines.compactMap(\.relay)
+    guard !relays.isEmpty, !relays.contains(where: { [.ready, .failed, .stopped].contains($0.state) }) else { return nil }
+    // the relay answers, the machine doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
+    if relays.allSatisfy({ $0.state == .waiting }) {
+      return relays.count == 1 ? "\(model.macName) is offline · open Real on it" : "Your machines are offline"
     }
+    if relays.allSatisfy({ $0.state == .connecting && $0.retries >= 3 }) { return "No connection · check your network" }
+    return relays.count == 1 ? "Connecting to \(model.macName)…" : "Connecting…"
   }
 }
 
-/// The paired Mac in the toolbar: its name, pairing with another one, About; in the demo, leaving it.
+/// The machines in the toolbar: each with how it is, Machines… (rename, remove), Add Machine…, About; in the demo,
+/// leaving it.
 struct MacMenu: View {
   @Environment(AppModel.self) private var model
-  @State private var confirm = false
+  @State private var list = false
+  @State private var adding = false
   @State private var about = false
 
   var body: some View {
@@ -301,21 +304,30 @@ struct MacMenu: View {
           Button("Leave the Demo", systemImage: "xmark.circle") { model.leaveDemo() }
         }
       } else {
-        Section(model.macName) {
-          Button("Pair with Another Mac", systemImage: "qrcode.viewfinder", role: .destructive) { confirm = true }
+        Section(model.machines.count == 1 ? model.macName : "Machines") {
+          if model.machines.count > 1 {
+            ForEach(model.machines) { m in
+              Button { list = true } label: {
+                Label(m.name, systemImage: m.isReady ? "circle.fill" : "circle")
+                Text(m.status)
+              }
+            }
+          }
+          Button("Machines…", systemImage: "list.bullet") { list = true }
+          Button("Add Machine…", systemImage: "plus") { adding = true }
         }
       }
       Button("About Real", systemImage: "info.circle") { about = true }
     } label: {
       Image(systemName: model.isDemo && model.demoBadge ? "play.rectangle.on.rectangle" : "laptopcomputer")
-        .accessibilityLabel(model.isDemo ? "Demo" : model.macName)
+        .accessibilityLabel(model.isDemo ? "Demo" : model.machines.count == 1 ? model.macName : "Machines")
     }
     .sheet(isPresented: $about) { AboutView() }
-    .confirmationDialog("Pair with another Mac?", isPresented: $confirm, titleVisibility: .visible) {
-      Button("Forget \(model.macName)", role: .destructive) { model.forget() }
-    } message: {
-      Text("This iPhone stops reaching \(model.macName). Remove it there too, in Real → Remote.")
-    }
+    .sheet(isPresented: $list) { MachinesView() }
+    #if DEBUG
+      .onAppear { if Fixtures.route == "machines" { list = true } }
+    #endif
+    .sheet(isPresented: $adding) { AddMachineView() }
   }
 }
 

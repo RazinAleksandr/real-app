@@ -2,7 +2,8 @@
 // 40-second demo video (with a voice-over). English and Russian; the language follows the system and can be switched in the card.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Icon from '../icons.jsx';
-import { openMapAt } from '../state.js';
+import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
+import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx } from '../lib.js';
 
@@ -22,6 +23,8 @@ const TEXT = {
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the demo',
+    tour: 'Take the tour',
+    list: 'Show checklist',
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
@@ -39,6 +42,8 @@ const TEXT = {
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть демо',
+    tour: 'Пройти тур',
+    list: 'Показать чек-лист',
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
@@ -65,6 +70,21 @@ const set = (patch) => {
 const useHelp = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => store);
 
 export const openGuide = () => set({ guide: true });
+export const useHelpOpen = () => { const h = useHelp(); return h.guide || h.demo; };
+
+/** Help → Take the Tour: from the start, or from the project step when there is a Space already. */
+export function startTour() {
+  const st = getState();
+  const hasSpaces = realSpaces(st).length > 0;
+  set({ guide: false, demo: false });
+  if (hasSpaces && !st.isMobile) showSidebarView('space', { toggle: false });
+  takeTour(hasSpaces);
+}
+/** Help → Show Checklist: the "Get started" list in the corner, with what is done so far. */
+export function openChecklist() {
+  set({ guide: false, demo: false });
+  showChecklist();
+}
 export const openDemo = () => set({ demo: true });
 const closeGuide = () => set({ guide: false });
 const closeDemo = () => set({ demo: false });
@@ -121,9 +141,13 @@ export function GuideCard({ className }) {
         ))}
       </div>
       {!isApp() && <p className="guide-note muted small">{t.keysInBrowser}</p>}
-      <button type="button" className="btn primary guide-demo" onClick={openDemo}>
-        <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>
-      </button>
+      <div className="guide-actions">
+        <button type="button" className="btn primary guide-demo" onClick={openDemo}>
+          <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>
+        </button>
+        <button type="button" className="btn guide-tour" onClick={startTour}>{t.tour}</button>
+        <button type="button" className="btn guide-list" onClick={openChecklist}>{t.list}</button>
+      </div>
     </section>
   );
 }
