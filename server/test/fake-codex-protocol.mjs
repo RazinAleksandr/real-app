@@ -65,6 +65,7 @@ export async function server() {
           const base = m.method === 'thread/fork' ? get(m.params.threadId) : null;
           const t = { id: crypto.randomUUID(), cwd: base?.cwd || m.params.cwd, path: null, createdAt: Date.now() / 1000, status: { type: 'idle' }, peers: new Set([ws]), base, preview: base?.preview, name: base?.name };
           threads.set(t.id, t); if (base) persist(t); result = { thread: view(t) };
+          if (base) result.thread.cwd = fs.realpathSync(t.cwd);
         } else if (m.method === 'thread/resume') {
           const t = get(m.params.threadId); t.peers.add(ws); result = { thread: view(t) };
         } else if (m.method === 'thread/name/set') { const t = get(m.params.threadId); t.name = m.params.name; persist(t); }
