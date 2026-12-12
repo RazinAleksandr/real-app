@@ -538,8 +538,13 @@ func chatTextChecks() {
       && ChatText.revealed(text, elapsed: total) == text,
     half)
   check(
-    "typing takes 0.25 s for a word and at most 1.6 s for a long reply",
-    ChatText.revealDuration(3) == 0.25 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 1.6)
+    "a reply comes out at 40 characters a second at least, within half a second however long",
+    ChatText.revealDuration(4) == 0.1 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 0.5)
+  check(
+    "only a lone new reply comes out as it arrives; a burst or a tool step shows whole",
+    ChatText.toReveal([.init(id: "r", revealable: true)]) == "r"
+      && ChatText.toReveal([.init(id: "a", revealable: true), .init(id: "b", revealable: true)]) == nil
+      && ChatText.toReveal([.init(id: "t", revealable: false)]) == nil && ChatText.toReveal([]) == nil)
   let sel = ChatText.forSelection("Run this:\n\n```sh\nnpm test\n```\n\nThen **ship** it.\n")
   check("Select Text offers the message without its code fences", sel == "Run this:\n\nnpm test\n\nThen **ship** it.", sel)
 }

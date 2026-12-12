@@ -44,7 +44,7 @@ final class ChatModel {
   private(set) var chosen: [String: Int] = [:]
   /// What the chat does now while it works ("Running npm test"), from the Mac.
   private(set) var live: String?
-  /// The agent's messages that arrived while the chat was on screen: shown as if typed, once.
+  /// The agent's newest message, when it arrived alone while the chat was on screen: it comes out once (`ChatText`).
   private(set) var fresh: Set<String> = []
   var error: String?
   /// The chat works: poll faster, so its steps and replies show soon after the transcript has them.
@@ -107,15 +107,19 @@ final class ChatModel {
         hasMore = page.hasMore ?? false
       } else if !page.messages.isEmpty {
         var index = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($1.id, $0) })
+        var arrived: [ChatText.Arrival] = []
         for m in page.messages {
           if let i = index[m.id] {
             messages[i] = m
           } else {
             index[m.id] = messages.count
             messages.append(m)
-            if watching, m.role == "assistant", m.text?.isEmpty == false { fresh.insert(m.id) }
+            arrived.append(.init(id: m.id, revealable: m.role == "assistant" && m.text?.isEmpty == false))
           }
         }
+        // anything new: what was still coming out shows whole, as the newest one takes over
+        if !arrived.isEmpty { fresh = [] }
+        if watching, let id = ChatText.toReveal(arrived) { fresh = [id] }
       }
       cursor = page.cursor ?? cursor
       sendVia = page.sendVia
@@ -131,7 +135,7 @@ final class ChatModel {
     }
   }
 
-  /// A message was shown typed out: from now on it shows whole.
+  /// A message has come out: from now on it shows whole.
   func revealed(_ id: String) { fresh.remove(id) }
 
   func loadOlder(_ api: RealAPI?) async {
@@ -151,7 +155,7 @@ final class ChatModel {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
-      // as a paired Mac would: the chat works a moment (its live line), then the reply arrives and is typed out
+      // as a paired Mac would: the chat works a moment (its live line), then the reply arrives and comes out
       messages.append(.demo("user", shown))
       live = "Thinking"
       Task {
@@ -159,7 +163,7 @@ final class ChatModel {
         live = "Reading the chat’s folder"
         try? await Task.sleep(for: .seconds(1.2))
         let reply = ChatMessage.demo("assistant", Fixtures.reply)
-        fresh.insert(reply.id)
+        fresh = [reply.id]
         messages.append(reply)
         live = nil
       }

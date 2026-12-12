@@ -286,8 +286,9 @@ private struct Selectable: ViewModifier {
   }
 }
 
-/// The agent's text in a chat. One that arrived while you watch (`typed`) is typed out first, quickly, as chat apps
-/// stream a reply: Claude Code hands the Mac a block of its answer only when the block is done (ChatText).
+/// The agent's text in a chat. The newest one, when it arrived alone while you watch (`typed`), comes out in half a
+/// second, as Happy and Telegram show a reply arriving: Claude Code hands the Mac a block of its answer only when the
+/// block is done (ChatText).
 struct AgentText: View {
   let text: String
   let agentId: String

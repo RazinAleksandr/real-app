@@ -1,12 +1,32 @@
 import Foundation
 
-/// The chat's reply text on the phone: a reply that arrives whole is shown as if typed (Claude Code writes a block of
-/// its answer to the transcript only when the block is complete), and the text Select Text offers.
+/// The chat's reply text on the phone: how a reply that arrives while you watch comes out, and the text Select Text
+/// offers.
+///
+/// Claude Code writes a block of its answer to the transcript only when the block is complete, so a reply arrives
+/// whole. It comes out the way Happy's iPhone app shows a reply arriving (its `TextReveal` and `RevealFocus`, from
+/// Telegram's streaming bot replies): only the one newest message, never history or a burst, at least 40 characters a
+/// second and out within half a second, so words that are already here never crawl out.
 public enum ChatText {
-  /// Seconds to show `count` characters: about 600 a second (a fast model's pace), at least 0.25 s, at most 1.6 s, so
-  /// a long reply does not keep you waiting for what is already there.
+  /// Seconds to show `count` characters: 40 a second for a few words, never more than half a second.
   public static func revealDuration(_ count: Int) -> Double {
-    min(1.6, max(0.25, Double(count) / 600))
+    min(0.5, Double(count) / 40)
+  }
+
+  /// A new row in one update of the transcript: `assistant` and with text, it may come out as it arrives.
+  public struct Arrival: Sendable {
+    public let id: String
+    public let revealable: Bool
+    public init(id: String, revealable: Bool) {
+      self.id = id
+      self.revealable = revealable
+    }
+  }
+
+  /// Which of one update's new rows comes out as it arrives: the only one, when it is the agent's text. Several rows
+  /// at once (a reconnect's catch-up, a burst) show whole.
+  public static func toReveal(_ arrived: [Arrival]) -> String? {
+    arrived.count == 1 && arrived[0].revealable ? arrived[0].id : nil
   }
 
   /// What of `text` is on screen `elapsed` seconds after it arrived: whole words only, all of it once the time is up.
