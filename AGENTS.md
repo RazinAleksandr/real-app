@@ -42,6 +42,9 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   | `hold` | stays out of `main` (more work first, usually a large feature); it can stay in `deploy` | the owner (or an agent on the owner's word) |
 
   One label per pull request; change it, don't add a second. `is:pr is:open label:ready-for-main` is the list to merge.
+- **After testing, the owner decides one of three** for each pull request: **merge** it (`ready-for-main`, then into
+  `main`), **keep working** on it (`hold`, or leave it `on-deploy` and push fixes to the same branch), or **close** it
+  (rejected: close the pull request and revert its merge in `deploy` on a branch, so the test build drops it).
 - **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
   its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
   `deploy`. `hold` pull requests are not merged.
