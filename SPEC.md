@@ -72,14 +72,11 @@ which the existing `ctx` tool already handles.
   }}}
   ```
   **Projects** are auto-discovered as the non-hidden immediate subdirectories of `root`, merged with `projects` overrides.
-  The server rescans them every 2 seconds, independently of agent scans. Creating, cloning, renaming or removing a
-  folder outside Real updates open clients through a `spaces` event; hidden and ignored folders stay excluded.
-  Only changes to the discovered list (ids, titles or paths) or its Space send an event, not edits inside a project.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 
   **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
-  `git` (the 2 s scan): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
+  `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
   `X/commondir` leads to the shared one. Root folders with one shared git folder are one project, named after the
   clone (the folder whose `.git` is that folder), else the copy on the repository's default branch (its `HEAD`), else
   the first by name; a root folder that holds a bare repository (`api/.git`, its worktrees inside) is itself the
@@ -264,8 +261,6 @@ Every `claude` call runs with the account's environment: create and resume use t
 attach use the account that runs the session.
 
 WebSocket:
-- `/ws/events` sends `{"type":"spaces"}` when Spaces or their discovered projects change. Clients reload
-  `GET /api/spaces`; the discovery cache is already fresh when the event is sent.
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
   Server→client frames are raw output. Closing the socket kills only the attach PTY.
