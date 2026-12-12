@@ -5,6 +5,26 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.8.0 — 2026-12-12
+
+### New
+
+- **Branch a chat.** Right-click a chat, Branch…: a new chat with the same history opens next to it, and the original
+  keeps going. The name is optional; without one, Claude Code or Codex names it as usual.
+- **Every Claude account, side by side.** Usage lists each signed-in account, including one login in several
+  organizations, with its own limits. Add Account… signs in a new one without tying it to a Space.
+- **Drag a chat onto another project** in the sidebar, or onto General.
+
+### Improved
+
+- **A new chat needs no name.** The agent names it from your first message; rename it later from its menu.
+- **More paths open from a chat:** paths with spaces or non-Latin letters in code spans, and `file://` links.
+- **Real tells you when an account's login changes,** for example after /login in a chat, with Sign in again and Keep.
+
+### Fixed
+
+- **Claude's lock folders no longer show up as accounts** in Usage.
+
 ## 0.7.0 — 2026-12-11
 
 ### New

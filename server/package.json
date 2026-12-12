@@ -1,6 +1,6 @@
 {
   "name": "orbit-server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Orbit: a local daemon that manages Claude Code agents (Space → Project → Agent)",
   "type": "module",
   "private": true,
