@@ -53,7 +53,7 @@ lose track of which session is waiting for them.
 - Type the task. Land in the right chat. From any app, ⌥Space opens Real’s palette. It picks the chat that already has the context and types your words in — verbatim, never retold.
 - Enter a Space. Your desk comes back. Each Space gets its own macOS desktop: browser tabs, editor and agent terminals, right where you left them — on that Space’s own account.
 - An account per Space: Work and research on different accounts. No signing out everywhere.
-- Your Spaces, on your iPhone. Real for iPhone shows the chats on your Mac by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted, on any network. More: https://razinaleksandr.github.io/real-app/iphone/
+- Your Spaces, on your iPhone. Real for iPhone shows the chats on your Mac by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted, on any network. More: https://real-agents.dev/iphone/
 - Pings you when it matters: A notification when an agent needs input or finishes real work.
 - Works with VS Code: Open any chat in a VS Code terminal. Spaces bring your editor windows back.
 
@@ -78,19 +78,19 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 
 ## Use cases
 
-- [Run many Claude Code and Codex sessions at once](https://razinaleksandr.github.io/real-app/use-cases/many-sessions/): Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.
-- [Separate Claude Code accounts for work and personal projects](https://razinaleksandr.github.io/real-app/use-cases/separate-accounts/): Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.
-- [Desktop apps for Claude Code and Codex, compared (December 2026)](https://razinaleksandr.github.io/real-app/compare/): Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.
+- [Run many Claude Code and Codex sessions at once](https://real-agents.dev/use-cases/many-sessions/): Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.
+- [Separate Claude Code accounts for work and personal projects](https://real-agents.dev/use-cases/separate-accounts/): Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.
+- [Desktop apps for Claude Code and Codex, compared (December 2026)](https://real-agents.dev/compare/): Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.
 
 ## Blog
 
-- [I built an app for running coding agents, using the app](https://razinaleksandr.github.io/real-app/blog/built-real-in-real/): Real went from an empty folder to version 0.7.0 in 7 days: 404 commits, 8 releases, about 40 Claude Code chats. One chat leads, the others do one thing each.
+- [Building Real in Real: one week, from the logs](https://real-agents.dev/blog/built-real-in-real/): One lead chat writing briefs, task chats in their own branches, a lost CSS brace, a fix Codex finished after Claude ran out, and 784 messages across three Spaces: a week of building Real, from the transcripts and git.
 
 ## Pages
 
-- [Real (English)](https://razinaleksandr.github.io/real-app/): Real is a free, open-source macOS app for running many coding agents at once: Claude Code and Codex. Group them by Space and project, see who is working or needs you, and jump in with ⌥Space.
-- [Real (Русский)](https://razinaleksandr.github.io/real-app/ru/): Real — бесплатное приложение для macOS с открытым кодом, где одновременно работают много coding-агентов: Claude Code и Codex. Пространства и проекты, видно, кто работает и кто ждёт вас, переход в нужный чат по ⌥Space.
-- [Real for iPhone](https://razinaleksandr.github.io/real-app/iphone/): The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.
-- [Privacy Policy](https://razinaleksandr.github.io/real-app/privacy/): What Real for Mac, Real for iPhone, the Real relay and this website do with your data.
-- [Support](https://razinaleksandr.github.io/real-app/support/): Help with Real for Mac and Real for iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
+- [Real (English)](https://real-agents.dev/): Real is a free, open-source macOS app for running many coding agents at once: Claude Code and Codex. Group them by Space and project, see who is working or needs you, and jump in with ⌥Space.
+- [Real (Русский)](https://real-agents.dev/ru/): Real — бесплатное приложение для macOS с открытым кодом, где одновременно работают много coding-агентов: Claude Code и Codex. Пространства и проекты, видно, кто работает и кто ждёт вас, переход в нужный чат по ⌥Space.
+- [Real for iPhone](https://real-agents.dev/iphone/): The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.
+- [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Real for iPhone, the Real relay and this website do with your data.
+- [Support](https://real-agents.dev/support/): Help with Real for Mac and Real for iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
 - [The full guide](https://github.com/RazinAleksandr/real-app/blob/main/docs/guide.md): every screen, the shortcuts, the CLI

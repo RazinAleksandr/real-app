@@ -532,6 +532,8 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 /* Use cases, the comparison and the blog: screenshots, lists of pages, a table that scrolls on a phone */
 .doc-fig { margin: 28px 0 0; }
 .doc-fig img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line-2); }
+.doc-fig-narrow img { display: block; max-width: 340px; margin: 0 auto; }
+.doc-fig-mid img { display: block; max-width: 560px; margin: 0 auto; }
 .doc-fig figcaption { margin-top: 10px; font-size: 13.5px; color: var(--dim); text-align: center; }
 .doc .doc-list { list-style: none; padding: 0; margin-top: 28px; }
 .doc-list li { display: grid; gap: 4px; padding: 16px 0; border-top: 1px solid var(--line); }

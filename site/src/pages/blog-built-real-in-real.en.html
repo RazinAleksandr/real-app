@@ -1,41 +1,43 @@
-<!-- /blog/built-real-in-real/: case 1. Numbers from git (origin/main on 2026-12-11) and Real's own chat list; nothing else.
-     The same text, as Markdown for dev.to, is in the owner's research folder (published by the owner, canonical = this page). -->
+<!-- /blog/built-real-in-real/: case 1, rewritten 2026-12-12 from the logs: Claude Code and Codex transcripts, git history of
+     deploy and main, Claude Code job timelines. Times are the author's local time (EET). Screenshots: the live app on
+     2026-12-12 (site/static/media/blog-real-*.webp), framed so that only the real-app project is in view; nothing blurred.
+     The dev.to copy (canonical = this page) is kept in the owner's research folder. -->
 <article class="doc">
-  <h1>I built an app for running coding agents, using the app</h1>
-  <p class="doc-date">December 11, 2026 · Aleksandr Razin</p>
-  <p class="doc-lede">Real started on December 5 as a folder with a server and a web page. Six days later it was version 0.7.0: a Mac app, a native iPhone app waiting for App Store review, a relay with end-to-end encryption, 404 commits and 8 releases. The work went through about 40 Claude Code chats, and I opened, watched and answered them in Real itself.</p>
-  <p>This is how that looked, and where it broke.</p>
+  <h1>Building Real in Real: one week, from the logs</h1>
+  <p class="doc-date">December 12, 2026 · Aleksandr Razin</p>
+  <p class="doc-lede">I started Real on December 5 because I had too many Claude Code sessions and kept answering the wrong one. By December 11 it was at version 0.7.0, with 404 commits and 8 releases, and most of it was built from inside Real. I went back through the transcripts and the git history to see what that week actually looked like. Times below are my local time.</p>
 
-  <h2 id="lead">One chat leads, the others do one thing each</h2>
-  <p>The project has one long chat called <code>real-main</code>. It knows the whole app, and I talk to it the most: about 180 messages from me so far. When something needs doing, it doesn't do it itself. It writes a task: what is wrong, what "done" means, which checks must pass. The task goes into a new chat.</p>
-  <p>The task chats have plain names: <code>real-file-links</code>, <code>real-screenshot-drop</code>, <code>real-iphone-app-store</code>, <code>real-debugging</code>. Each gets its own git branch and its own folder (a worktree), so two chats never edit the same files. When a task is done, its branch goes into <code>deploy</code>, I install the test build and try it. If it's fine, <code>deploy</code> goes to <code>main</code> and becomes a release.</p>
-  <figure class="doc-fig">
-    <img src="{{base}}media/map.webp" width="1280" height="800" alt="Real's Map: Spaces as regions, projects as blocks, chats as chips; one chat is working (blue), one waits for an answer (amber)" loading="lazy" decoding="async">
-    <figcaption>The Map, with sample data. Blue is working, amber is waiting for me.</figcaption>
+  <h2 id="setup">The setup</h2>
+  <p>One chat in the project, <code>real-main</code>, knows the whole app. That's the one I talk to. It doesn't build features itself. For each request it writes a short brief and sends it to a separate chat, and each of those chats works in its own git branch and its own folder. A finished branch goes into <code>deploy</code>, I try the test build, and a batch goes to <code>main</code>.</p>
+  <figure class="doc-fig doc-fig-narrow">
+    <img src="{{base}}media/blog-real-sidebar.webp" width="290" height="460" alt="Real's sidebar filtered to real-: the real-app project with 17 chats, real-main and real-marketing working, then real-proactive-harness, real-file-links, real-debugging, real-features, real-fast-fixes, real-mobile-nav-web, real-screenshot-drop, real-mobile-nav-ios and others" loading="lazy" decoding="async">
+    <figcaption>The real-app project in my sidebar on December 12: 17 chats, one per task.</figcaption>
   </figure>
 
-  <h2 id="look">What I actually look at</h2>
-  <p>Not the diffs. Two things:</p>
-  <ul>
-    <li><b>Who needs me.</b> The Map shows every chat as a chip: blue is working, amber is waiting for an answer. With several chats on one project, the amber ones are the only ones that matter. I open one, answer, and go back.</li>
-    <li><b>What the chat says it did and how it checked it.</b> Every task ends with a short report: what changed, which tests ran, what to try in the test build. If the report is vague, the task goes back.</li>
-  </ul>
-  <p>When I want to read code closely, I open the project in VS Code. Real has no editor on purpose. Most of the day I don't need one.</p>
+  <h2 id="dec10">December 10, 11:33 to 15:45</h2>
+  <p>Over that afternoon I sent <code>real-main</code> a handful of requests, things like "remove Places from the journal everywhere, it's useless" and "let me start a chat without a first message". Each time it had a brief out within 38 to 105 seconds. In those four hours it sent 12 briefs to 5 task chats, and 13 branches were merged into <code>deploy</code>, each 1 to 25 minutes after its brief. At least three task chats were working at the same moment.</p>
+  <p>That day I typed into three chats in my personal Space. Most of my messages went to my day job: 59 of them, in 11 chats.</p>
+  <figure class="doc-fig doc-fig-mid">
+    <img src="{{base}}media/blog-real-map.webp" width="515" height="200" alt="The real-app project on Real's Map: chips for real-marketing (working), real-main (open), real-proactive-harness, real-file-links, real-debugging and real-features, older chats as dots, a dashed line from one chat to another" loading="lazy" decoding="async">
+    <figcaption>The same project on the Map. Blue is working, green is open, the dashed line is a hand-off from one chat to another.</figcaption>
+  </figure>
 
-  <h2 id="broke">Where it broke</h2>
-  <ul>
-    <li><b>Two chats, one port.</b> Two task chats ran the server's smoke test at the same time on the same port. One test answered the other's requests and reported three failures that weren't real. Now each run gets its own port and its own scratch folder, and the rules for tests live in the repo's <a href="{{repo}}/blob/main/AGENTS.md" rel="noopener">AGENTS.md</a>, which every chat reads before its first change.</li>
-    <li><b>The first iPhone app was the wrong one.</b> It was a stripped-down remote: pair, a list of sessions, a chat. I installed it, didn't like it, and asked for the same Spaces, Map and journal as on the Mac. The second version was done the same day, December 8.</li>
-  </ul>
+  <h2 id="brace">The lost brace</h2>
+  <p>On December 9 at 19:32 two branches touched the same stylesheet, and the merge dropped one closing brace. Ten minutes later I opened the narrow window and parts of it had no styles. I sent <code>real-main</code> a screenshot: "what's this buggy screen? did you really check everything?" It answered four seconds later: no, it hadn't, the styles were probably lost while resolving the conflict.</p>
+  <p>I stopped for the night. The next morning the fix took eight minutes, and it came with a check that fails the tests if any CSS rule is left open.</p>
 
-  <h2 id="numbers">The numbers</h2>
-  <ul>
-    <li>December 5 to December 11: 404 commits on <code>main</code>, 8 releases (0.1.0 to 0.7.0), more than 40 merged pull requests.</li>
-    <li>146 branches merged, one per fix or feature.</li>
-    <li>About 40 chats in the project: Claude Code, plus a few Codex ones.</li>
-  </ul>
-  <p>I don't think the speed came from the app. It came from splitting the work so that each chat had one job and one folder, and from answering questions instead of reading code. Real made that split easy to keep track of. Before it, I had the same chats in terminal tabs and kept losing the one that was waiting for me.</p>
+  <h2 id="codex">When Claude ran out</h2>
+  <p>On December 10 at 16:10 I clicked a chat that was running in tmux, and Real pulled it out of tmux without asking. I reported it to <code>real-main</code>, which started a fix branch. Thirteen minutes later it hit my weekly Claude limit.</p>
+  <p>The next morning I described the same bug in a new Codex chat in the same project. Codex found the half-finished branch, finished it, ran the 107 self-tests and merged it eleven minutes after my message. Same project, same folder, a different agent.</p>
 
-  <h2 id="try">Try it</h2>
-  <p>Real is free and open source (MIT). It works with Claude Code and Codex on a Mac with Apple silicon: <a href="{{homeHref}}">download it</a> or read the <a href="{{repo}}" rel="noopener">source on GitHub</a>. How the same setup works for you: <a href="{{href use-cases/many-sessions/}}">running many Claude Code and Codex sessions at once</a>.</p>
+  <h2 id="branch">The fix that was wrong twice</h2>
+  <p>Not everything went that smoothly. After <code>/branch</code> in Claude Code, Real opened a copy instead of the original chat. The first fix landed 26 minutes after I reported it, and it was wrong. So was the second. The one that worked came the next day, almost 23 hours after the report. Its commit removes what the earlier fixes added "on wrong assumptions", and the new test fails 14 of its 18 checks without it.</p>
+  <p>A fast answer from an agent is not the same as a right one. I only caught it because I used the build every day.</p>
+
+  <h2 id="week">The rest of the week</h2>
+  <p>Real wasn't my only work. From December 5 to 11 I sent 784 messages to agents: 372 in my personal Space, mostly about Real, 230 for my day job and 180 for a research project. I switched between Spaces 191 times, 32 to 40 times a day from December 7 on. In the busiest hour, on December 7, I wrote in 11 different chats.</p>
+  <p>When a chat stopped to wait for me, I answered in a median of 3.8 minutes, over 90 cases. That is the part Real is for: seeing which chat is waiting without going through every tab.</p>
+
+  <h2 id="keep">What I'd keep</h2>
+  <p>One chat that writes briefs, one chat per task, one branch per chat. That works with plain terminals too. Real makes it visible: which chat is working, which one is waiting, and in which Space. It's free and open source: <a href="{{homeHref}}">download it</a> or read the <a href="{{repo}}" rel="noopener">source on GitHub</a>.</p>
 </article>
