@@ -66,6 +66,10 @@ The card shows the last prompt and reply with Markdown formatting.
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
+  hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
+  *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch
+  names the chat it was made from. Branches stay ordinary rows in their project, by recency, never nested.
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in

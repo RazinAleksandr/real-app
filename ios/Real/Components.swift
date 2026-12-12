@@ -73,6 +73,12 @@ struct ChatRow: View {
           if agent.pinned == true {
             Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
           }
+          if agent.branchOf != nil {
+            Image(systemName: "arrow.triangle.branch")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityLabel(model.branchedFrom(agent))
+          }
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
@@ -111,6 +117,65 @@ struct ChatRow: View {
     }
     .padding(.vertical, 3)
     .contentShape(.rect)
+  }
+}
+
+/// A branch's long press says where it came from (the Mac's tooltip); a tap there opens that chat.
+struct BranchHint: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @Environment(\.openChat) private var openChat
+  let agent: Agent
+
+  func body(content: Content) -> some View {
+    if agent.branchOf != nil {
+      content.contextMenu {
+        if let from = model.branchSource(agent) {
+          Button(model.branchedFrom(agent), systemImage: "arrow.triangle.branch") { openChat(from.id) }
+        } else {
+          Label(model.branchedFrom(agent), systemImage: "arrow.triangle.branch")
+        }
+      }
+    } else {
+      content
+    }
+  }
+}
+
+/// In a branch's Chat view, where it left its first chat: a thin line naming that chat; a tap opens it.
+struct BranchMark: View {
+  let text: String
+  let open: (() -> Void)?
+
+  var body: some View {
+    HStack(spacing: 8) {
+      line
+      Group {
+        if let open {
+          Button(action: open) { chip(chevron: true) }.buttonStyle(.plain)
+        } else {
+          chip(chevron: false)
+        }
+      }
+      .layoutPriority(1) // the lines shrink first; the name is cut only when it is longer than the row
+      line
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private var line: some View { Rectangle().fill(Color(uiColor: .separator)).frame(minWidth: 12, maxHeight: 1) }
+
+  private func chip(chevron: Bool) -> some View {
+    HStack(spacing: 4) {
+      Image(systemName: "arrow.triangle.branch")
+      Text(text).lineLimit(1)
+      if chevron { Image(systemName: "chevron.right").imageScale(.small) }
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 3)
+    .overlay(Capsule().stroke(Color(uiColor: .separator)))
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 

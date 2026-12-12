@@ -552,7 +552,7 @@ try {
     // newer than voice-latency (2 min vs 7): above it, as any chat would be
     expect(b < parent, `order: ${rows.map((r) => r.name).join(', ')}`);
     expect(rows[b].pad === rows[parent].pad, `indent ${rows[parent].pad} vs ${rows[b].pad}`);
-    expect(rows[b].title.includes('Branch of voice-latency'), `tooltip: ${rows[b].title}`);
+    expect(rows[b].title.includes('Branched from voice-latency'), `tooltip: ${rows[b].title}`);
   });
 
   await check('a chat whose job runs its /branch copy: Resume asks first (Cancel starts nothing), then resumes it as itself', async () => {
@@ -763,6 +763,85 @@ try {
       await m.getByRole('heading', { name: 'Branch Chat' }).waitFor({ state: 'detached' });
       const req = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/branch$/.test(r.path)));
       expect(req.length === 1, `branch requests: ${req.length}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('A branch: ⑂ before its name in the lists (the tooltip names its first chat); in its Chat view a line where it branched, naming that chat (a click opens it), or "another chat" when that one is gone; a branch of a branch names its own parent', async () => {
+    // the wide sidebar: the mark, and none on other chats
+    const w = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await w.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await w.click('.ab-space[data-space="research"]');
+      const mark = w.locator('.row-agent:has-text("streaming-vocoder") .branch-mark');
+      expect((await mark.count()) === 1, 'no ⑂ on the branch row');
+      expect((await mark.locator('title').textContent()) === 'Branched from voice-latency', `mark tooltip: ${await mark.locator('title').textContent()}`);
+      expect((await w.locator('.row-agent:has-text("streaming-vocoder")').getAttribute('title')).includes('Branched from voice-latency'), 'row tooltip');
+      expect((await w.locator('.row-agent:has-text("voice-wakeword") .branch-mark').count()) === 0, 'a mark on a chat that is no branch');
+    } finally {
+      await w.close();
+    }
+    // the narrow window: the rows and the Chat view
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    const openChat = async (space, name) => {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click(`.m-row:has(.m-space-badge):has-text("${space}")`);
+      await m.click(`.m-row:has-text("${name}")`);
+      await m.click('.m-seg-btn:has-text("Chat")');
+      await m.waitForSelector('.c-chat .c-user');
+    };
+    // where the line stands: [messages before, messages after]
+    const around = () => m.locator('.c-list').evaluate((el) => {
+      const kids = [...el.children];
+      const i = kids.findIndex((k) => k.classList.contains('c-branch'));
+      const msg = (k) => k.matches('.c-user, .c-assistant, .c-step, .c-steps, .c-question');
+      return i < 0 ? null : [kids.slice(0, i).filter(msg).length, kids.slice(i + 1).filter(msg).length];
+    });
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      expect((await m.locator('.m-row:has-text("streaming-vocoder") .branch-mark').count()) === 1, 'no ⑂ in the narrow list');
+      expect((await m.locator('.m-row:has-text("voice-wakeword") .branch-mark').count()) === 0, 'a ⑂ on a chat that is no branch');
+
+      await openChat('Research', 'streaming-vocoder');
+      await m.waitForSelector('.c-branch');
+      const at = await around();
+      expect(at && at[0] > 0 && at[1] > 0, `the line is not between the first chat's messages and its own: ${JSON.stringify(at)}`);
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from voice-latency', `line: ${await m.locator('.c-branch').innerText()}`);
+      await m.click('.c-branch button');
+      await m.waitForFunction(() => document.querySelector('.m-title-main')?.textContent.includes('voice-latency'));
+      expect((await m.locator('.c-branch').count()) === 0, 'the first chat shows a branch line');
+
+      // its first chat is gone: "another chat", nothing to click
+      await openChat('Personal', 'orbit-map-design');
+      await m.waitForSelector('.c-branch');
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from another chat' && (await m.locator('.c-branch button').count()) === 0, `gone: ${await m.locator('.c-branch').innerHTML()}`);
+      await m.click('button[aria-label="Back"]');
+      expect((await m.locator('.m-row:has-text("orbit-map-design") .branch-mark title').textContent()) === 'Branched from another chat', 'gone: row tooltip');
+
+      // Branch… twice: a new branch has only the copied messages, so its line is at the end; a branch of it names it
+      const branch = async (from, name) => {
+        if (from) await openChat('Northwind', from); // else the chat open now (a reload would reset the fixtures)
+        await m.click('button[aria-label="Actions"]');
+        await m.getByText('Branch…', { exact: true }).click();
+        await m.keyboard.type(name);
+        await m.keyboard.press('Enter');
+        await m.waitForFunction((n) => document.querySelector('.m-title-main')?.textContent.includes(n), name);
+        await m.click('.m-seg-btn:has-text("Chat")').catch(() => {});
+        await m.waitForSelector('.c-branch');
+      };
+      await branch('atlas-evals', 'evals-try-b');
+      const end = await around();
+      expect(end && end[0] > 0 && end[1] === 0, `a new branch's line: ${JSON.stringify(end)}`);
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from atlas-evals', 'new branch line');
+      await branch(null, 'evals-try-c');
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from evals-try-b', `branch of a branch: ${await m.locator('.c-branch').innerText()}`);
+      expect((await m.locator('.c-branch').count()) === 1, 'more than one branch line');
+      await m.click('button[aria-label="Back"]');
+      for (const n of ['evals-try-b', 'evals-try-c']) expect((await m.locator(`.m-row:has-text("${n}")`).first().locator('.branch-mark').count()) === 1, `${n}: one ⑂`);
     } finally {
       await ctx.close();
     }

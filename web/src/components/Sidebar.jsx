@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, assignProject,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -122,8 +122,7 @@ function agentTooltip(a, space) {
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
   const kind = a.agentKind === 'codex' ? ' · Codex' : '';
-  const from = a.branchOf && getState().agents.find((x) => x.id === a.branchOf);
-  const branch = from ? `\nBranch of ${from.name}` : '';
+  const branch = a.branchOf ? `\n${branchedFrom(a)}` : '';
   return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
 
@@ -600,6 +599,7 @@ function SpaceView() {
               {...dropProps(r)}
             >
               <StatusDot agent={a} />
+              {a.branchOf && <Icon name="branch" size={11} className="branch-mark" title={branchedFrom(a)} />}
               <span className="row-label">
                 {a.name}
               </span>

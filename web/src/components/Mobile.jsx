@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -149,6 +149,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
       <StatusDot agent={a} />
       <div className="m-row-main">
         <div className="m-row-line">
+          {a.branchOf && <Icon name="branch" size={12} className="branch-mark" title={branchedFrom(a)} />}
           <span className="m-row-name">{a.name}</span>
           {rootRun && (
             <span className="root-mark" title={`Runs in ${rootLabel(space)}`}>

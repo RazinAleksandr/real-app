@@ -199,6 +199,12 @@ export function visibleSpaces(s = state) {
 export function featureOn(name, s = state) {
   return s.features?.[name] === true;
 }
+// A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
+export function branchSource(a, s = state) {
+  return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
+}
+export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
+
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
 }

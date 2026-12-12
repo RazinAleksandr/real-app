@@ -2926,6 +2926,46 @@ button.sb-item:hover {
   font-weight: 500;
   color: var(--fg-faint);
 }
+.c-branch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.c-branch::before,
+.c-branch::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.c-branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 75%;
+  padding: 2px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.c-branch-chip {
+  cursor: pointer;
+}
+button.c-branch-chip:hover {
+  color: var(--fg);
+  border-color: var(--fg-faint);
+}
+/* A branch's mark before its name in the lists: neutral, as the house mark. */
+.branch-mark {
+  flex: none;
+  color: var(--fg-muted);
+}
 .c-earlier {
   align-self: center;
   display: inline-flex;

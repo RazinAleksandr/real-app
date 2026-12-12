@@ -31,6 +31,7 @@ fs.mkdirSync(projects, { recursive: true });
 const line = (sid, text, extra = {}) => JSON.stringify({ type: 'user', sessionId: sid, cwd: CWD, timestamp: new Date().toISOString(), message: { role: 'user', content: text }, ...extra });
 const named = (sid, name) => [JSON.stringify({ type: 'custom-title', customTitle: name, sessionId: sid }), JSON.stringify({ type: 'agent-name', agentName: name, sessionId: sid })];
 
+let COPIED_UNTIL = 0;
 // world: 'running' (the job runs the branch) or 'stopped' (the job is stopped; waking it continues the branch).
 function setup(world) {
   fs.rmSync(path.join(tmp, '.claude', 'jobs'), { recursive: true, force: true });
@@ -38,7 +39,10 @@ function setup(world) {
   // The first chat's transcript ends with the branch's name: an interactive `claude --resume` (Fix 1) put it there.
   fs.writeFileSync(path.join(projects, `${FIRST}.jsonl`), [...named(FIRST, 'first-chat'), line(FIRST, 'plan the work'), line(FIRST, 'go on'), ...named(FIRST, 'branch')].join('\n') + '\n');
   const fork = { forkedFrom: { sessionId: FIRST, messageUuid: 'm1' } };
-  fs.writeFileSync(path.join(projects, `${BRANCH}.jsonl`), [line(BRANCH, 'plan the work', fork), line(BRANCH, 'go on', fork), ...named(BRANCH, 'branch'), line(BRANCH, 'try the other way')].join('\n') + '\n');
+  // the copies keep the first chat's times; the branch's own line is newer
+  const at = (h) => ({ timestamp: new Date(Date.now() - h * 3600e3).toISOString() });
+  fs.writeFileSync(path.join(projects, `${BRANCH}.jsonl`), [line(BRANCH, 'plan the work', { ...fork, ...at(3) }), line(BRANCH, 'go on', { ...fork, ...at(2) }), ...named(BRANCH, 'branch'), line(BRANCH, 'try the other way', at(1))].join('\n') + '\n');
+  COPIED_UNTIL = Date.parse(at(2).timestamp);
   fs.writeFileSync(path.join(projects, `${GONE}.jsonl`), [line(GONE, 'a'), line(GONE, 'b')].join('\n') + '\n');
   writeJobs({ [JOB]: { sessionId: FIRST, resume: BRANCH, name: 'branch', flags: ['-n', 'first-chat', ...FLAGS], running: world === 'running' } });
 }
@@ -175,6 +179,7 @@ try {
   let branch = registry.agents.get(BRANCH);
   check('the branch is a running chat on the job', branch?.attachable && branch.job === JOB && branch.name === 'branch', JSON.stringify(branch));
   check('the branch names its source; parent stays the chat that started it', branch?.branchOf === FIRST && branch.parent === null, JSON.stringify({ branchOf: branch?.branchOf, parent: branch?.parent }));
+  check('...and where it branched: the newest copied line (branchedAt), so the chat view marks that spot', Math.abs((branch?.branchedAt || 0) - COPIED_UNTIL) < 1000, `${branch?.branchedAt} vs ${COPIED_UNTIL}`);
   check('the first chat keeps its own name (not the branch\'s Claude wrote into it)', first?.name === 'first-chat', first?.name);
   check('the first chat is not running and is held by the branch', first && !first.attachable && registry.heldBy?.(first)?.agent?.id === BRANCH, JSON.stringify(first && registry.heldBy?.(first)));
 
@@ -227,7 +232,9 @@ try {
   };
   fork({});
   ({ registry, agents } = await fresh());
+  const t0 = Date.now();
   let made = await agents.branch(SRC).catch((x) => x);
+  check('...branchedAt: when it was made (every copied line is older, every new message newer)', made?.branchedAt >= t0 && made.branchedAt <= Date.now(), `${made?.branchedAt} ${t0}`);
   check('Branch… without a name: --resume <id> --fork-session --bg with the job\'s options, no -n', JSON.stringify(actions()) === JSON.stringify([`--resume ${SRC} --fork-session --bg ${FLAGS.join(' ')}`]), actions().join(' | '));
   check('...a new running chat with the conversation, named as Claude named it (the first chat\'s name), branched from it', made?.id === FORK && made.attachable && made.job === 'dddddddd' && made.name === 'src-chat' && made.branchOf === SRC && made.userCount === 2, made instanceof Error ? made.message : JSON.stringify(made));
   const src = registry.agents.get(SRC);
