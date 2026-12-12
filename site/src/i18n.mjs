@@ -243,7 +243,7 @@ export default {
     ucAccTitle: 'Separate Claude Code accounts for work and personal projects',
     ucAccDescription: 'Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.',
     cmpTitle: 'Desktop apps for Claude Code and Codex, compared (December 2026)',
-    cmpDescription: 'Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.',
+    cmpDescription: 'Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo, Herdr, Rex and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.',
     footCompare: 'Compare',
     blogTitle: 'Blog',
     blogDescription: 'How Real is built and used, with real numbers. Written by the author.',
