@@ -229,6 +229,11 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
+| GET | `/api/machines` | | `[{id, short, name, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
+| POST | `/api/machines` | `{link, name?}` | pairs with another Real from the link `orbit pair` printed there → the machine. This Mac only (403 `local_only`); 400 `bad_link`, `own_machine` (this Real's own link), `offer_expired`/`bad_secret` (a used or old link), `too_many_devices`; 504 `machine_unreachable`. The same machine again replaces its token |
+| PATCH | `/api/machines/:id` | `{name}` | renames it here (400 `bad_name`); this Mac only |
+| DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
+| GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
@@ -284,6 +289,48 @@ WebSocket:
   known login). `{"type":"account_login_resolved","id"}` when it is settled: Keep, or the old login back. The UI shows
   a change once (ids seen kept in localStorage) as a toast that stays until a button is used: "Sign in to <old> again"
   opens Sign In Again for that folder, Keep calls the endpoint above.
+  `{"type":"machines"}` when another machine is added, removed, renamed, or goes online or offline: clients reload
+  `GET /api/machines`.
+
+### <a id="machines"></a>Machines: other computers' Real in this one (`server/lib/machines.js`)
+
+Real on another computer (a server, a Coder workspace, another Mac) shows here next to this Real's Spaces. This server
+pairs with it through the relay as an ordinary device, with the link `orbit pair` prints there (Settings → Machines →
+**Add Machine…**): the same Noise NK session against the key in the link, then its device token, as a phone. So the
+other machine trusts it as much as a phone: it cannot make pairing codes there, reads files only inside that
+machine's Spaces, and is removed there like a phone ("Real on <this Mac>" in its devices). The relay sees only
+ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json` (mode 0600:
+`{machines: [{id: hostId, name, relay, key, token, device, addedAt, lastSeen}]}`); the client is
+`server/lib/relay-client.js`, the one the relay web app uses.
+
+- **Ids.** A Space or chat of another machine is `<id>~<m>`, `m` the first 8 characters of its hostId, and has
+  `machine: m`; this machine's ids never change. Rewritten: a Space's `id`; a chat's `id`, `spaceId`, `folderSpaceId`,
+  `parent`, `branchOf`; `agentId` wherever it names a chat (a page of messages, `notify`), `agent_renamed.from/to`.
+  Project ids, paths and accounts stay that machine's. Its chats outside every Space keep `spaceId: "other"` and show
+  in this Real's Other; its own Other is not listed.
+- **Lists.** `GET /api/spaces` and `GET /api/agents` add each machine's last lists (kept while it is offline);
+  `?all=1` asks the online ones again. `/ws/events` sends one `agents` list for all machines. `/api/graph`,
+  `/api/notes`, `/api/usage`, `/api/accounts`, search and the router stay this machine's for now.
+- **Routing.** `/api/agents/<id>~<m>[/…]`, `/api/spaces/<id>~<m>[/…]`, `GET /api/agents?space=<id>~<m>` and
+  `POST /api/agents {spaceId: "<id>~<m>"}` go to machine m with the suffix taken off its ids (body included) and the
+  answer's ids rewritten; its errors come back as they are. A chat cannot move to another machine's Space (400
+  `other_machine`). A machine that is not online → 503 `machine_offline`; an unknown short id → 404
+  `unknown_machine`. `/ws/term?agent=<id>~<m>` opens that machine's `/ws/term` through the session and passes frames
+  both ways as they are; offline it closes at once with 4503.
+- **Events.** One `/ws/events` per online machine: its `agents` replace its part of the list, `spaces` reloads its
+  Spaces, `agent_renamed` and `notify` pass on with rewritten ids. A `notify` shows in this Real's windows and as this
+  Mac's notification; phones hear from that machine directly (pair them with it), not twice through this one.
+- **States.** `online`; `connecting`; `offline` (its Real is not on the relay, or the relay is out of reach after two
+  tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
+  with a backoff; once ready, the lists are read again and the events reopened.
+- **UI.** Settings → Machines lists them (a status dot, the state, its Real version), with Rename… (in place) and
+  Remove (a second click confirms), and **Add Machine…**: a field for the link. A Space of another machine has its
+  machine's name in grey after its title in the sidebar header, on its home card and in the activity bar's tooltip;
+  offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
+  in VS Code; its Space's windows and account chips are that machine's (not opened or changed here); a file link
+  opens read-only through `/api/m/<m>/files` (no Quick Look, Finder or VS Code: the file is not on this Mac). Fixtures:
+  `?fixtures=1&machines=1` adds Homelab with the Space Lab.
+- **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
 ## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
 
@@ -294,7 +341,8 @@ the place (by default the cwd's Space and project; `--chat`: that chat's project
 `orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project) ·
 `orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base) ·
 `orbit pair`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`) with a
-terminal QR code, for Real for iPhone's Add Machine… on a server without a page open.
+terminal QR code, for Real for iPhone's Add Machine… on a server without a page open, or for Settings → Machines
+→ Add Machine… in Real on a Mac.
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
@@ -597,4 +645,5 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 
 ## Non-goals for v1
 
-Multi-machine federation (later through Remote Control or a second Orbit server). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
+Machines in a Mac's Real beyond the [MVP](#machines): Journal, Usage, Map and search across machines, a phone that
+reaches an always-on machine without the Mac (the iPhone app pairs with each machine itself, [above](#iphone-machines)). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.

@@ -95,6 +95,9 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
   QR code; scan it in the iPhone app (Machines… → Add Machine…, next to your Mac) or with the phone's camera. Remote
   in Real's page shows the same code. The phone talks to the server through the relay, end-to-end encrypted; the way
   in above is not involved.
+- **Real on your Mac:** the same `orbit pair` link, pasted in Settings → Machines → Add Machine… on the Mac, shows this
+  server's Spaces and chats there next to the Mac's. The Mac connects as a device through the relay, like the phone
+  (the server lists it as "Real on <Mac>"; Remove there takes it off).
 
 ### Update
 

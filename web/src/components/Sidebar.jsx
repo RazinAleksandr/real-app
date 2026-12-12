@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -131,6 +131,7 @@ function SpaceView() {
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
   const projectSort = useApp((s) => s.projectSort.sidebar);
+  const mc = useApp((s) => machineFor(space, s));
   // While the pointer is over the list (and a second after), projects keep their places: a project does not move
   // away from under the mouse when another one gets a new chat.
   const [held, setHeld] = useState(false);
@@ -427,6 +428,7 @@ function SpaceView() {
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
           {space.title}
+          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another machine in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />

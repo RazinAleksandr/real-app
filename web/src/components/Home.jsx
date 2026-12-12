@@ -7,6 +7,7 @@ import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
   realSpaces, visibleSpaces, inboxItems, counts,
+  machineFor, machineLine,
 } from '../state.js';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
@@ -187,6 +188,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
   const c = counts(chats);
   const latest = chats.reduce((best, a) => (!best || (a.lastActive || 0) > (best.lastActive || 0) ? a : best), null);
   const projects = (space.projects || []).length;
+  const mc = useApp((s) => machineFor(space, s));
   const tally = [
     ['needs_input', c.needs_input, 'need input'],
     ['working', c.working, 'working'],
@@ -201,6 +203,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
           <span className="hs-sub">
             {plural(chats.length, 'chat')}
             {projects > 0 && ` · ${plural(projects, 'project')}`}
+            {mc && ` · ${machineLine(mc)}`}
           </span>
         </span>
         <span className="hs-tally">

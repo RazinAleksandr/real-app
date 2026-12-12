@@ -74,7 +74,8 @@ export function pickProject(a) {
 // Any chat can move, whatever folder it runs in: it keeps running there, on the account it has.
 export function pickSpace(a) {
   const st = getState();
-  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId);
+  // a chat stays on its machine: only that machine's Spaces
+  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId && (s.machine || null) === (a.machine || null));
   const home = a.spaceSource === 'manual' ? st.spaces.find((s) => s.id === (a.folderSpaceId || 'other')) : null;
   const items = spaces.map((s) => ({ id: s.id, label: s.title, detail: s.root ? shortPath(s.root) : '', icon: 'folder' }));
   if (home) items.push({ id: 'auto', label: `Back to ${home.title}`, detail: `the Space of its folder, ${shortPath(a.cwd)}`, icon: 'refresh' });
@@ -98,7 +99,7 @@ export function agentMenuItems(a, extra = []) {
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode,
+      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode || !!a.machine,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,

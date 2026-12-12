@@ -2,6 +2,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
+  machineFor, machineLine,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps }
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
+  useApp((s) => s.machines); // a Space of another machine shows its name and whether it is online
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
   const selected = useApp((s) => s.selectedSpaceId);
@@ -58,14 +60,15 @@ export default function ActivityBar() {
           const tabs = screenTabs(sp.id, { selectedSpaceId: selected, groups, screens }).length;
           const notes = [needs && `${needs} need input`, tabs && `${tabs} tab${tabs === 1 ? '' : 's'} open on its screen`].filter(Boolean);
           const paired = beside.includes(sp.id) && !mine;
+          const mc = machineFor(sp);
           return (
             <button
               key={sp.id}
               type="button"
               data-space={sp.id}
-              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
+              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop', mc && mc.status !== 'online' && 'offline')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              title={`${sp.title}${mc ? ` · ${machineLine(mc)}` : ''}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(SPACE_DND, sp.id);

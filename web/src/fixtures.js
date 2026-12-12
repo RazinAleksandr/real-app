@@ -8,6 +8,19 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// ?machines=1: a second machine in this Real (server lib/machines.js), Homelab, with one Space and its chats. Its
+// ids end with ~<short id>, as the server lists them.
+const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
+const LAB = 'Hm7kQ2xa';
+const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
+const LAB_SPACE_DEFS = [
+  { id: `lab~${LAB}`, title: 'Lab', root: '/home/dev/lab', chromeProfile: null, projects: ['models', 'pipeline'], titles: {}, windows: null, machine: LAB },
+];
+const LAB_AGENT_DEFS = [
+  [`lab~${LAB}`, 'models', 'train-small-model', 'working', 3, 'Train the small model on the cleaned set and report the loss', { codex: true, uc: 5, reply: 'Epoch 3 of 10, loss 1.82 and falling. About 40 minutes left.' }],
+  [`lab~${LAB}`, 'pipeline', 'nightly-import', 'needs_input', 9, 'Make the nightly import skip files it has seen', { uc: 7, reply: 'I can keep a list of hashes or compare dates. Which do you prefer?' }],
+  [`lab~${LAB}`, null, 'disk-usage', 'dormant', 2 * D, 'What fills the data disk?', { run: 'root', uc: 3 }],
+];
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -178,7 +191,8 @@ const NEW_USER_AGENT_DEFS = [
 function buildState() {
   seed = 7;
   const now = Date.now();
-  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
+  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : MACHINES ? [...SPACE_DEFS, ...LAB_SPACE_DEFS] : SPACE_DEFS).map((s) => ({
+    ...(s.machine ? { machine: s.machine } : {}),
     id: s.id,
     title: s.title,
     root: s.root,
@@ -197,9 +211,10 @@ function buildState() {
   const inferred = new Map(); // id -> project the "automatic" mode picks
   const makeAgent = ([spaceId, projectId, name, status, age, lastPrompt, extra = {}]) => {
     const space = spaces.find((s) => s.id === spaceId) || { root: extra.cwd };
-    const id = uuid();
+    const id = space.machine ? `${uuid()}~${space.machine}` : uuid();
     const root = !projectId || extra.run === 'root';
     const a = {
+      ...(space.machine ? { machine: space.machine } : {}),
       id,
       short: extra.codex ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8),
       name,
@@ -233,7 +248,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -267,6 +282,7 @@ function buildState() {
     },
     // Reach Real from anywhere (relay): off until turned on; one phone paired earlier
     relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
+    machines: MACHINE_DEFS.map((m) => ({ ...m })),
     trusted: new Set(),
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
@@ -1206,6 +1222,33 @@ export async function fixtureRequest(method, rawPath, body) {
     d.remote.enabled = !!body?.enabled;
     return remoteView();
   }
+  // Other machines (server lib/machines.js). Any pair link adds an offline "Build box"; Remove drops its Spaces and chats.
+  if (path === '/api/machines' && method === 'GET') return d.machines.map((x) => ({ ...x }));
+  if (path === '/api/machines' && method === 'POST') {
+    if (!/[#?&]pair=v1\./.test(body?.link || '')) throw new FixtureHttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that machine.' });
+    const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== added.id), added];
+    emit({ type: 'machines' });
+    return { ...added };
+  }
+  const mp = path.match(/^\/api\/machines\/([^/]+)$/);
+  if (mp) {
+    const mc = d.machines.find((x) => x.id === decodeURIComponent(mp[1]));
+    if (!mc) throw new FixtureHttpError(404, { error: 'unknown_machine', message: 'No such machine. It may have been removed.' });
+    if (method === 'PATCH') {
+      mc.name = String(body?.name || '').trim() || mc.name;
+      emit({ type: 'machines' });
+      return { ...mc };
+    }
+    if (method === 'DELETE') {
+      d.machines = d.machines.filter((x) => x !== mc);
+      d.spaces = d.spaces.filter((s) => s.machine !== mc.short);
+      d.agents = d.agents.filter((a) => a.machine !== mc.short);
+      emit({ type: 'machines' });
+      emitAgents();
+      return { ok: true };
+    }
+  }
   if (method === 'GET' && path === '/api/relay') return relayView();
   if (method === 'POST' && path === '/api/relay') {
     d.relay.enabled = !!body?.enabled;
@@ -1478,7 +1521,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
-  if (path === '/api/files' && method === 'GET') {
+  if ((path === '/api/files' || /^\/api\/m\/[^/]+\/files$/.test(path)) && method === 'GET') {
     const name = (q.get('path') || '').split('/').pop();
     if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };

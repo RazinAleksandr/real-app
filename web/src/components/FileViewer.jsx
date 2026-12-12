@@ -83,7 +83,7 @@ md.renderer.rules.image = (tokens, i, opts, env, self) => {
   const src = tokens[i].attrGet('src') || '';
   if (src && !/^(https?:|data:)/i.test(src)) {
     const p = resolve(env.dir, src);
-    tokens[i].attrSet('src', RELAY_MODE || isFixtures() ? '' : fileUrl(p));
+    tokens[i].attrSet('src', RELAY_MODE || isFixtures() ? '' : fileUrl(p, env.machine));
     tokens[i].attrSet('data-path', p);
   }
   tokens[i].attrSet('alt', self.renderInlineAsText(tokens[i].children, opts, env));
@@ -141,17 +141,17 @@ function Viewer({ view: request }) {
       if (request.agentId) {
         const { links } = await api.filePaths(request.agentId, [request.path]);
         if (!live) return;
-        link = links[0];
+        link = links[0] && { ...links[0], machine: request.machine || null };
         if (!link) throw new Error('No such file.');
-        if (!isApp() && !link.space) throw new Error('Only files inside a Space’s folders can be opened from here.');
+        if ((!isApp() || link.machine) && !link.space) throw new Error('Only files inside a Space’s folders can be opened from here.');
         setView(link);
-        if (request.openExternally) {
+        if (request.openExternally && !link.machine) {
           post('openFile', { path: link.path });
           closeFileView();
           return;
         }
       }
-      const source = await fileText(link.path);
+      const source = await fileText(link.path, link.machine);
       if (live) setText(source);
     }
     load().catch(e => { if (live) setError(e.message || 'Could not read this file.'); });
@@ -180,14 +180,14 @@ function Viewer({ view: request }) {
     return () => window.removeEventListener('keydown', key, true);
   }, [mode]);
 
-  const html = useMemo(() => (text == null ? '' : htmlFile ? htmlPreview(text) : tasks(md.render(text, { dir: dirOf(view.path), ids: {} }))), [text, view.path, htmlFile]);
+  const html = useMemo(() => (text == null ? '' : htmlFile ? htmlPreview(text) : tasks(md.render(text, { dir: dirOf(view.path), ids: {}, machine: view.machine }))), [text, view.path, view.machine, htmlFile]);
 
   // Through the relay an image is fetched as bytes, like the document.
   useEffect(() => {
     if (!RELAY_MODE || mode !== 'preview' || !body.current) return undefined;
     const urls = [];
     for (const img of body.current.querySelectorAll('img[data-path]')) {
-      fileBlob(img.dataset.path).then(
+      fileBlob(img.dataset.path, view.machine).then(
         (b) => /^image\/(png|jpeg|gif|webp|avif)$/.test(b.type) && urls.push((img.src = URL.createObjectURL(b))),
         () => {},
       );
@@ -212,7 +212,7 @@ function Viewer({ view: request }) {
     }
     if (!href) return;
     const p = resolve(dirOf(view.path), href);
-    const link = { path: p, space: view.space, code: view.code };
+    const link = { path: p, space: view.space, code: view.code, machine: view.machine };
     openFileLink(link);
   };
 
@@ -230,7 +230,7 @@ function Viewer({ view: request }) {
     window.addEventListener('message', handle);
     return () => window.removeEventListener('message', handle);
   }, [htmlFile, mode]);
-  const app = isApp();
+  const app = isApp() && !view.machine;
   return (
     <div className="modal-backdrop fv-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeFileView()}>
       <div className="fv" role="dialog" aria-modal="true" aria-label={baseName(view.path)}>
@@ -252,7 +252,7 @@ function Viewer({ view: request }) {
               Open
             </button>
           )}
-          {view.code && !isMobile && hostCaps.vscode && (
+          {view.code && !view.machine && !isMobile && hostCaps.vscode && (
             <button type="button" className="btn small" onClick={() => openInVscode(view)}>
               Open in VS Code
             </button>
