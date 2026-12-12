@@ -4484,7 +4484,8 @@ try {
       await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
       await check('tour: a first start spotlights the Space step; each step goes on by doing it, no Next buttons', async () => {
         await card(g, 'Pick the folder you work in');
-        expect(/1 of 4/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 4');
+        expect(/^1 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 5');
+        expect((await g.locator('.tour-segs i').count()) === 5, 'not 5 segments');
         expect((await g.locator('.tour-spot').count()) === 1, 'no spotlight');
         expect((await g.locator('.tour-card button:text-matches("next", "i")').count()) === 0, 'a Next button');
         expect(!/worktree|repositor|git\b/i.test(await g.locator('.tour-card').innerText()), 'the tour talks about Git');
@@ -4492,7 +4493,7 @@ try {
         await card(g, 'Create the Space');
         await g.keyboard.press('Enter');
         await card(g, 'Start a chat in a project');
-        expect(/2 of 4/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 4');
+        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
         await g.keyboard.press('Meta+n');
         await card(g, 'Give an agent its first task');
         await g.click('.new-form textarea');
@@ -4501,7 +4502,7 @@ try {
         await card(g, 'See every chat and its state');
         await g.keyboard.press('Meta+g');
         await card(g, '⌘K from anywhere'); // ⌥Space in Real.app
-        expect(/Optional/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not optional');
+        expect(/^5 of 5 · optional$/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not 5 of 5, optional');
         await g.keyboard.press('Meta+k');
         await g.waitForSelector('.palette');
         await g.keyboard.press('Escape');
@@ -4574,6 +4575,25 @@ try {
         await g.keyboard.press('Meta+g');
         await g.waitForSelector('.gs li.done[data-step="map"]');
         expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'not 1 of 5');
+      });
+      await check('checklist: done once the steps that are not optional are, ⌥Space left (4 of 5 counts it)', async () => {
+        await g.click('.gs-do'); // New Space…
+        await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await g.waitForSelector('.gs li.cur[data-step="project"]');
+        expect(/2 of 5/.test(await g.locator('.gs-count').innerText()), 'not 2 of 5');
+        await g.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
+        await g.click('.gs-do'); // New Chat
+        await g.waitForSelector('.new-form');
+        expect((await g.locator('.gs').count()) === 0, 'the list sits over the New chat form');
+        await g.click('.new-form textarea');
+        await g.keyboard.type('Write the tests.');
+        await g.keyboard.press('Meta+Enter');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        await wait(300);
+        expect((await g.locator('.gs, .tour-card').count()) === 0, 'the list stays with only ⌥Space left');
+        const r = await record(g);
+        expect(r.view === 'done' && !r.done.includes('palette') && r.done.length === 4, `record: ${JSON.stringify(r)}`);
       });
     } finally {
       await ctx.close();

@@ -7747,7 +7747,6 @@ button.jn-place-btn:hover,
 .tour-segs i { width: 18px; height: 3px; border-radius: 2px; background: var(--border-strong); }
 .tour-segs i.on { background: var(--accent); }
 .tour-segs i { transition: background 0.2s ease; }
-.tour-segs i.opt { width: 9px; }
 .tour-skip { margin-left: auto; border: 0; background: none; padding: 2px 0; color: var(--fg-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .tour-skip:hover { color: var(--fg-strong); }
 /* the "Get started" checklist in the corner: the same steps, after the tour */

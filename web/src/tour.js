@@ -38,12 +38,18 @@ export function initTour({ fixtures, hasSpaces }) {
   else save({ view: hasSpaces ? 'off' : 'tour', done: early, collapsed: false });
 }
 
+// Every view counts all the steps, the optional one too ("n of 5"). The tour runs to its last step (the optional one
+// ends with Done); the checklist is finished once the steps that are not optional are done.
+const isFinished = (steps, done, view) =>
+  steps.filter((s) => view === 'tour' || !OPTIONAL_STEPS.has(s)).every((s) => done.includes(s));
+export const finished = (steps) => isFinished(steps, rec.done, rec.view);
+
 /** A step was done for real (anywhere: the tour, the checklist or on one's own). */
 export function markStep(id, steps = DESKTOP_STEPS) {
   if (rec.done.includes(id)) return;
   const done = [...rec.done, id];
-  const all = steps.every((s) => done.includes(s));
-  save({ done, view: all && (rec.view === 'tour' || rec.view === 'list') ? 'done' : rec.view });
+  const open = rec.view === 'tour' || rec.view === 'list';
+  save({ done, view: open && isFinished(steps, done, rec.view) ? 'done' : rec.view });
 }
 
 /** The first step of the list not done yet. */
@@ -51,7 +57,7 @@ export const nextStep = (steps) => steps.find((s) => !rec.done.includes(s)) || n
 
 // The tour cut short (a click outside, Esc, Skip Tour) or ended with steps left: the checklist takes over.
 export function leaveTour(steps) {
-  save({ view: steps.every((s) => rec.done.includes(s)) ? 'done' : 'list', collapsed: false });
+  save({ view: isFinished(steps, rec.done, 'list') ? 'done' : 'list', collapsed: false });
 }
 /** Take the Tour: the spotlight again, from the start (only a Space that exists stays checked off). */
 export const takeTour = (hasSpaces) => save({ view: 'tour', done: hasSpaces ? ['space'] : [] });
