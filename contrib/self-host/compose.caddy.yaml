@@ -1,0 +1,52 @@
+# A domain with HTTPS and single sign-on in front of Real: Caddy (Let's Encrypt) asks oauth2-proxy whether the
+# browser is signed in (forward_auth) before it passes anything to Real. Real still wants its own access token once
+# per browser (`orbit access`). Settings in .env (example.env).
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
+services:
+  real:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      REAL_DOMAIN: ${REAL_DOMAIN:?set REAL_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [real, oauth2-proxy]
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.12.0
+    restart: unless-stopped
+    command:
+      - --http-address=0.0.0.0:4180
+      - --reverse-proxy=true
+      - --upstream=static://202
+      - --set-xauthrequest=true
+      - --cookie-secure=true
+      - --cookie-samesite=lax
+      - --skip-provider-button=true
+    environment:
+      # Any OIDC provider (Google, GitHub, Authentik, Keycloak, …): see https://oauth2-proxy.github.io/oauth2-proxy/
+      OAUTH2_PROXY_PROVIDER: ${OAUTH2_PROXY_PROVIDER:-oidc}
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OAUTH2_PROXY_OIDC_ISSUER_URL:-}
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?set OAUTH2_PROXY_CLIENT_ID in .env}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?set OAUTH2_PROXY_CLIENT_SECRET in .env}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?set OAUTH2_PROXY_COOKIE_SECRET in .env}
+      OAUTH2_PROXY_REDIRECT_URL: https://${REAL_DOMAIN}/oauth2/callback
+      # Only these people get in (one address per line in the file), never a whole e-mail domain by accident.
+      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /etc/oauth2-proxy/emails.txt
+      OAUTH2_PROXY_EMAIL_DOMAINS: ""
+    volumes:
+      - ./emails.txt:/etc/oauth2-proxy/emails.txt:ro
+
+volumes:
+  caddy-data:
+  caddy-config:

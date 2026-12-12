@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for the `codex` CLI in tests (ORBIT_CODEX_BIN): enough of `codex login`, `codex login status`, a new
+// A stand-in for the `codex` CLI in tests (ORBIT_CODEX_BIN): enough of `codex login [--device-auth]`, `codex login status`, a new
 // session with a first prompt, `codex resume <id> [prompt]` and the TUI's input to test Real without an OpenAI account.
 // It writes rollout files the way Codex 0.15x does, only under $CODEX_HOME (a test folder; never ~/.codex).
 //
@@ -37,8 +37,14 @@ if (args[0] === 'login' && args[1] === 'status') {
 }
 
 if (args[0] === 'login') {
-  out('Starting local login server on http://localhost:1455.\r\nIf your browser did not open, navigate to this URL to authenticate:\r\n\r\n');
-  out('https://auth.openai.com/oauth/authorize?response_type=code&client_id=fake&state=test\r\n');
+  if (args.includes('--device-auth')) {
+    // as Codex 0.17x prints it, colours included
+    out('Follow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n1. Open this link in your browser and sign in to your account\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n');
+    out('2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mFAKE-C0DE1\x1b[0m\r\n');
+  } else {
+    out('Starting local login server on http://localhost:1455.\r\nIf your browser did not open, navigate to this URL to authenticate:\r\n\r\n');
+    out('https://auth.openai.com/oauth/authorize?response_type=code&client_id=fake&state=test\r\n');
+  }
   await sleep(1200);
   fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { id_token: idToken('dev@acme.example') } }));

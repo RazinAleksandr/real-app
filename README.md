@@ -44,6 +44,9 @@ installed and signed in ([Codex](https://github.com/openai/codex) too, if you us
 pick a folder you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that
 ran there show up in them.
 
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## How it works
 
 ### Spaces, projects, chats
@@ -90,7 +93,8 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 
 ## Limits
 
-- Mac only, Apple silicon, macOS 13.3 or later.
+- The app is Mac only, Apple silicon, macOS 13.3 or later. On a Linux server Real runs without the Mac's windows and
+  VS Code features ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
   quits (they resume when you open them).
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
