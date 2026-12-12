@@ -200,8 +200,12 @@ try {
   p2.c.stop();
 
   // ---- off ----
+  // The Mac drops its socket before it answers, but the relay (in this process) learns of it only when the TCP close
+  // arrives, which can come after the HTTP answer: wait for the relay to see the host gone, not for a fixed time.
   const offAgain = await api('POST', '/api/relay', { enabled: false });
-  check('turned off: no link to the relay', offAgain.data.status === 'off' && (!relay.rooms || !relay.rooms.get(offer.hostId)?.host), offAgain.data.status);
+  const offAt = Date.now();
+  const hostGone = !relay.rooms || !!(await until(() => !relay.rooms.get(offer.hostId)?.host, 5000, 10));
+  check('turned off: no link to the relay', offAgain.data.status === 'off' && hostGone, `${offAgain.data.status}, relay saw the host leave: ${hostGone ? `${Date.now() - offAt} ms` : 'no'}`);
   const forged = await Promise.all([{ host: 'relay.real' }, { host: 'relay.real', 'x-real-relay': 'A'.repeat(43) }].map((headers) =>
     new Promise((resolve) => http.get({ host: '127.0.0.1', port: PORT, path: '/api/agents', headers }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', () => resolve(0)))));
   check('a local process faking a relay request (no or wrong secret) is refused', forged.every((st) => st === 403), forged.join(','));
