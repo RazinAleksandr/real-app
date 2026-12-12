@@ -11,7 +11,7 @@ enum SpaceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unknownSpace(let id): return "Unknown Space “\(id)”."
-        case .otherMachine(let title): return "“\(title)” is on another machine: its windows are not on this Mac."
+        case .otherMachine(let title): return "“\(title)” is on another computer: its windows are not on this Mac."
         case .ctx(let message): return message.isEmpty ? "ctx failed." : message
         }
     }

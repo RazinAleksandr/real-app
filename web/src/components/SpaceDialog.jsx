@@ -1,20 +1,72 @@
-// Create a Space from a folder, or rename it without changing where its chats run.
+// Create a Space from a folder, on this computer or another one in this Real (Where), or rename it without changing
+// where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder } from '../app.js';
-import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
+import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { FolderBrowser } from './FolderBrowser.jsx';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Folders where chats in no Space ran, as one-click starts for the New Space dialog.
-function useSuggestions() {
+// Folders where chats in no Space ran, as one-click starts for the New Space dialog: those of one computer (machine:
+// its short id; null for this one).
+function useSuggestions(machine = null) {
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
-  return useMemo(() => suggestSpaceFolders(agents, spaces), [agents, spaces]);
+  return useMemo(() => {
+    const on = (x) => (x.machine || null) === machine;
+    return suggestSpaceFolders(agents.filter(on), spaces.filter(on));
+  }, [agents, spaces, machine]);
+}
+
+// What an offline computer says in Where, short (the tooltip has the whole state).
+const WHERE_STATE = { offline: 'offline', connecting: 'connecting…', failed: 'removed there' };
+
+// Where: this computer, or another one in this Real. One that is not online cannot be picked; Add Computer… connects
+// one and comes back to this dialog with it picked.
+function WhereRow({ machine, onPick, onAdd }) {
+  const machines = useApp((s) => s.machines);
+  const here = isServerHost() ? 'This computer' : 'This Mac';
+  if (!machines.length && !onAdd) return null; // a phone through the relay, and no other computer
+  return (
+    <>
+    <div className="ns-label">Where</div>
+    <div className="ns-where-row">
+      <div className="sp-seg ns-where" role="radiogroup" aria-label="Where">
+        <button type="button" role="radio" aria-checked={!machine} className={cx(!machine && 'on')} data-machine="" onClick={() => onPick(null)}>
+          {here}
+        </button>
+        {machines.map((mc) => {
+          const off = mc.status !== 'online';
+          return (
+            <button
+              key={mc.id}
+              type="button"
+              role="radio"
+              aria-checked={machine === mc.short}
+              className={cx(machine === mc.short && 'on', off && 'off')}
+              data-machine={mc.short}
+              disabled={off && machine !== mc.short}
+              title={off ? `${mc.name}: ${machineStatus(mc)}` : `A Space on ${mc.name}`}
+              onClick={() => onPick(mc.short)}
+            >
+              {mc.name}
+              {off && <span className="ns-where-state"> · {WHERE_STATE[mc.status] || 'offline'}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {onAdd && (
+        <button type="button" className="link ns-where-add" onClick={onAdd} title="Real on another computer, over SSH">
+          Add Computer…
+        </button>
+      )}
+    </div>
+    </>
+  );
 }
 
 function SuggestionList({ items, onPick, current }) {
@@ -45,7 +97,7 @@ function SuggestionList({ items, onPick, current }) {
 // projects; a folder of one repository's copies would be one project, the whole Space; copies among other folders
 // show as one project. Asked once the typing stops.
 const names = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'));
-export function useFolderNote(folder) {
+export function useFolderNote(folder, machine = null) {
   const [note, setNote] = useState(null);
   useEffect(() => {
     const p = folder.trim();
@@ -53,7 +105,7 @@ export function useFolderNote(folder) {
     if (!p) return undefined;
     let live = true;
     const t = setTimeout(() => {
-      inspectFolder(p).then((r) => {
+      inspectFolder(p, machine).then((r) => {
         if (!live || !r?.exists) return;
         const at = shortPath(r.path);
         if (r.repository) setNote({ warn: true, text: `${at} is a Git repository: its folders (src, docs) would become projects. Pick the folder that holds it.` });
@@ -65,7 +117,7 @@ export function useFolderNote(folder) {
       live = false;
       clearTimeout(t);
     };
-  }, [folder]);
+  }, [folder, machine]);
   return note;
 }
 
@@ -78,17 +130,29 @@ export function SpaceDialog() {
 
 function SpaceDialogInner({ d }) {
   const renaming = !!d.id;
-  const suggestions = useSuggestions();
+  const [machine, setMachine] = useState(d.machine || null); // Where: null for this computer
+  const where = useApp((s) => (machine ? s.machines.find((x) => x.short === machine) : null));
+  const suggestions = useSuggestions(machine);
   const [root, setRoot] = useState(d.root ? shortPath(d.root) : '');
   const [title, setTitle] = useState(d.title || (d.root ? folderTitle(d.root) : ''));
   const [named, setNamed] = useState(!!d.title); // the user typed a name: the folder no longer changes it
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [browsing, setBrowsing] = useState(false); // Choose… without Real.app: the server's folders below the field
+  const [browsing, setBrowsing] = useState(false); // Choose… without Real.app or on another computer: its folders below the field
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const app = isApp();
-  const note = useFolderNote(renaming ? '' : root);
+  const note = useFolderNote(renaming ? '' : root, machine);
+  // another computer's folders: a path from this one means nothing there
+  const pickWhere = (m) => {
+    if (m === machine) return;
+    setMachine(m);
+    setBrowsing(false);
+    setRoot('');
+    if (!named) setTitle('');
+    setError('');
+    rootRef.current?.focus();
+  };
 
   useEffect(() => {
     const el = d.id || d.root ? titleRef.current : rootRef.current;
@@ -112,7 +176,7 @@ function SpaceDialogInner({ d }) {
     setError('');
   };
   const choose = async () => {
-    if (!app) return setBrowsing(true);
+    if (!app || machine) return setBrowsing(true);
     const p = await pickFolder(root);
     if (p) {
       setFolder(p);
@@ -128,7 +192,7 @@ function SpaceDialogInner({ d }) {
     setError('');
     try {
       if (renaming) await renameSpace(d.id, title.trim());
-      else await createSpace({ title: title.trim(), root: root.trim() });
+      else await createSpace({ title: title.trim(), root: root.trim(), machine });
     } catch (e) {
       setError(e?.message || String(e));
       setBusy(false);
@@ -150,8 +214,13 @@ function SpaceDialogInner({ d }) {
         {!renaming && (
           <>
             <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
+            <WhereRow
+              machine={machine}
+              onPick={pickWhere}
+              onAdd={RELAY_MODE ? null : () => openConnectServer({ root: '', title: named ? title : '' })}
+            />
             <label className="ns-label" htmlFor="ns-root">
-              Folder
+              {where ? `Folder on ${where.name}` : 'Folder'}
             </label>
             <div className="ns-row">
               <input
@@ -174,6 +243,8 @@ function SpaceDialogInner({ d }) {
             </div>
             {browsing && (
               <FolderBrowser
+                key={machine || 'here'}
+                machine={machine}
                 start={root}
                 onCancel={() => {
                   setBrowsing(false);
@@ -194,7 +265,7 @@ function SpaceDialogInner({ d }) {
             )}
             {!browsing && suggestions.length > 0 && (
               <>
-                <div className="ns-hint">From your chats</div>
+                <div className="ns-hint">{where ? `From your chats on ${where.name}` : 'From your chats'}</div>
                 <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
               </>
             )}
@@ -255,7 +326,7 @@ export function StartPanel() {
         </button>
         {!RELAY_MODE && (
           <button type="button" className="btn start-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
-            <Icon name="globe" size={13} /> Connect a Server…
+            <Icon name="globe" size={13} /> Add Computer…
           </button>
         )}
       </div>

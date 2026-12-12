@@ -123,8 +123,9 @@ let state = {
   chatDrafts: wls.get('chatDrafts', {}),
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
-  serverDialog: null, // Connect a Server…: { nonce }
+  spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
+  phoneDialog: null, // Connect iPhone…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -421,23 +422,40 @@ export async function addMachine(link) {
   await machineAdded(mc);
   return mc;
 }
-// Its Spaces are in the list: the dialog closes and the first of them opens.
+// The dialog closes. A computer with Spaces opens its first one; one without (or Add Computer… from New Space's Where)
+// opens New Space with Where set to it, so the next step is right there.
 async function machineAdded(mc) {
   await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  const back = state.serverDialog?.back;
   setState({ serverDialog: null });
   const first = state.spaces.find((sp) => sp.machine === mc.short && !sp.virtual);
+  if (back || (!first && mc.status === 'online')) return openNewSpace({ ...back, machine: mc.short });
   if (first) selectSpace(first.id);
-  const body = mc.status !== 'online' ? 'It is offline now: its Spaces show when it is back.' : first ? 'Its Spaces and chats are in the list now.' : 'It has no Spaces yet: make one in Real there.';
+  const body = mc.status !== 'online' ? 'It is offline now: its Spaces show when it is back.' : 'Its Spaces and chats are in the list now.';
   toast({ title: `${mc.name} connected`, body, timeout: 4000 });
 }
-// Connect a Server…: Real signs in to the host over SSH with the user's keys, takes a one-time pairing link from Real
-// there and pairs through the relay (server lib/ssh.js). Errors come back to the dialog.
-export function openConnectServer() {
+// Add Computer…: Real signs in to the host over SSH with the user's keys, takes a one-time pairing link from Real
+// there and pairs through the relay (server lib/ssh.js). Errors come back to the dialog. `back`: the New Space dialog
+// it was opened from (Where → Add Computer…), opened again when this one closes.
+export function openConnectServer(back = null) {
   if (state.isMobile || RELAY_MODE) return;
-  setState({ serverDialog: { nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  setState({ serverDialog: { nonce: Date.now(), back }, spaceDialog: null, contextMenu: null, palette: null, quickPick: null });
 }
 export function closeConnectServer() {
+  const back = state.serverDialog?.back;
   if (state.serverDialog) setState({ serverDialog: null });
+  if (back) openNewSpace(back);
+}
+// Connect iPhone…: the pairing QR of Real for iPhone in one dialog. It needs the relay, so opening it turns the relay
+// on (Remote access → Use from anywhere, the same switch).
+export async function openConnectPhone() {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ phoneDialog: { nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  await loadRelay();
+  if (state.phoneDialog && state.relay && !state.relay.enabled) await setRelayOn(true);
+}
+export function closeConnectPhone() {
+  if (state.phoneDialog) setState({ phoneDialog: null });
 }
 export const sshHosts = () => api.machineHosts();
 export async function connectServer(host) {
@@ -450,7 +468,7 @@ export async function renameMachine(id, name) {
     await api.renameMachine(id, name);
     await loadMachines();
   } catch (e) {
-    errorToast(e, 'Could not rename the machine');
+    errorToast(e, 'Could not rename the computer');
   }
 }
 export async function removeMachine(id) {
@@ -458,7 +476,7 @@ export async function removeMachine(id) {
     await api.removeMachine(id);
     await Promise.all([loadMachines(), refresh().catch(() => {})]);
   } catch (e) {
-    errorToast(e, 'Could not remove the machine');
+    errorToast(e, 'Could not remove the computer');
   }
 }
 
@@ -1317,8 +1335,9 @@ export async function renameSpace(id, title) {
 
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
 // The chats that ran in it leave Other for it. Errors are thrown to the dialog.
-export async function createSpace({ title, root }) {
-  const { space } = await api.createSpace(title, root);
+// machine: Where, another computer's short id; its server makes the Space there.
+export async function createSpace({ title, root, machine = null }) {
+  const { space } = await api.createSpace(title, root, machine);
   setState({ spaceDialog: null });
   await refresh();
   selectSpace(space.id);
@@ -1403,7 +1422,7 @@ export function defaultRunInCopy(space, project) {
   return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
 }
 // New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
-export const inspectFolder = (path) => api.inspectFolder(path);
+export const inspectFolder = (path, machine = null) => api.inspectFolder(path, machine);
 export function rememberRunInCopy(space, project, value) {
   ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
 }

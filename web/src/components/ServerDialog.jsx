@@ -1,4 +1,4 @@
-// Connect a Server…: pick a host from ~/.ssh/config (or type user@host) and Real on that computer joins this one. Real
+// Add Computer…: pick a host from ~/.ssh/config (or type user@host) and Real on that computer joins this one. Real
 // signs in over SSH with the user's own keys, takes a one-time pairing link from Real there and pairs through the
 // relay (server lib/ssh.js). Pasting the link `orbit pair` prints stays as the way for hosts without SSH.
 import { useEffect, useRef, useState } from 'react';
@@ -72,10 +72,10 @@ function ServerDialogInner() {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeConnectServer()}>
       <div className="modal ns-dialog cs-dialog" role="dialog" aria-labelledby="cs-title">
-        <h3 id="cs-title">Connect a Server</h3>
+        <h3 id="cs-title">Add Computer</h3>
         <p className="muted">
-          Add Spaces from Real on another computer. Real signs in over SSH with your keys: nothing to copy, no
-          password.
+          Real on another computer: its Spaces and chats show here, and New Space can make Spaces there. Real signs in
+          over SSH with your keys: nothing to copy, no password.
         </p>
         <div className="ns-label">From ~/.ssh/config</div>
         {hosts == null ? (

@@ -428,7 +428,7 @@ function SpaceView() {
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
           {space.title}
-          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another machine in this Real`}>{machineLine(mc)}</span>}
+          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another computer in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />
@@ -886,7 +886,7 @@ const RELAY_STATUS = {
 };
 
 // Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
-function RelaySection() {
+export function RelaySection() {
   const relay = useApp((s) => s.relay);
   const fixtures = useApp((s) => s.fixtures);
   const [busy, setBusy] = useState(false);

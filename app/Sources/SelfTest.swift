@@ -567,7 +567,7 @@ final class SelfTest {
             let calls = await api.calls
             check("another machine's Space: Enter and Close fail without ctx or desktops",
                   calls.isEmpty && desktops.calls.isEmpty && afterEnter?.phase == .failed && events.value.last?.phase == .failed
-                  && (events.value.last?.message.contains("another machine") ?? false), "\(calls) \(desktops.calls)")
+                  && (events.value.last?.message.contains("another computer") ?? false), "\(calls) \(desktops.calls)")
         }
         UserDefaults().removePersistentDomain(forName: "local.orbit.app.self-test")
     }
