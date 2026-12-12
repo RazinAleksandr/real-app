@@ -24,7 +24,8 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
 - The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
   list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
-  by themselves when you do them, with or without the list. Click its title to fold it; × closes it.
+  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
+  is optional). Click its title to fold it; × closes it.
 - **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
   checklist**, to see either again. Real remembers the steps between launches.
 - The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see

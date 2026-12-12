@@ -9,7 +9,7 @@ import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, ne
 import { isApp } from '../app.js';
 import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
 import {
-  useTour, getTour, initTour, markStep, nextStep, leaveTour, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
+  useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
   DESKTOP_STEPS, MOBILE_STEPS, OPTIONAL_STEPS,
 } from '../tour.js';
 import { useHelpOpen } from './Guide.jsx';
@@ -255,7 +255,7 @@ export default function Tour() {
     if (spaceCount > 0) markStep('space', steps);
     if (mapOn) markStep('map', steps);
     const view = getTour().view;
-    if ((view === 'tour' || view === 'list') && steps.every((s) => getTour().done.includes(s))) leaveTour(steps);
+    if ((view === 'tour' || view === 'list') && finished(steps)) leaveTour(steps);
   });
   // The ⌥Space panel is another page: it says it was shown through storage.
   useEffect(() => {
@@ -268,7 +268,8 @@ export default function Tour() {
   const step = nextStep(steps);
   if (!step) return null;
   if (rec.view === 'tour') return <Spotlight step={step} steps={steps} st={st} helpOpen={helpOpen} deps={[agentCount, groups]} />;
-  if (rec.view === 'list' && !st.spaceDialog && !covered(st, step, helpOpen)) return <Checklist step={step} steps={steps} rec={rec} st={st} />;
+  // the list waits while New Space or New chat is open: they are the step, and the form opens where the list sits
+  if (rec.view === 'list' && !st.spaceDialog && !st.newForm && !covered(st, step, helpOpen)) return <Checklist step={step} steps={steps} rec={rec} st={st} />;
   return null;
 }
 
@@ -333,7 +334,6 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
 
   if (hidden) return null;
   const c = cardContent(step, st);
-  const main = steps.filter((s) => !OPTIONAL_STEPS.has(s));
   const optional = OPTIONAL_STEPS.has(step);
   const done = getTour().done;
   return (
@@ -350,7 +350,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
         {pos && pos.side !== 'none' && <span className="tour-arrow" aria-hidden="true" />}
         <div className="tour-top">
           <span className="tour-kicker">{c.kicker}</span>
-          <span className="tour-count">{optional ? 'Optional' : `${main.indexOf(step) + 1} of ${main.length}`}</span>
+          <span className="tour-count">{`${steps.indexOf(step) + 1} of ${steps.length}`}{optional && ' · optional'}</span>
         </div>
         <h4 className="tour-title">{c.title}</h4>
         <div className="tour-body">{c.body}</div>
@@ -358,7 +358,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
         {c.hint && <div className="tour-hint">{c.hint}</div>}
         <div className="tour-foot">
           <span className="tour-segs" aria-hidden="true">
-            {steps.map((s) => <i key={s} className={cx((done.includes(s) || s === step) && 'on', OPTIONAL_STEPS.has(s) && 'opt')} />)}
+            {steps.map((s) => <i key={s} className={cx((done.includes(s) || s === step) && 'on')} />)}
           </span>
           <button type="button" className="tour-skip" onClick={() => leaveTour(steps)}>{optional ? 'Done' : 'Skip Tour'}</button>
         </div>

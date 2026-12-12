@@ -452,14 +452,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   panel opens, which the panel reports through `localStorage`). The narrow window has three: Space, Chat, Map. A step
   is checked off by doing it, whichever view is on (or none).
   - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
-    on its own). A spotlight on the real control and a card beside it (kicker, "n of 4", one or two lines, Skip Tour);
+    on its own). A spotlight on the real control and a card beside it (kicker, "n of 5" — "5 of 5 · optional" on ⌥Space —, one or two lines, a bar per step, Skip Tour; Done on the last);
     no Next button. The dim does not block: a click outside the spotlight and the card, Esc (when no dialog, form,
     terminal or field wants it) or Skip Tour hands over to the checklist. Dialogs, menus and the palette hide it while
     open. Spotlight and card move with a short transition, none with Reduce Motion.
   - **Checklist** *Get started*: after the tour is cut short or ends with steps left. At the foot of the sidebar (next to
     the activity bar when the sidebar is hidden; over the bottom in the narrow window): "N of 5" with a bar, every step,
     the next one with its line, its button (New Space…, New Chat, Sign In…, Open Map, Try It) and Show Me (the
-    spotlight from that step). The header folds it; × closes it. It stays until every step is done or it is closed.
+    spotlight from that step). The header folds it; × closes it. It stays until every step but the optional one is
+    done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
+    tour, its bars and the list count the same steps.
   - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
     start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them.
   - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
