@@ -444,14 +444,34 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Show hidden folders, Use This Folder; Esc closes only the browser), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
-  Under the folder: "The folder that holds your projects, not a repository itself." and, 250 ms after typing stops,
+  Under the folder: "The folder that holds your projects." and, 250 ms after typing stops,
   `GET /api/folder`: a warning (amber) when it is a repository ("… is a Git repository: its folders (src, docs) would
   become projects. Pick the folder that holds it.") or holds copies ("The folders in … are copies of one repository.
   Pick the folder above it, …"), a grey note naming the copies that show as one project. The narrow window's New
-  Space says the same. The intro (dialog, *Start with a Space*, narrow window) ends "One folder per product: keep its
-  repository and worktrees in it."
+  Space says the same. The intro (dialog, *Start with a Space*, narrow window) says what a Space and a project are and
+  never mentions Git.
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
+- **Getting started** (`tour.js`, `components/Tour.jsx`): one record of the steps done and how they are shown, two
+  views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
+  Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
+  is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
+  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser; done when the palette or the ⌥Space
+  panel opens, which the panel reports through `localStorage`). The narrow window has three: Space, Chat, Map. A step
+  is checked off by doing it, whichever view is on (or none).
+  - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
+    on its own). A spotlight on the real control and a card beside it (kicker, "n of 4", one or two lines, Skip Tour);
+    no Next button. The dim does not block: a click outside the spotlight and the card, Esc (when no dialog, form,
+    terminal or field wants it) or Skip Tour hands over to the checklist. Dialogs, menus and the palette hide it while
+    open. Spotlight and card move with a short transition, none with Reduce Motion.
+  - **Checklist** *Get started*: after the tour is cut short or ends with steps left. At the foot of the sidebar (next to
+    the activity bar when the sidebar is hidden; over the bottom in the narrow window): "N of 5" with a bar, every step,
+    the next one with its line, its button (New Space…, New Chat, Sign In…, Open Map, Try It) and Show Me (the
+    spotlight from that step). The header folds it; × closes it. It stays until every step is done or it is closed.
+  - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
+    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them.
+  - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
+    fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("3 desktops · 7 windows · saved 12s ago"; "Open · Chrome 2 · VS Code" for a Space saved before desktops; "1 window needs you" in amber after a Close that left windows with unsaved changes open, which opens the need-you dialog: Show, Save All and Close, Done). Above Projects, a **Windows** section lists the Space's saved windows by desktop (*Desktop n*, *here* with the Space's accent dot on the current one; one desktop: no desktop rows), each with a line icon by kind and a grey detail ("14 tabs · Atlas roadmap", "VS Code · 9 files · 2 Claude chats", "Finder · ~/work/atlas"). In Real.app a click shows the window; the context menu has Show Window, Go to Desktop n, Remove from Space. A window the user moves onto a Space desktop gives the toast "X is now in Space" with Undo. In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:

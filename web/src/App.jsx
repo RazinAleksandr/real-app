@@ -18,6 +18,7 @@ import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { ServerDialog } from './components/ServerDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
+import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
@@ -132,6 +133,7 @@ export default function App() {
       <ServerDialog />
       <SignInDialog />
       <HelpLayer />
+      <Tour />
       <WhatsNew />
       <ZoomHud />
     </div>
