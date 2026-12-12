@@ -31,6 +31,8 @@ struct ChatView: View {
   @State private var branchName = ""
   @State private var branchError: String?
   @State private var remember: ChatMessage?
+  /// A file from a link in a message, read-only.
+  @State private var viewing: FileLink?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -116,6 +118,7 @@ struct ChatView: View {
     .sheet(item: $remember) { m in
       JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
     }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -136,6 +139,10 @@ struct ChatView: View {
       .task {
         if Fixtures.switcher { switching = true }
         if Fixtures.branch { branching = true }
+        if let text = Fixtures.openFile {
+          try? await Task.sleep(for: .seconds(1))
+          viewing = await model.fileLinks.links(agentId, paths: [text], bases: [])[text]
+        }
       }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
@@ -236,7 +243,11 @@ struct ChatView: View {
           switch item {
           case .message(let m):
             Group {
-              if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
+              if m.role == "user" {
+                UserBubble(text: m.text ?? "")
+              } else {
+                MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
+              }
             }
             .contextMenu {
               if model.journalActions { Button("Remember This…", systemImage: "bookmark") { remember = m } }

@@ -40,6 +40,8 @@ enum Fixtures {
     static var termKeys: Bool { UserDefaults.standard.bool(forKey: "RealTermKeys") }
     /// `-RealTermScroll N`: once the terminal shows something, N mouse-wheel ticks as a swipe sends them (up > 0).
     static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
+    /// `-RealOpenFile <text>`: the chat opened with -RealOpen shows that link's file (`docs/streaming.md`).
+    static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
   #endif
 
   static let pairing = Pairing(
@@ -115,6 +117,12 @@ enum Fixtures {
       let first = started[agentId].map { [ChatMessage.demo("user", $0)] } ?? []
       return first + [.demo("assistant", "This is the demo, so no agent runs. On a paired Mac this chat starts in its folder with your first message, and you follow it here.")]
     }
+    if agentId == "a8" {
+      return [
+        message("m1", "user", ago(181), agents.first { $0.id == agentId }?.lastPrompt ?? ""),
+        message("m2", "assistant", ago(180), streamingReply),
+      ]
+    }
     guard agentId == "a1" || agentId == "a2" else {
       return decode(
         """
@@ -135,6 +143,202 @@ enum Fixtures {
                     {"label":"Email a one-time link","description":"Recovery link valid for 15 minutes"},
                     {"label":"Ask an admin","description":"An admin resets the account by hand"}]}}]
       """)
+  }
+
+  private static func message(_ id: String, _ role: String, _ ts: Int, _ text: String) -> ChatMessage {
+    try! JSONDecoder().decode(ChatMessage.self, from: JSONSerialization.data(withJSONObject: ["id": id, "role": role, "ts": ts, "text": text]))
+  }
+
+  // MARK: file links (atlas-streaming)
+
+  static let streamingReply = """
+    Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, \
+    with a test in test/stream.test.ts.
+
+    - How it works now: docs/streaming.md
+    - Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf
+    - The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone.
+    """
+  private static let atlas = "/Users/dev/work/northwind/atlas/"
+  private static let atlasFiles = ["src/stream/flush.ts", "test/stream.test.ts", "docs/streaming.md", "traces/slow-3g.png", "reports/latency.pdf"]
+
+  /// What a paired Mac would say about these texts in the demo's chats: the files above, and src/stream/ a folder.
+  static func fileLinks(_ texts: [String]) -> [FileLink] {
+    texts.compactMap { text in
+      let m = text.firstMatch(of: #/^(.*?)(?::(\d+))?(?::(\d+))?$/#)
+      let file = m.map { String($0.1) } ?? text
+      if file == "src/stream" || file == "src/stream/" { return FileLink(text: text, path: atlas + "src/stream", space: true, dir: true) }
+      guard atlasFiles.contains(file) else { return nil }
+      return FileLink(text: text, path: atlas + file, line: m?.2.flatMap { Int($0) }, col: m?.3.flatMap { Int($0) }, space: true)
+    }
+  }
+
+  /// A demo file as the Mac would send it.
+  static func file(_ path: String) -> (type: String, data: Data)? {
+    switch path.replacingOccurrences(of: atlas, with: "") {
+    case "docs/streaming.md": ("text/plain; charset=utf-8", Data(streamingDoc.utf8))
+    case "src/stream/flush.ts": ("text/plain; charset=utf-8", Data(flushSource.utf8))
+    case "test/stream.test.ts": ("text/plain; charset=utf-8", Data(streamTest.utf8))
+    case "traces/slow-3g.png": ("image/png", latencyChart().pngData() ?? Data())
+    case "reports/latency.pdf": ("application/pdf", latencyReport())
+    default: nil
+    }
+  }
+
+  private static let streamingDoc = """
+    # Streaming replies
+
+    The server sends a reply as it is written, one chunk at a time, over a single HTTP response.
+
+    ## How a reply ends
+
+    1. The model's last token arrives and goes into the **write buffer**
+    2. `flush()` sends what the buffer holds
+    3. Only then does the reader close the stream
+
+    Before the fix, step 3 could run before step 2 on a slow connection, so the last token was lost.
+
+    ## Settings
+
+    | Setting | Default | What it does |
+    |---|---|---|
+    | `chunkSize` | 512 | Bytes per chunk |
+    | `flushAfter` | 50 ms | Longest wait before a partial chunk goes out |
+
+    > Keep `flushAfter` short: a reply that stalls looks broken to the user.
+
+    ```ts
+    await reader.flush()
+    reader.close()
+    ```
+    """
+
+  private static let streamTest = """
+    import { describe, expect, it } from 'vitest'
+    import { slowSocket } from './helpers/sockets'
+    import { streamReply } from '../src/stream/flush'
+
+    describe('streamReply', () => {
+      it('keeps the last token on a slow connection', async () => {
+        const socket = slowSocket({ bytesPerSecond: 400 })
+        await streamReply(socket, ['Hello', ', ', 'world', '.'])
+        expect(socket.received()).toBe('Hello, world.')
+      })
+    })
+    """
+
+  private static let flushSource: String = {
+    var lines = [
+      "// Streaming a reply: chunks go out as the model writes them; the stream ends only after the last one is sent.",
+      "import type { Socket } from './socket'",
+      "",
+      "export interface StreamOptions {",
+      "  chunkSize: number",
+      "  flushAfter: number",
+      "}",
+      "",
+      "const defaults: StreamOptions = { chunkSize: 512, flushAfter: 50 }",
+      "",
+      "export class ReplyWriter {",
+      "  private buffer: string[] = []",
+      "  private size = 0",
+      "  private timer: ReturnType<typeof setTimeout> | null = null",
+      "",
+      "  constructor(private socket: Socket, private options: StreamOptions = defaults) {}",
+      "",
+      "  write(token: string) {",
+      "    this.buffer.push(token)",
+      "    this.size += token.length",
+      "    if (this.size >= this.options.chunkSize) return this.flush()",
+      "    this.timer ??= setTimeout(() => this.flush(), this.options.flushAfter)",
+      "  }",
+      "",
+      "  async flush() {",
+      "    if (this.timer) clearTimeout(this.timer)",
+      "    this.timer = null",
+      "    if (!this.buffer.length) return",
+      "    const chunk = this.buffer.join('')",
+      "    this.buffer = []",
+      "    this.size = 0",
+      "    await this.socket.send(chunk)",
+      "  }",
+      "",
+      "  // The reply is over: what is still buffered goes out first, then the stream ends.",
+      "  async end() {",
+    ]
+    lines += [
+      "    // A slow socket used to be closed here while the last chunk was still waiting in the buffer.",
+      "    if (this.socket.closed) return",
+      "    await this.socket.drain()",
+      "    // Now the buffer, and only then the end of the stream.",
+      "",
+      "    await this.flush()",
+      "    await this.socket.close()",
+      "  }",
+      "}",
+      "",
+      "export async function streamReply(socket: Socket, tokens: Iterable<string>, options?: StreamOptions) {",
+      "  const writer = new ReplyWriter(socket, options)",
+      "  for (const t of tokens) writer.write(t)",
+      "  await writer.end()",
+      "}",
+    ]
+    return lines.joined(separator: "\n")
+  }()
+
+  /// Time to the last token on a slow connection, before and after the fix.
+  private static func latencyChart() -> UIImage {
+    let size = CGSize(width: 1200, height: 760)
+    return UIGraphicsImageRenderer(size: size).image { ctx in
+      UIColor.white.setFill()
+      ctx.fill(CGRect(origin: .zero, size: size))
+      let title: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 40, weight: .semibold), .foregroundColor: UIColor.black]
+      let label: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 26), .foregroundColor: UIColor.darkGray]
+      ("Last token received, slow 3G (s)" as NSString).draw(at: CGPoint(x: 70, y: 50), withAttributes: title)
+      let base: CGFloat = 640
+      UIColor(white: 0.85, alpha: 1).setStroke()
+      for i in 0...4 {
+        let y = base - CGFloat(i) * 110
+        let line = UIBezierPath()
+        line.move(to: CGPoint(x: 120, y: y))
+        line.addLine(to: CGPoint(x: 1130, y: y))
+        line.lineWidth = 2
+        line.stroke()
+        ("\(i)" as NSString).draw(at: CGPoint(x: 80, y: y - 16), withAttributes: label)
+      }
+      let runs: [(String, CGFloat, CGFloat)] = [("Run 1", 3.6, 1.1), ("Run 2", 2.9, 1.0), ("Run 3", 4.1, 1.2), ("Run 4", 3.3, 1.0)]
+      for (i, r) in runs.enumerated() {
+        let x = 170 + CGFloat(i) * 240
+        UIColor(white: 0.62, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: x, y: base - r.1 * 110, width: 70, height: r.1 * 110), cornerRadius: 6).fill()
+        UIColor(red: 0.2, green: 0.47, blue: 0.85, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: x + 80, y: base - r.2 * 110, width: 70, height: r.2 * 110), cornerRadius: 6).fill()
+        (r.0 as NSString).draw(at: CGPoint(x: x + 30, y: base + 18), withAttributes: label)
+      }
+      UIColor(white: 0.62, alpha: 1).setFill()
+      UIBezierPath(rect: CGRect(x: 760, y: 130, width: 26, height: 26)).fill()
+      ("Before" as NSString).draw(at: CGPoint(x: 800, y: 126), withAttributes: label)
+      UIColor(red: 0.2, green: 0.47, blue: 0.85, alpha: 1).setFill()
+      UIBezierPath(rect: CGRect(x: 920, y: 130, width: 26, height: 26)).fill()
+      ("After" as NSString).draw(at: CGPoint(x: 960, y: 126), withAttributes: label)
+    }
+  }
+
+  /// A one-page report: the numbers behind the chart.
+  private static func latencyReport() -> Data {
+    let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+    return UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
+      ctx.beginPage()
+      let h1: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 24, weight: .bold)]
+      let body: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor.darkGray]
+      let mono: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)]
+      ("Streaming latency on slow connections" as NSString).draw(at: CGPoint(x: 56, y: 64), withAttributes: h1)
+      ("atlas 1.8 · four runs on a throttled connection (400 B/s)" as NSString).draw(at: CGPoint(x: 56, y: 100), withAttributes: body)
+      let rows = ["Run   Before   After   Last token kept", "1     3.6 s    1.1 s   yes", "2     2.9 s    1.0 s   yes", "3     4.1 s    1.2 s   yes", "4     3.3 s    1.0 s   yes"]
+      for (i, r) in rows.enumerated() { (r as NSString).draw(at: CGPoint(x: 56, y: 150 + CGFloat(i) * 22), withAttributes: mono) }
+      let text = "Before the fix the reader closed the stream as soon as the model finished, so on a slow connection the last chunk was still in the write buffer and never arrived. Now the writer drains the socket and flushes the buffer before it closes the stream. The time to the last token fell by about two thirds, and no run lost a token."
+      (text as NSString).draw(in: CGRect(x: 56, y: 290, width: 500, height: 200), withAttributes: body)
+    }
   }
 
   private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }

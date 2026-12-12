@@ -18,7 +18,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   where it runs; `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
-  folded, a question's options as one-tap answers); the app remembers which. Under both, a composer that types into
+  folded, a question's options as one-tap answers; the files a message names are links, a tap shows the file read-only:
+  Markdown rendered or raw, code at its line, Quick Look for the rest); the app remembers which. Under both, a composer that types into
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
@@ -124,7 +125,9 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-newChatAgent
   codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
   first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
-  `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked.
+  `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
+  link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
+  `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
   `-RealChatFile <name>` and a file.
