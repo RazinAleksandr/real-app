@@ -45,10 +45,11 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
 - **After testing, the owner decides one of three** for each pull request: **merge** it (`ready-for-main`, then into
   `main`), **keep working** on it (`hold`, or leave it `on-deploy` and push fixes to the same branch), or **close** it
   (rejected: close the pull request and revert its merge in `deploy` on a branch, so the test build drops it).
-- **A revert in `main` that `deploy` must not take** (a `hold` feature taken out of `main`): right after it is merged,
-  record `main` in `deploy` without its changes, `git merge -s ours origin/main` in `real-deploy` (first check with
-  `git log --first-parent origin/deploy..origin/main` that every other change of `main` is already in `deploy`).
-  Otherwise every new branch from `main` carries the revert and takes the feature out of `deploy` when it is merged.
+- **After every merge into `main`, record `main` in `deploy`**: `git merge -s ours origin/main` in `real-deploy`,
+  then push. `deploy` already has every pull request `main` has (they are tested there first), so this changes no
+  file; it keeps `main`'s merge commits (and a revert of a `hold` feature) from coming back into `deploy` with the next
+  branch from `main`. Check first with `git log --first-parent origin/deploy..origin/main` that each listed merge's
+  branch is in `deploy`; one that is not is merged into `deploy` normally before.
 - **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
   its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
   `deploy`. `hold` pull requests are not merged.
