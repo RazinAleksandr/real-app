@@ -254,7 +254,7 @@ async function main() {
   const wake = await api('POST', `/api/agents/${a.id}/send`, { text: 'after stop', submit: true });
   const woke = await waitFor(async () => { const x = (await api('GET', `/api/agents/${a.id}`)).data; return x.lastReply === 'PONG: after stop' && x; }, 10000);
   check('send to a stopped Codex chat → codex resume <id> <prompt>', wake.data.ok && wake.data.via === 'resume' && woke && woke.attachable, `${JSON.stringify(wake.data)} ${woke?.status}`);
-  const resumed = launches().filter((x) => x[0] === 'resume').at(-1) || [];
+  const resumed = launches().filter((x) => x.includes('resume')).at(-1) || [];
   check('… resumed with the same brief (Codex adds developer instructions again only when they change)', briefOf(resumed) === said, JSON.stringify(resumed).slice(0, 200));
   const term3 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
   await term3.opened;
