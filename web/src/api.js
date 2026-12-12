@@ -225,7 +225,9 @@ export const api = {
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
-  windows: (spaceId, action) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`),
+  windows: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`, body),
+  // One VS Code or Cursor window that Close left open: show it, or close it ({ folder, save }).
+  windowOne: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/window/${action}`, body),
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
   pair: (code) => request('POST', '/api/pair', { code }),

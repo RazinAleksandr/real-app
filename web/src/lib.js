@@ -365,14 +365,35 @@ export const machineOf = (id) => {
 export function windowsOpen(space) {
   const w = space?.windows;
   if (!w) return null;
-  return (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
+  return (w.windowCount || 0) > 0 || (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
 }
-// "Open · Chrome 2 · VS Code", "Closed", or "Window state unknown".
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The Space's windows by desktop, as saved (Real.app saves them per desktop): [{ n, items }], desktop 1 first.
+export function windowsByDesktop(space) {
+  const list = space?.windows?.list || [];
+  const by = new Map();
+  for (const w of list) {
+    const n = w.desktop || 1;
+    if (!by.has(n)) by.set(n, []);
+    by.get(n).push(w);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, items]) => ({ n, items }));
+}
+// Windows a Close left open because of unsaved changes.
+export const windowsNeed = (space) => space?.windows?.need || [];
+// "3 desktops · 7 windows", "Closed · 2 desktops · 5 windows", "Open · Chrome 2 · VS Code", "Closed", or
+// "Window state unknown".
 export function windowsSummary(space) {
   const open = windowsOpen(space);
   if (open === null) return 'Window state unknown';
-  if (!open) return 'Closed';
   const w = space.windows;
+  const desks = windowsByDesktop(space).length;
+  if (desks) {
+    const count = open ? w.windowCount ?? w.list.length : w.list.length;
+    const parts = [desks > 1 ? plural(desks, 'desktop') : null, plural(count, 'window')].filter(Boolean);
+    return open ? (desks > 1 ? parts.join(' · ') : `Open · ${parts.join(' · ')}`) : ['Closed', ...parts].join(' · ');
+  }
+  if (!open) return 'Closed';
   const parts = ['Open'];
   if (w.chromeWindows) parts.push(w.chromeWindows > 1 ? `Chrome ${w.chromeWindows}` : 'Chrome');
   if (w.vscodeOpen) parts.push('VS Code');

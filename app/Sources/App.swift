@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let events: EventStream
     private let desktops = Desktops()
     private let spaceController: SpaceController
+    private let windowWatcher: WindowWatcher
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
     private let zoom = InterfaceZoom()
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = ServerController(client: client, paths: paths)
         events = EventStream(endpoint: endpoint)
         spaceController = SpaceController(api: client, desktops: desktops)
+        windowWatcher = WindowWatcher(desktops: desktops, store: spaceController.store, file: paths.desktopMap)
         mainWindow = MainWindowController(endpoint: endpoint)
         palette = PaletteController(endpoint: endpoint)
         super.init()
@@ -100,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hotKey?.unregister()
         events.stop()
+        windowWatcher.stop()
         guard server.managesProcess else { return .terminateNow }
         Task {
             await server.stop(grace: 3)
@@ -131,6 +134,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
         spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+        spaceController.onBusyChange = { [weak self] id, busy in self?.windowWatcher.setBusy(id, busy) }
+        windowWatcher.onChanged = { [weak self] id in self?.autosaveSpace(id) }
+        windowWatcher.onTick = { [weak self] ids in ids.forEach { self?.spaceController.tidyIfDone($0) } }
+        windowWatcher.onWindowAdded = { [weak self] id, wid, title, app in
+            guard let self else { return }
+            self.mainWindow.bridge.call(.spaceWindowAdded(spaceId: id, wid: wid, title: title, app: app))
+        }
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
@@ -210,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         events.reconnectNow()
         refreshSpaces()
         startSpacesPoll()
+        if options.uiSmokeSeconds == nil { windowWatcher.start() } // a test run never writes the user's desktops.json
     }
 
     /// The only modal alert: the server could not be started at all.
@@ -308,6 +319,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .showSpaceWindow(let id, let desktop, let wid):
+            if let wid, let w = windowWatcher.window(wid) {
+                Task { [weak self] in
+                    guard let self else { return }
+                    self.spaceController.show(id, desktop: desktop)
+                    await self.spaceController.idle()
+                    self.desktops.raise(wid: w.wid, pid: w.pid)
+                }
+            } else {
+                spaceController.show(id, desktop: desktop)
+            }
+        case .removeSpaceWindow(let id, let wid):
+            windowWatcher.exclude(wid: wid, from: id)
+            autosaveSpace(id)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -345,6 +370,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func closeSpace(_ id: String) {
         spaceController.close(id)
+    }
+
+    /// A Space's windows changed: ctx saves it (only if something did change), then the sidebar refreshes.
+    private func autosaveSpace(_ id: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.client.windows(.autosave, space: id)
+            self.refreshSpaces()
+        }
     }
 
     /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.

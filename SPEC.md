@@ -117,11 +117,18 @@ which the existing `ctx` tool already handles.
 
 ```ts
 Space   = { id, title, root, chromeProfile, folders: string[], projects: Project[],
-            windows: { chromeWindows: number, vscodeOpen: boolean, savedAt } | null,  // from `ctx list --json`
+            windows: SpaceWindows | null,                    // from `ctx list --json`
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
             account: SpaceAccount,                           // the Claude account (older clients read only this)
             accounts: { claude: SpaceAccount, codex: SpaceAccount } }
+SpaceWindows = { chromeWindows: number, vscodeOpen: boolean, savedAt,
+            windowCount: number | null,      // the Space's open windows (null from an older ctx)
+            mode: 'desktops' | 'single',     // desktops: Real.app shows the Space on its own desktops (desktops.json)
+            desktops: number[],              // desktop numbers the saved windows are on, [1, 2, 3]; [] for an older snapshot
+            here: number | null,             // the desktop the user is on (open) or was on last (closed), 1-based
+            list: [{ desktop, kind: 'chrome'|'code'|'cursor'|'finder', title, detail, folder?, wid? }],  // as saved
+            need: [{ kind, app, folder, title, files: string[], reason? }] }  // windows Close left open (unsaved changes)
 SpaceAccount = { id, agent: "claude"|"codex", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
             orgName, plan, problem: null|"expired"|"not_installed" }
 Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
@@ -253,7 +260,8 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
 | GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
-| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>`. 404 `not_available` without ctx |
+| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus`/`autosave`; `open` takes `{desktop?}` | `{ok, output}`: runs `ctx <action> <id>`. `open` with `desktop: n` opens only the windows saved on the Space's desktop n (Real.app opens one desktop at a time). `close` runs `ctx close --json` and answers `{ok, output, need}` (falls back to plain `ctx close` with an older ctx); `autosave` saves only when something changed (Real.app sends it when the Space's windows change). 404 `not_available` without ctx |
+| POST | `/api/spaces/:id/windows/window/:action` | action = `show`/`close`; `{folder, save?}` | `{ok, output, need?}`: one VS Code or Cursor window that Close left open (`ctx show-window` / `ctx close-window [--save]`). 400 `bad_folder`; 404 `not_available` without ctx |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
@@ -464,7 +472,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them.
   - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
     fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
-- **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
+- **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("3 desktops · 7 windows · saved 12s ago"; "Open · Chrome 2 · VS Code" for a Space saved before desktops; "1 window needs you" in amber after a Close that left windows with unsaved changes open, which opens the need-you dialog: Show, Save All and Close, Done). Above Projects, a **Windows** section lists the Space's saved windows by desktop (*Desktop n*, *here* with the Space's accent dot on the current one; one desktop: no desktop rows), each with a line icon by kind and a grey detail ("14 tabs · Atlas roadmap", "VS Code · 9 files · 2 Claude chats", "Finder · ~/work/atlas"). In Real.app a click shows the window; the context menu has Show Window, Go to Desktop n, Remove from Space. A window the user moves onto a Space desktop gives the toast "X is now in Space" with Undo. In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
   - Projects (A–Z, ignoring case, by default; the ↑↓ button by the section's "+" is a menu Recent activity / Name /

@@ -8,7 +8,7 @@ import {
   errorToast, openNewForm, onOpenSuggestion,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { windowsOpen, windowsNeed, releaseSummary } from './lib.js';
 
 const handler = () => window.webkit?.messageHandlers?.orbit || null;
 
@@ -127,7 +127,53 @@ export function spaceEvent(ev) {
   // A busy phase ends by itself if the final event never comes; a final phase lingers briefly (failed: in red).
   clearTimeout(opTimers.get(spaceId));
   opTimers.set(spaceId, setTimeout(() => clearOp(spaceId), busy ? 120000 : phase === 'failed' ? 9000 : 1500));
-  if (!busy) refreshSpaces();
+  if (!busy) refreshSpaces().then(() => phase === 'closed' && showNeedYou(spaceId));
+}
+
+// After Close: the windows with unsaved changes it left open, in a dialog (nothing when there are none).
+export function showNeedYou(spaceId) {
+  const space = getState().spaces.find((s) => s.id === spaceId);
+  if (!windowsNeed(space).length || getState().dialog) return;
+  setState({ dialog: { kind: 'need', spaceId }, contextMenu: null });
+}
+
+// One window Close left open: bring it forward, or save its files and close it.
+export async function needWindow(spaceId, folder, action) {
+  try {
+    const res = await api.windowOne(spaceId, action === 'show' ? 'show' : 'close', { folder, save: action === 'save' });
+    if (res && res.ok === false) throw new Error(res.output || 'The window did not close.');
+  } catch (e) {
+    toast({ kind: 'error', title: 'Window', body: e.message, timeout: 8000 });
+  }
+  await refreshSpaces();
+}
+
+// A row of the Space's Windows list (Real.app): switch to its desktop and raise it, or only go to the desktop.
+export function showSpaceWindow(spaceId, desktop, wid) {
+  post('showSpaceWindow', { spaceId, desktop, ...(wid ? { wid } : {}) });
+}
+
+// Remove from Space (Real.app): the window stays open where it is; Close and Enter leave it out from now on.
+export function removeFromSpace(spaceId, item) {
+  if (!item?.wid) return;
+  post('removeSpaceWindow', { spaceId, wid: item.wid });
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({ kind: 'info', title: `${item.title} is no longer in ${name}`, body: 'It stays open. To add it again, move it to another desktop and back.', timeout: 5000 });
+}
+
+// orbitApp.spaceWindowAdded: the user moved a window onto a desktop of a Space.
+function spaceWindowAdded(ev) {
+  const { spaceId, wid, title } = ev || {};
+  if (!spaceId || !wid) return;
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({
+    key: `added:${wid}`,
+    kind: 'info',
+    title: `${title || 'The window'} is now in ${name}`,
+    body: 'It is on a desktop of the Space, so Close and Enter include it.',
+    timeout: 8000,
+    actions: [{ label: 'Undo', run: () => post('removeSpaceWindow', { spaceId, wid }) }],
+  });
 }
 
 // ------------------------------------------------------------------ Enter / Close / Save
@@ -172,7 +218,7 @@ export async function closeSpace(spaceId) {
   try {
     const res = await api.windows(spaceId, 'close');
     if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
-    spaceEvent({ spaceId, phase: 'closed', message: (res && res.output) || '' });
+    spaceEvent({ spaceId, phase: 'closed', message: ((res && res.output) || '').split('\n').pop() });
   } catch (e) {
     spaceEvent({ spaceId, phase: 'failed', message: e.message });
   }
@@ -351,6 +397,9 @@ export function initBridge({ page = 'main' } = {}) {
     },
     spaceEvent(ev) {
       spaceEvent(ev);
+    },
+    spaceWindowAdded(ev) {
+      whenBooted(() => spaceWindowAdded(ev));
     },
     // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
     dropFiles(paths, at) {
