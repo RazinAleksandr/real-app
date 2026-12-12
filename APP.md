@@ -138,6 +138,9 @@ Every 2 s, and when the desktop changes, only while some Space has desktops:
 `DesktopStore` keeps, per Space and boot, its desktop ids in order and its excluded window numbers (an entry of the
 older version with one `desktop` still reads).
 
+A Space of another machine (its `/api/spaces` entry has `machine`) has no windows on this Mac: the menu does not offer
+Enter or Close for it, and both are refused (dropped by the app, failed by `SpaceController`) if asked anyway.
+
 ### Desktops (`Desktops.swift`)
 
 macOS has no public API for desktops. Orbit uses two techniques that work with SIP on:
@@ -168,14 +171,17 @@ they stay the browser's own zoom.
 ## Menu bar
 
 The menu-bar item lists:
-- Spaces, each with its window state (open/closed, saved Xs ago) and Enter / Close actions.
+- Spaces, each with its window state (open/closed, saved Xs ago) and Enter / Close / Show in Real. A Space of
+  another machine shows that machine's name and state instead ("Work · lab  online") and only Show in Real. Two
+  Spaces with the same title also show their folders ("~/work/personal").
 - Agents that need input or just finished; clicking one opens it.
 - Open Orbit (⌘O in menu)
 - Palette ⌥Space
 - Launch at Login (toggle, off by default)
 - Quit
 
-The data comes from `/api/spaces`, polled every 10 s, and `/ws/events`.
+The data comes from `/api/spaces`, polled every 10 s (with `/api/machines` while a Space of another machine is
+listed, for its name), and `/ws/events`.
 
 Closing the main window keeps the app running in the menu bar, with no Dock icon while no window is shown.
 
