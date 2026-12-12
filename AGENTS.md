@@ -5,13 +5,15 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
 [APP.md](APP.md) (native app), [docs/guide.md](docs/guide.md) (what the user sees), and
 [CONTRIBUTING.md](CONTRIBUTING.md) has the code map and how to run from source.
 
-## Branches: feature branch → `deploy` → `main`
+## Branches: one pull request into `main` per change; `deploy` is the test stand
 
-- **`main`** is the stable branch, and releases are built from it. Nothing is pushed to it directly: it changes only
-  through a pull request `deploy` → `main` approved by the owner (code owner review, GitHub ruleset).
-- **`deploy`** is the staging branch. Finished branches are merged into it, the test build is built from it, and the
-  batch is tested there before it goes to `main`.
-- **One change, one branch**, from `main`, named `<type>/<short-kebab-description>`:
+- **`main`** is the stable branch, and releases are built from it. Nothing is pushed to it directly. It changes only
+  through **the pull request of each change**, merged one by one when the owner has tested it (code owner review,
+  GitHub ruleset). `deploy` is never merged into `main`.
+- **`deploy`** is the test stand: any branch may be merged into it, finished or not, and the test build is made from
+  it. It may hold things that never reach `main`.
+- **One change, one branch, always from `origin/main`** (never from `deploy`, so its pull request into `main` carries
+  only that change), named `<type>/<short-kebab-description>`:
 
   | Type | For | Example |
   |---|---|---|
@@ -21,36 +23,33 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   | `docs/` | docs only | `docs/agents-md` |
   | `chore/` | versions, build, CI, repository settings | `chore/release-0.4.0` |
 
-  If the change needs code that is only in `deploy` so far, branch from the branch that has it (or from `deploy`).
-- **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then the branch is
-  merged into `deploy` with a merge commit, and both are pushed: through a pull request into `deploy`, which CI must
-  pass (collaborators always go this way), or, for the owner, `git merge --no-ff <branch>`. Never squash or rebase
-  `deploy`, and never force-push `deploy` or `main`.
-- **Every branch that reaches `deploy` has a pull request into `deploy`**, also when it is merged locally (open it
-  before the merge: `gh pr create --base deploy`; GitHub marks it merged once its head is in `deploy`). The pull request
-  carries the branch's status label.
-- **Testing** happens in the test build from `deploy`. A problem found there is fixed on a new branch (or the same
-  one) and merged into `deploy` again.
-- **Status labels** on those pull requests say what may go to `main`:
+  If a change needs another change that is not in `main` yet, branch from that change's branch and say so in the pull
+  request; it goes to `main` after it.
+- **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then:
+  1. open the branch's pull request **into `main`** (`gh pr create --base main --label on-deploy`) and leave it open;
+  2. merge the branch into `deploy` with a merge commit (`git merge --no-ff <branch>` in `real-deploy`, push), so it is
+     in the test build. Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
+     into each other (a revert made on `main` must not spread to `deploy`, and `deploy`'s untested work must not reach
+     `main`).
+- **Testing** happens in the test build from `deploy`. A problem found there is fixed on the same branch (or a new one
+  from `main`) and merged into `deploy` again; the pull request into `main` updates with it.
+- **Status labels** on the pull request into `main` say what happens to it:
 
   | Label | Means | Set by |
   |---|---|---|
-  | `on-deploy` | merged into `deploy`, being tested in the test build | whoever merges it into `deploy` |
-  | `ready-for-main` | tested on `deploy` and fine: goes to `main` with the next `deploy` → `main` | the owner (or an agent on the owner's word) |
-  | `hold` | must not reach `main` yet: more work first (usually a large feature) | the owner (or an agent on the owner's word) |
+  | `on-deploy` | in `deploy`, being tested | whoever opens it |
+  | `ready-for-main` | tested on `deploy` and fine: merge this pull request into `main` | the owner (or an agent on the owner's word) |
+  | `hold` | stays out of `main` (more work first, usually a large feature); it can stay in `deploy` | the owner (or an agent on the owner's word) |
 
-  One label per pull request; change it, don't add a second. `is:pr label:ready-for-main` lists what is ready.
-- **To `main`**: when a batch in `deploy` is tested, a pull request `deploy` → `main` lists the `ready-for-main` pull
-  requests and the checks that passed; the owner approves and merges it (a merge commit, so `main` and `deploy` keep
-  the same history), and their labels are removed. `deploy` → `main` takes all of `deploy`, so a `hold` change must be
-  off in `main`: a large feature is built behind a setting or flag that is off by default until the owner lifts the
-  hold, or, if it has none, it is reverted on a branch into `deploy` before the pull request (and brought back after).
-  Branch from `main` (not from `deploy`) whenever you can, so that a change can also be taken to `main` on its own.
+  One label per pull request; change it, don't add a second. `is:pr is:open label:ready-for-main` is the list to merge.
+- **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
+  its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
+  `deploy`. `hold` pull requests are not merged.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
-  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json`, both lockfiles and the
-  version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's New
-  before an update) that goes through `deploy` like any change. After `deploy` → `main`, `app/release.sh` runs from a
-  clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
+  bumped on a `chore/release-x.y.z` branch from `main` (`server/package.json`, `web/package.json`, both lockfiles and
+  the version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's
+  New before an update), merged into `main` through its pull request and into `deploy`. `app/release.sh` then runs from
+  a clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
   with it). Claude Code follows `.claude/skills/release`. Deploying the relay (`relay/`, Cloudflare) is the owner's
   too.
 
