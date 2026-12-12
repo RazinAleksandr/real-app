@@ -56,12 +56,6 @@ struct JournalTab: View {
       }
     }
     .sheet(item: $compose) { c in NoteEditor(compose: c) }
-    .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
-      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.pairing?.hostId) else { return }
-      model.tab = .journal
-      compose = Compose(note: note)
-      JournalNotificationInbox.shared.entry = nil
-    }
     #if DEBUG
       .onAppear {
         // -RealRoute journal:all | journal:<space id> | note:<note id> | note:new
@@ -260,7 +254,7 @@ private struct NoteList: View {
     let kept = route == .all && query.isEmpty ? model.journal.outbox : []
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
-        ForEach(kept) { k in KeptCard(kept: k).onTapGesture { compose = Compose(note: k.note) } }
+        ForEach(kept) { k in KeptCard(kept: k) }
         ForEach(months(notes), id: \.title) { month in
           if !month.title.isEmpty {
             Text(month.title)

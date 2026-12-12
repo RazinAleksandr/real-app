@@ -5,7 +5,6 @@ import UserNotifications
 
 @MainActor
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
-    var onOpenNote: ((String) -> Void)?
     var onOpenAgent: ((String) -> Void)?
     /// False while the main window is key: the page shows its own toast then.
     var shouldPresentWhileActive: () -> Bool = { true }
@@ -18,7 +17,6 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         guard isSupported else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        JournalReminders.register()
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             if let error { Log.app.error("notifications: \(error.localizedDescription)") }
             if !granted { Log.app.info("notifications are not allowed") }
@@ -57,10 +55,6 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        if response.notification.request.content.categoryIdentifier == JournalReminders.category {
-            if let id = await JournalReminders.respond(response) { await MainActor.run { onOpenNote?(id) } }
-            return
-        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let agentId = response.notification.request.content.userInfo["agentId"] as? String else { return }
         await MainActor.run { onOpenAgent?(agentId) }
@@ -69,7 +63,6 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        if notification.request.content.categoryIdentifier == JournalReminders.category { return [.banner, .list, .sound] }
-        return await MainActor.run { shouldPresentWhileActive() ? [.banner, .list, .sound] : [.list] }
+        await MainActor.run { shouldPresentWhileActive() ? [.banner, .list, .sound] : [.list] }
     }
 }

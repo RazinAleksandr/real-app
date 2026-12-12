@@ -48,7 +48,6 @@ chat. It gives every real session a place, shows you which one needs you, and ta
   and editor.
 - **AJournal: a journal your chats can read.** Notes with pictures and voice, on the Mac and the phone. Leave the place on Auto
   and Real files each note in the right Space, project or chat; one click puts it into a chat's input.
-  Use **Remember This…** to save a quotation with your own notes, #tags and an optional reminder, and use **Work on this** to send the entry to a chat.
 - **Real for iPhone.** A native app with your Spaces, their chats (as a chat or in the real terminal), the map and
   AJournal. Pair it with the Mac's QR code: no account, any network, end-to-end encrypted.
 

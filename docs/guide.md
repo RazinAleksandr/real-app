@@ -221,9 +221,6 @@ the right, laid out like Apple's Journal.
   home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
   side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
   *Placing…*. Your choices teach Auto.
-- Select words in the Mac terminal and press **⇧⌘J**. On iPhone, hold a message in **Chat** and choose **Remember This…**. The editor keeps the quote and lets you add a title and your own note. Include a tag such as `#followup` in your note to find it in Journal search. If several messages contain the same words, you can choose the original message.
-- Choose **No reminder**, **In 1 hour**, **Tomorrow at 9:00 AM**, or **Choose date and time…**. Press **Save entry** (⌘Enter on Mac) to save the quote, note and reminder together. The reminder appears on the device where you set it. Tap it to open the entry. **Snooze 1 hour** reschedules it and **Done** keeps the entry. Open the entry’s reminder to change or remove it.
-- **Work on this** opens a draft addressed to a matching chat in the entry’s project. Choose **Change** to use a different chat. Tied matches ask you to choose. A new topic starts with a new-chat draft. Review the text and attachment paths, add instructions and press **Send**. The entry then shows **Open conversation**, which returns to the sent turn. **Original message** still opens the quotation’s source.
 - Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
 - **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
   input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
@@ -344,7 +341,6 @@ the right, laid out like Apple's Journal.
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
-| ⇧⌘J | configure a Journal entry from the selected terminal text |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |

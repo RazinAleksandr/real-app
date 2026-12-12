@@ -25,13 +25,6 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  var journalDraft: Note?
-  private var linkedChats: [String: Agent] = [:]
-  func showJournalChat(_ agent: Agent) {
-    linkedChats[agent.id] = agent
-    tab = .spaces
-    opening = agent.id
-  }
 
   struct NewChat: Identifiable {
     let id = UUID()
@@ -70,7 +63,7 @@ final class AppModel {
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -316,8 +309,6 @@ final class AppModel {
     stop()
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
-    linkedChats = [:]
-    Fixtures.journalTurns = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -326,7 +317,6 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
-    linkedChats = [:]
     journal = JournalStore()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
@@ -361,7 +351,6 @@ final class AppModel {
     stop()
     Keychain.delete()
     pairing = nil
-    linkedChats = [:]
     agents = []
     spaces = []
     loaded = false
