@@ -3,13 +3,13 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
-import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, byTitle, liveGroup, store } from '../lib.js';
+import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
@@ -128,9 +128,9 @@ function TopBar({ title, sub, onBack, onHoldBack, onTitle, left, right }) {
   );
 }
 
-// A chat row. On Home (`showSpace`) it says where the chat is (Space › project) and its last event: the question it
-// waits on or the reply it gave, else what you asked.
-function AgentRow({ a, now, showSpace, spaces, inProject }) {
+// A chat row. On Home (`showSpace`) it says where the chat is (Space › project; only the project when one Space's chip
+// is on, `inSpace`) and its last event: the question it waits on or the reply it gave, else what you asked.
+function AgentRow({ a, now, showSpace, inSpace, spaces, inProject }) {
   const space = spaces.find((s) => s.id === a.spaceId);
   const rootRun = inProject && runsInOf(a) === 'root';
   const event = showSpace ? a.lastReply || a.lastPrompt : a.lastPrompt;
@@ -161,8 +161,7 @@ function AgentRow({ a, now, showSpace, spaces, inProject }) {
         </div>
         {showSpace && space && (
           <div className="m-row-where">
-            {space.title}
-            {a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}
+            {inSpace ? projectTitle(space, a.projectId) || 'General' : `${space.title}${a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}`}
           </div>
         )}
         <div className="m-row-sub">
@@ -252,7 +251,7 @@ function MobileHome() {
                 {g.title} <span className="m-section-count">{g.key === 'asleep' ? '' : g.items.length}</span>
               </div>
               {shown.map((a) => (
-                <AgentRow key={a.id} a={a} now={now} showSpace spaces={spaces} />
+                <AgentRow key={a.id} a={a} now={now} showSpace inSpace={!!sid} spaces={spaces} />
               ))}
               {!all && (
                 <button type="button" className="m-more" onClick={() => setMore({ ...more, [g.key]: true })}>
@@ -377,22 +376,21 @@ function MobileSpace({ id }) {
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
   const collapsed = useApp((s) => s.collapsed);
+  const sortBy = useApp((s) => s.projectSort.phone);
   const [older, setOlder] = useState({}); // group key -> "Show N older" was tapped (this visit only)
   const [adding, setAdding] = useState(false); // the New project field at the top of Projects
   const now = useNow();
   const scroll = useRef(null);
   const mine = space ? agents.filter((a) => a.spaceId === id && !a.archived) : [];
   const projectIds = space ? [...new Set([...space.projects.map((p) => p.id), ...mine.map((a) => a.projectId).filter(Boolean)])] : [];
-  // As in the sidebar: projects with chats A–Z, then the empty ones A–Z (folded until opened, then a "New chat" row),
-  // General last. The keys are the sidebar's, so a project folded in the narrow window is folded on the Mac too.
+  // Projects with chats in the order of the ↑↓ menu (Recent activity unless changed on this device), then the empty
+  // ones A–Z (folded until opened, then a "New chat" row), General last. The keys are the sidebar's, so a project
+  // folded in the narrow window is folded on the Mac too.
   const all = projectIds.map((pid) => ({ key: `p:${id}/${pid}`, pid, title: projectTitle(space, pid), items: sortChats(mine.filter((a) => a.projectId === pid)), inProject: true }));
-  const sorted = [
-    ...all.filter((g) => g.items.length).sort((x, y) => byTitle(x.title, y.title)),
-    ...all.filter((g) => !g.items.length).sort((x, y) => byTitle(x.title, y.title)),
-  ];
+  const sorted = sortProjects(all, sortBy);
   const general = sortChats(mine.filter((a) => !a.projectId));
   if (general.length) sorted.push({ key: `sec:${id}:chats`, title: 'General', items: general });
-  const groups = useStableGroups(sorted, scroll);
+  const groups = useStableGroups(sorted, scroll, sortBy);
   useFlip(scroll);
   if (!space) return <MobileHome />;
   const canAdd = !!space.root && !space.virtual;
@@ -402,12 +400,8 @@ function MobileSpace({ id }) {
     const folded = collapsed[g.key] ?? !g.items.length;
     const split = older[g.key] ? { shown: g.items, older: [] } : splitOlder(g.items, now);
     return (
-      <section key={g.key} className="m-group" data-empty={g.items.length ? undefined : ''}>
-        <button type="button" className="m-section m-group-head" aria-expanded={!folded} onClick={() => toggleCollapsed(g.key, !folded)}>
-          <Icon name="chevronRight" size={12} className={cx('m-group-chev', !folded && 'open')} />
-          <span className="m-group-title">{g.title}</span>
-          {folded ? <GroupCounts list={g.items} /> : <span className="m-section-count">{g.items.length || ''}</span>}
-        </button>
+      <section key={g.key} className="m-group m-project" data-empty={g.items.length ? undefined : ''}>
+        <ProjectRow g={g} folded={folded} now={now} onClick={() => toggleCollapsed(g.key, !folded)} />
         {!folded && (
           <>
             {!g.items.length && (
@@ -455,6 +449,12 @@ function MobileSpace({ id }) {
         {(canAdd || projectGroups.length > 0) && (
           <div className="m-section m-section-add m-projects-head">
             Projects
+            <button type="button" className="m-section-plus m-project-sort" aria-label="Sort Projects" title="Sort Projects" onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              openContextMenu(r.right - 170, r.bottom, projectSortMenu('phone'));
+            }}>
+              <Icon name="sort" size={15} />
+            </button>
             {canAdd && (
               <button type="button" className="m-section-plus m-new-project" aria-label="New project" title="New project" onClick={() => setAdding(true)}>
                 <Icon name="plus" size={15} />
@@ -476,7 +476,7 @@ function MobileSpace({ id }) {
   );
 }
 
-// A folded project's header: how many chats wait for you, work and are open (no zeros).
+// A Space on Home: how many chats wait for you, work and are open (no zeros).
 function GroupCounts({ list }) {
   const c = counts(list);
   return (
@@ -497,6 +497,30 @@ function GroupCounts({ list }) {
         </span>
       )}
     </span>
+  );
+}
+
+// A project in a Space (and General): its name and its newest chat with when; how many chats wait for you (amber) and
+// work (blue), then how many it has; the chevron turns when it is open. A tap opens or folds it. Without chats it is
+// dimmed (CSS, data-empty).
+function ProjectRow({ g, folded, now, onClick }) {
+  const c = counts(g.items);
+  const newest = g.items.reduce((n, a) => ((a.lastActive || 0) > (n?.lastActive || 0) ? a : n), null);
+  return (
+    <button type="button" className="m-project-row" aria-expanded={!folded} onClick={onClick}>
+      <span className="m-project-main">
+        <span className="m-group-title">{g.title}</span>
+        {newest && (
+          <span className="m-project-sub">
+            {newest.name} · {relTime(newest.lastActive, now)}
+          </span>
+        )}
+      </span>
+      {c.needs_input > 0 && <span className="m-project-badge needs" title="need input">{c.needs_input}</span>}
+      {c.working > 0 && <span className="m-project-badge working" title="working">{c.working}</span>}
+      {g.items.length > 0 && <span className="m-project-count">{g.items.length}</span>}
+      <Icon name="chevronRight" size={14} className={cx('m-group-chev', !folded && 'open')} />
+    </button>
   );
 }
 
