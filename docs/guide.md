@@ -49,7 +49,9 @@ The card shows the last prompt and reply with Markdown formatting.
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
-- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
+- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root; **↑↓** next to
+  the header's **+** orders them by Recent activity, Name or Chats instead, and the Mac remembers it; while the mouse is
+  over the list, projects keep their places),
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic). Or drag the chat in the sidebar onto a
@@ -250,17 +252,20 @@ the right, laid out like Apple's Journal.
   first), **Working**, **Open** (running and free), then **Recent** (the last five that went to sleep; opening one
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
-  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
-  chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
+  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
   the project's). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
-- **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
-  newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
-  it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
-  or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
+- **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
+  work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
+  by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
+  folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
+  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
+  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+  places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
   one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
@@ -316,7 +321,8 @@ the right, laid out like Apple's Journal.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
-  Research…) narrow the list to one Space and show how many of its chats need you; the phone remembers the chip.
+  Research…) narrow the list to one Space and show how many of its chats need you (then a row names only the project);
+  the phone remembers the chip.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
@@ -326,9 +332,10 @@ the right, laid out like Apple's Journal.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
   the message.
-- **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
-  than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
-  and are open, and stays folded.
+- **A Space**: as on the iPhone, one row per project (its newest chat and when; amber: wait for you, blue: work; how
+  many chats), the project with the newest chat first (**↑↓** by *Projects*: Name or Chats; remembered on this
+  device), the ones without chats after them, dimmed, General last. Tap a project to open or fold it; it stays as you
+  left it. Pinned chats stand at the top of their project; chats asleep for more than 2 days wait behind *Show N older*.
 - **New Space** and **New project** work as in the sidebar: **+** next to Spaces on Home opens New Space (the folder
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
   opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**

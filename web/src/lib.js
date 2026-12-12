@@ -103,6 +103,27 @@ export function splitOlder(list, now = Date.now()) {
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 
+// How a Space lists its projects (the ↑↓ menu by Projects). Each device remembers its choice, one for the sidebar
+// (default Name: a project keeps its place) and one for the phone and the narrow window (default Recent activity).
+export const PROJECT_SORTS = [
+  { id: 'recent', label: 'Recent activity' },
+  { id: 'name', label: 'Name' },
+  { id: 'chats', label: 'Chats' },
+];
+
+// A Space's projects, `{ title, items }` with `items` its live chats: those with chats in the chosen order (ties by
+// name), then the empty ones A–Z. The same rules as the iPhone app (RealKit ChatOrder.spaceProjects).
+export function sortProjects(list, by) {
+  const newest = (g) => Math.max(0, ...g.items.map((a) => a.lastActive || 0));
+  const cmp =
+    by === 'recent' ? (x, y) => newest(y) - newest(x) || byTitle(x.title, y.title)
+    : by === 'chats' ? (x, y) => y.items.length - x.items.length || byTitle(x.title, y.title)
+    : (x, y) => byTitle(x.title, y.title);
+  const full = list.filter((g) => g.items.length).sort(cmp);
+  const empty = list.filter((g) => !g.items.length).sort((x, y) => byTitle(x.title, y.title));
+  return [...full, ...empty];
+}
+
 // Fuzzy subsequence score. Returns -1 when the query does not match.
 export function fuzzyScore(query, text) {
   if (!query) return 0;

@@ -37,6 +37,8 @@ const P = {
   ),
   star: <path d="M8 1.9l1.85 3.85 4.2.55-3.07 2.92.78 4.18L8 11.36 4.24 13.4l.78-4.18L1.95 6.3l4.2-.55Z" />,
   plus: <path d="M8 3v10M3 8h10" />,
+  // the order of a list: an arrow up and an arrow down
+  sort: <path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" />,
   minus: <path d="M3 8h10" />,
   reset: <path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5V5h2.5" />,
   sun: (
