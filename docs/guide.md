@@ -364,8 +364,8 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
   (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode.
   In **Chat**, while the agent works, the dots under the last message say what it does now ("Running npm test"). Its
-  steps and replies appear as it writes them, each new reply typed out quickly. Claude Code hands over a reply a block
-  at a time, not word by word, so a long answer arrives whole at the end of its block. Touch and hold a message for
+  steps and replies appear as it writes them, a new reply coming out in half a second. Claude Code hands over a reply
+  a block at a time, not word by word, so a long answer arrives whole at the end of its block. Touch and hold a message for
   **Copy**, **Select Text** (pick any part of it) and **Share**. A chat that isn't running
   shows **Resume**. Type **/** in the message field, or **+** → **Skills and commands**, for the chat's skills
   and commands, under Skills, Commands and Built-in: yours and the project's, your enabled plugins', the agent's own

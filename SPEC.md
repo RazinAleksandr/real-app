@@ -633,9 +633,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
   The Chat view polls every 0.7 s while the chat works (else 1.5 s). Under the last message, the typing dots and
-  `live.detail` ("Running npm test"). An agent message that arrives while the view is open is typed out in whole words
-  at about 600 characters a second, 0.25–1.6 s (`RealKit/ChatText`; not with Reduce Motion), then shown whole with its
-  file links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
+  `live.detail` ("Running npm test"). The agent's newest message, when it arrives alone while the view is open, comes
+  out in whole words at 40 characters a second or faster, within 0.5 s, as Happy and Telegram show a reply arriving
+  (`RealKit/ChatText`; not with Reduce Motion; history and several rows at once show whole), then whole with its file
+  links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
   **Copy** (the Markdown), **Select Text** (a sheet with a read-only text view: any part can be selected; inline
   Markdown as fonts, code fences dropped) and **Share**.
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
