@@ -27,8 +27,9 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   request; it goes to `main` after it.
 - **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then:
   1. open the branch's pull request **into `main`** (`gh pr create --base main --label on-deploy`) and leave it open;
-  2. merge the branch into `deploy` with a merge commit (`git merge --no-ff <branch>` in `real-deploy`, push), so it is
-     in the test build. Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
+  2. get it into `deploy` for the test build: the owner merges it locally (`git merge --no-ff <branch>` in
+     `real-deploy`, push); collaborators, who cannot push to `deploy`, open a second pull request of the same branch
+     into `deploy` (`gh pr create --base deploy`) and merge it themselves once CI is green (no review needed there). Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
      into each other (a revert made on `main` must not spread to `deploy`, and `deploy`'s untested work must not reach
      `main`).
 - **Testing** happens in the test build from `deploy`. A problem found there is fixed on the same branch (or a new one
