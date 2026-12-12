@@ -39,7 +39,10 @@ const USAGE = `usage:
       add a journal note; without a place Real places it (Space → project; --chat: the chat's project)
   orbit access [--url https://real.example.com]
       sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
-      (--url, or ORBIT_PUBLIC_URL, is the address people open)`;
+      (--url, or ORBIT_PUBLIC_URL, is the address people open)
+  orbit pair
+      pair a phone (Add Machine… in Real for iPhone) or a Mac with this Real through the relay: turns the relay on and
+      prints a QR code and its link (10 minutes, one use)`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -208,6 +211,20 @@ async function main() {
     console.log(`Code: ${info.pair.code}  (type it on the sign-in page; valid 10 minutes, once)`);
     console.log(`Link: ${base}/#token=${info.token}`);
     console.log('The link holds the access token: open it only in your own browser, never share it.');
+    return;
+  }
+
+  if (cmd === 'pair') {
+    let info = await call('GET', '/api/relay');
+    if (!info.enabled) info = await call('POST', '/api/relay', { enabled: true });
+    if (!info.url) die('orbit: no relay is set for this Real (ORBIT_RELAY_URL).');
+    info = await call('POST', '/api/relay/pair');
+    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (a Mac makes it in Remote).');
+    const { default: QRCode } = await import('qrcode');
+    console.log(await QRCode.toString(info.pair.link, { type: 'terminal', small: true, errorCorrectionLevel: 'M' }));
+    console.log(`Link: ${info.pair.link}`);
+    console.log('Scan the code in Real for iPhone (Machines… → Add Machine…), or paste the link. Valid 10 minutes, once.');
+    if (info.status !== 'online') console.log(`The relay is ${info.status}${info.error ? ` (${info.error})` : ''}; the code works once it is online.`);
     return;
   }
 

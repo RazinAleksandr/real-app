@@ -84,7 +84,7 @@ final class ChatModel {
       return
     }
     while !Task.isCancelled {
-      if app.isReady, let api = app.api { await poll(api) }
+      if app.isReady(for: agentId), let api = app.api(for: agentId) { await poll(api) }
       // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
       let since = Date()
       while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? 1.5 : 8) {

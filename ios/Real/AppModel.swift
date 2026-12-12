@@ -1,13 +1,14 @@
 import RealKit
 import SwiftUI
 
-/// The app's state: the pairing (Keychain), the relay session to the Mac, and the Mac's chats and Spaces, kept fresh
-/// by the Mac's events stream (/ws/events) inside the session.
+/// The app's state: the paired machines (Machines.swift; a relay session to each), and their chats and Spaces in one
+/// list, kept fresh by each machine's events stream (/ws/events) inside its session.
 @MainActor
 @Observable
 final class AppModel {
-  private(set) var pairing: Pairing? = Keychain.load()
-  private(set) var relay: RelayClient?
+  private(set) var machines: [Machine] = []
+  /// Counts the pairings that worked (Add Machine… closes on the next one).
+  private(set) var paired = 0
   private(set) var agents: [Agent] = []
   private(set) var spaces: [Space] = []
   private(set) var isPairing = false
@@ -38,8 +39,8 @@ final class AppModel {
   /// so nothing written there reaches a Mac later.
   private(set) var journal = JournalStore()
 
-  @ObservationIgnored private var events: RelaySocket?
-  @ObservationIgnored private var eventsRetry: Task<Void, Never>?
+  /// The demo's other machines (`-RealFixtureMachines YES`): their Spaces and chats carry their suffix.
+  private(set) var demoMachines: [(suffix: String, info: MachineInfo)] = []
 
   init() {
     #if DEBUG
@@ -48,35 +49,84 @@ final class AppModel {
         demoBadge = false
         return
       }
-      // `-RealPair <link>`: pair on launch, as if the link was pasted (simulator checks against a scratch Mac).
-      if let link = UserDefaults.standard.string(forKey: "RealPair"), let offer = Offer.parse(link) {
-        Keychain.delete()
-        pairing = nil
-        pair(with: offer)
-        return
+      // `-RealPair "<link> <link>"`: pair on launch with each, as if pasted (simulator checks against scratch servers).
+      if let links = UserDefaults.standard.string(forKey: "RealPair") {
+        let offers = links.split(whereSeparator: \.isWhitespace).compactMap { Offer.parse(String($0)) }
+        if !offers.isEmpty {
+          MachineStore.deleteAll()
+          Task {
+            for o in offers {
+              pair(with: o)
+              while isPairing { try? await Task.sleep(for: .milliseconds(200)) }
+            }
+          }
+          return
+        }
       }
     #endif
-    if let p = pairing { connect(RelayClient(pairing: p)) }
+    machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
+    setSuffixes()
+    for m in machines { connect(m, RelayClient(pairing: m.pairing)) }
   }
 
-  /// Which paths in a chat's messages are files on the Mac (the demo: its fixture files).
+  /// Which paths in a chat's messages are files on its machine (the demo: its fixture files).
   @ObservationIgnored lazy var fileLinks = FileLinkCache { [weak self] id, paths, bases in
     guard let self else { return [] }
     if self.isDemo { return Fixtures.fileLinks(paths) }
-    guard let api = self.api else { throw RelayError.notReachable(nil) }
+    guard let api = self.api(for: id) else { throw RelayError.notReachable(nil) }
     return try await api.filePaths(id, paths: paths, bases: bases)
   }
 
-  /// A file from a chat's link, read-only: its type and bytes from the Mac (the demo: a fixture file).
-  func file(_ link: FileLink) async throws -> (type: String, data: Data) {
+  /// A file from a chat's link, read-only: its type and bytes from the chat's machine (the demo: a fixture file).
+  func file(_ link: FileLink, chat: String?) async throws -> (type: String, data: Data) {
     if isDemo, let f = Fixtures.file(link.path) { return f }
-    guard let api else { throw RelayError.notReachable(nil) }
+    guard let api = api(for: chat) else { throw RelayError.notReachable(nil) }
     return try await api.chatFile(link.path)
   }
 
-  var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
-  var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
-  var isReady: Bool { isDemo || relay?.state == .ready }
+  var hasMachines: Bool { isDemo || !machines.isEmpty }
+  /// The first machine's calls: the AJournal is its.
+  var api: RealAPI? { machines.first?.api }
+  /// The first machine's name (the AJournal's texts; with one machine, the app's).
+  var macName: String { machines.first?.name ?? "your Mac" }
+  var isReady: Bool { isDemo || machines.contains(where: \.isReady) }
+  /// More than one machine: the lists name each Space's.
+  var manyMachines: Bool { isDemo ? !demoMachines.isEmpty : machines.count > 1 }
+
+  /// The machine of a chat or Space id: the one whose suffix it ends with, else the first.
+  func machine(for id: String?) -> Machine? {
+    if let id, let m = MachineId.machine(of: id), let found = machines.dropFirst().first(where: { $0.suffix == "~" + m }) { return found }
+    return machines.first
+  }
+  func api(for id: String?) -> RealAPI? { isDemo ? nil : machine(for: id)?.api }
+  func isReady(for id: String?) -> Bool { isDemo || machine(for: id)?.isReady == true }
+  func machineName(for id: String?) -> String { machine(for: id)?.name ?? "your Mac" }
+
+  /// What a chat's or Space's row says about its machine; nil with one machine.
+  func machineInfo(for id: String?) -> MachineInfo? {
+    guard manyMachines else { return nil }
+    if isDemo {
+      let m = id.flatMap { MachineId.machine(of: $0) }
+      return demoMachines.first { "~" + (m ?? "") == $0.suffix }?.info ?? MachineInfo(name: Fixtures.pairing.mac ?? "Mac", online: true, status: "Online")
+    }
+    guard let m = machine(for: id) else { return nil }
+    return MachineInfo(name: m.name, online: m.isReady, status: m.status)
+  }
+
+  /// A Space's name with its machine's when there are several (pickers).
+  func spaceLabel(_ sp: Space) -> String {
+    guard let info = machineInfo(for: sp.id) else { return sp.title }
+    return "\(sp.title) · \(info.name)"
+  }
+
+  /// The Spaces of the first machine: the AJournal's notes are placed in them.
+  var journalSpaces: [Space] { spaces.filter { MachineId.machine(of: $0.id) == nil } }
+
+  /// A tapped notification's chat as the lists name it.
+  func chatId(_ id: String, host: String?) -> String {
+    guard let host, let m = machines.dropFirst().first(where: { $0.id == host }) else { return id }
+    return MachineId.add(id, m.suffix) ?? id
+  }
 
   func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
@@ -192,11 +242,21 @@ final class AppModel {
       withAnimation(.snappy) { agents.append(agent) }
       return id
     }
-    guard let api else { throw NotConnected() }
+    let m = machine(for: body["spaceId"] as? String)
+    guard let m, let api = m.api else { throw NotConnected() }
     let agent = try await api.createAgent(body)
-    if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
-    Task { await refresh() }
+    add(agent, to: m)
+    Task { await refresh(m) }
     return agent.id
+  }
+
+  /// A chat just made (with this phone's id) into its machine's list, before the machine's own list says so.
+  private func add(_ agent: Agent, to m: Machine) {
+    let raw = agent.offMachine(m.suffix)
+    if !m.agents.contains(where: { $0.id == raw.id }) {
+      m.agents.append(raw)
+      rebuild()
+    }
   }
 
   /// The demo's stand-in for the agent's own name of a chat started without one: Claude Code a few words of the first
@@ -231,16 +291,16 @@ final class AppModel {
       withAnimation(.snappy) { agents.append(agent) }
       return newId
     }
-    guard let api else { throw NotConnected() }
+    guard let m = machine(for: id), let api = m.api else { throw NotConnected() }
     let agent = try await api.branchAgent(id, name: name)
-    if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
-    Task { await refresh() }
+    add(agent, to: m)
+    Task { await refresh(m) }
     return agent.id
   }
 
-  /// New Space (`POST /api/spaces`): its id. The Mac's refusal comes back as its `APIError`; the demo answers as the
-  /// Mac would, and keeps the Space on screen only.
-  func createSpace(title: String, root: String) async throws -> String {
+  /// New Space (`POST /api/spaces`) on a machine (nil: the first): its id. The machine's refusal comes back as its
+  /// `APIError`; the demo answers as the Mac would, and keeps the Space on screen only.
+  func createSpace(title: String, root: String, on machineId: String? = nil) async throws -> String {
     let title = title.trimmingCharacters(in: .whitespaces), root = root.trimmingCharacters(in: .whitespaces)
     if isDemo {
       try Self.demoCheck(title: title, root: root, spaces: spaces)
@@ -252,10 +312,9 @@ final class AppModel {
       withAnimation(.snappy) { spaces.insert(space, at: spaces.firstIndex { $0.isOther } ?? spaces.count) }
       return id
     }
-    guard let api else { throw NotConnected() }
+    guard let m = machines.first(where: { $0.id == machineId }) ?? machines.first, let api = m.api else { throw NotConnected() }
     let space = try await api.createSpace(title: title, root: root)
-    if !spaces.contains(where: { $0.id == space.id }) { spaces.append(space) }
-    await refresh()  // chats in that folder move in from Other
+    await refresh(m)  // chats in that folder move in from Other
     return space.id
   }
 
@@ -280,9 +339,12 @@ final class AppModel {
       }
       return name
     }
-    guard let api else { throw NotConnected() }
+    guard let m = machine(for: spaceId), let api = m.api else { throw NotConnected() }
     let p = try await api.createProject(spaceId: spaceId, name: name)
-    if let list = try? await api.spaces() { spaces = list }
+    if let list = try? await m.rawAPI?.spaces() {
+      m.spaces = list
+      rebuild()
+    }
     return p.id
   }
 
@@ -303,7 +365,7 @@ final class AppModel {
   }
 
   struct NotConnected: LocalizedError {
-    var errorDescription: String? { "The Mac isn’t connected." }
+    var errorDescription: String? { "That machine isn’t connected." }
   }
 
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
@@ -314,21 +376,42 @@ final class AppModel {
       withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(body) : $0 } }
       return
     }
-    guard let api else { return }
+    guard let m = machine(for: id), let api = m.api else { return }
     do {
       try await api.patch(id, body)
-      if let list = try? await api.agents() { withAnimation(.snappy) { setAgents(list) } }
+      await refresh(m)
     } catch {}
+  }
+
+  /// How many machines, and how many answer now (the demo's stand-ins too).
+  var machineCount: (all: Int, online: Int) {
+    if isDemo && !demoMachines.isEmpty { return (1 + demoMachines.count, 1 + demoMachines.filter(\.info.online).count) }
+    return (machines.count, machines.filter(\.isReady).count)
   }
 
   // MARK: demo
 
   /// The fixture world (Northwind, Research, Personal) without a Mac: everything can be looked at and tried; nothing
-  /// is sent anywhere. A pairing on this iPhone stays in the Keychain and comes back when the demo ends.
+  /// is sent anywhere. The pairings on this iPhone stay in the Keychain and come back when the demo ends.
   func startDemo() {
-    stop()
+    stopAll()
     pairError = nil
-    (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
+    (agents, spaces, done, loaded, isDemo) = (Fixtures.agents, Fixtures.spaces, [:], true, true)
+    demoMachines = []
+    #if DEBUG
+      // `-RealFixtureMachines YES`: Research is on a second machine ("homelab"), Personal on a third one that is offline.
+      if Fixtures.machines {
+        let more: [(space: String, suffix: String, info: MachineInfo)] = [
+          ("research", "~HoMeLaB0", MachineInfo(name: "homelab", online: true, status: "Online")),
+          ("personal", "~CoDeR000", MachineInfo(name: "coder-ws", online: false, status: "Offline · last seen 2h ago")),
+        ]
+        demoMachines = more.map { ($0.suffix, $0.info) }
+        for m in more {
+          spaces = spaces.map { $0.id == m.space ? $0.onMachine(m.suffix) : $0 }
+          agents = agents.map { $0.spaceId == m.space ? $0.onMachine(m.suffix) : $0 }
+        }
+      }
+    #endif
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -337,53 +420,97 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    demoMachines = []
     journal = JournalStore()
-    pairing = Keychain.load()
-    if let p = pairing { connect(RelayClient(pairing: p)) }
+    machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
+    setSuffixes()
+    for m in machines { connect(m, RelayClient(pairing: m.pairing)) }
   }
 
-  // MARK: pairing
+  // MARK: machines
 
+  /// Pairs with a machine (its link or QR code): a new one goes to the end of the list; one paired already gets the
+  /// new pairing in place.
   func pair(with offer: Offer) {
     if isDemo { leaveDemo() }
-    stop()
     pairError = nil
     isPairing = true
     let c = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
-    c.onPaired = { [weak self] p in
-      Keychain.save(p)
-      self?.pairing = p
+    c.onPaired = { [weak self, weak c] p in
+      guard let self, let c else { return }
+      if let old = self.machines.first(where: { $0.id == p.hostId }) {
+        old.stop()
+        old.pairing = p
+        old.problem = nil
+        self.connect(old, c)
+      } else {
+        let m = Machine(pairing: p)
+        self.machines.append(m)
+        self.setSuffixes()
+        self.connect(m, c)
+      }
+      self.save()
+      self.paired += 1
     }
-    connect(c)
+    c.start()
     Task {
       await c.whenSettled(timeout: .seconds(20))
       isPairing = false
       guard c.state != .ready else { return }
       pairError = Self.explain(c.error, waiting: c.state == .waiting)
-      c.stop()
-      if pairing == nil { relay = nil }
+      if !machines.contains(where: { $0.relay === c }) { c.stop() }
     }
   }
 
-  /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
-  func forget() {
+  func rename(_ m: Machine, to name: String) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    m.nickname = name.isEmpty ? nil : name
+    save()
+  }
+
+  /// Forget a machine (this phone stays listed there until it is removed there too).
+  func remove(_ m: Machine) {
     if isDemo { return leaveDemo() }
-    // The Mac stops sending this phone notifications (it keeps it listed until it is removed there).
-    if let c = relay, c.state == .ready, PushKey.load() != nil {
-      relay = nil
+    let wasFirst = machines.first === m
+    // The machine stops sending this phone notifications (it keeps it listed until it is removed there).
+    if let c = m.relay, c.state == .ready, PushKey.load() != nil {
+      m.relay = nil
       Task {
         try? await RealAPI(relay: c).unregisterPush()
         c.stop()
       }
     }
-    PushKey.delete()
-    stop()
-    Keychain.delete()
-    pairing = nil
-    agents = []
-    spaces = []
-    loaded = false
-    journal.set([])
+    m.stop()
+    machines.removeAll { $0 === m }
+    save()
+    if machines.isEmpty {
+      PushKey.delete()
+      (agents, spaces, loaded) = ([], [], false)
+      journal.set([])
+      return
+    }
+    if wasFirst {
+      // the next one is first now: its ids lose their suffix, the others keep theirs; the AJournal is its
+      setSuffixes()
+      journal.set([])
+      for x in machines { (x.agents, x.spaces) = ([], []) }
+      Task { await refresh() }
+    }
+    rebuild()
+  }
+
+  /// With one machine, "Forget" as before: back to pairing.
+  func forget() {
+    if isDemo { return leaveDemo() }
+    for m in machines { remove(m) }
+  }
+
+  private func save() {
+    MachineStore.save(machines.map { MachineStore.Saved(pairing: $0.pairing, nickname: $0.nickname) })
+  }
+
+  private func setSuffixes() {
+    for (i, m) in machines.enumerated() { m.suffix = i == 0 ? nil : MachineId.suffix(m.id) }
   }
 
   static func explain(_ error: String?, waiting: Bool = false) -> String {
@@ -400,44 +527,47 @@ final class AppModel {
     }
   }
 
-  // MARK: session
+  // MARK: sessions
 
-  private func connect(_ c: RelayClient) {
-    relay = c
-    c.onStateChange = { [weak self, weak c] state in
-      guard let self, let c, self.relay === c else { return }
+  private func connect(_ m: Machine, _ c: RelayClient) {
+    m.relay = c
+    c.onStateChange = { [weak self, weak m, weak c] state in
+      guard let self, let m, let c, m.relay === c else { return }
       switch state {
       case .ready:
-        self.openEvents()
+        m.lastSeen = .now
+        m.problem = nil
+        self.openEvents(m)
         Task {
-          await self.refresh()
-          await self.journal.flush(self.api)
+          await self.refresh(m)
+          if self.machines.first === m { await self.journal.flush(self.api) }
           await self.setUpPush()
-          await self.sendPushToken()
+          await self.sendPushToken(to: m)
         }
       case .failed:
-        // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
-        if self.pairing != nil, let e = c.error, RelayClient.fatal.contains(e) {
-          self.pairError = Self.explain(c.error)
+        // Removed on that machine, or the pairing can't sign in any more. One machine: back to the pairing screen,
+        // with the reason; several: it stays listed with the reason until it is removed here.
+        guard let e = c.error, RelayClient.fatal.contains(e) else { break }
+        if self.machines.count == 1 {
+          self.pairError = Self.explain(e)
           self.forget()
+        } else {
+          m.problem = "Removed on \(m.name) · pair again or remove it"
         }
       default:
         break
       }
+      self.rebuild()
     }
-    c.start()
+    if c.state == .idle { c.start() }
   }
 
-  private func stop() {
-    eventsRetry?.cancel()
-    events?.close()
-    events = nil
-    relay?.stop()
-    relay = nil
+  private func stopAll() {
+    for m in machines { m.stop() }
   }
 
   func foreground() {
-    relay?.kick()
+    for m in machines { m.relay?.kick() }
     if isReady {
       Task {
         await refresh()
@@ -447,23 +577,45 @@ final class AppModel {
   }
 
   func refresh() async {
-    guard let api else { return }
+    await withTaskGroup(of: Void.self) { g in
+      for m in machines where m.isReady { g.addTask { await self.refresh(m) } }
+    }
+    await journal.load(api)
+  }
+
+  /// One machine's chats and Spaces, as it lists them.
+  func refresh(_ m: Machine) async {
+    guard let api = m.rawAPI else { return }
     async let a = api.agents()
     async let s = api.spaces()
     var got = false
     if let a = try? await a {
-      setAgents(a)
+      m.agents = a
       got = true
     }
     if let s = try? await s {
-      spaces = s
+      m.spaces = s
       got = true
     } else if let s = try? await api.spaces() {
-      spaces = s
+      m.spaces = s
       got = true
     }
-    if got { loaded = true }
-    await journal.load(api)
+    if got {
+      m.loaded = true
+      m.lastSeen = .now
+    }
+    rebuild()
+    if machines.first === m { await journal.load(self.api) }
+  }
+
+  /// The one list from every machine's (RealKit MachineMerge).
+  private func rebuild() {
+    guard !isDemo else { return }
+    let list = MachineMerge.agents(machines.map { ($0.suffix, $0.agents) })
+    if list != agents { withAnimation(.snappy) { setAgents(list) } }
+    let sp = MachineMerge.spaces(machines.map { ($0.suffix, $0.spaces) })
+    if sp != spaces { spaces = sp }
+    if machines.contains(where: \.loaded) { loaded = true }
   }
 
   private struct Event: Decodable {
@@ -476,30 +628,44 @@ final class AppModel {
     let to: String?
   }
 
-  private func openEvents() {
-    guard let relay, events == nil || events?.isClosed == true else { return }
+  private func openEvents(_ m: Machine) {
+    guard let relay = m.relay, m.events == nil || m.events?.isClosed == true else { return }
     let s = relay.socket("/ws/events")
-    s.onText = { [weak self] text in
-      guard let self, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
+    s.onText = { [weak self, weak m] text in
+      guard let self, let m, let e = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
       switch e.type {
-      case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
-      case "agent_renamed": if let from = e.from, let to = e.to { self.rename(from: from, to: to) }
-      case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
-      // a Space or project made on the Mac or on another phone
-      case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
+      case "agents":
+        if let list = e.agents {
+          m.agents = list
+          self.rebuild()
+        }
+      case "agent_renamed":
+        if let from = e.from, let to = e.to {
+          self.rename(from: MachineId.add(from, m.suffix) ?? from, to: MachineId.add(to, m.suffix) ?? to)
+        }
+      // the AJournal is the first machine's
+      case "note": if self.machines.first === m { self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil) }
+      // a Space or project made on that machine or on another phone
+      case "spaces":
+        Task {
+          if let list = try? await m.rawAPI?.spaces() {
+            m.spaces = list
+            self.rebuild()
+          }
+        }
       default: break
       }
     }
-    s.onClose = { [weak self] _ in
-      guard let self else { return }
-      self.eventsRetry?.cancel()
-      self.eventsRetry = Task {
+    s.onClose = { [weak self, weak m] _ in
+      guard let self, let m else { return }
+      m.eventsRetry?.cancel()
+      m.eventsRetry = Task {
         try? await Task.sleep(for: .seconds(2))
-        guard !Task.isCancelled, self.isReady else { return }
-        self.openEvents()
+        guard !Task.isCancelled, m.isReady else { return }
+        self.openEvents(m)
       }
     }
-    events = s
+    m.events = s
   }
 }
 

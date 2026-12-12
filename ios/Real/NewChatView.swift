@@ -25,7 +25,7 @@ struct NewChatSheet: View {
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
-  private var canStart: Bool { space != nil && !busy }
+  private var canStart: Bool { space != nil && !busy && model.isReady(for: spaceId) }
 
   var body: some View {
     NavigationStack {
@@ -62,7 +62,7 @@ struct NewChatSheet: View {
 
         Section {
           Picker("Space", selection: $spaceId) {
-            ForEach(spaces) { sp in Text(sp.title).tag(Optional(sp.id)) }
+            ForEach(spaces) { sp in Text(model.spaceLabel(sp)).tag(Optional(sp.id)) }
           }
           Picker("Project", selection: $projectId) {
             Text("General").tag(String?.none)

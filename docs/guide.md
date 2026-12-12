@@ -253,7 +253,14 @@ the right, laid out like Apple's Journal.
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  project); the iPhone remembers the chip. The machine menu at the top right lists the machines, with **Machines…**,
+  **Add Machine…** and About Real.
+- **Several machines**: the iPhone can be paired with more than one: a Mac, and Real on a server (`orbit pair` there
+  prints the QR code) or in a Coder workspace. **Add Machine…** scans its code. Their Spaces show in one list; with
+  more than one machine each Space and chat names its machine in grey, and the Spaces of a machine that is offline
+  are dimmed (open them to see what was there). **Machines…** shows each one's state; swipe to rename or remove it.
+  Notifications come from every machine, and a tap opens the chat on the one that sent it. New Space asks which
+  machine the folder is on. AJournal is the first machine's.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
@@ -299,7 +306,7 @@ the right, laid out like Apple's Journal.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
-- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+- When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
   link copied on the Mac; with the microphone off, notes still take text and photos.

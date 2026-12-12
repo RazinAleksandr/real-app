@@ -218,8 +218,14 @@ func offline() throws {
   check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
     "\(opened?.t ?? "nil")")
   check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
-  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil) == "x1"
-    && PushBox.chat(["e": sealed], key: pushKey) == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil)?.id == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey)?.id == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  // the same notification from a Real that names itself (h: its hostId): the tap knows which machine's chat it is
+  let fromHost = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkGuRQcL4oZsOgGE/X7AjHB2UW+1jpOwfKBSR97z5QwZYhJlK+b8RMR2fBikDKEQ=="
+  let tap = PushBox.chat(["e": fromHost], key: pushKey)
+  let viaExt = PushBox.chat(["agentId": "a8", "hostId": "HoMeLaB0abcdefghijklmn"], key: nil)
+  check("a notification names the machine it came from", tap?.id == "a8" && tap?.host == "HoMeLaB0abcdefghijklmn" && viaExt?.host == "HoMeLaB0abcdefghijklmn"
+    && PushBox.chat(["e": sealed], key: pushKey)?.host == nil, "\(tap?.host ?? "nil")")
   check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
@@ -538,12 +544,37 @@ func e2e(_ link: String) async {
   thief.stop()
 }
 
+// Several machines on one phone (RealKit Machines.swift): ids of the machines after the first get "~" + 8 characters
+// of their hostId, as a Mac hub gives them; a chat a hub passes on is left out when the phone reaches its machine too.
+@MainActor func machineChecks() {
+  func agent(_ json: String) -> Agent { try! JSONDecoder().decode(Agent.self, from: Data(json.utf8)) }
+  func space(_ json: String) -> Space { try! JSONDecoder().decode(Space.self, from: Data(json.utf8)) }
+  let suffix = MachineId.suffix("HoMeLaB0abcdefghijklmn")
+  let a = agent(#"{"id":"0e2e-1","spaceId":"acme","branchOf":"0e2e-0","status":"idle","name":"api"}"#)
+  let b = a.onMachine(suffix)
+  check("a machine's chat: id, Space and branch get its suffix; the rest stays", suffix == "~HoMeLaB0" && b.id == "0e2e-1~HoMeLaB0"
+    && b.spaceId == "acme~HoMeLaB0" && b.branchOf == "0e2e-0~HoMeLaB0" && b.name == "api" && b.status == "idle" && a.onMachine(nil) == a, b.id)
+  check("the first machine's ids stay as they are; a suffix comes off once", MachineId.strip("x~HoMeLaB0", suffix) == "x"
+    && MachineId.strip("x", suffix) == "x" && MachineId.strip("x~HoMeLaB0", nil) == "x~HoMeLaB0"
+    && MachineId.machine(of: "x~HoMeLaB0") == "HoMeLaB0" && MachineId.machine(of: "0e2e-1") == nil)
+  let other = space(#"{"id":"other","title":"Other","virtual":true}"#).onMachine(suffix)
+  check("each machine has its own Other", other.id == "other~HoMeLaB0" && other.isOther)
+  // The Mac (first) is a hub that also passes on the homelab's chats; the phone reaches the homelab itself too.
+  let macChats = [agent(#"{"id":"m1","status":"idle"}"#), agent(#"{"id":"h1~HoMeLaB0","machine":"HoMeLaB0","status":"working"}"#),
+    agent(#"{"id":"c1~CoDeR000","machine":"CoDeR000","status":"idle"}"#)]
+  let labChats = [agent(#"{"id":"h1","status":"working"}"#)]
+  let merged = MachineMerge.agents([(nil, macChats), (suffix, labChats)]).map(\.id)
+  check("one list: a chat the hub passes on shows once, from the machine itself; others through the hub stay",
+    merged == ["m1", "c1~CoDeR000", "h1~HoMeLaB0"], merged.joined(separator: ", "))
+}
+
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
     await e2e(args[2])
   } else {
     try offline()
+    machineChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
   }
