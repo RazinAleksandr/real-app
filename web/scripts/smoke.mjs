@@ -1929,6 +1929,10 @@ try {
         await m.waitForSelector('.c-user .c-bubble:has-text("No, start in light mode")');
         expect(await m.locator('.c-q-opt').first().isDisabled(), 'answered card still enabled');
         await m.waitForSelector('.c-typing', { timeout: 4000 }); // the store says working
+        // and what it does now, next to the dots (the job's detail line), polled faster while it works
+        await m.waitForSelector('.c-working .c-live', { timeout: 4000 });
+        const live = await m.locator('.c-live').innerText();
+        expect(/^(Running|Reading|Searching for|Editing|Writing|Finding|Thinking)\b/.test(live), `live line: ${live}`);
       });
 
       await check('phone chat: the key row hides behind ⌨︎ and sends raw keys (submit:false)', async () => {
