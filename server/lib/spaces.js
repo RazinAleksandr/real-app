@@ -1,4 +1,5 @@
-// Spaces come from the contexts.json shared with `ctx`; projects are the root's immediate subdirectories.
+// Spaces come from the contexts.json shared with `ctx`; projects are the root's immediate subdirectories, with the
+// copies of one Git repository (a clone and its worktrees) counted as one project.
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, run, writeJsonAtomic } from './util.js';
@@ -41,7 +42,91 @@ export function getSpace(idOrTitle) {
 
 const projCache = new Map(); // spaceId -> {at, projects}
 
-// [{id, title, path}] — non-hidden immediate subdirectories of root, merged with overrides, minus ignore.
+// ---- copies of one repository --------------------------------------------------------------------------------------
+// Read from Git's own files, never by running `git` (discovery runs on every
+// refresh): a clone's `.git` folder is
+// the repository; a worktree's `.git` file says `gitdir: <repo>/worktrees/<name>`, whose `commondir` leads back.
+
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+
+// The branch a HEAD file names (`ref: refs/heads/x` → x), or its commit for a detached HEAD.
+function headBranch(gitdir) {
+  const head = (readText(path.join(gitdir, 'HEAD')) || '').trim();
+  const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+  return ref ? ref[1] : head ? head.slice(0, 7) : null;
+}
+
+// A folder's repository: { common: the shared git folder, gitdir: this copy's, bare, branch }, or null.
+export function gitOf(dir) {
+  const dotgit = path.join(dir, '.git');
+  let st;
+  try { st = fs.statSync(dotgit); } catch { return null; }
+  let gitdir = dotgit;
+  if (!st.isDirectory()) {
+    const m = /^gitdir:\s*(.+)$/m.exec(readText(dotgit) || '');
+    if (!m) return null;
+    gitdir = path.resolve(dir, m[1].trim());
+  }
+  const commondir = (readText(path.join(gitdir, 'commondir')) || '').trim();
+  const common = real(commondir ? path.resolve(gitdir, commondir) : gitdir);
+  const bare = /^\s*bare\s*=\s*true\s*$/m.test(readText(path.join(common, 'config')) || '');
+  return { common, gitdir, bare, branch: bare && gitdir === dotgit ? null : headBranch(gitdir) };
+}
+
+// The worktrees a repository lists (<common>/worktrees/<name>/gitdir → <copy>/.git), the ones still on disk.
+function worktreesOf(common) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(common, 'worktrees')); } catch {}
+  const out = [];
+  for (const n of names) {
+    const meta = path.join(common, 'worktrees', n);
+    const file = (readText(path.join(meta, 'gitdir')) || '').trim();
+    const dir = file && path.dirname(path.resolve(meta, file));
+    if (dir && fs.existsSync(path.join(dir, '.git'))) out.push({ path: dir, branch: headBranch(meta) });
+  }
+  return out;
+}
+
+// One project per repository among the root's folders. The main copy (a clone's own folder, else the copy on the
+// repository's default branch) comes first and names the project; a folder that holds a bare repository and its
+// worktrees (`api/.git` + `api/api-main/`…) is the project itself. Copies an agent made in a hidden folder
+// (`.claude/worktrees/`, `~/.codex/worktrees/`) are not offered to run in, though their chats belong here (locate).
+function groupCopies(space, dirs) {
+  const byRepo = new Map();
+  for (const d of dirs) {
+    const g = gitOf(d.path);
+    if (!g) continue;
+    if (!byRepo.has(g.common)) byRepo.set(g.common, []);
+    byRepo.get(g.common).push({ ...d, git: g });
+  }
+  const projects = new Map();
+  for (const [common, members] of byRepo) {
+    const holder = members.find((m) => m.git.bare && isUnder(common, real(m.path)));
+    const defaultBranch = headBranch(common);
+    const clone = members.find((m) => !m.git.bare && real(m.git.gitdir) === common);
+    const named = holder || clone || members.find((m) => m.git.branch === defaultBranch)
+      || [...members].sort((a, b) => a.name.localeCompare(b.name))[0];
+    // Keyed by the resolved path: Git records worktrees by theirs (/private/var/… for /var/…).
+    const base = real(space.root);
+    const hidden = (p) => path.relative(base, real(p)).split(path.sep).some((x) => x.startsWith('.') && x !== '..');
+    const copies = new Map();
+    for (const m of members) if (m !== holder) copies.set(real(m.path), { path: m.path, branch: m.git.branch });
+    for (const w of worktreesOf(common)) if (!copies.has(real(w.path)) && !hidden(w.path)) copies.set(real(w.path), w);
+    const list = [...copies.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, c]) => c);
+    const main = (clone && list.find((c) => c.path === clone.path)) || list.find((c) => c.branch === defaultBranch) || list[0] || null;
+    const checkouts = main ? [main, ...list.filter((c) => c !== main)] : [];
+    projects.set(named.name, {
+      id: named.name, title: named.name, path: named.path, git: common,
+      checkouts: checkouts.map((c, i) => ({ path: c.path, branch: c.branch || null, main: i === 0 })),
+      aliases: members.filter((m) => m !== named).map((m) => m.name),
+    });
+  }
+  return projects;
+}
+
+// [{id, title, path, checkouts?, aliases?}] — non-hidden immediate subdirectories of root (the copies of one
+// repository as one project), merged with overrides, minus ignore. `force` skips the 10-second cache.
 export function discoverProjects(space, force = false) {
   const hit = projCache.get(space.id);
   if (!force && hit && Date.now() - hit.at < 10000) return hit.projects;
@@ -49,20 +134,28 @@ export function discoverProjects(space, force = false) {
   if (space.root) {
     let entries = [];
     try { entries = fs.readdirSync(space.root, { withFileTypes: true }); } catch {}
+    const dirs = [];
     for (const e of entries) {
       if (e.name.startsWith('.') || space.ignore.has(e.name)) continue;
       const p = path.join(space.root, e.name);
       let isDir = e.isDirectory();
       if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(p).isDirectory(); } catch {} }
-      if (isDir) out.set(e.name, { id: e.name, title: e.name, path: p });
+      if (isDir) dirs.push({ name: e.name, path: p });
+    }
+    const grouped = groupCopies(space, dirs);
+    const copyOf = new Set([...grouped.values()].flatMap((g) => g.aliases));
+    for (const d of dirs) {
+      if (grouped.has(d.name)) out.set(d.name, grouped.get(d.name));
+      else if (!copyOf.has(d.name)) out.set(d.name, { id: d.name, title: d.name, path: d.path });
     }
   }
+  const aliases = new Set([...out.values()].flatMap((p) => p.aliases || []));
   for (const [id, o] of Object.entries(space.overrides)) {
-    if (space.ignore.has(id)) continue;
+    if (space.ignore.has(id) || aliases.has(id)) continue;
     const ov = o && typeof o === 'object' ? o : {};
     const p = ov.path ? expandHome(ov.path) : space.root ? path.join(space.root, id) : null;
     if (!out.has(id) && !(p && fs.existsSync(p))) continue;
-    out.set(id, { id, title: ov.title || out.get(id)?.title || id, path: p });
+    out.set(id, { ...out.get(id), id, title: ov.title || out.get(id)?.title || id, path: p });
   }
   const projects = [...out.values()];
   projCache.set(space.id, { at: Date.now(), projects });
@@ -87,8 +180,45 @@ export function startProjectPolling(onChange, intervalMs = 2000) {
 }
 
 // cwd → {spaceId, projectId}. Longest matching root wins; other folders of a Space map to Space level.
+// The repository a folder belongs to (its own or an enclosing copy's), cached: locate() runs for every chat on
+// every registry refresh.
+const repoCache = new Map(); // cwd -> {at, common}
+function repoOf(cwd) {
+  const hit = repoCache.get(cwd);
+  if (hit && Date.now() - hit.at < 10000) return hit.common;
+  let common = null;
+  for (let cur = cwd; cur && cur !== path.dirname(cur); cur = path.dirname(cur)) {
+    if (!fs.existsSync(path.join(cur, '.git'))) continue;
+    common = gitOf(cur)?.common || null;
+    break;
+  }
+  repoCache.set(cwd, { at: Date.now(), common });
+  return common;
+}
+
+// A project id as saved before its copies were grouped (`real-feat-x`) → the project that has it now.
+export function projectIdIn(space, id) {
+  if (!space || !id) return id;
+  return discoverProjects(space).find((p) => p.aliases?.includes(id))?.id || id;
+}
+
+// cwd → {spaceId, projectId}. Longest matching root wins; other folders of a Space map to Space level. A copy of a
+// project's repository outside every Space (a worktree the Codex app or Conductor made) belongs to that project.
 export function locate(cwd) {
   if (!cwd) return { spaceId: OTHER_SPACE, projectId: null };
+  const found = locateIn(cwd);
+  if (found.spaceId !== OTHER_SPACE) return found;
+  const common = repoOf(cwd);
+  if (common) {
+    for (const s of loadSpaces()) {
+      const p = discoverProjects(s).find((x) => x.git === common);
+      if (p) return { spaceId: s.id, projectId: p.id };
+    }
+  }
+  return found;
+}
+
+function locateIn(cwd) {
   let best = null;
   for (const s of loadSpaces()) {
     if (s.root && isUnder(cwd, s.root) && (!best || s.root.length > best.len)) best = { s, len: s.root.length, viaRoot: true };
@@ -107,7 +237,7 @@ export function locate(cwd) {
   for (const p of discoverProjects(s)) {
     if (p.path && p.id !== seg && isUnder(cwd, p.path)) return { spaceId: s.id, projectId: p.id };
   }
-  return { spaceId: s.id, projectId: seg };
+  return { spaceId: s.id, projectId: projectIdIn(s, seg) };
 }
 
 export function projectPath(space, projectId) {
@@ -120,10 +250,54 @@ export function findProject(space, projectIdOrTitle) {
   if (!projectIdOrTitle) return null;
   const q = String(projectIdOrTitle).toLowerCase();
   const list = discoverProjects(space);
-  return list.find((p) => p.id === projectIdOrTitle) || list.find((p) => p.id.toLowerCase() === q || p.title.toLowerCase() === q) || null;
+  return list.find((p) => p.id === projectIdOrTitle) || list.find((p) => p.id.toLowerCase() === q || p.title.toLowerCase() === q)
+    || list.find((p) => p.aliases?.includes(projectIdOrTitle)) || null;
+}
+
+// What a chat Real starts is told about its Space, so it keeps a project's things in the project's folder (asked to
+// clone and branch from the Space root, agents put the copies at the Space level otherwise). Passed at launch
+// (Claude's system prompt, Codex's developer instructions), never as a file in the user's folders. Null outside a
+// Space with a folder.
+export function spaceBrief(space, project) {
+  if (!space?.root || space.id === OTHER_SPACE) return null;
+  return `You are working in a Real Space "${space.title}" (${space.root}): an area of the user's work. Each `
+    + 'first-level folder of the Space is a project. Keep everything that belongs to a project (copies of its '
+    + 'repository, branches, data, notes) inside that project\'s folder; do not create new folders at the Space '
+    + 'level unless the user asks.'
+    + (project?.path ? ` This chat belongs to project ${project.title} (${project.path}).` : '');
 }
 
 // ---- create and remove (the New Space dialog, the Projects "+") ---------------------------------------------------
+
+// What a folder would be as a Space's folder, for the New Space dialog to warn before it is made:
+//   repository   it is a Git repository (or inside one): its folders (src, docs) would become projects
+//   holdsCopies  its folders are all copies of one repository (or it holds a bare one): they would be one project,
+//                the whole Space; the folder above is the Space
+//   copies       [[names]]: folders here that are copies of one repository, shown as one project
+export function inspectFolder(where) {
+  const dir = path.resolve(expandHome(String(where || '').trim()) || '.');
+  let st;
+  try { st = fs.statSync(dir); } catch {}
+  if (!String(where || '').trim() || !st?.isDirectory()) return { path: dir, exists: false };
+  let repository = false;
+  let holdsCopies = false;
+  for (let cur = dir; cur !== path.dirname(cur); cur = path.dirname(cur)) {
+    if (!fs.existsSync(path.join(cur, '.git'))) continue;
+    const g = gitOf(cur);
+    if (g?.bare) holdsCopies = cur === dir;
+    else if (g) repository = true;
+    break;
+  }
+  const dirs = [];
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.name.startsWith('.') && (e.isDirectory() || e.isSymbolicLink())) dirs.push({ name: e.name, path: path.join(dir, e.name) });
+    }
+  } catch {}
+  const copies = [...groupCopies({ root: dir }, dirs).values()].filter((p) => p.aliases.length).map((p) => [p.id, ...p.aliases]);
+  if (!repository && copies.length === 1 && copies[0].length === dirs.length) holdsCopies = true;
+  return { path: dir, exists: true, repository, holdsCopies, copies };
+}
 
 const tilde = (p) => (isUnder(p, HOME) && p !== HOME ? `~/${path.relative(HOME, p)}` : p);
 const slug = (text) => String(text || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
