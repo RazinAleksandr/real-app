@@ -835,6 +835,7 @@ function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
   const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -1025,18 +1026,39 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
+  }
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      if (q.has('link')) return n.work;
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && a.projectId === n.projectId &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((word) => word.length > 2 && (n.title + ' ' + n.text).toLowerCase().includes(word.toLowerCase()))));
+      return { matches: matches.map((a) => a.id), draft: [n.title, n.text, ...noteView(d,n).attachments.map((f) => f.path)].filter(Boolean).join('\n\n') };
+    }
+    if (method === 'POST') return (async () => {
+      if (n.work) return noteView(d, n);
+      const a = body.agentId ? d.agents.find((a) => a.id === body.agentId) : await fixtureRequest('POST', '/api/agents', {
+        spaceId: n.spaceId, projectId: n.projectId, agentKind: body.agentKind, name: n.title || 'Journal entry',
+      });
+      await fixtureRequest('POST', '/api/agents/' + a.id + '/send', { text: body.text, submit: true });
+      n.work = { agentId: a.id, messageId: chatOf(a).findLast((m) => m.role === 'user' && m.text === body.text).id };
+      emitNote(d, n);
+      return noteView(d, n);
+    })();
   }
   let m = path.match(/^\/api\/notes\/([^/]+)$/);
   if (m) {
@@ -1473,6 +1495,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
@@ -1833,7 +1856,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1858,8 +1881,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }

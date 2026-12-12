@@ -112,6 +112,20 @@ public struct MessagesPage: Decodable, Sendable {
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
+  public struct Source: Codable, Hashable, Sendable {
+    public let agentId, messageId, role, quote: String
+    public init(agentId: String, messageId: String, role: String, quote: String) {
+      (self.agentId, self.messageId, self.role, self.quote) = (agentId, messageId, role, quote)
+    }
+    public var body: [String: String] { ["agentId": agentId, "messageId": messageId, "role": role, "quote": quote] }
+  }
+  public struct Link: Codable, Hashable, Sendable {
+    public let agentId: String
+    public let messageId: String?
+    public init(agentId: String, messageId: String?) { (self.agentId, self.messageId) = (agentId, messageId) }
+  }
+  public var source: Source?
+  public var work: Link?
   public struct Attachment: Codable, Sendable, Hashable {
     public let name: String
     /// image · audio · file
@@ -139,9 +153,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
 
   public init(
     id: String, title: String?, text: String?, createdAt: Double, spaceId: String?, projectId: String?, placedBy: String? = nil,
-    attachments: [Attachment]? = nil
+    attachments: [Attachment]? = nil, source: Source? = nil
   ) {
     (self.id, self.title, self.text, self.createdAt, self.spaceId, self.projectId) = (id, title, text, createdAt, spaceId, projectId)
+    self.source = source
     (self.placedBy, self.attachments) = (placedBy, attachments)
   }
 
@@ -240,11 +255,12 @@ public struct RealAPI {
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["name": name])).project
   }
 
-  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, limit: Int = 60) async throws
+  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, at: String? = nil, limit: Int = 60) async throws
     -> MessagesPage
   {
     var q = [URLQueryItem(name: "limit", value: String(limit))]
     if let cursor { q.append(URLQueryItem(name: "after", value: cursor)) }
+    if let at { q.append(URLQueryItem(name: "at", value: at)) }
     if let before { q.append(URLQueryItem(name: "before", value: before)) }
     var c = URLComponents()
     c.path = "/api/agents/\(Self.escape(agentId))/messages"
@@ -263,6 +279,15 @@ public struct RealAPI {
 
   public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
+  }
+
+  public struct WorkPlan: Decodable, Sendable { public let matches: [String]; public let draft: String }
+  public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
+  public func workLink(_ id: String) async throws -> Note.Link { try await get("/api/notes/\(Self.escape(id))/work?link=1") }
+  public func sendEntry(_ id: String, to: String?, kind: String, text: String) async throws -> Note {
+    var body = ["agentKind": kind, "text": text]
+    body["agentId"] = to
+    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: body))
   }
 
   public func deleteNote(_ id: String) async throws { try await call("DELETE", "/api/notes/\(Self.escape(id))") }

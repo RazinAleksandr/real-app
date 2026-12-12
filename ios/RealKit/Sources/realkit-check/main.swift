@@ -226,7 +226,15 @@ func e2e(_ link: String) async {
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay preserves the same entry, source and unsent draft",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")

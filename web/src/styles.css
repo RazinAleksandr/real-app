@@ -2443,6 +2443,30 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   width: 100%;
   margin-bottom: 12px;
 }
+.jn-action-layer { z-index: 310; }
+.jn-action-layer.drafting { align-items: flex-end; justify-content: flex-end; padding: 12px; background: transparent; }
+.jn-action { display: grid; gap: 12px; max-height: 78dvh; overflow-y: auto; padding-bottom: 16px; }
+.jn-action header, .jn-action footer, .jn-destination, .jn-entry-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jn-action header, .jn-destination { justify-content: space-between; }
+.jn-action header h3 { margin: 0; }
+.jn-action footer { justify-content: flex-end; }
+.jn-action textarea, .jn-action select, .jn-action input { color: var(--fg); background: var(--bg-input); border: 1px solid var(--input-border); padding: 6px; max-width: 100%; }
+.jn-action textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; }
+.jn-action blockquote, .jn-anchor { margin: 0; border-left: 2px solid var(--fg-muted); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jn-action fieldset { display: flex; gap: 6px; flex-wrap: wrap; padding: 0; margin: 0; border: 0; }
+.jn-action legend { margin-bottom: 8px; }
+.jn-action [role="alert"] { color: var(--status-failed); }
+.jn-capture, .jn-capture label, .jn-capture .jn-capture-fields { display: grid; gap: 6px; }
+.jn-capture { gap: 12px; }
+.jn-capture .jn-capture-fields { gap: 10px; }
+.jn-capture blockquote { max-height: 7em; overflow-y: auto; }
+.jn-capture textarea { min-height: 64px; }
+.jn-capture label { font-size: 13px; }
+.jn-record { overflow-wrap: anywhere; white-space: pre-wrap; }
+.jn-record small { display: block; color: var(--fg-muted); margin: 4px 0; }
+.jn-recent { max-height: 105px; overflow-y: auto; }
+.jn-entry-actions { padding: 10px 16px; border-top: 1px solid var(--border); }
+.jn-entry-actions .primary { margin-left: auto; }
 .modal h3 {
   margin: 0 0 8px;
   font-size: 14px;

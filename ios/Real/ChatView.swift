@@ -30,6 +30,7 @@ struct ChatView: View {
   @State private var branching = false
   @State private var branchName = ""
   @State private var branchError: String?
+  @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -111,6 +112,9 @@ struct ChatView: View {
     .sheet(isPresented: $switching) {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
+    }
+    .sheet(item: $remember) { m in
+      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
     }
     .sheet(isPresented: $showNotes) {
       if let agent {
@@ -231,7 +235,10 @@ struct ChatView: View {
         ForEach(chat.items) { item in
           switch item {
           case .message(let m):
-            if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
+            Group {
+              if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
+            }
+            .contextMenu { Button("Remember This…", systemImage: "bookmark") { remember = m } }
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
