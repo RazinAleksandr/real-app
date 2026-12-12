@@ -8,7 +8,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import { startDevRelay } from './dev-relay.mjs';
+import { startFakeApns, TEST_TOPIC } from './fake-apns.mjs';
 import { decodeOffer } from '../lib/relay-wire.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -67,6 +69,7 @@ const json = (r) => JSON.parse(td.decode(r.body));
 
 let server;
 let relay;
+let apple;
 let serverLog = '';
 // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
 const { ORBIT_PARENT_PID: _parent, ...envWithoutParent } = process.env;
@@ -103,7 +106,7 @@ try {
   // the checks that need to look inside the relay are skipped then.
   relay = process.env.RELAY_TEST_URL
     ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), stats: null, rooms: null, kickHost: null, close: async () => {} }
-    : await startDevRelay();
+    : await startDevRelay({ apns: (apple = await startFakeApns()).relay });
   await startServer();
 
   const off = await api('GET', '/api/relay');
@@ -138,6 +141,56 @@ try {
   check('errors come back as they are (404)', notFound.status === 404, notFound.status);
   const badPath = await p1.c.request('GET', '/index.html');
   check('only /api/ paths are forwarded', badPath.status === 400, badPath.status);
+
+  // ---- notifications to the iPhone app (APNs through the relay, a stand-in Apple) ----
+  if (apple) {
+    const key = crypto.randomBytes(32).toString('base64');
+    const token = 'ab'.repeat(32);
+    const register = (b) => p1.c.request('POST', '/api/push/apns', { body: JSON.stringify(b) });
+    const local = await api('POST', '/api/push/apns', { token, topic: TEST_TOPIC, key });
+    check('only a paired phone, through the relay, registers for notifications', local.status === 403 && local.data.error === 'relay_only', local.status);
+    const bad = await register({ token, topic: TEST_TOPIC, key: 'c2hvcnQ=' });
+    check('a registration without a 32-byte key is refused', bad.status === 400 && json(bad).error === 'bad_push_registration', bad.status);
+    const reg = await register({ token, topic: TEST_TOPIC, sandbox: false, key });
+    const withPush = (await api('GET', '/api/relay')).data.devices;
+    check('the iPhone registers its APNs token and key; the Mac lists it with notifications', reg.status === 200 && withPush[0]?.push === true, `${reg.status} push=${withPush[0]?.push}`);
+    const test = await api('POST', '/api/push/test', {});
+    const got = apple.pushes.at(-1);
+    let sent = {};
+    try {
+      sent = JSON.parse(got.body);
+    } catch {}
+    check('a test from the Mac reaches Apple through the relay, signed with the relay’s key (ES256)',
+      test.data.sent === 1 && got?.host === 'prod' && got.token === token && got.jwtOk && got.headers['apns-topic'] === TEST_TOPIC && got.headers['apns-push-type'] === 'alert',
+      `sent=${test.data.sent} ${got?.host} jwt=${got?.jwtOk}`);
+    const buf = Buffer.from(sent.e || '', 'base64');
+    let opened = null;
+    try {
+      const d = crypto.createDecipheriv('chacha20-poly1305', Buffer.from(key, 'base64'), buf.subarray(0, 12), { authTagLength: 16 });
+      d.setAuthTag(buf.subarray(buf.length - 16));
+      opened = JSON.parse(Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()]));
+    } catch {}
+    check('Apple gets a generic alert for the extension to replace; the phone’s key opens the real text',
+      sent.aps?.alert?.body === 'A chat is waiting for you' && sent.aps['mutable-content'] === 1 && opened?.t === 'Real' && /Notifications work/.test(opened?.b) && opened?.k === 'test',
+      `${sent.aps?.alert?.body} → ${opened?.b?.slice(0, 20)}`);
+    const seen = [relay.stats.pushes.at(-1) || '', got?.body || ''];
+    check('neither the relay nor Apple sees the text or the key', seen.every((x) => x && !/Notifications work|"t"|"b"/.test(x) && !x.includes(key)), `${seen[0].length} B, ${seen[1].length} B`);
+    await register({ token, topic: TEST_TOPIC, sandbox: true, key });
+    const self = await p1.c.request('POST', '/api/push/test', { body: '{}' });
+    check('a development build goes to Apple’s sandbox; the phone can test itself', json(self).sent === 1 && apple.pushes.at(-1)?.host === 'sandbox', `${json(self).sent} ${apple.pushes.at(-1)?.host}`);
+    const secret = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'relay.json'), 'utf8')).secret;
+    const toRelay = (sec, b) => fetch(`${relay.url}/relay/push?id=${offer.hostId}`, { method: 'POST', headers: { 'x-real-host-secret': sec }, body: JSON.stringify(b) });
+    const forgedPush = await toRelay('x'.repeat(43), { token, topic: TEST_TOPIC, e: 'AAAA' });
+    const otherApp = await toRelay(secret, { token, topic: 'com.example.other', e: 'AAAA' });
+    check('the relay sends only for the Mac’s own secret, and only to Real’s app id', forgedPush.status === 403 && otherApp.status === 400, `${forgedPush.status} ${otherApp.status}`);
+    apple.gone.add(token);
+    const gone = await api('POST', '/api/push/test', {});
+    const after = (await api('GET', '/api/relay')).data.devices;
+    check('Apple says the app is gone (410): the Mac forgets that token', gone.data.removed === 1 && after[0]?.push === false, `removed=${gone.data.removed} push=${after[0]?.push}`);
+    await register({ token: 'cd'.repeat(32), topic: TEST_TOPIC, key });
+    const off = await p1.c.request('DELETE', '/api/push/apns');
+    check('the phone turns its notifications off', off.status === 200 && (await api('GET', '/api/relay')).data.devices[0]?.push === false, off.status);
+  }
 
   // WebSocket through the tunnel: the events stream sends the agent list first.
   const ev = p1.c.socket('/ws/events');
@@ -211,6 +264,7 @@ try {
   server?.kill('SIGTERM');
   await until(() => !server || server.exitCode !== null || server.signalCode !== null, 5000);
   await relay?.close();
+  await apple?.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 }
 

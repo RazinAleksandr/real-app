@@ -87,7 +87,6 @@ brew install --cask razinaleksandr/real/real
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
 - Real for iPhone 还没有上架 App Store；在此之前，可以从源码构建（[ios/README.md](ios/README.md)），或用手机浏览器扫描同一个二维码打开 Real。
-  它暂时没有推送通知。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。
 
 ## 开发

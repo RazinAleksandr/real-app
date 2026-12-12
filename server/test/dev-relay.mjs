@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { sendApns } from '../../relay/src/apns.js';
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -16,13 +17,14 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 const hostIdOf = (secret) => crypto.createHash('sha256').update(secret).digest('base64url').slice(0, 22);
 
-export function startDevRelay({ port = 0, staticDir = null } = {}) {
+// apns: { env, hosts } turns on POST /relay/push with that APNs key and a stand-in Apple (tests); else it answers 501.
+export function startDevRelay({ port = 0, staticDir = null, apns = null } = {}) {
   const rooms = new Map(); // hostId → { host, clients: Map(c → ws) }
   const room = (id) => {
     if (!rooms.has(id)) rooms.set(id, { host: null, clients: new Map() });
     return rooms.get(id);
   };
-  const stats = { hostFrames: 0, clientFrames: 0, bytes: 0, seen: [] }; // what the relay saw (tests check it is ciphertext)
+  const stats = { hostFrames: 0, clientFrames: 0, bytes: 0, seen: [], pushes: [] }; // what the relay saw (tests check it is ciphertext)
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 
   const server = http.createServer((req, res) => {
@@ -31,6 +33,7 @@ export function startDevRelay({ port = 0, staticDir = null } = {}) {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, relay: 'real', version: 1 }));
     }
+    if (url.pathname === '/relay/push') return push(req, res, url);
     if (!staticDir) {
       res.writeHead(404);
       return res.end();
@@ -40,6 +43,31 @@ export function startDevRelay({ port = 0, staticDir = null } = {}) {
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'referrer-policy': 'no-referrer' });
     fs.createReadStream(file).pipe(res);
   });
+
+  async function push(req, res, url) {
+    const answer = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    const id = url.searchParams.get('id') || '';
+    const secret = String(req.headers['x-real-host-secret'] || '');
+    if (req.method !== 'POST') return answer(405, { error: 'expected POST' });
+    if (!ID.test(id) || !SECRET.test(secret) || hostIdOf(secret) !== id) return answer(403, { error: 'forbidden' });
+    let raw = '';
+    for await (const c of req) raw += c;
+    stats.pushes.push(raw);
+    if (raw.length > 8192) return answer(413, { error: 'too_large' });
+    let msg = null;
+    try {
+      msg = JSON.parse(raw);
+    } catch {}
+    try {
+      const r = await sendApns(apns?.env || {}, msg, apns?.hosts ? { hosts: apns.hosts } : {});
+      answer(r.status, r.body);
+    } catch (e) {
+      answer(502, { error: 'apns_failed', reason: e.message });
+    }
+  }
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://relay.local');

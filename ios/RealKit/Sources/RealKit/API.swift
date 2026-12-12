@@ -252,6 +252,17 @@ public struct RealAPI {
   public func health() async throws -> Health { try await get("/api/health") }
 
   public func agents() async throws -> [Agent] { try await get("/api/agents") }
+
+  /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
+  public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {
+    try await call("POST", "/api/push/apns", json: ["token": token, "topic": topic, "sandbox": sandbox, "key": key.base64EncodedString()])
+  }
+  public func unregisterPush() async throws { try await call("DELETE", "/api/push/apns") }
+  /// A test notification to this phone; how many were sent.
+  public func testPush() async throws -> Int {
+    struct Sent: Decodable { let sent: Int }
+    return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
+  }
   public func spaces() async throws -> [Space] { try await get("/api/spaces") }
 
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
