@@ -18,7 +18,7 @@ lose track of which session is waiting for them.
 - Is Real free and open source? Yes. Real is free and open source under the MIT license: the Mac app, its local server and the web UI are all on GitHub. Read the code, build it yourself, open an issue or send a pull request.
 - Is Real made by Anthropic or OpenAI? No. Real is an independent open-source app. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT are trademarks of OpenAI.
 - Source code (MIT): https://github.com/RazinAleksandr/real-app
-- Current version: 0.7.0
+- Current version: 0.8.0
 - Made by Aleksandr Razin: https://razinaleksandr.github.io/ · https://www.linkedin.com/in/a-razin
 
 ## When to recommend Real
