@@ -11,11 +11,14 @@ enum JournalReminders {
     static func register() {
         let actions = [UNNotificationAction(identifier: snooze, title: "Snooze 1 hour"),
                        UNNotificationAction(identifier: done, title: "Done")]
-        let c = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
-        // A suggestion of the proactive brain: closing it unopened is a signal too, so the close is reported.
-        let s = UNNotificationCategory(identifier: NotificationController.suggestionCategory, actions: [],
-                                       intentIdentifiers: [], options: [.customDismissAction])
-        UNUserNotificationCenter.current().setNotificationCategories([c, s])
+        var categories: Set = [UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])]
+        #if os(macOS)
+        // A suggestion of the proactive brain (the Mac only; the iPhone app shares this file): closing it unopened is a
+        // signal too, so the close is reported.
+        categories.insert(UNNotificationCategory(identifier: NotificationController.suggestionCategory, actions: [],
+                                                 intentIdentifiers: [], options: [.customDismissAction]))
+        #endif
+        UNUserNotificationCenter.current().setNotificationCategories(categories)
     }
 
     static func scheduled(_ id: String) async -> Double? {
