@@ -1,7 +1,6 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -1203,12 +1202,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
-  }
-  if (method === 'POST' && path === '/api/agents/search') {
-    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
-      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
-    }));
-    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');

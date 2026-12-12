@@ -1,7 +1,6 @@
 // /api/route: pick the agent a free-text message should go to, using a one-shot haiku call.
 import fs from 'node:fs';
 import path from 'node:path';
-import { searchSessions } from './history-search.js';
 import { discoverProjects, getSpace, loadSpaces } from './spaces.js';
 import { CLAUDE_BIN, HttpError, ORBIT_HOME, relTime, run, saveState } from './util.js';
 
@@ -42,7 +41,8 @@ export class Router {
   candidates() {
     return this.registry
       .list()
-      .filter((a) => !a.archived && (a.spaceId !== 'other' || a.attachable || a.pinned || a.status === 'live_elsewhere'));
+      .filter((a) => !a.archived && (a.spaceId !== 'other' || a.attachable || a.pinned || a.status === 'live_elsewhere'))
+      .slice(0, MAX_CARDS);
   }
 
   async route({ text, spaceId, agentId }) {
@@ -50,13 +50,9 @@ export class Router {
     if (!text) throw new HttpError(400, { error: 'bad_text', message: 'text is required' });
     const space = spaceId ? getSpace(spaceId) : null;
 
-    const eligible = this.candidates();
-    const hits = await searchSessions(this.registry, { topic: text.slice(0, 2000), includeOther: true }, eligible).catch(() => []);
-    const matched = hits.filter(hit => !hit.related).map(hit => hit.agent);
-    const matchedIds = new Set(matched.map(a => a.id));
-    const cards = [...matched, ...eligible.filter(a => !matchedIds.has(a.id))].slice(0, MAX_CARDS);
+    const cards = this.candidates();
     const byShort = new Map(cards.map((a) => [a.short, a]));
-    const prompt = this.buildPrompt(text, cards, space, agentId ? this.registry.get(agentId) : null, matched);
+    const prompt = this.buildPrompt(text, cards, space, agentId ? this.registry.get(agentId) : null);
     fs.mkdirSync(ROUTER_DIR, { recursive: true });
     const r = await run(
       CLAUDE_BIN,
@@ -64,13 +60,13 @@ export class Router {
         '--no-session-persistence', '--strict-mcp-config', '--tools', ''],
       { cwd: ROUTER_DIR, timeout: TIMEOUT_MS, input: prompt },
     );
-    if (r.timedOut) return this.fallback(cards, space, agentId, matched, 'router timed out');
+    if (r.timedOut) return this.fallback(cards, space, agentId, 'router timed out');
     let out;
     try {
       const data = JSON.parse(r.stdout);
       out = data.structured_output || (typeof data.result === 'string' ? JSON.parse(data.result) : null);
     } catch {}
-    if (!out || !out.kind) return this.fallback(cards, space, agentId, matched, `router failed: ${clip(r.stderr || r.stdout, 200)}`);
+    if (!out || !out.kind) return this.fallback(cards, space, agentId, `router failed: ${clip(r.stderr || r.stdout, 200)}`);
 
     const map = (id8) => byShort.get(String(id8 || '').slice(0, 8).toLowerCase());
     const alternatives = (out.alternatives || []).map(map).filter(Boolean).map((a) => a.id);
@@ -88,14 +84,13 @@ export class Router {
         return { target: { kind: 'new', spaceId: sp.id, projectId: proj, name }, alternatives: alternatives.slice(0, 3), confidence, reason };
       }
     }
-    return this.fallback(cards, space, agentId, matched, 'router returned an unknown agent');
+    return this.fallback(cards, space, agentId, 'router returned an unknown agent');
   }
 
-  fallback(cards, space, agentId, matched, reason) {
+  fallback(cards, space, agentId, reason) {
     const pool = space ? cards.filter((a) => a.spaceId === space.id) : cards;
     const cur = agentId && this.registry.get(agentId);
-    const top = matched[0] || cur || pool[0] || cards[0];
-    if (matched.length) reason = 'Matched earlier conversation history.';
+    const top = cur || pool[0] || cards[0];
     const alternatives = pool.filter((a) => a !== top).slice(0, 3).map((a) => a.id);
     if (!top) {
       const sp = space || loadSpaces()[0];
@@ -104,7 +99,7 @@ export class Router {
     return { target: { kind: 'agent', id: top.id }, alternatives, confidence: 0, reason };
   }
 
-  buildPrompt(text, cards, space, current, matched) {
+  buildPrompt(text, cards, space, current) {
     const now = Date.now();
     const lines = cards.map((a) =>
       [a.short, a.name, `${a.spaceId}/${a.projectId || '-'}`, a.status, relTime(a.lastActive, now), clip(a.lastPrompt, 140)].join(' | '),
@@ -118,8 +113,7 @@ export class Router {
     return [
       'You are the router of Real, a workspace of long-lived Claude Code agents organised as Space → Project → Agent.',
       'Pick the single agent that should receive the user message below. An agent is a conversation that already holds context;',
-      'Prefer a conversation with matching work in its history. Use its name, project, latest prompt and recency as additional evidence.',
-      matched.length ? 'Local conversation history matches, strongest first: ' + matched.map(a => a.short).join(', ') : '',
+      'prefer the one whose recent topic (name, last prompt) matches, in the matching project, recently active.',
       space ? `The user is currently in Space "${space.id}" (${space.title}): prefer agents of that Space unless the message clearly belongs elsewhere.` : '',
       current ? `The user is currently looking at agent ${current.short} (${current.name}); choose it if the message continues that thread.` : '',
       'If the message asks about the whole Space (overview, status of everything, what is blocked), prefer its most recent Space-level agent (project "-").',
