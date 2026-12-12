@@ -124,7 +124,9 @@ export const ownsCodexBackend = pid => [...pools.values()].some(b => b.proc?.pid
 export function closeCodexBackends() { for (const b of [...pools.values()]) b.close(); }
 
 // Each launch has its own socket, so simultaneous new chats in the same cwd cannot steal each other's IDs.
-export async function terminalGateway(backend, observe, disconnected) {
+// `developerInstructions` (the Space brief) goes into the TUI's thread/start, thread/resume and thread/fork unless the
+// request sets its own; Codex records them in the thread once and again only when they change.
+export async function terminalGateway(backend, { developerInstructions = null } = {}, observe, disconnected) {
   const socket = path.join(backend.dir, `t${++backend.seq}`);
   const http = createServer();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
@@ -140,7 +142,13 @@ export async function terminalGateway(backend, observe, disconnected) {
       const pipe = (from, to, outgoing) => from.on('message', (data, binary) => {
         try {
           const m = JSON.parse(data);
-          if (outgoing && m.id !== undefined && !m.params?.ephemeral && ['thread/start', 'thread/resume', 'thread/fork'].includes(m.method)) requests.set(m.id, m.method);
+          const thread = outgoing && ['thread/start', 'thread/resume', 'thread/fork'].includes(m.method);
+          if (thread && developerInstructions && m.params && !m.params.developerInstructions) {
+            m.params.developerInstructions = developerInstructions;
+            data = JSON.stringify(m);
+            binary = false;
+          }
+          if (thread && m.id !== undefined && !m.params?.ephemeral) requests.set(m.id, m.method);
           if (!outgoing && requests.has(m.id)) { requests.delete(m.id); if (m.result?.thread) observe('bound', m.result.thread); }
           if (!outgoing && m.method) observe(m.method, m.params);
           if (outgoing && m.method === 'turn/start') observe('prompt', m.params);
