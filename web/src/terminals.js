@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -182,6 +182,11 @@ export function queueInput(agentId, text) {
 // directly: attaching resumes it on the server.
 export async function jumpToAgent(id, text = '') {
   let a = agentById(id);
+  if (a && !a.attachable && a.status === 'unknown') {
+    openAgent(a.id);
+    if (text) toast({ kind: 'warn', title: 'Activity unknown', body: 'Resume this chat before sending text.', actions: [{ label: 'Resume', run: async () => { const resumed = await resumeAgent(a.id); if (resumed) queueInput(resumed.id, text); } }], timeout: 10000 });
+    return;
+  }
   if (a && !a.attachable && a.status === 'live_elsewhere') {
     openAgent(a.id);
     if (text) {
@@ -203,6 +208,14 @@ export async function jumpToAgent(id, text = '') {
   if (text) queueInput(target, text);
   openAgent(target);
 }
+
+setOnAgentRenamed((from, to) => {
+  const session = sessions.get(from);
+  if (!session) return;
+  sessions.delete(from);
+  if (sessions.has(to)) session.dispose();
+  else { session.agentId = to; sessions.set(to, session); }
+});
 
 setOnTabClosed((key) => {
   if (key.startsWith('agent:')) {

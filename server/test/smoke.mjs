@@ -453,6 +453,12 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
 
   // ---- create (a General chat, then a worker it starts with --parent through the CLI) ----
+  if (cx) {
+    for (const dir of [DEMO, path.join(DEMO, 'alpha'), path.join(DEMO, 'beta')]) {
+      const trust = await api('POST', '/api/trust', { path: dir, agentKind: 'codex' });
+      check('Trust Codex test folder explicitly', trust.status === 200 && trust.data.ok, trust.data.message || trust.status);
+    }
+  }
   const leadName = `smoke-lead-${stamp}`;
   const lead = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: leadName, ...agentKind });
   if (lead.data.id) created.add(lead.data.id);
@@ -545,10 +551,10 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
   check('PONG visible in the attach output', !!pong, (strip(term.text).slice(before).match(new RegExp(`${REPLY.source}[^\\n]{0,20}`)) || [''])[0] || strip(term.text).slice(-160));
   // Codex: the first message gave the chat its real id
-  const workerId = cx ? await waitFor(() => realId(worker.id) !== worker.id && realId(worker.id), 10000) || worker.id : worker.id;
+  const workerId = worker.id;
   if (cx) {
     created.add(workerId);
-    check('Codex: the first message gives the chat its real id (agent_renamed)', workerId !== worker.id, `${worker.id} → ${workerId}`);
+    check('Codex: the first message keeps its native ID', realId(worker.id) === worker.id, `${worker.id} → ${workerId}`);
   }
   const sawWorking = await waitFor(() => events.messages.some((m) => { const o = JSON.parse(m); return o.type === 'agents' && o.agents.some((a) => (a.id === worker.id || a.id === workerId) && a.status === 'working'); }), 3000);
   const notified = await waitFor(() => events.messages.find((m) => { const o = JSON.parse(m); return o.type === 'notify' && (o.agentId === worker.id || o.agentId === workerId); }), 15000);
@@ -670,7 +676,8 @@ async function cleanup() {
   }
   if (server) server.kill('SIGTERM');
   await sleep(500);
-  const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
+  let left = [];
+  if (liveAgent === 'claude') left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
   const transcripts = removeSandboxTranscripts(HOME_DIR); // includes this checkout’s test router
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
