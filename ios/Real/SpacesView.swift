@@ -327,21 +327,26 @@ struct SpaceMark: View {
   }
 }
 
-/// One Space, as Mail lists its mailboxes and Files its folders: **Now** (the chats that wait for you, then the ones
-/// that work; none, no section), then **Projects**, one row each, in the order picked in the ↑↓ menu (Recent activity
-/// by default, remembered on this iPhone). Projects quiet for two weeks and empty ones wait behind "Show N older";
-/// General is last. A project opens its chats on a screen of its own (`ProjectView`).
+/// One Space, as Slack and Linear group their channels and projects: **Now** (the chats that wait for you, then the
+/// ones that work), **Active** (projects with a chat in the last two weeks, in the order picked in the ↑↓ menu; when
+/// none moved lately, **Recent**: the three with the newest chats), **Older** (the quiet and empty ones, folded at
+/// first) and General. A tap on a section's header folds or opens it; this iPhone remembers that per Space. The search
+/// field finds a project by name in every section, folded or not, as one list. A project opens its chats on a screen
+/// of its own (`ProjectView`).
 struct SpaceView: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
   /// How the projects are ordered (ChatOrder.ProjectSort).
   @AppStorage("projectSort") private var sortRaw = ChatOrder.ProjectSort.phoneDefault.rawValue
-  /// The quiet projects are shown, until the screen closes.
-  @State private var older = false
-  /// The New project field is out, at the top of Projects.
+  /// Sections whose folding differs from their default ("<space>/<section>", one per line): Older starts folded,
+  /// the others open.
+  @AppStorage("spaceFolds") private var folds = ""
+  @Environment(\.dynamicTypeSize) private var typeSize
+  /// The New project field is out, at the top of Active.
   @State private var addingProject = false
   /// Projects made on this screen: they stay in view though they have no chats yet.
   @State private var made: Set<String> = []
+  @State private var query = ""
 
   var body: some View {
     let space = model.space(spaceId)
@@ -354,94 +359,92 @@ struct SpaceView: View {
     let rows = ChatOrder.spaceRows(projects, chats: chats, now: Date.now.timeIntervalSince1970 * 1000, keep: made)
     let home = ChatOrder.home(chats)
     let live = home.needs + home.working
-    ScrollViewReader { scroller in
-    List {
-      if chats.isEmpty {
-        Section {
-          Text("No chats here yet. Start one with the pencil above.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-        }
-      }
-      if !live.isEmpty {
-        Section {
-          ForEach(live) { a in
-            let a = model.current(a)
-            NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a, showPlace: true, compact: true, inSpace: true) }
-              .modifier(ChatSwipes(agent: a))
-              .modifier(BranchHint(agent: a))
-          }
-        } header: {
-          Text("Now")
-        }
-      }
-      Section {
-        if addingProject {
-          NewProjectField(spaceId: spaceId) { id in
-            withAnimation(.snappy) {
-              if let id { made.insert(id) }
-              addingProject = false
-            }
-          }
-        } else if projects.allSatisfy({ $0 == nil }) && space?.root != nil && space?.isOther == false {
-          Button { withAnimation(.snappy) { addingProject = true } } label: { Label("New project", systemImage: "plus") }
-        }
-        ForEach(rows.shown, id: \.self) { projectRow(space, $0, byProject[$0] ?? []) }
-        if older {
-          ForEach(rows.older, id: \.self) { projectRow(space, $0, byProject[$0] ?? []) }
-        } else if !rows.older.isEmpty {
-          Button { withAnimation(.snappy) { older = true } } label: {
-            Text("Show \(rows.older.count) older")
-              .padding(.leading, ProjectRow.iconWidth + 12)
-          }
-          .accessibilityHint("Projects without a chat in the last two weeks.")
-          .id("older")
-        }
-        if rows.general { projectRow(space, nil, byProject[nil] ?? []) }
-      } header: {
-        if space?.isOther == false || projects.count > 1 {
-          HStack(spacing: 18) {
-            Text("Projects")
-            Spacer()
-            Menu {
-              Picker("Sort Projects", selection: $sortRaw) {
-                ForEach(ChatOrder.ProjectSort.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
-              }
-            } label: {
-              Label("Sort Projects", systemImage: "arrow.up.arrow.down")
-            }
-            .labelStyle(.iconOnly)
-            .font(.body.weight(.semibold))
-            .accessibilityValue(sort.label)
-            if space?.isOther == false && space?.root != nil {
-              Button("New project", systemImage: "plus") { withAnimation(.snappy) { addingProject = true } }
-                .labelStyle(.iconOnly)
-                .font(.body.weight(.semibold))
-                .disabled(addingProject || !model.isReady)
-                .accessibilityHint("A folder in \(shortPath(space?.root) ?? "the Space's folder").")
-            }
-          }
-        }
-      }
+    let q = query.trimmingCharacters(in: .whitespaces)
+    // searching: every project whose name has each word, in the list's order (General last), with no sections
+    let hits = q.isEmpty ? [] : (rows.shown + rows.older + (rows.general ? [nil] : [])).filter {
+      ChatOrder.match(q, names: [model.projectTitle(space, $0)], text: []) > 0
     }
-    .listStyle(.insetGrouped)
-    .contentMargins(.bottom, 24, for: .scrollContent)  // at the end, the last row stands clear of the floating tab bar
-    #if DEBUG
-      .task {
-        // -RealBottom: a List takes no default anchor, so scroll to its last row
-        guard Fixtures.bottom else { return }
-        if Fixtures.showOlder { older = true }
-        try? await Task.sleep(for: .milliseconds(400))
-        let last = rows.general ? "general" : older ? rows.older.last ?? "" : rows.older.isEmpty ? rows.shown.last ?? "" : "older"
-        scroller.scrollTo(last, anchor: .bottom)
+    let row = { (pid: String?) in projectRow(space, pid, byProject[pid] ?? []) }
+    ScrollViewReader { scroller in
+      List {
+        if !q.isEmpty {
+          Section {
+            ForEach(hits, id: \.self) { row($0) }
+          }
+        } else {
+          if chats.isEmpty {
+            Section {
+              Text("No chats here yet. Start one with the pencil above.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+          }
+          if !live.isEmpty {
+            section("now", "Now", count: nil) {
+              ForEach(live) { a in
+                let a = model.current(a)
+                NavigationLink(value: Route.chat(a.id)) { WholePoints { ChatRow(agent: a, showPlace: true, compact: true, inSpace: true) } }
+                  .modifier(ChatSwipes(agent: a))
+                  .modifier(BranchHint(agent: a))
+                  .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 21 }  // under the name, after the dot
+              }
+            }
+          }
+          if space?.isOther == false || !rows.shown.isEmpty {
+            section("active", rows.quiet ? "Recent" : "Active", count: rows.shown.count, tools: space) {
+              if addingProject {
+                NewProjectField(spaceId: spaceId) { id in
+                  withAnimation(.snappy) {
+                    if let id { made.insert(id) }
+                    addingProject = false
+                  }
+                }
+              } else if projects.allSatisfy({ $0 == nil }) && space?.root != nil && space?.isOther == false {
+                Button { withAnimation(.snappy) { addingProject = true } } label: { Label("New project", systemImage: "plus") }
+              }
+              ForEach(rows.shown, id: \.self) { row($0) }
+            }
+          }
+          if !rows.older.isEmpty {
+            section("older", "Older", count: rows.older.count) {
+              ForEach(rows.older, id: \.self) { row($0) }
+            }
+          }
+          if rows.general {
+            Section { row(nil).id("general") }
+          }
+        }
       }
-    #endif
+      .listStyle(.insetGrouped)
+      .contentMargins(.bottom, 24, for: .scrollContent)  // at the end, the last row stands clear of the floating tab bar
+      .overlay {
+        if !q.isEmpty && hits.isEmpty {
+          ContentUnavailableView("No projects match", systemImage: "magnifyingglass", description: Text("No project in \(space?.title ?? "this Space") has “\(q)” in its name."))
+        }
+      }
+      #if DEBUG
+        .task {
+          // -RealScrollTo <row id>, or -RealBottom: a List takes no default anchor, so scroll to that row
+          try? await Task.sleep(for: .milliseconds(400))
+          if let id = UserDefaults.standard.string(forKey: "RealScrollTo") {
+            scroller.scrollTo(id, anchor: UnitPoint(x: 0.5, y: 0.3))
+          } else if Fixtures.bottom {
+            scroller.scrollTo(rows.general ? "general" : isOpen("older") ? rows.older.last ?? "" : rows.shown.last ?? "", anchor: .bottom)
+          }
+        }
+      #endif
     }
     .animation(.snappy, value: projects)
     .animation(.snappy, value: live.map(\.id))
+    .animation(.snappy, value: folds)  // a stored value takes no withAnimation: fold and open in a motion
+    .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a project")
     .onScrollPhaseChange { _, phase in model.holdOrder(phase != .idle) }
     #if DEBUG
-      .onAppear { if Fixtures.newProject != nil { addingProject = true } }
+      .onAppear {
+        if Fixtures.newProject != nil { addingProject = true }
+        if UserDefaults.standard.object(forKey: "RealShowOlder") != nil { setOpen("older", Fixtures.showOlder) }
+        if let q = Fixtures.search { query = q }
+      }
     #endif
     .refreshable { await model.refresh() }
     .navigationTitle(space?.title ?? "Space")
@@ -458,12 +461,80 @@ struct SpaceView: View {
     }
   }
 
+  /// A section whose header folds and opens it: a chevron before the name, then how many rows it has. `tools`: the
+  /// Space whose ↑↓ and + go at the header's end (under the name at the accessibility text sizes).
+  @ViewBuilder private func section<Rows: View>(_ key: String, _ title: String, count: Int?, tools space: Space? = nil, @ViewBuilder rows: () -> Rows) -> some View {
+    let open = isOpen(key)
+    Section {
+      if open { rows() }
+    } header: {
+      let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 18))
+      WholePoints {
+        stack {
+          Button { withAnimation(.snappy) { setOpen(key, !open) } } label: {
+            HStack(spacing: 6) {
+              Image(systemName: "chevron.right")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(open ? 90 : 0))
+                .frame(minWidth: 16)  // grows with the text size, so it never runs into the name
+              Text(title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
+              if let count, count > 0 { Text("\(count)").foregroundStyle(.secondary).monospacedDigit().lineLimit(1) }
+              Spacer(minLength: 8)
+            }
+            .contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+          .accessibilityValue(open ? "Open" : "Folded")
+          .accessibilityHint(open ? "Folds the section." : "Opens the section.")
+          .accessibilityIdentifier("section-\(key)")
+          if let space { HStack(spacing: 18) { headerTools(space) } }
+        }
+      }
+    }
+  }
+
+  /// ↑↓ (the order of the projects) and + (a new project) at the end of Active's header.
+  @ViewBuilder private func headerTools(_ space: Space) -> some View {
+    let sort = ChatOrder.ProjectSort(rawValue: sortRaw) ?? .phoneDefault
+    Menu {
+      Picker("Sort Projects", selection: $sortRaw) {
+        ForEach(ChatOrder.ProjectSort.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+      }
+    } label: {
+      Label("Sort Projects", systemImage: "arrow.up.arrow.down")
+    }
+    .labelStyle(.iconOnly)
+    .font(.body.weight(.semibold))
+    .foregroundStyle(.tint)
+    .accessibilityValue(sort.label)
+    if space.isOther == false && space.root != nil {
+      Button("New project", systemImage: "plus") { withAnimation(.snappy) { addingProject = true } }
+        .labelStyle(.iconOnly)
+        .font(.body.weight(.semibold))
+        .disabled(addingProject || !model.isReady)
+        .accessibilityHint("A folder in \(shortPath(space.root) ?? "the Space's folder").")
+    }
+  }
+
+  private func isOpen(_ key: String) -> Bool {
+    folds.split(separator: "\n").map(String.init).contains("\(spaceId)/\(key)") == (key == "older")
+  }
+
+  private func setOpen(_ key: String, _ open: Bool) {
+    var set = Set(folds.split(separator: "\n").map(String.init))
+    let token = "\(spaceId)/\(key)"
+    if open == (key != "older") { set.remove(token) } else { set.insert(token) }
+    folds = set.sorted().joined(separator: "\n")
+  }
+
   /// A project's row (nil: General), which opens its chats.
   private func projectRow(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
     NavigationLink(value: Route.project(spaceId, pid)) {
       ProjectRow(title: model.projectTitle(space, pid), general: pid == nil, chats: list.map(model.current))
     }
-    .id(pid ?? "general")
+    .listRowInsets(.vertical, 11)  // whole points, as the row's height (WholePoints)
   }
 }
 
@@ -514,11 +585,11 @@ struct ProjectView: View {
 }
 
 /// A project in a Space's list, as a folder in Files: its icon (a tray for General), name and its newest chat with
-/// when; who waits for you (amber) and who works (blue), then how many chats it has. Without chats it is dimmed. At
-/// the largest text sizes the counts go under the name.
+/// when under it; who waits for you (amber) and who works (blue), then how many chats it has. Without chats it is dimmed. At the largest text sizes the counts go under the name. The separator under it starts
+/// at the name, on every row (the system's guess jumped as the list changed).
 private struct ProjectRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
-  static let iconWidth: CGFloat = 26
+  static let iconWidth: CGFloat = 28
   let title: String
   let general: Bool
   let chats: [Agent]
@@ -528,14 +599,15 @@ private struct ProjectRow: View {
     let needs = chats.filter { $0.state == .needs }.count
     let working = chats.filter { $0.state == .working }.count
     let big = typeSize.isAccessibilitySize
+    WholePoints {
     HStack(spacing: 12) {
       if !big {
         Image(systemName: general ? "tray" : "folder")
-          .font(.body)
+          .font(.title3)
           .foregroundStyle(chats.isEmpty ? .tertiary : .secondary)
           .frame(width: Self.iconWidth)
       }
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: 3) {
         Text(title)
           .font(.body.weight(needs + working > 0 ? .semibold : .regular))
           .foregroundStyle(chats.isEmpty ? .secondary : .primary)
@@ -544,7 +616,7 @@ private struct ProjectRow: View {
         if let newest {
           TimelineView(.everyMinute) { ctx in
             Text("\(newest.title) · \(Theme.ago(newest.lastActiveDate, now: ctx.date))")
-              .font(.footnote)
+              .font(.subheadline)
               .foregroundStyle(.secondary)
               .lineLimit(1)
           }
@@ -554,7 +626,9 @@ private struct ProjectRow: View {
       Spacer(minLength: 8)
       if !big { counts(needs, working) }
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, 6)
+    }
+    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + (big ? 0 : Self.iconWidth + 12) }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(title)
     .accessibilityValue([
@@ -572,6 +646,19 @@ private struct ProjectRow: View {
         Text("\(chats.count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
       }
     }
+  }
+}
+
+/// Its content, a whole number of points high. A List row of a fractional height leaves a hairline of the background
+/// across the row under a section's first one, which moves as the list changes.
+struct WholePoints: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+    return CGSize(width: size.width, height: size.height.rounded(.up))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: bounds.width, height: nil))
   }
 }
 

@@ -115,24 +115,26 @@ public enum ChatOrder {
     return full + empty.sorted(by: byTitle) + (chats.contains { $0.projectId == nil } ? [nil] : [])
   }
 
-  /// A Space's projects on the phone without a chat for longer than this wait behind "Show N older".
+  /// A Space's projects on the phone without a chat for longer than this go to its Older section.
   public static let quietAfter: Double = 14 * 86_400_000
 
   /// The rows of a Space on the phone, from `spaceProjects`: the projects that moved in the last two weeks, in their
-  /// order; then the quiet ones (older chats only, or none yet) behind "Show N older"; General last, always shown.
-  /// When nothing moved lately, the newest few stay out (`keepNewest`). `keep`: projects made on this screen, which
-  /// stay out though they have no chats yet.
-  public static func spaceRows(_ projects: [String?], chats: [Agent], now: Double, keep: Set<String> = []) -> (shown: [String], older: [String], general: Bool) {
+  /// order (Active); then the quiet ones (older chats only, or none yet: Older); and whether General has chats. When
+  /// nothing moved lately, the newest few stay out (`keepNewest`) and `quiet` is set, so the section says Recent, not
+  /// Active. `keep`: projects made on this screen, which stay out though they have no chats yet.
+  public static func spaceRows(_ projects: [String?], chats: [Agent], now: Double, keep: Set<String> = []) -> (shown: [String], older: [String], general: Bool, quiet: Bool) {
     var newest: [String: Double] = [:]
     for a in chats { if let p = a.projectId { newest[p] = max(newest[p] ?? 0, a.lastActive ?? 0) } }
     let ids = projects.compactMap { $0 }
     var shown = ids.filter { keep.contains($0) || (newest[$0].map { now - $0 <= quietAfter } ?? false) }
+    var quiet = false
     if !shown.contains(where: { newest[$0] != nil }) {
       let recent = ids.filter { newest[$0] != nil }.sorted { newest[$0]! > newest[$1]! }.prefix(keepNewest)
       shown = ids.filter { shown.contains($0) || recent.contains($0) }
+      quiet = !recent.isEmpty
     }
     let out = Set(shown)
-    return (shown, ids.filter { !out.contains($0) }, projects.contains(nil))
+    return (shown, ids.filter { !out.contains($0) }, projects.contains(nil), quiet)
   }
 
   /// A project is folded when its header was tapped shut; one without chats starts folded (the sidebar's default)
