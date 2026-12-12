@@ -83,7 +83,8 @@ which the existing `ctx` tool already handles.
   moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off.
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
   SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
-  token), created, lastSeen}`.
+  token), created, lastSeen, push?: {token, topic, sandbox, key}}` (`push`: the Real iPhone app's notifications, see
+  "iPhone app notifications").
 
 ## Data model (JSON over the API)
 
@@ -160,8 +161,9 @@ header `x-real-relay: <per-process secret>`. Such requests count as remote (no p
 work whether or not LAN remote is on.
 
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
-every subscription while remote or the relay is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
-`remote.pushWhen: "always"` sends regardless.
+every subscription, and the same notification to every Real iPhone app that registered for it (APNs through the
+relay, "iPhone app notifications"), while remote or the relay is on, if nobody has touched the Mac for 2 minutes
+(`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
 |---|---|---|---|
@@ -199,14 +201,16 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
-| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
+| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
-| POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription |
+| POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription. With `endpoint`: that Web Push subscription; from the iPhone app (through the relay): that phone; from the Mac: every subscription and every iPhone app |
+| POST | `/api/push/apns` | `{token, topic, sandbox, key}` | the Real iPhone app turns on its notifications: its APNs device token (hex), its bundle id, `sandbox` for a development build, and a 32-byte key (base64) the notifications are sealed with. Only a phone through the relay (403 `relay_only`); 400 `bad_push_registration` |
+| DELETE | `/api/push/apns` | | that phone turns them off (also when it forgets the Mac) |
 | GET | `/api/health` | | `{ok, version}` |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
@@ -505,6 +509,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+- <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
+  `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
+  input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and
+  connected, the app asks iOS for permission (the first time only), registers with Apple and sends the Mac its device
+  token and a key of its own (32 random bytes in the Keychain, shared with the extension, this device only):
+  `POST /api/push/apns`. The Mac seals `{t: title, b: text, a: chat id, k: kind}` with that key (ChaCha20-Poly1305,
+  nonce ‖ ciphertext ‖ tag, base64) and posts `{token, topic, sandbox, e}` to the relay's `POST /relay/push` with its
+  host secret. The relay holds the APNs key (secrets `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPICS`: the
+  bundle ids it sends for), signs an ES256 token and sends Apple the alert "Real: A chat is waiting for you" with
+  `mutable-content` and `e`. So the relay and Apple see only that text, the token and the timing; the chat's name and
+  text are opened on the phone by the Notification Service Extension (`RealNotify`), which also groups by chat. If it
+  can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab. Apple's 410 (the app is gone, or the
+  token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
+  the key. A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
 
 ## Non-goals for v1
 

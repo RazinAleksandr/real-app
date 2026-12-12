@@ -8,13 +8,42 @@
 
 /* Begin PBXBuildFile section */
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
+		6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416A4F11742CD3C80D4E4A /* NotificationService.swift */; };
+		88172730618A459AB79FD972 /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = 02372685128C0AEAF9636F34 /* RealKit */; };
 		AF18335B1C1018F384EF4660 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = E4F06DB88DE77B2C7B1791DA /* SwiftTerm */; };
+		BAC96B6473163E5034EF6C2A /* RealNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8D144EB97CCF66283EDAA476 /* RealNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D137234D80ED903904AC01B6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9DEBD5408A0FF29076587BF6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2FE2315F2EA7943E01D3C70D;
+			remoteInfo = RealNotify;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		085011A36FF8270527A9170A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BAC96B6473163E5034EF6C2A /* RealNotify.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		12D28F57533CEBBC42E5C9AC /* RealKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RealKit; path = RealKit; sourceTree = SOURCE_ROOT; };
 		610D95697683A316A6192970 /* Real.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Real.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D144EB97CCF66283EDAA476 /* RealNotify.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RealNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9AB8466AA2E90F4F5415BE02 /* Real.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Real.xcconfig; sourceTree = "<group>"; };
+		BB416A4F11742CD3C80D4E4A /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -43,6 +72,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		AFB8C89A4AC316BCA7606AD9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				88172730618A459AB79FD972 /* RealKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CA6E4BD924F3A0060582697E /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -55,6 +92,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0A7FEE7C87D305939441D9AE /* RealNotify */ = {
+			isa = PBXGroup;
+			children = (
+				BB416A4F11742CD3C80D4E4A /* NotificationService.swift */,
+			);
+			path = RealNotify;
+			sourceTree = "<group>";
+		};
 		20C712E42371A3681D67EBC4 /* ios */ = {
 			isa = PBXGroup;
 			children = (
@@ -68,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				610D95697683A316A6192970 /* Real.app */,
+				8D144EB97CCF66283EDAA476 /* RealNotify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -78,6 +124,7 @@
 				20C712E42371A3681D67EBC4 /* ios */,
 				8F78CA732CD75E1EE59B65BD /* Packages */,
 				27A88F1659F41B6D49417123 /* Real */,
+				0A7FEE7C87D305939441D9AE /* RealNotify */,
 				2697580EA98A7C553F866B55 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -100,10 +147,12 @@
 				B87AAB2BF3DBAB34DA360054 /* Sources */,
 				4939568A0903043B000C509C /* Resources */,
 				CA6E4BD924F3A0060582697E /* Frameworks */,
+				085011A36FF8270527A9170A /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E2575A392DBFBACC2D085771 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				27A88F1659F41B6D49417123 /* Real */,
@@ -117,6 +166,25 @@
 			productReference = 610D95697683A316A6192970 /* Real.app */;
 			productType = "com.apple.product-type.application";
 		};
+		2FE2315F2EA7943E01D3C70D /* RealNotify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AAD920D3BA8DBC3D7961C949 /* Build configuration list for PBXNativeTarget "RealNotify" */;
+			buildPhases = (
+				9949033751F57381585A30D9 /* Sources */,
+				AFB8C89A4AC316BCA7606AD9 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RealNotify;
+			packageProductDependencies = (
+				02372685128C0AEAF9636F34 /* RealKit */,
+			);
+			productName = RealNotify;
+			productReference = 8D144EB97CCF66283EDAA476 /* RealNotify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -127,6 +195,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					24550801E15E5D3812BDD098 = {
+						ProvisioningStyle = Automatic;
+					};
+					2FE2315F2EA7943E01D3C70D = {
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -150,6 +221,7 @@
 			projectRoot = "";
 			targets = (
 				24550801E15E5D3812BDD098 /* Real */,
+				2FE2315F2EA7943E01D3C70D /* RealNotify */,
 			);
 		};
 /* End PBXProject section */
@@ -165,6 +237,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		9949033751F57381585A30D9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B87AAB2BF3DBAB34DA360054 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -174,12 +254,57 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		E2575A392DBFBACC2D085771 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2FE2315F2EA7943E01D3C70D /* RealNotify */;
+			targetProxy = D137234D80ED903904AC01B6 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		1AD9B8C02E6222E603C0FB4D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = RealNotify/RealNotify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = RealNotify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).notify";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		37ADF27A6781ADA054CE4F48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = RealNotify/RealNotify.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = RealNotify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).notify";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		5F6DD0274A48EFDAAEC48CA3 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Real.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
@@ -199,6 +324,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Real.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
@@ -355,6 +481,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		AAD920D3BA8DBC3D7961C949 /* Build configuration list for PBXNativeTarget "RealNotify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1AD9B8C02E6222E603C0FB4D /* Debug */,
+				37ADF27A6781ADA054CE4F48 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -376,6 +511,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		02372685128C0AEAF9636F34 /* RealKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RealKit;
+		};
 		D8706EF212C889AAE9B67CD1 /* RealKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RealKit;

@@ -156,7 +156,7 @@ flowchart LR
 - **Use from anywhere**（默认关闭）经由 Real 中继，一个小型 Cloudflare Worker。手机与 Mac 使用二维码中的密钥进行端到端加密（Noise NK），中继只能看到密文。你也可以自己部署：[relay/README.md](relay/README.md)。
 - 服务器只监听 `127.0.0.1`。打开 Remote 后它也会监听本地网络，每台设备都需要配对时获得的令牌。Remote 默认关闭。
 - Real for iPhone 无需账号，不收集任何数据（App Store 标签：Data Not Collected）。它把配对信息保存在钥匙串中，只与你的 Mac 通信。详见[隐私政策](https://real-agents.dev/privacy/)。
-- 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。
+- 推送通知经由手机浏览器的推送服务，并且只在你开启后才会发送。Real for iPhone 的通知经由中继和 Apple 的推送服务，在 Mac 上为该 iPhone 加密：两者只能看到 “A chat is waiting for you”，看不到对话的名称和内容。
 - AJournal 笔记保存在 `~/.config/orbit/journal`。位置为 Auto 的笔记会由你默认账号上的 Claude haiku 读取一次来决定位置；在 `~/.config/orbit/config.json` 中设置 `"classifyNotes": false` 即可关闭。
 
 ## 限制
@@ -165,7 +165,7 @@ flowchart LR
 - 仅支持 Apple 芯片和 macOS 13.3 或更高版本。
 - 在其他终端中以交互方式启动的会话在 Real 中为只读。在那里输入 `/bg` 即可交给 Real。
 - 空闲的后台会话在约一小时无客户端连接后会停止。它们显示为休眠，打开或发消息时会恢复。
-- Real for iPhone 暂不支持推送通知。在 iPhone 的浏览器中使用时，推送需要把 Real 添加到主屏幕。不开启 Use from anywhere 时，手机需要处于同一 Wi-Fi 或 Tailscale 网络。
+- 在 iPhone 的浏览器中使用时，推送通知需要把 Real 添加到主屏幕。不开启 Use from anywhere 时，手机需要处于同一 Wi-Fi 或 Tailscale 网络。
 
 ## 常见问题
 

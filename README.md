@@ -187,7 +187,9 @@ flowchart LR
   device needs the token it gets by pairing. Remote is off by default.
 - Real for iPhone has no account and collects no data (App Store label: Data Not Collected). It keeps its pairing in
   the Keychain and talks only to your Mac. Details: the [privacy policy](https://real-agents.dev/privacy/).
-- Push notifications go through your phone's browser push service, only after you turn them on.
+- Push notifications go through your phone's browser push service, only after you turn them on. Real for iPhone's
+  notifications go through the relay and Apple's push service, encrypted on the Mac for that iPhone: both see only
+  "A chat is waiting for you", never a chat's name or text.
 - AJournal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
   account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.
 
@@ -199,8 +201,7 @@ flowchart LR
 - Sessions started interactively in another terminal are read-only in Real. Type `/bg` there to hand one over.
 - Idle background sessions stop after about an hour without a client. They show as asleep and resume when you open
   or message them.
-- Real for iPhone has no push notifications yet. In a phone's browser on iPhone, they need Real added to the Home
-  Screen. Without Use from anywhere, the phone needs the same Wi-Fi or Tailscale.
+- In a phone's browser on iPhone, push notifications need Real added to the Home Screen. Without Use from anywhere, the phone needs the same Wi-Fi or Tailscale.
 
 ## FAQ
 

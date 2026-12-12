@@ -26,7 +26,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { clearDevicePush, hasPushDevices, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
@@ -86,7 +86,9 @@ function authorize(req, url) {
   const addr = req.socket.remoteAddress;
   // A phone through the relay (lib/relay.js replays its requests here with a secret only this process knows):
   // authenticated by its device token inside the encrypted session, independent of LAN remote access.
-  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
+  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) {
+    return { ok: true, relay: true, device: String(req.headers['x-real-device'] || '') || null };
+  }
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
   if (isLoopback(addr) && local) return { ok: true, local: true };
@@ -437,9 +439,19 @@ async function api(req, res, url, auth = {}) {
     return subscribe(b.subscription, b.label);
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
+  // The Real iPhone app's notifications (APNs through the relay): only the phone itself, through the relay.
+  if (p === '/api/push/apns' && (m === 'POST' || m === 'DELETE')) {
+    if (!auth.relay || !auth.device) throw new HttpError(403, { error: 'relay_only', message: 'Only the Real iPhone app, paired through the relay, can turn on its notifications.' });
+    return m === 'POST' ? setDevicePush(auth.device, await readBody(req)) : clearDevicePush(auth.device);
+  }
   if (m === 'POST' && p === '/api/push/test') {
     const b = await readBody(req);
-    return sendPush({ title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' }, { endpoint: b.endpoint });
+    const test = { title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' };
+    // A web page names its own subscription; the iPhone app tests itself; the Mac (no endpoint) tests every phone.
+    if (b.endpoint) return sendPush(test, { endpoint: b.endpoint });
+    if (auth.relay) return pushToDevices(test, { deviceId: auth.device });
+    const [web, iphone] = await Promise.all([hasSubscriptions() ? sendPush(test) : null, pushToDevices(test)]);
+    return { sent: (web?.sent || 0) + iphone.sent, failed: (web?.failed || 0) + iphone.failed, removed: (web?.removed || 0) + iphone.removed, errors: [...(web?.errors || []), ...iphone.errors] };
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
@@ -588,9 +600,10 @@ registry.on('notify', (ev) => {
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
 async function phoneNotify(ev) {
-  if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
+  if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await sendPush(notifyPayload(ev));
+  const payload = notifyPayload(ev);
+  await Promise.all([hasSubscriptions() && sendPush(payload), hasPushDevices() && pushToDevices(payload)]);
 }
 
 async function macIdleSeconds() {
