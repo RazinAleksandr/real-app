@@ -48,7 +48,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
-  # Taps on the app in the demo world (xcodebuild test -scheme RealUITests); debug builds only.
+  # Taps on a Space's project list in the demo world (-only-testing:RealUITests); debug builds only.
   RealUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -58,6 +58,7 @@ targets:
       - target: Real
     settings:
       base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.spaces
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
