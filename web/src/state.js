@@ -1451,7 +1451,7 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
 
 export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId, agentById(id)?.account);
     upsertAgent(agent);
     return agent;
   } catch (e) {
@@ -1497,7 +1497,7 @@ export async function takeOverAgent(id, { open = true } = {}) {
   if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
-    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId, a?.account);
     upsertAgent(agent);
     if (open) openAgent(agent.id);
     toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
@@ -1556,7 +1556,7 @@ export function openBranchChat(agent) {
 }
 
 export async function branchChat(id, name) {
-  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId, agentById(id)?.account);
   upsertAgent(agent);
   openAgent(agent.id);
   return agent;
@@ -1642,7 +1642,7 @@ export async function assignProject(id, projectId) {
 
 // Type text into an agent through the server (resumes it when dormant); throws on failure.
 export function deliverText(id, text, submit = true) {
-  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId, agentById(id)?.account);
 }
 
 export async function sendToAgent(id, text, { submit = true } = {}) {
