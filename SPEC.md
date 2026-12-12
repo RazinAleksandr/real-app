@@ -481,7 +481,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
     tour, its bars and the list count the same steps.
   - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
-    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them.
+    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them. Show checklist always
+    shows the list, unfolded: after ×, after the tour, or with every step done ("5 of 5", nothing left to do). A list
+    opened with its steps done already stays until ×; it goes by itself only when its last step is done while it is on
+    screen.
   - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
     fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("3 desktops · 7 windows · saved 12s ago"; "Open · Chrome 2 · VS Code" for a Space saved before desktops; "1 window needs you" in amber after a Close that left windows with unsaved changes open, which opens the need-you dialog: Show, Save All and Close, Done). Above Projects, a **Windows** section lists the Space's saved windows by desktop (*Desktop n*, *here* with the Space's accent dot on the current one; one desktop: no desktop rows), each with a line icon by kind and a grey detail ("14 tabs · Atlas roadmap", "VS Code · 9 files · 2 Claude chats", "Finder · ~/work/atlas"). In Real.app a click shows the window; the context menu has Show Window, Go to Desktop n, Remove from Space. A window the user moves onto a Space desktop gives the toast "X is now in Space" with Undo. In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a

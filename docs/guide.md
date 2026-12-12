@@ -27,7 +27,8 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
   is optional). Click its title to fold it; × closes it.
 - **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
-  checklist**, to see either again. Real remembers the steps between launches.
+  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
+  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
 - The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see
   [Real for iPhone](#real-for-iphone)).
 

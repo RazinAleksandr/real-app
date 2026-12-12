@@ -250,12 +250,18 @@ export default function Tour() {
 
   const steps = isMobile ? MOBILE_STEPS : DESKTOP_STEPS;
   // Steps known from the state itself; the rest are marked where they happen (state.js).
+  // The tour ends once its steps are done. The list goes when its last step gets done while it is on screen, not
+  // when Show Checklist opens it with the steps done already: then it stays until ×.
+  const before = useRef(null); // the view and whether it was finished, at the last render
   useEffect(() => {
     if (!started.current) return;
     if (spaceCount > 0) markStep('space', steps);
     if (mapOn) markStep('map', steps);
-    const view = getTour().view;
-    if ((view === 'tour' || view === 'list') && finished(steps)) leaveTour(steps);
+    const { view } = getTour();
+    const now = finished(steps);
+    const listGotDone = view === 'list' && before.current?.view === 'list' && !before.current.finished;
+    if (now && (view === 'tour' || listGotDone)) leaveTour(steps);
+    before.current = { view: getTour().view, finished: finished(steps) };
   });
   // The ⌥Space panel is another page: it says it was shown through storage.
   useEffect(() => {
@@ -265,9 +271,8 @@ export default function Tour() {
   }, []);
 
   if (boot !== 'ready') return null;
-  const step = nextStep(steps);
-  if (!step) return null;
-  if (rec.view === 'tour') return <Spotlight step={step} steps={steps} st={st} helpOpen={helpOpen} deps={[agentCount, groups]} />;
+  const step = nextStep(steps); // null when every step is done: the list shows them all checked off
+  if (rec.view === 'tour' && step) return <Spotlight step={step} steps={steps} st={st} helpOpen={helpOpen} deps={[agentCount, groups]} />;
   // the list waits while New Space or New chat is open: they are the step, and the form opens where the list sits
   if (rec.view === 'list' && !st.spaceDialog && !st.newForm && !covered(st, step, helpOpen)) return <Checklist step={step} steps={steps} rec={rec} st={st} />;
   return null;

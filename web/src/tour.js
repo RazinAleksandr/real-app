@@ -44,12 +44,14 @@ const isFinished = (steps, done, view) =>
   steps.filter((s) => view === 'tour' || !OPTIONAL_STEPS.has(s)).every((s) => done.includes(s));
 export const finished = (steps) => isFinished(steps, rec.done, rec.view);
 
-/** A step was done for real (anywhere: the tour, the checklist or on one's own). */
+/** A step was done for real (anywhere: the tour, the checklist or on one's own). The view ends when this step finishes
+ * it; a list opened again after its steps were done stays until ×. */
 export function markStep(id, steps = DESKTOP_STEPS) {
   if (rec.done.includes(id)) return;
   const done = [...rec.done, id];
   const open = rec.view === 'tour' || rec.view === 'list';
-  save({ done, view: open && isFinished(steps, done, rec.view) ? 'done' : rec.view });
+  const ends = open && !isFinished(steps, rec.done, rec.view) && isFinished(steps, done, rec.view);
+  save({ done, view: ends ? 'done' : rec.view });
 }
 
 /** The first step of the list not done yet. */
@@ -63,6 +65,7 @@ export function leaveTour(steps) {
 export const takeTour = (hasSpaces) => save({ view: 'tour', done: hasSpaces ? ['space'] : [] });
 /** Show Me in the checklist: the spotlight from the step it is at. */
 export const showTour = () => save({ view: 'tour' });
+/** Show Checklist: always the list, even after × or with every step done (then "5 of 5"). */
 export const showChecklist = () => save({ view: 'list', collapsed: false });
 export const closeChecklist = () => save({ view: 'closed' });
 export const foldChecklist = (collapsed) => save({ collapsed });
