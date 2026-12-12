@@ -7,14 +7,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
-  saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
+  run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
+import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -29,12 +30,16 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { clearDevicePush, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
+import { listDirs } from './lib/dirs.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
+import { Brain } from './lib/brain.js';
+import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
 // A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
@@ -49,6 +54,7 @@ const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -67,6 +73,22 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
+// The proactive brain (on hold: config "features": {"proactive": true}). It reads the chats of the Spaces and projects
+// where it is on and suggests; it never starts or types into a chat. Its budget is the 5-hour window of the account
+// it would call: the Space's Claude account, else its Codex account.
+const brain = new Brain({
+  registry, state, saveState,
+  judge: brainJudge,
+  context: brainContext({ registry, journal }),
+  enabled: () => config.features.proactive,
+  usedPct: async (spaceId) => {
+    const claude = accountForSpace(spaceId, 'claude');
+    if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
+    const card = (await usage.report()).accounts.find((a) => a.agent === 'codex' && a.spaces.includes(spaceId));
+    return card?.limits?.fiveHour?.pct ?? null;
+  },
+});
+if (config.features.proactive) brain.start();
 startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -164,7 +186,7 @@ function spaceAccount(spaceId, kind = 'claude') {
 function spacesPayload(windows) {
   const listed = registry.list().filter((a) => !a.archived);
   const out = loadSpaces().map((s) => {
-    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, ...(p.checkouts && { checkouts: p.checkouts }), agentCount: 0, lastActive: null }]));
     for (const a of listed) {
       if (a.spaceId !== s.id || !a.projectId) continue;
       let p = projects.get(a.projectId);
@@ -294,7 +316,8 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
+  // features: what is on of the features on hold (config.json "features"); the pages and the phone show only those.
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features, capabilities: capabilities() };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -315,6 +338,7 @@ async function api(req, res, url, auth = {}) {
       return r.machine.call(m, `/api/${mm[1]}/${encodeURIComponent(r.id)}${mm[3] || ''}${url.search}`, body);
     }
   }
+  if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
@@ -342,6 +366,10 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
+  if (m === 'POST' && p === '/api/agents/search') {
+    requireFeature(config, 'sessionSearch');
+    return searchSessions(registry, await readBody(req));
+  }
   if (m === 'GET' && p === '/api/agents') {
     const all = q.get('all') === '1' || q.get('all') === 'true';
     const r = machines.route(q.get('space'));
@@ -359,7 +387,7 @@ async function api(req, res, url, auth = {}) {
     const r = machines.route(b.spaceId);
     if (r) return r.machine.call('POST', '/api/agents', b);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
       agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
@@ -373,7 +401,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
-    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+    return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
   // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
@@ -406,8 +434,39 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
+  }
+  // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
+  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
+    requireFeature(config, 'proactive');
+    if (m === 'GET' && p === '/api/proactive') return { levels: brain.levels, suggestions: brain.list({ space: q.get('space') || undefined }), learned: brain.learned() };
+    if (m === 'PUT' && p === '/api/proactive/level') {
+      const b = await readBody(req);
+      const levels = brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
+      broadcast({ type: 'proactive', levels });
+      return { levels };
+    }
+    if (m === 'POST' && p === '/api/proactive/run') {
+      const b = await readBody(req);
+      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
+      return brain.run(b.spaceId, { force: true });
+    }
+    if ((mm = p.match(/^\/api\/proactive\/suggestions\/([^/]+)\/(open|dismiss|close|feedback)$/)) && m === 'POST') {
+      const id = decodeURIComponent(mm[1]);
+      const b = await readBody(req);
+      if (mm[2] === 'open') return brain.open(id);
+      if (mm[2] === 'dismiss') return brain.dismiss(id, b);
+      if (mm[2] === 'close') return brain.close(id);
+      return brain.feedback(id, b);
+    }
+    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
+    requireFeature(config, 'journalActions');
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return q.has('link') ? journalWork.link(id) : journalWork.plan(id);
+    if (m === 'POST') return journalWork.send(id, await readBody(req));
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -431,6 +490,8 @@ async function api(req, res, url, auth = {}) {
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
+  // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
+  if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
   if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
@@ -494,7 +555,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
-    return trustFolder(b.path, b.account || null);
+    return trustFolder(b.path, b.account || null, b.agentKind);
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }
@@ -661,6 +722,10 @@ machines.on('notify', (ev) => {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
   }
 });
+const stopProjectPolling = startProjectPolling(() => {
+  broadcast({ type: 'spaces' });
+  registry.refresh(true).catch(() => {});
+});
 journal.on('note', (note) => broadcast({ type: 'note', note }));
 journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
@@ -679,13 +744,24 @@ codexRuntime.on('exit', (proc) => {
   registry.refresh().catch(() => {});
 });
 // A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+codexRuntime.on('activity', proc => registry.updateCodex(proc));
+codexRuntime.on('notice', ev => registry.notifyCodex(ev));
 codexRuntime.on('renamed', ({ from, to }) => {
+  journalWork.rename(from, to);
   registry.moveFlags(from, to);
+  registry.updateCodex();
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
 });
+// A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
+// at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
+brain.on('suggestion', (sug) => {
+  broadcast({ type: 'suggestion', suggestion: sug });
+  osNotify(sug.title, sug.body);
+  phoneNotify({ suggestion: sug }).catch((e) => console.error('[orbit] push:', e.message));
+});
 registry.on('notify', (ev) => {
-  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
+  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
@@ -697,8 +773,12 @@ registry.on('notify', (ev) => {
 async function phoneNotify(ev) {
   if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  const payload = notifyPayload(ev);
-  await Promise.all([hasSubscriptions() && sendPush(payload), hasPushDevices() && pushToDevices(payload)]);
+  const payload = ev.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev);
+  await Promise.all([hasSubscriptions() && sendPush(payload), !ev.suggestion && hasPushDevices() && pushToDevices(payload)]);
+}
+
+function suggestionPayload(sug) {
+  return { title: sug.title, body: sug.body, kind: 'suggestion', suggestionId: sug.id, url: `./?suggestion=${encodeURIComponent(sug.id)}` };
 }
 
 async function macIdleSeconds() {
@@ -893,6 +973,7 @@ if (config.remote.enabled && !HEADLESS) {
 }
 
 function shutdown() {
+  stopProjectPolling();
   registry.stop();
   flushCache();
   flushTopics();

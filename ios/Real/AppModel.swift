@@ -26,6 +26,18 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
+  var journalDraft: Note?
+  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
+  /// `-RealJournalActions YES` (UI tests).
+  private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
+  private static let journalActionsKey = "features.journalActions"
+  private var linkedChats: [String: Agent] = [:]
+  func showJournalChat(_ agent: Agent) {
+    linkedChats[agent.id] = agent
+    tab = .spaces
+    opening = agent.id
+  }
 
   struct NewChat: Identifiable {
     let id = UUID()
@@ -128,7 +140,7 @@ final class AppModel {
     return MachineId.add(id, m.suffix) ?? id
   }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -398,6 +410,9 @@ final class AppModel {
     pairError = nil
     (agents, spaces, done, loaded, isDemo) = (Fixtures.agents, Fixtures.spaces, [:], true, true)
     demoMachines = []
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
+    Fixtures.journalTurns = [:]
     #if DEBUG
       // `-RealFixtureMachines YES`: Research is on a second machine ("homelab"), Personal on a third one that is offline.
       if Fixtures.machines {
@@ -421,6 +436,8 @@ final class AppModel {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
     demoMachines = []
+    linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
     machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
     setSuffixes()
@@ -485,6 +502,7 @@ final class AppModel {
     save()
     if machines.isEmpty {
       PushKey.delete()
+      linkedChats = [:]
       (agents, spaces, loaded) = ([], [], false)
       journal.set([])
       return
@@ -588,6 +606,11 @@ final class AppModel {
     guard let api = m.rawAPI else { return }
     async let a = api.agents()
     async let s = api.spaces()
+    // the features on hold are the first machine's (the AJournal is its)
+    if machines.first === m, let features = (try? await api.health())?.features {
+      journalActions = features.journalActions
+      UserDefaults.standard.set(journalActions, forKey: Self.journalActionsKey)
+    }
     var got = false
     if let a = try? await a {
       m.agents = a

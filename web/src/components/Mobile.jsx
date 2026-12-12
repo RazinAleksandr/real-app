@@ -547,7 +547,7 @@ function MobileAgent({ id }) {
   const canTerm = !!agent?.attachable;
   const [mode, setMode] = useState('chat');
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
-  const chat = useChat(id, view === 'chat');
+  const chat = useChat(id, view === 'chat', agent?.status === 'working');
   const [text, setText] = useState('');
   const next = useApp((s) => nextWaiting(s.agents, id));
   useEffect(() => noteOpened(id), [id]);

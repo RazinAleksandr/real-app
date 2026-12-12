@@ -2,7 +2,7 @@ import RealKit
 import SwiftUI
 
 /// One chat's transcript, as the web chat (web/src/components/Chat.jsx): the newest page first, then
-/// `after=<cursor>` every 1.5 s while the chat is on screen; older pages on request.
+/// `after=<cursor>` every 1.5 s while the chat is on screen (0.7 s while it works); older pages on request.
 @MainActor
 @Observable
 final class ChatModel {
@@ -42,7 +42,13 @@ final class ChatModel {
   private(set) var reason: String?
   private(set) var pending: [Pending] = []
   private(set) var chosen: [String: Int] = [:]
+  /// What the chat does now while it works ("Running npm test"), from the Mac.
+  private(set) var live: String?
+  /// The agent's messages that arrived while the chat was on screen: shown as if typed, once.
+  private(set) var fresh: Set<String> = []
   var error: String?
+  /// The chat works: poll faster, so its steps and replies show soon after the transcript has them.
+  @ObservationIgnored var fast = false
   /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
   @ObservationIgnored var watching = true
   @ObservationIgnored private var cursor: String?
@@ -87,7 +93,7 @@ final class ChatModel {
       if app.isReady(for: agentId), let api = app.api(for: agentId) { await poll(api) }
       // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
       let since = Date()
-      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? 1.5 : 8) {
+      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? (fast ? 0.7 : 1.5) : 8) {
         try? await Task.sleep(for: .milliseconds(250))
       }
     }
@@ -107,12 +113,14 @@ final class ChatModel {
           } else {
             index[m.id] = messages.count
             messages.append(m)
+            if watching, m.role == "assistant", m.text?.isEmpty == false { fresh.insert(m.id) }
           }
         }
       }
       cursor = page.cursor ?? cursor
       sendVia = page.sendVia
       reason = page.reason
+      live = page.live?.detail
       loaded = true
       let recent = messages.suffix(12).filter { $0.role == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) }
       pending.removeAll { p in
@@ -122,6 +130,9 @@ final class ChatModel {
       if !loaded { self.error = error.localizedDescription }
     }
   }
+
+  /// A message was shown typed out: from now on it shows whole.
+  func revealed(_ id: String) { fresh.remove(id) }
 
   func loadOlder(_ api: RealAPI?) async {
     guard let api, hasMore, !loadingOlder, let first = messages.first else { return }
@@ -140,7 +151,18 @@ final class ChatModel {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
-      messages += [.demo("user", shown), .demo("assistant", Fixtures.reply)]
+      // as a paired Mac would: the chat works a moment (its live line), then the reply arrives and is typed out
+      messages.append(.demo("user", shown))
+      live = "Thinking"
+      Task {
+        try? await Task.sleep(for: .seconds(1.2))
+        live = "Reading the chat’s folder"
+        try? await Task.sleep(for: .seconds(1.2))
+        let reply = ChatMessage.demo("assistant", Fixtures.reply)
+        fresh.insert(reply.id)
+        messages.append(reply)
+        live = nil
+      }
       return true
     }
     guard let api, !shown.isEmpty else { return false }

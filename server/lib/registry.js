@@ -7,7 +7,7 @@ import { listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
-import { discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -89,6 +89,10 @@ export class Registry extends EventEmitter {
   }
 
   build(live, sessions, transcripts, codex = new Map()) {
+    this.inputs = [live, sessions, transcripts, codex];
+    codex = new Map(codex);
+    // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
+    for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
     const now = Date.now();
     const flags = this.state.agents;
     const agents = new Map();
@@ -136,7 +140,8 @@ export class Registry extends EventEmitter {
       let projectId = loc.projectId;
       let projectSource = loc.projectId ? 'folder' : null;
       if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
-        projectId = f.projectSet === GENERAL ? null : f.projectSet;
+        // A copy's old project id (before the copies of one repository were grouped) means their project now.
+        projectId = f.projectSet === GENERAL ? null : projectIdIn(getSpace(loc.spaceId), f.projectSet);
         projectSource = 'manual';
       } else if (!projectId && loc.spaceId !== 'other') {
         const space = getSpace(loc.spaceId);
@@ -230,7 +235,7 @@ export class Registry extends EventEmitter {
       if (agents.has(t.sessionId)) continue;
       const proc = codexRuntime.get(t.sessionId);
       if (!proc && t.userCount < 1 && !flags[t.sessionId]) continue;
-      const st = codexStatus(t, proc, now);
+      const st = codexStatus(t, proc || (codexRuntime.stopped.has(t.sessionId) ? { stopped: true } : null));
       const first = (t.firstPrompt || (t.forkedFrom && codex.get(t.forkedFrom)?.firstPrompt) || '').replace(/\s+/g, ' ').trim();
       const name = flags[t.sessionId]?.name || t.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `codex-${codexShort(t.sessionId)}`);
       add(t.sessionId, {
@@ -238,14 +243,6 @@ export class Registry extends EventEmitter {
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom, branchedAt: t.forkedFrom ? t.startedAt || null : null },
       });
     }
-    // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.
-    for (const proc of codexRuntime.pending()) {
-      add(proc.id, {
-        cwd: proc.cwd, name: flags[proc.id]?.name || 'codex', status: 'idle', attachable: true, pid: proc.pid, startedAt: proc.startedAt, kind: 'codex', configDir: proc.home,
-        t: { file: null, lastActive: proc.startedAt, lastPrompt: null, lastReply: null, userCount: 0 },
-      });
-    }
-
     this.agents = agents;
     this.meta = meta;
     this.detectTransitions(now);
@@ -257,6 +254,28 @@ export class Registry extends EventEmitter {
     }
   }
 
+  updateCodex(proc) {
+    const a = proc && this.agents.get(proc.id);
+    if (!a) { if (this.inputs) this.build(...this.inputs); return; }
+    Object.assign(a, codexStatus(null, proc), {
+      lastActive: proc.info.lastActive || a.lastActive,
+      lastPrompt: proc.info.lastPrompt || a.lastPrompt,
+      lastReply: proc.info.lastReply?.slice(0, 300) || a.lastReply,
+      userCount: proc.info.userCount ?? a.userCount,
+    });
+    const meta = this.meta.get(proc.id);
+    if (meta && proc.file) meta.transcript = proc.file;
+    const list = this.list();
+    const snapshot = JSON.stringify(list);
+    if (snapshot !== this.snapshot) { this.snapshot = snapshot; this.emit('agents', list); }
+  }
+
+  notifyCodex(ev) {
+    const a = this.agents.get(ev.agentId);
+    if (!a || (ev.kind === 'done' && a.status !== 'idle')) return;
+    this.emit('notify', { type: 'notify', ...ev, name: a.name, reply: ev.reply?.slice(0, 400) || null });
+  }
+
   detectTransitions(now) {
     const first = this.prev.size === 0;
     const next = new Map();
@@ -264,7 +283,7 @@ export class Registry extends EventEmitter {
       const p = this.prev.get(a.id);
       const workingSince = a.status === 'working' ? (p?.status === 'working' ? p.workingSince : now) : null;
       next.set(a.id, { status: a.status, workingSince });
-      if (first || !p || p.status !== 'working') continue;
+      if (a.agentKind === 'codex' || first || !p || p.status !== 'working') continue;
       if (a.status === 'needs_input') this.notify(a, 'needs_input', now - p.workingSince);
       else if (a.status === 'idle' || a.status === 'dormant') this.notify(a, 'done', now - p.workingSince);
     }

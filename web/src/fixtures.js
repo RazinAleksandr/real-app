@@ -1,6 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { passages, rankHistory } from '../../server/lib/history-rank.js';
 import { hostCaps, slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -21,6 +22,17 @@ const LAB_AGENT_DEFS = [
   [`lab~${LAB}`, 'pipeline', 'nightly-import', 'needs_input', 9, 'Make the nightly import skip files it has seen', { uc: 7, reply: 'I can keep a list of hashes or compare dates. Which do you prefer?' }],
   [`lab~${LAB}`, null, 'disk-usage', 'dormant', 2 * D, 'What fills the data disk?', { run: 'root', uc: 3 }],
 ];
+// `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
+const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch'), proactive: ON.has('proactive') };
+// The proactive brain's levels in the fixture world (features=proactive), and one suggestion to open.
+const proactiveLevels = { spaces: {}, projects: {} };
+const FIXTURE_SUGGESTIONS = [
+  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
+];
+function requireFeature(name) {
+  if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
+}
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -41,6 +53,9 @@ const SPACE_DEFS = [
     id: 'northwind', title: 'Northwind', root: `${HOME}/work/northwind`, chromeProfile: 'Default',
     projects: ['atlas', 'ledger', 'agent-evals', 'aiops', 'design-system'],
     titles: { atlas: 'Atlas', aiops: 'AIOps' },
+    // Copies of one Git repository (server: spaces.js groupCopies): atlas holds a bare repository and its worktrees,
+    // the main copy first; ledger is a plain clone (its folder is its only copy).
+    copies: { atlas: [['atlas-main', 'main'], ['atlas-passkeys', 'feat/passkeys'], ['atlas-streaming', 'fix/stream-flush']], ledger: [['', 'main']] },
     windows: { chromeWindows: 3, vscodeOpen: true },
   },
   {
@@ -203,6 +218,7 @@ function buildState() {
       id: p,
       title: s.titles[p] || p,
       path: `${s.root}/${p}`,
+      ...(s.copies?.[p] && { checkouts: s.copies[p].map(([dir, branch], i) => ({ path: dir ? `${s.root}/${p}/${dir}` : `${s.root}/${p}`, branch, main: i === 0 })) }),
       agentCount: 0,
       lastActive: null,
     })),
@@ -862,10 +878,20 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -1056,18 +1082,40 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     emitNote(d, n);
     return noteView(d, n);
+  }
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    requireFeature('journalActions');
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      if (q.has('link')) return n.work;
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && a.projectId === n.projectId &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((word) => word.length > 2 && (n.title + ' ' + n.text).toLowerCase().includes(word.toLowerCase()))));
+      return { matches: matches.map((a) => a.id), draft: [n.title, n.text, ...noteView(d,n).attachments.map((f) => f.path)].filter(Boolean).join('\n\n') };
+    }
+    if (method === 'POST') return (async () => {
+      if (n.work) return noteView(d, n);
+      const a = body.agentId ? d.agents.find((a) => a.id === body.agentId) : await fixtureRequest('POST', '/api/agents', {
+        spaceId: n.spaceId, projectId: n.projectId, agentKind: body.agentKind, name: n.title || 'Journal entry',
+      });
+      await fixtureRequest('POST', '/api/agents/' + a.id + '/send', { text: body.text, submit: true });
+      n.work = { agentId: a.id, messageId: chatOf(a).findLast((m) => m.role === 'user' && m.text === body.text).id };
+      emitNote(d, n);
+      return noteView(d, n);
+    })();
   }
   let m = path.match(/^\/api\/notes\/([^/]+)$/);
   if (m) {
@@ -1164,6 +1212,32 @@ function agentsName(kind, prompt, cwd, short) {
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
+// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more.
+function fixtureDirs(asked, hidden) {
+  const d = getDb();
+  const known = new Set([`${HOME}/.config/orbit`, `${HOME}/Documents`, `${HOME}/Downloads`, `${HOME}/work/sandbox`]);
+  for (const sp of d.spaces) {
+    if (!sp.root) continue;
+    known.add(sp.root);
+    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
+  }
+  const dir = (asked.replace(/^~(?=\/|$)/, HOME) || HOME).replace(/\/+$/, '');
+  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
+  if (dir !== HOME && !dir.startsWith(`${HOME}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
+  const names = new Set();
+  let exists = dir === HOME;
+  for (const k of known) {
+    if (k === dir) exists = true;
+    if (k.startsWith(`${dir}/`)) {
+      exists = true;
+      names.add(k.slice(dir.length + 1).split('/')[0]);
+    }
+  }
+  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
+  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return { path: dir, home: HOME, parent: dir === HOME ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1181,7 +1255,21 @@ export async function fixtureRequest(method, rawPath, body) {
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES, capabilities: { ...hostCaps } };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
+    requireFeature('proactive');
+    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
+    if (method === 'PUT' && path === '/api/proactive/level') {
+      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
+      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+      else proactiveLevels.spaces[body.spaceId] = body.level;
+      return { levels: proactiveLevels };
+    }
+    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
+    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
+    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
+    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
+  }
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1189,6 +1277,18 @@ export async function fixtureRequest(method, rawPath, body) {
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // New Space's folder check (server: spaces.js inspectFolder): Atlas holds the copies of one repository, a folder
+  // inside it is a repository, ~/work/clients has two copies of one among its projects.
+  if (method === 'GET' && path === '/api/folder') {
+    const p = String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '');
+    const atlas = `${HOME}/work/northwind/atlas`;
+    if (p === atlas) return { path: p, exists: true, repository: false, holdsCopies: true, copies: [['atlas-main', 'atlas-passkeys', 'atlas-streaming']] };
+    if (p.startsWith(`${atlas}/`)) return { path: p, exists: true, repository: true, holdsCopies: false, copies: [] };
+    if (p === `${HOME}/work/clients`) return { path: p, exists: true, repository: false, holdsCopies: false, copies: [['site', 'site-redesign']] };
+    return { path: p, exists: false };
+  }
+  // The folder picker in a browser: the fixture home's folders (the Spaces' folders and their projects, a few more).
+  if (method === 'GET' && path === '/api/dirs') return fixtureDirs(q.get('path') || '', q.get('hidden') === '1');
   // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
   if (method === 'POST' && path === '/api/spaces') {
     const title = spaceTitle(body?.title);
@@ -1211,6 +1311,13 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
+  }
+  if (method === 'POST' && path === '/api/agents/search') {
+    requireFeature('sessionSearch');
+    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
+      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
+    }));
+    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1437,10 +1544,14 @@ export async function fixtureRequest(method, rawPath, body) {
     const { spaceId, projectId = null, prompt } = body || {};
     const name = String(body?.name || '').trim();
     const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
-    const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
-    if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
+    const project = projectId && s.projects.find((p) => p.id === projectId);
+    if (projectId && !project) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
+    // like the server: a project in Git runs in its main copy unless the form says otherwise
+    let runIn = ['root', 'project', 'checkout'].includes(body?.runIn) ? body.runIn : project?.checkouts ? 'checkout' : projectId ? 'project' : 'root';
+    const copy = runIn === 'checkout' && project?.checkouts?.find((c) => c.path === (body?.checkout ?? project.checkouts[0].path));
+    if (runIn === 'checkout' && !copy) throw new FixtureHttpError(400, { error: 'bad_checkout', message: `${body?.checkout || 'That folder'} is not a copy of ${project?.title}. Pick one in Run in.` });
     if (name && d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
@@ -1449,13 +1560,13 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
     requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
-    const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
+    const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1532,6 +1643,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
@@ -1631,13 +1743,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1892,7 +1997,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1917,8 +2022,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }
@@ -1979,6 +2084,14 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
