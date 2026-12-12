@@ -6,7 +6,7 @@
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
 //   node site/tools/make-media.mjs --record              → re-render the captionless guide first
 // Needs a built web (cd web && npm run build), its node_modules (Playwright, Vite), ffmpeg and python3 with Pillow.
-// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{og.png,apple-touch-icon.png,favicon.ico,
+// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{og.png,social-preview.png,apple-touch-icon.png,favicon.ico,
 // icon.svg}. Commit the results:
 // the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
@@ -241,12 +241,16 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 `, appIcon, out]);
   await copyFile(path.join(repo, 'web', 'public', 'icon.svg'), path.join(out, 'icon.svg'));
   const b = await chromium.launch();
-  const page = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
+  // The same card twice: og.png (1200×630, for links to the website) and social-preview.png (1280×640, uploaded by
+  // hand in the repository's Settings → Social preview, for links to the repository), the card centred in the second.
+  for (const [w, h, file] of [[1200, 630, 'og.png'], [1280, 640, 'social-preview.png']]) {
+  const page = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   // inline the pictures: Chromium does not load file:// URLs into a setContent page
   const img = (f) => `data:image/${path.extname(f).slice(1)};base64,${readFileSync(f).toString('base64')}`;
   await page.setContent(`<!doctype html><html><head><style>
-    html,body{margin:0;width:1200px;height:630px;overflow:hidden;background:#0a0b0e;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;color:#f2f4f7}
+    html,body{margin:0;width:${w}px;height:${h}px;overflow:hidden;background:#0a0b0e;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;color:#f2f4f7}
     .glow{position:absolute;inset:0;background:radial-gradient(60% 80% at 85% 60%,rgba(59,155,255,.30),transparent 60%),radial-gradient(50% 60% at 10% 0%,rgba(255,255,255,.06),transparent 70%)}
+    .c{position:absolute;left:${(w - 1200) / 2}px;top:${(h - 630) / 2}px;width:1200px;height:630px}
     .t{position:absolute;left:72px;top:96px;width:520px}
     .brand{display:flex;align-items:center;gap:18px;font-size:44px;font-weight:700;letter-spacing:-.02em}
     .brand img{width:76px;height:76px}
@@ -256,16 +260,18 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
     .shot{position:absolute;left:640px;top:110px;width:820px;border-radius:14px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.6)}
     .phone{position:absolute;left:1010px;top:300px;width:150px;border-radius:24px;padding:6px;background:#1d2026;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 30px 60px rgba(0,0,0,.7)}
     .phone img{display:block;width:100%;border-radius:19px}
-  </style></head><body><div class="glow"></div>
+  </style></head><body><div class="glow"></div><div class="c">
     <img class="shot" src="${img(path.join(media, 'hero-2880.webp'))}">
     <div class="phone"><img src="${img(path.join(media, 'phone-chat.webp'))}"></div>
     <div class="t"><div class="brand"><img src="${img(appIcon)}">Real</div>
     <h1>Stop reading code. <span>Talk to your agents.</span></h1><p>All your coding agents. One place.</p></div>
-  </body></html>`);
+  </div></body></html>`);
   await wait(500);
-  await page.screenshot({ path: path.join(out, 'og.png') });
+  await page.screenshot({ path: path.join(out, file) });
+  await page.close();
+  }
   await b.close();
-  log('icons + og.png');
+  log('icons + og.png + social-preview.png');
 }
 // ------------------------------------------------------------------ the README's demo card (links to the video guide)
 if (part('readme')) {
