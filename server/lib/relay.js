@@ -21,6 +21,7 @@ import QRCode from 'qrcode';
 import { ORBIT_HOME, HttpError } from './util.js';
 import { noise, nodePrims } from './noise-node.js';
 import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './relay-wire.js';
+import { pairingText } from './pair-text.js';
 
 // The relay Real uses unless relay.json or ORBIT_RELAY_URL names another (a self-hosted copy of relay/).
 export const DEFAULT_RELAY_URL = 'https://real-relay.real-agents.workers.dev';
@@ -510,6 +511,17 @@ export function setRelayEnabled(enabled) {
     link.start();
   } else link.stop();
   return relayInfo({ local: true });
+}
+
+// A server's first start (headless, no phone or computer paired yet): the relay goes on and the log shows the
+// pairing QR, so the install ends with something to scan (docker compose logs, journalctl, orbit serve). Later starts
+// print nothing; `orbit pair` makes a new code.
+export async function firstStartPairing(print = console.log) {
+  const d = load();
+  if (d.devices.length || !relayUrl()) return false;
+  if (!d.enabled) setRelayEnabled(true);
+  print(await pairingText(pairLink()));
+  return true;
 }
 
 let qrCache = { link: null, svg: null };
