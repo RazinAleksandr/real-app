@@ -23,6 +23,16 @@ function transcriptPath(a) {
   return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
 }
 
+// A branch keeps the source's logical location. Names, pins and other choices belong to individual chats.
+export function branchFlags(a, branchedAt = Date.now()) {
+  return {
+    branchOf: a.id,
+    branchedAt,
+    projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
+    spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
+  };
+}
+
 export class Agents {
   constructor({ registry, config }) {
     this.registry = registry;
@@ -122,14 +132,8 @@ export class Agents {
       throw new HttpError(409, { error: 'nothing_to_branch', message: `${a.name} has no messages yet. Send one first, then branch it.` });
     }
     if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
-    // Where it was: its project and Space when they came from the user or from the files it touched.
     // Every line the copy has is older than this and every message it gets is newer: the chat view's branch mark.
-    const flags = {
-      branchOf: a.id,
-      branchedAt: Date.now(),
-      projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
-      spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
-    };
+    const flags = branchFlags(a);
     if (a.agentKind === 'codex') {
       await requireSignedIn(a.configDir, 'codex');
       const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir), name: name || undefined });

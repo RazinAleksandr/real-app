@@ -1,6 +1,7 @@
 // A single lazy worker indexes and searches history without blocking live terminal traffic.
 import { Worker } from 'node:worker_threads';
 import { loadSpaces } from './spaces.js';
+import { rolloutPrefix } from './rollouts.js';
 import { HttpError } from './util.js';
 
 let worker;
@@ -35,9 +36,13 @@ export async function searchSessions(registry, { topic, latest, includeOther } =
   }
   const pool = (candidates ?? registry.list({ all: true })).filter(a => includeOther === true || a.spaceId !== 'other');
   const titles = new Map(loadSpaces().map(s => [s.id, s.title]));
-  const agents = pool.map(({ id, name, projectId, spaceId, agentKind, lastActive, lastPrompt, lastReply }) => ({
-    id, name, projectId, spaceId, spaceTitle: titles.get(spaceId), agentKind, lastActive, lastPrompt, lastReply, file: registry.meta.get(id)?.transcript,
-  }));
+  const agents = pool.map(({ id, name, projectId, spaceId, agentKind, lastActive, lastPrompt, lastReply }) => {
+    const file = registry.meta.get(id)?.transcript;
+    return {
+      id, name, projectId, spaceId, spaceTitle: titles.get(spaceId), agentKind, lastActive, lastPrompt, lastReply, file,
+      parts: rolloutPrefix(file)?.parts || [],
+    };
+  });
   const w = searchWorker(), id = ++sequence;
   const hits = await new Promise((resolve, reject) => {
     w.ref();

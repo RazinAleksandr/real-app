@@ -598,7 +598,7 @@ function startEvents() {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
         updateAgentList(msg.agents);
       } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
-        renameAgent(msg.from, msg.to);
+        renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -624,26 +624,30 @@ function startEvents() {
   });
 }
 
-// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
-// on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
+// The native terminal switched threads. Follow it in the open view, keeping both chats in the list and history.
 let onAgentRenamed = () => {};
 export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
-export function renameAgent(from, to) {
-  ++agentListVersion;
-  onAgentRenamed(from, to);
-  const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
-  const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
-  const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
+export function renameAgent(from, to, reuse) {
+  if (from === to) return;
+  onAgentRenamed(from, to, reuse);
+  const old = `agent:${from}`, next = `agent:${to}`;
+  const fix = ({ groups, activeGroup }) => {
+    const target = groups.findIndex(g => g.tabs.includes(next));
+    const focus = groups[activeGroup]?.active === old;
+    const updated = groups.map((g, i) => {
+      const tabs = target < 0 ? g.tabs.map(t => t === old ? next : t) : g.tabs.filter(t => t !== old);
+      let active = g.active === old ? (tabs.includes(next) ? next : tabs.at(-1) || null) : g.active;
+      if (focus && i === target) active = next;
+      return { ...g, tabs, active };
+    });
+    return normalizeGroups(updated, focus && target >= 0 ? target : activeGroup);
+  };
+  const screens = Object.fromEntries(Object.entries(state.screens).map(([sid, sc]) => [sid, fix(sc)]));
   const m = state.mobile;
-  const id = (x) => (x === from ? to : x);
-  const recent = ls.get('recentChats', []);
-  if (recent.includes(from)) ls.set('recentChats', recent.map(id));
-  setState({
-    agents: state.agents.some(a => a.id === to) ? state.agents.filter(a => a.id !== from) : state.agents.map(a => a.id === from ? { ...a, id: to } : a),
-    groups: fix(state.groups),
-    screens,
-    mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
-  });
+  const focused = state.groups[state.activeGroup]?.active === old;
+  setState({ ...fix(state), screens, mobile: m.agentId === from ? { ...m, agentId: to } : m });
+  chatsToTheirScreens();
+  if (focused && !state.isMobile && agentById(to)?.spaceId && agentById(to).spaceId !== state.selectedSpaceId) openAgent(to);
 }
 
 const notifiedTurns = new Set();

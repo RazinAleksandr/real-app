@@ -11,7 +11,7 @@ import {
   run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, trustFolder } from './lib/agents.js';
+import { Agents, branchFlags, trustFolder } from './lib/agents.js';
 import { searchSessions } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -243,7 +243,10 @@ function graphPayload(spaceFilter) {
     seenEdge.add(`${from}>${to}`);
     edges.push({ source: from, target: to, type: 'delegates' });
   };
-  for (const a of list) if (a.parent) delegate(a.parent, a.id);
+  for (const a of list) {
+    if (a.parent) delegate(a.parent, a.id);
+    if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
+  }
   for (const [from, to] of registry.links()) delegate(from, to);
   return { nodes, edges };
 }
@@ -760,17 +763,18 @@ accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_reso
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
-  if (proc.pending) registry.moveFlags(proc.id, null);
+  if (proc.pending) registry.dropFlags(proc.id);
   registry.refresh().catch(() => {});
 });
-// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
 codexRuntime.on('activity', proc => registry.updateCodex(proc));
 codexRuntime.on('notice', ev => registry.notifyCodex(ev));
-codexRuntime.on('renamed', ({ from, to }) => {
-  journalWork.rename(from, to);
-  registry.moveFlags(from, to);
-  registry.updateCodex();
-  broadcast({ type: 'agent_renamed', from, to });
+// /fork, /resume and /new switch the terminal between distinct threads. Only the open view follows it.
+codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse }) => {
+  if (pending) registry.dropFlags(from);
+  const source = forkedFrom && registry.get(forkedFrom);
+  if (source && source.id !== to) registry.setFlags(to, branchFlags(source, branchedAt));
+  registry.updateCodex(codexRuntime.get(to), true);
+  broadcast({ type: 'agent_renamed', from, to, reuse });
   registry.refresh(true).catch(() => {});
 });
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is

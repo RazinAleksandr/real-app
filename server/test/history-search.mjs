@@ -10,6 +10,7 @@ process.env.ORBIT_HOME = tmp;
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 process.env.ORBIT_CLAUDE_BIN = '/usr/bin/false';
 const { searchSessions } = await import('../lib/history-search.js');
+const { indexPrefix } = await import('../lib/rollouts.js');
 const { Router } = await import('../lib/router.js');
 const rows = new Map(), meta = new Map();
 const registry = {
@@ -62,6 +63,17 @@ try {
   assert.equal((await lookup('midnight rounding'))[0].agent.id, 'claude-history');
   fs.writeFileSync(file, line(claude('New content')));
   assert.equal((await lookup('midnight rounding')).length, 0);
+  const previous = path.join(tmp, 'previous.jsonl');
+  const kept = line({ type: 'session_meta', payload: { id: 'continued' } }) + line(codex('Reviewed the quarterly inventory'));
+  fs.writeFileSync(previous, kept + line(codex('Discarded shipment reminder')));
+  const current = add('continued', 'codex', [
+    { type: 'session_meta', payload: { id: 'continued', history_base: { thread_id: 'continued', end_byte_offset: Buffer.byteLength(kept) } } },
+    codex('Packed the blue suitcase'),
+  ], 2);
+  await indexPrefix('continued', { file: current, segment: 'next', files: new Map([['continued', previous], ['next', current]]) });
+  assert.equal((await lookup('quarterly inventory'))[0]?.agent.id, 'continued');
+  assert.equal((await lookup('blue suitcase'))[0]?.agent.id, 'continued');
+  assert.equal((await lookup('shipment reminder')).length, 0);
   // Off: the router neither searches (the registry's transcripts are not touched) nor names a history match.
   let transcriptsRead = 0;
   const watched = { ...registry, get meta() { transcriptsRead++; return meta; } };
