@@ -195,6 +195,8 @@ export const api = {
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
   inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
+  dirs: (path = '', hidden = false) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
