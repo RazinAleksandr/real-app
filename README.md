@@ -64,7 +64,7 @@ chat. It gives every real session a place, shows you which one needs you, and ta
 - [Separate Claude Code accounts for work and personal projects](https://real-agents.dev/use-cases/separate-accounts/): one account per
   Space, side by side, without signing out of the other.
 - [Desktop apps for Claude Code and Codex, compared](https://real-agents.dev/compare/): Real next to the other apps, dated and sourced.
-- [Building Real in Real: one week, from the logs](https://real-agents.dev/blog/built-real-in-real/): a lead chat writing briefs, task chats in their own branches, and what broke.
+- [How I run ten coding agents at once without losing track of who's waiting](https://real-agents.dev/blog/many-coding-agents/): a lead chat that writes briefs, one chat and one branch per task, and three failures that each became a check.
 
 ## Install
 
