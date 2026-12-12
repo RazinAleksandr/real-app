@@ -55,6 +55,8 @@ export async function server() {
   wss.on('connection', ws => {
     ws.on('message', async d => {
       const m = JSON.parse(d); if (m.id === undefined) return;
+      // What reached the app-server (the test reads the Space brief from it).
+      if (process.env.FAKE_CODEX_ARGS_LOG && /^thread\/(start|resume|fork)$/.test(m.method)) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(['protocol', m.method, m.params.developerInstructions ?? null]) + '\n');
       try {
         let result = {};
         if (m.method === 'thread/start' || m.method === 'thread/fork') {

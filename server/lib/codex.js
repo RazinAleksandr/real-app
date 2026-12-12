@@ -219,6 +219,14 @@ export function codexStatus(t, proc) {
 
 const EXPIRED_RE = /refresh token (was|has been) already used|log ?out and sign in again|please sign in again|token (has )?expired.{0,40}sign in/i;
 const FULL_ACCESS = '--dangerously-bypass-approvals-and-sandbox';
+
+// The Space brief comes as `-c developer_instructions=…` (agents.js withCodexBrief). A TUI on --remote does not pass
+// config overrides to the app-server, so the gateway puts it into the thread's start, resume and fork.
+function developerInstructionsOf(args) {
+  const i = args.findIndex((a, k) => args[k - 1] === '-c' && /^developer_instructions=/.test(a));
+  if (i < 0) return null;
+  try { return JSON.parse(args[i].slice('developer_instructions='.length)); } catch { return null; }
+}
 const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
 const promptArgs = prompt => !prompt ? [] : prompt.startsWith('-') ? ['--', prompt] : [prompt];
 
@@ -253,7 +261,7 @@ class CodexRuntime extends PtyRuntime {
       let resolveBound;
       const bound = new Promise(resolve => { resolveBound = resolve; });
       try {
-        gateway = await terminalGateway(backend, (method, p) => {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p) => {
           if (!proc?.alive) return;
           if (method === 'bound') {
             const old = proc.id;
