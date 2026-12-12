@@ -41,6 +41,9 @@ const SPACE_DEFS = [
     id: 'northwind', title: 'Northwind', root: `${HOME}/work/northwind`, chromeProfile: 'Default',
     projects: ['atlas', 'ledger', 'agent-evals', 'aiops', 'design-system'],
     titles: { atlas: 'Atlas', aiops: 'AIOps' },
+    // Copies of one Git repository (server: spaces.js groupCopies): atlas holds a bare repository and its worktrees,
+    // the main copy first; ledger is a plain clone (its folder is its only copy).
+    copies: { atlas: [['atlas-main', 'main'], ['atlas-passkeys', 'feat/passkeys'], ['atlas-streaming', 'fix/stream-flush']], ledger: [['', 'main']] },
     windows: { chromeWindows: 3, vscodeOpen: true },
   },
   {
@@ -203,6 +206,7 @@ function buildState() {
       id: p,
       title: s.titles[p] || p,
       path: `${s.root}/${p}`,
+      ...(s.copies?.[p] && { checkouts: s.copies[p].map(([dir, branch], i) => ({ path: dir ? `${s.root}/${p}/${dir}` : `${s.root}/${p}`, branch, main: i === 0 })) }),
       agentCount: 0,
       lastActive: null,
     })),
@@ -1189,6 +1193,16 @@ export async function fixtureRequest(method, rawPath, body) {
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // New Space's folder check (server: spaces.js inspectFolder): Atlas holds the copies of one repository, a folder
+  // inside it is a repository, ~/work/clients has two copies of one among its projects.
+  if (method === 'GET' && path === '/api/folder') {
+    const p = String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '');
+    const atlas = `${HOME}/work/northwind/atlas`;
+    if (p === atlas) return { path: p, exists: true, repository: false, holdsCopies: true, copies: [['atlas-main', 'atlas-passkeys', 'atlas-streaming']] };
+    if (p.startsWith(`${atlas}/`)) return { path: p, exists: true, repository: true, holdsCopies: false, copies: [] };
+    if (p === `${HOME}/work/clients`) return { path: p, exists: true, repository: false, holdsCopies: false, copies: [['site', 'site-redesign']] };
+    return { path: p, exists: false };
+  }
   // New Space: the folder's chats leave Other, its projects are the folders they ran in (the fixtures have no disk).
   if (method === 'POST' && path === '/api/spaces') {
     const title = spaceTitle(body?.title);
@@ -1437,10 +1451,14 @@ export async function fixtureRequest(method, rawPath, body) {
     const { spaceId, projectId = null, prompt } = body || {};
     const name = String(body?.name || '').trim();
     const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
-    const runIn = body?.runIn === 'root' || body?.runIn === 'project' ? body.runIn : projectId ? 'project' : 'root';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
-    if (projectId && !s.projects.some((p) => p.id === projectId)) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
+    const project = projectId && s.projects.find((p) => p.id === projectId);
+    if (projectId && !project) throw new FixtureHttpError(400, { error: 'bad_project', message: `Unknown project ${projectId}` });
+    // like the server: a project in Git runs in its main copy unless the form says otherwise
+    let runIn = ['root', 'project', 'checkout'].includes(body?.runIn) ? body.runIn : project?.checkouts ? 'checkout' : projectId ? 'project' : 'root';
+    const copy = runIn === 'checkout' && project?.checkouts?.find((c) => c.path === (body?.checkout ?? project.checkouts[0].path));
+    if (runIn === 'checkout' && !copy) throw new FixtureHttpError(400, { error: 'bad_checkout', message: `${body?.checkout || 'That folder'} is not a copy of ${project?.title}. Pick one in Run in.` });
     if (name && d.agents.some((a) => a.name === name && a.spaceId === spaceId && !a.archived)) {
       throw new FixtureHttpError(409, { error: 'name_taken', message: `An agent named ${name} is already running in ${s.title}` });
     }
@@ -1449,7 +1467,7 @@ export async function fixtureRequest(method, rawPath, body) {
     if (!acc) throw new FixtureHttpError(400, { error: 'bad_account', message: `No ${kind === 'codex' ? 'Codex' : 'Claude'} account "${body.account}".` });
     requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
-    const cwd = inRoot ? s.root : `${s.root}/${projectId}`;
+    const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });

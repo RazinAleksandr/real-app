@@ -1,7 +1,7 @@
 // Create a Space from a folder, or rename it without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -39,6 +39,34 @@ function SuggestionList({ items, onPick, current }) {
   );
 }
 
+// What the folder would make, said before the Space is made: a repository's folders (src, docs) would become its
+// projects; a folder of one repository's copies would be one project, the whole Space; copies among other folders
+// show as one project. Asked once the typing stops.
+const names = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'));
+export function useFolderNote(folder) {
+  const [note, setNote] = useState(null);
+  useEffect(() => {
+    const p = folder.trim();
+    setNote(null);
+    if (!p) return undefined;
+    let live = true;
+    const t = setTimeout(() => {
+      inspectFolder(p).then((r) => {
+        if (!live || !r?.exists) return;
+        const at = shortPath(r.path);
+        if (r.repository) setNote({ warn: true, text: `${at} is a Git repository: its folders (src, docs) would become projects. Pick the folder that holds it.` });
+        else if (r.holdsCopies) setNote({ warn: true, text: `The folders in ${at} are copies of one repository. Pick the folder above it, so they show as one project there.` });
+        else if (r.copies?.length) setNote({ warn: false, text: r.copies.map((c) => `${names(c)} are copies of one repository: they show as one project.`).join(' ') });
+      }).catch(() => {});
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [folder]);
+  return note;
+}
+
 // New Space: a folder and a name. The folder's subfolders become its projects; chats that ran in it move in.
 export function SpaceDialog() {
   const d = useApp((s) => s.spaceDialog);
@@ -57,6 +85,7 @@ function SpaceDialogInner({ d }) {
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const app = isApp();
+  const note = useFolderNote(renaming ? '' : root);
 
   useEffect(() => {
     const el = d.id || d.root ? titleRef.current : rootRef.current;
@@ -116,7 +145,7 @@ function SpaceDialogInner({ d }) {
         <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
         {!renaming && (
           <>
-            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
+            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
             <label className="ns-label" htmlFor="ns-root">
               Folder
             </label>
@@ -141,6 +170,12 @@ function SpaceDialogInner({ d }) {
                 </button>
               )}
             </div>
+            <div className="ns-hint">The folder that holds your projects, not a repository itself.</div>
+            {note && (
+              <p className={cx('ns-note', note.warn && 'warn')} role="status">
+                {note.text}
+              </p>
+            )}
             {suggestions.length > 0 && (
               <>
                 <div className="ns-hint">From your chats</div>
@@ -195,7 +230,8 @@ export function StartPanel() {
       <h2>Start with a Space</h2>
       <p>
         A Space is a folder you work in, such as <code>~/work/acme</code>. The folders inside it are its projects, and every
-        Claude Code or Codex chat that ran there shows up in it.
+        Claude Code or Codex chat that ran there shows up in it. One folder per product: keep its repository and worktrees
+        in it.
       </p>
       <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
         <Icon name="plus" size={13} /> New Space…
