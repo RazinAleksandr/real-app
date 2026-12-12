@@ -2,8 +2,9 @@ import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
-  machineFor, machineLine,
+  machineFor, machineLine, openConnectServer,
 } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
 import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps } from '../lib.js';
@@ -44,6 +45,7 @@ export default function ActivityBar() {
         : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
+      !RELAY_MODE && { label: 'Connect a Server…', run: () => openConnectServer() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
     ]);
@@ -97,10 +99,23 @@ export default function ActivityBar() {
               {tabs > 0 && <span className="ab-screen" />}
               {needs > 0 && <span className="ab-badge warn">{needs}</span>}
               {!needs && working && <span className="ab-working" />}
+              {mc && <span className={cx('ab-machine', mc.status)} aria-hidden="true"><Icon name="globe" size={9} strokeWidth={1.6} /></span>}
             </button>
           );
         })}
-        <button type="button" className="ab-item ab-add" title="New Space: a folder you work in; its folders are its projects" onClick={() => openNewSpace()}>
+        <button
+          type="button"
+          className="ab-item ab-add"
+          title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, or Connect a Server: Real on another computer'}
+          onClick={(e) => {
+            if (RELAY_MODE) return openNewSpace();
+            const r = e.currentTarget.getBoundingClientRect();
+            openContextMenu(r.right + 4, r.top, [
+              { label: 'New Space…', run: () => openNewSpace() },
+              { label: 'Connect a Server…', run: () => openConnectServer() },
+            ]);
+          }}
+        >
           <span className="ab-add-box">
             <Icon name="plus" size={16} strokeWidth={1.4} />
           </span>

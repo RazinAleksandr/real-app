@@ -124,6 +124,7 @@ let state = {
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
+  serverDialog: null, // Connect a Server…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -417,8 +418,31 @@ export function machineStatus(mc) {
 export const machineLine = (mc) => (!mc ? '' : mc.status === 'online' ? mc.name : `${mc.name} · ${machineStatus(mc)}`);
 export async function addMachine(link) {
   const mc = await api.addMachine(link.trim());
+  await machineAdded(mc);
+  return mc;
+}
+// Its Spaces are in the list: the dialog closes and the first of them opens.
+async function machineAdded(mc) {
   await Promise.all([loadMachines(), refresh().catch(() => {})]);
-  toast({ title: `${mc.name} added`, body: 'Its Spaces and chats are in the list now.', timeout: 4000 });
+  setState({ serverDialog: null });
+  const first = state.spaces.find((sp) => sp.machine === mc.short && !sp.virtual);
+  if (first) selectSpace(first.id);
+  const body = mc.status !== 'online' ? 'It is offline now: its Spaces show when it is back.' : first ? 'Its Spaces and chats are in the list now.' : 'It has no Spaces yet: make one in Real there.';
+  toast({ title: `${mc.name} connected`, body, timeout: 4000 });
+}
+// Connect a Server…: Real signs in to the host over SSH with the user's keys, takes a one-time pairing link from Real
+// there and pairs through the relay (server lib/ssh.js). Errors come back to the dialog.
+export function openConnectServer() {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ serverDialog: { nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeConnectServer() {
+  if (state.serverDialog) setState({ serverDialog: null });
+}
+export const sshHosts = () => api.machineHosts();
+export async function connectServer(host) {
+  const mc = await api.connectMachine(host.trim());
+  await machineAdded(mc);
   return mc;
 }
 export async function renameMachine(id, name) {

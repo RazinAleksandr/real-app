@@ -1788,6 +1788,9 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   white-space: nowrap;
   color: var(--fg-faint);
 }
+/* One-line previews: a prompt's line breaks become spaces, so a long or many-line prompt still ends in "…". */
+.hs-latest-text br,
+.m-row-sub br { display: none; }
 .hs-empty { color: var(--fg-faint); }
 .hs-new {
   flex-direction: row;
@@ -7680,3 +7683,44 @@ button.jn-place-btn:hover,
 .input.mc-link { width: 300px; }
 .input.mc-name { width: 180px; }
 .acct-chip:disabled { cursor: default; opacity: 1; }
+
+/* Connect a Server… (ServerDialog.jsx), and a Space of another machine in the left bar */
+.cs-host:disabled { cursor: default; opacity: 1; }
+.cs-host:disabled:not(.on) .ns-sugg-path { color: var(--fg-muted); }
+.cs-host .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; }
+.cs-paste { display: block; margin: 10px 0 0; font-size: 12px; }
+.cs-dialog .ns-error .cs-docs { display: block; margin-top: 2px; font-size: inherit; }
+.ab-machine {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  width: 13px;
+  height: 13px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-activity);
+  color: var(--fg-faint);
+}
+.ab-machine.online { color: var(--status-open); }
+.ab-machine.connecting { color: var(--status-working); }
+.ab-machine.failed { color: var(--status-failed); }
+.ab-space.offline .ab-machine { opacity: 1; }
+.start-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.start-connect { display: inline-flex; align-items: center; gap: 6px; }
+.hs-new { flex-direction: column; gap: 4px; padding: 0; }
+.hs-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.hs-new-btn:hover { color: var(--fg-strong); background: var(--bg-hover); }
+.hs-connect { font-size: 12px; }

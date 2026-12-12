@@ -95,8 +95,11 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
   QR code; scan it in the iPhone app (Machines… → Add Machine…, next to your Mac) or with the phone's camera. Remote
   in Real's page shows the same code. The phone talks to the server through the relay, end-to-end encrypted; the way
   in above is not involved.
-- **Real on your Mac:** the same `orbit pair` link, pasted in Settings → Machines → Add Machine… on the Mac, shows this
-  server's Spaces and chats there next to the Mac's. The Mac connects as a device through the relay, like the phone
+- **Real on your Mac:** **+** → **Connect a Server…** in Real on the Mac, then pick this server from your SSH hosts:
+  the Mac signs in with your SSH key, runs `orbit pair --json` here and connects, with nothing to copy. It needs
+  `orbit` on this server (`~/.local/bin/orbit` of the account that runs Real; as root, Real uses that account). In
+  Docker, paste the link of `docker compose exec real orbit pair` there instead. The server's Spaces and chats show
+  on the Mac next to the Mac's. The Mac connects as a device through the relay, like the phone
   (the server lists it as "Real on <Mac>"; Remove there takes it off).
 
 ### Update
