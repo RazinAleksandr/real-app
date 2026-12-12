@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -15,7 +15,7 @@ import {
   AGENT_DND, sortChats, splitOlder, byTitle,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
+import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -93,10 +93,26 @@ export function RootMark({ agent, space }) {
   );
 }
 
-// A chat dragged onto a Space in the left bar moves there (Move to Space).
+// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
+// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
+// what is dragged, so the chat is kept here until the drag ends.
+let dragged = null;
 function dragAgent(e, a) {
   e.dataTransfer.setData(AGENT_DND, a.id);
   e.dataTransfer.effectAllowed = 'move';
+  dragged = a.id;
+}
+function endDrag() {
+  dragged = null;
+}
+
+// The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
+// undefined: not a drop target.
+function dropProject(r) {
+  if (r.type === 'project') return r.project.id;
+  if (r.type === 'section') return r.key.endsWith(':chats') ? null : undefined;
+  if (r.type === 'agent' && !r.agent.archived) return r.agent.projectId || null;
+  return undefined;
 }
 
 function agentTooltip(a, space) {
@@ -121,6 +137,7 @@ function SpaceView() {
   const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(null);
+  const [dropOn, setDropOn] = useState(null); // the row a dragged chat would move into (Move to Project)
   const op = useApp((s) => (space ? s.spaceOps[space.id] : null));
   const [expanded, setExpanded] = useState(() => store.get('expanded', {})); // project key -> show all chats (kept)
   const rowRefs = useRef(new Map());
@@ -256,6 +273,34 @@ function SpaceView() {
         return next;
       });
     }
+  };
+
+  // Drop props for a row: the same rule as Move to Project… (a chat run inside a project folder stays in that
+  // project), within this Space, and not into the project it is in already. A row that cannot take it does not light up.
+  const dropProps = (r) => {
+    const target = dropProject(r);
+    if (target === undefined) return {};
+    const takes = (e) => {
+      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
+      const a = getState().agents.find((x) => x.id === dragged);
+      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
+    };
+    return {
+      onDragOver: (e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dropOn !== r.key) setDropOn(r.key);
+      },
+      onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
+      onDrop: (e) => {
+        setDropOn(null);
+        if (!takes(e)) return;
+        e.preventDefault();
+        assignProject(dragged, target);
+        endDrag();
+      },
+    };
   };
 
   const showMenu = (r, x, y) => {
@@ -455,8 +500,9 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 aria-expanded={!r.collapsed}
-                className={cx('row row-section', isCursor && 'cursor')}
+                className={cx('row row-section', isCursor && 'cursor', dropOn === r.key && 'chat-drop')}
                 onClick={(e) => activate(r, e)}
+                {...dropProps(r)}
                 title={
                   r.legend
                     ? `Every chat that belongs to a project, wherever it runs.\nThe house mark means it runs in ${rootLabel(space)} (the Space root); no mark means it runs inside the project folder.`
@@ -500,9 +546,10 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 aria-expanded={!r.collapsed}
-                className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim')}
+                className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim', dropOn === r.key && 'chat-drop')}
                 style={{ paddingLeft: 6 + r.depth * 10 }}
                 onClick={(e) => activate(r, e)}
+                {...dropProps(r)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   showMenu(r, e.clientX, e.clientY);
@@ -533,7 +580,7 @@ function SpaceView() {
               key={r.key}
               ref={ref}
               role="treeitem"
-              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run')}
+              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run', dropOn === r.key && 'chat-drop')}
               style={{ paddingLeft: 10 + r.depth * 10 }}
               onClick={(e) => activate(r, e)}
               onContextMenu={(e) => {
@@ -543,6 +590,11 @@ function SpaceView() {
               title={r.title}
               draggable
               onDragStart={(e) => dragAgent(e, a)}
+              onDragEnd={() => {
+                endDrag();
+                setDropOn(null);
+              }}
+              {...dropProps(r)}
             >
               <StatusDot agent={a} />
               {a.branchOf && <Icon name="branch" size={11} className="branch-mark" title={branchedFrom(a)} />}
@@ -740,6 +792,7 @@ export function InboxList({ items, spaces, now, compact }) {
             className="inbox-item"
             draggable={!compact}
             onDragStart={(e) => dragAgent(e, a)}
+            onDragEnd={endDrag}
             onClick={() => openAgent(a.id)}
             onContextMenu={(e) => {
               e.preventDefault();

@@ -297,7 +297,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - General (chats with no project; ordered and trimmed like a project);
   - Archived (collapsed).
 
-  Filter box. Context menu: Open, Branch… (a small dialog with an optional name; off before the chat's first message), Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`),
+  Filter box. Context menu: Open, Branch… (a small dialog with an optional name; off before the chat's first message), Rename…, Pin, Move to Project… (root-run chats only: projects, General, Automatic → `PATCH projectId`; or drag the row onto a project row, one of its chats, or the General header of the same Space: the same `PATCH`, a target that cannot take it does not light up),
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.

@@ -3031,6 +3031,75 @@ try {
     }
   });
 
+  await check('Sidebar: drag a chat onto a project (its header, folded or not, or one of its chats) or onto General: Move to Project; a chat run inside a project folder is not moved and nothing lights up', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const row = (name) => `.row-agent:has-text("${name}")`;
+      const project = (name) => `.row-project:has(.row-label:text-is("${name}"))`;
+      const general = '.row-section:has(.row-label:text-is("General"))';
+      const patches = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || [])
+        .filter((r) => r.method === 'PATCH' && 'projectId' in (r.body || {})).map((r) => `${r.path.split('/').pop().slice(0, 8)}:${r.body.projectId}`));
+      await p.waitForSelector(row('query-helper'));
+      // The move shows at once, then the server's answer may place the row again: drag only once it stays put
+      // (a row that moves under the mouse is not picked up).
+      const settled = async (sel) => {
+        let last = '';
+        for (let i = 0; i < 40; i++) {
+          const box = JSON.stringify(await p.locator(sel).first().boundingBox());
+          if (box === last) return;
+          last = box;
+          await p.waitForTimeout(150);
+        }
+      };
+      const moved = async (name, title) => {
+        await p.waitForSelector(`${row(name)}[title*=" · ${title}"]`);
+        await settled(row(name));
+      };
+
+      // Onto a project header
+      await p.dragAndDrop(row('query-helper'), project('ledger'));
+      await moved('query-helper', 'ledger');
+      // Onto a chat of another project
+      await p.dragAndDrop(row('query-helper'), row('aiops-docs'));
+      await moved('query-helper', 'AIOps');
+      // Onto a folded project
+      expect((await p.locator(`${project('design-system')}[aria-expanded="false"]`).count()) === 1, 'design-system starts folded');
+      await p.dragAndDrop(row('query-helper'), project('design-system'));
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.body?.projectId === 'design-system').length === 1);
+      await moved('query-helper', 'design-system'); // a folded project without chats opens once it has one
+      // Onto General
+      await p.dragAndDrop(row('query-helper'), general);
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && 'projectId' in (r.body || {}) && r.body.projectId === null).length === 1);
+      await p.waitForSelector(`${general} ~ ${row('query-helper')}`);
+      const sent = (await patches()).map((x) => x.split(':')[1]);
+      expect(sent.join(',') === 'ledger,aiops,design-system,null', `PATCH projectId: ${sent}`);
+
+      // The drop target lights up with the left bar's drop style; a project-folder chat (atlas-streaming) has none.
+      const over = async (from, to) => {
+        const dt = await p.evaluateHandle(() => new DataTransfer());
+        await p.locator(from).first().dispatchEvent('dragstart', { dataTransfer: dt });
+        await p.locator(to).first().dispatchEvent('dragenter', { dataTransfer: dt });
+        await p.locator(to).first().dispatchEvent('dragover', { dataTransfer: dt });
+        const lit = await p.locator(`${to}.chat-drop`).count();
+        await p.locator(to).first().dispatchEvent('dragleave', { dataTransfer: dt });
+        await p.locator(from).first().dispatchEvent('dragend', { dataTransfer: dt });
+        return lit;
+      };
+      expect((await over(row('ledger-flaky-tests'), project('AIOps'))) === 1, 'a root-run chat lights its target');
+      expect((await over(row('atlas-streaming'), project('ledger'))) === 0, 'a project-folder chat lit a project');
+      expect((await over(row('atlas-streaming'), general)) === 0, 'a project-folder chat lit General');
+      expect((await over(row('ledger-flaky-tests'), project('ledger'))) === 0, 'its own project lit up');
+      await p.dragAndDrop(row('atlas-streaming'), project('ledger'));
+      await p.waitForTimeout(300);
+      expect((await patches()).length === 4, `a project-folder chat was moved: ${await patches()}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('AJournal: ⌘J opens its home (Insights, journals; no Places); Space → project → notes; the place is a button with a menu (Esc, outside, keys); + in a Space files the note inside it; Images, Audio, Finder files; Add to chat types it (not sent); move; delete; it always opens on its home', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
