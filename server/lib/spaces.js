@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, run, writeJsonAtomic } from './util.js';
+import { hasCtx } from './host.js';
 
 export const OTHER_SPACE = 'other';
 
@@ -43,8 +44,7 @@ export function getSpace(idOrTitle) {
 const projCache = new Map(); // spaceId -> {at, projects}
 
 // ---- copies of one repository --------------------------------------------------------------------------------------
-// Read from Git's own files, never by running `git` (discovery runs on every
-// refresh): a clone's `.git` folder is
+// Read from Git's own files, never by running `git` (the folders are polled every 2 s): a clone's `.git` folder is
 // the repository; a worktree's `.git` file says `gitdir: <repo>/worktrees/<name>`, whose `commondir` leads back.
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -127,9 +127,9 @@ function groupCopies(space, dirs) {
 
 // [{id, title, path, checkouts?, aliases?}] — non-hidden immediate subdirectories of root (the copies of one
 // repository as one project), merged with overrides, minus ignore.
-export function discoverProjects(space) {
+export function discoverProjects(space, force = false) {
   const hit = projCache.get(space.id);
-  if (hit && Date.now() - hit.at < 10000) return hit.projects;
+  if (!force && hit && Date.now() - hit.at < 10000) return hit.projects;
   const out = new Map();
   if (space.root) {
     let entries = [];
@@ -160,6 +160,23 @@ export function discoverProjects(space) {
   const projects = [...out.values()];
   projCache.set(space.id, { at: Date.now(), projects });
   return projects;
+}
+
+// Folder changes happen outside Real too. Keep this scan independent of slow agent commands, and its snapshot
+// separate from the discovery cache: an API request may read new projects before the next poll can announce them.
+export function startProjectPolling(onChange, intervalMs = 2000) {
+  const snapshot = () => JSON.stringify(loadSpaces().map(s => [s.id, s.title, s.root,
+    discoverProjects(s, true).slice().sort((a, b) => a.id.localeCompare(b.id)),
+  ]).sort((a, b) => a[0].localeCompare(b[0])));
+  let previous = snapshot();
+  const timer = setInterval(() => {
+    const next = snapshot();
+    if (next === previous) return;
+    previous = next;
+    onChange();
+  }, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 // The repository a folder belongs to (its own or an enclosing copy's), cached: locate() runs for every chat on
@@ -425,6 +442,7 @@ async function fetchWindows() {
 
 // Cached for 5 s; a stale value is returned while a refresh runs in the background.
 export async function getWindows() {
+  if (!hasCtx()) return null; // no window state off the Mac
   const age = Date.now() - winCache.at;
   if (winCache.map && age < 5000) return winCache.map;
   if (!winCache.pending) {
