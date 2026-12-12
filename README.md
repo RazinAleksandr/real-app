@@ -52,7 +52,7 @@ and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 ### Spaces, projects, chats
 
 A Space is a part of your work with its own root folder, its own Claude Code and Codex accounts, and its own macOS
-desktop with the browser tabs and editor you left there. Every folder inside it is a project, and every chat lands
+desktops with the browser, editor and Finder windows you left there; Close saves them, Enter brings them back. Every folder inside it is a project, and every chat lands
 in the project it runs in. A clone and its worktrees are one project, and a new chat runs in one of its copies, so the
 agent reads the repository's AGENTS.md and CLAUDE.md.
 

@@ -62,13 +62,32 @@ const SPACE_DEFS = [
     // Copies of one Git repository (server: spaces.js groupCopies): atlas holds a bare repository and its worktrees,
     // the main copy first; ledger is a plain clone (its folder is its only copy).
     copies: { atlas: [['atlas-main', 'main'], ['atlas-passkeys', 'feat/passkeys'], ['atlas-streaming', 'fix/stream-flush']], ledger: [['', 'main']] },
-    windows: { chromeWindows: 3, vscodeOpen: true },
+    // Open on three desktops (Real.app saves windows per desktop); the user is on desktop 2.
+    windows: {
+      chromeWindows: 3, vscodeOpen: true, windowCount: 7, mode: 'desktops', desktops: [1, 2, 3], here: 2, need: [],
+      list: [
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '14 tabs · Atlas roadmap', wid: 4101 },
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '6 tabs · Grafana', wid: 4102 },
+        { desktop: 2, kind: 'code', title: 'atlas', detail: 'VS Code · 9 files · 2 Claude chats', folder: `${HOME}/work/northwind/atlas`, wid: 4103 },
+        { desktop: 2, kind: 'finder', title: 'atlas', detail: 'Finder · ~/work/northwind/atlas', folder: `${HOME}/work/northwind/atlas`, wid: 4104 },
+        { desktop: 2, kind: 'chrome', title: 'Chrome', detail: '4 tabs · Atlas pull requests', wid: 4105 },
+        { desktop: 3, kind: 'code', title: 'ledger', detail: 'VS Code · 5 files · 1 Claude chat', folder: `${HOME}/work/northwind/ledger`, wid: 4106 },
+        { desktop: 3, kind: 'cursor', title: 'agent-evals', detail: 'Cursor · 3 files', folder: `${HOME}/work/northwind/agent-evals`, wid: 4107 },
+      ],
+    },
   },
   {
     id: 'research', title: 'Research', root: `${HOME}/work/fabrikam`, chromeProfile: 'Profile 2',
     projects: ['voice-agents', 'proposals', 'lab-dashboard', 'wiki'],
     titles: {},
-    windows: { chromeWindows: 1, vscodeOpen: false },
+    // Closed; its windows were saved on one desktop.
+    windows: {
+      chromeWindows: 0, vscodeOpen: false, windowCount: 0, mode: 'single', desktops: [1], here: 1, need: [],
+      list: [
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '8 tabs · Voice agent papers' },
+        { desktop: 1, kind: 'code', title: 'voice-agents', detail: 'VS Code · 4 files · 1 Claude chat', folder: `${HOME}/work/fabrikam/voice-agents` },
+      ],
+    },
   },
   {
     id: 'personal', title: 'Personal', root: `${HOME}/work/projects`, chromeProfile: 'Profile 1',
@@ -219,7 +238,7 @@ function buildState() {
     root: s.root,
     chromeProfile: s.chromeProfile,
     folders: [s.root],
-    windows: { ...s.windows },
+    windows: s.windows ? structuredClone(s.windows) : null,
     projects: s.projects.map((p) => ({
       id: p,
       title: s.titles[p] || p,
@@ -584,7 +603,7 @@ function spacesView() {
   const tick = Math.floor(Date.now() / 15000) * 15000;
   const out = d.spaces.map((s, i) => ({
     ...s,
-    windows: s.windows ? { ...s.windows } : null,
+    windows: s.windows ? structuredClone(s.windows) : null,
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
@@ -609,6 +628,7 @@ function graphView(spaceId) {
   const nodes = [];
   const edges = [];
   const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
+  const ids = new Set(d.agents.filter(a => !a.archived && spaces.some(s => s.id === a.spaceId)).map(a => a.id));
   for (const s of spaces) {
     nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     for (const p of s.projects) {
@@ -618,9 +638,8 @@ function graphView(spaceId) {
     for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
       nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, runsIn: a.runsIn, projectSource: a.projectSource });
       edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
-      if (a.parent && d.agents.some((x) => x.id === a.parent && !x.archived)) {
-        edges.push({ source: a.parent, target: a.id, type: 'delegates' });
-      }
+      if (ids.has(a.parent)) edges.push({ source: a.parent, target: a.id, type: 'delegates' });
+      if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
     }
   }
   return { nodes, edges };
@@ -1550,21 +1569,43 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => emit({ type: 'spaces' }), 30);
     return { project };
   }
-  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/);
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus|autosave)$/);
   if (m && method === 'POST') {
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     await delay(500);
     const action = m[2];
-    if (action === 'open') s.windows = { chromeWindows: Math.max(1, s.windows?.chromeWindows || 0), vscodeOpen: true };
-    if (action === 'close') s.windows = { chromeWindows: 0, vscodeOpen: false };
+    const w = s.windows || {};
+    const saved = w.list?.length || 0;
+    if (action === 'open') {
+      s.windows = { ...w, chromeWindows: Math.max(1, w.chromeWindows || 0), vscodeOpen: true, windowCount: saved || 2, need: [] };
+    }
+    let need = [];
+    if (action === 'close') {
+      // Northwind's atlas window has unsaved files: Close leaves it open (the need-you dialog).
+      need = s.id === 'northwind' ? [{ kind: 'code', app: 'VS Code', folder: `${s.root}/atlas`, title: 'atlas', files: ['router.ts', 'eval.py', 'README.md'] }] : [];
+      s.windows = { ...w, chromeWindows: 0, vscodeOpen: need.length > 0, windowCount: need.length, need };
+    }
     const out = {
       open: `ctx open ${s.id}\nChrome (${s.chromeProfile}): restored ${s.windows.chromeWindows} window(s)\nVS Code: opened ${s.root.replace(HOME, '~')}`,
-      close: `ctx close ${s.id}\nsaved session, closed Chrome windows and VS Code`,
+      close: need.length ? `Closed ${Math.max(1, saved - 1)} windows; 1 needs you (unsaved changes)` : `ctx close ${s.id}\nClosed ${saved || 2} windows`,
       save: `ctx save ${s.id}\nsaved ${s.windows?.chromeWindows || 0} Chrome window(s), 14 tabs`,
       focus: `ctx focus ${s.id}\nraised ${s.windows?.chromeWindows || 0} Chrome window(s)${s.windows?.vscodeOpen ? ' and VS Code' : ''}`,
+      autosave: '',
     }[action];
-    return { ok: true, output: out };
+    return { ok: true, output: out, ...(action === 'close' && { need }) };
+  }
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/window\/(show|close)$/);
+  if (m && method === 'POST') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
+    await delay(300);
+    const folder = body?.folder;
+    if (m[2] === 'show') return { ok: true, output: `VS Code ${String(folder).split('/').pop()}: shown` };
+    const w = s.windows || {};
+    const need = (w.need || []).filter((n) => n.folder !== folder);
+    s.windows = { ...w, need, windowCount: need.length, vscodeOpen: need.length > 0 };
+    return { ok: true, output: `VS Code ${String(folder).split('/').pop()}: closed`, need: [] };
   }
   if (method === 'POST' && path === '/api/agents') {
     const { spaceId, projectId = null, prompt } = body || {};
@@ -2110,6 +2151,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// The server sends the new list before the native terminal switch.
+globalThis.__orbitFixtureSwitch = (from, to) => {
+  emitAgents();
+  emit({ type: 'agent_renamed', from, to });
 };
 
 // Test hook: a connection loses its activity source without claiming the answer finished.

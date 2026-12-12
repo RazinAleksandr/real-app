@@ -210,7 +210,7 @@ class Machine {
         this.hub.emit('spaces');
       }, () => {});
     } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
-      this.hub.emit('event', { type: 'agent_renamed', from: `${msg.from}~${m}`, to: `${msg.to}~${m}` });
+      this.hub.emit('event', { type: 'agent_renamed', from: `${msg.from}~${m}`, to: `${msg.to}~${m}`, reuse: msg.reuse });
     } else if (msg.type === 'notify' && msg.agentId) {
       this.hub.emit('notify', { ...msg, agentId: `${msg.agentId}~${m}`, machine: m });
     }

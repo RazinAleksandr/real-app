@@ -1,6 +1,10 @@
 // Protocol activity must survive a journal whose tail has no turn boundary.
 import assert from 'node:assert/strict';
-import { codexStatus } from '../lib/codex.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { codexStatus, codexRuntime, findRollout, scanCodex } from '../lib/codex.js';
+import { readMessages } from '../lib/chat.js';
 assert.equal(codexStatus({ turn: null }, { alive: true, pid: 123, activity: { status: 'working' } }).status, 'working');
 assert.equal(codexStatus({ turn: 'idle' }, null).status, 'unknown');
 console.log('PASS protocol status overrides truncated history; external history is unknown');
@@ -32,3 +36,81 @@ assert.equal(a.status, 'failed');
 for (let i = 0; i < 10000; i++) { event('turn/started', { turn: { id: `t${i}` } }); event('turn/completed', { turn: { id: `t${i}`, status: 'completed' } }); }
 assert.equal(a.completed.size, 32);
 console.log('PASS long streams, early idle, child turns, waiting, stale/duplicate events, cancellation, failure, bounded memory');
+
+// After a rewind Codex continues the same chat in <thread>_<segment>.jsonl. A fork can refer to that
+// segment too, but the fork's Chat view starts at its own messages.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'real-rollout-'));
+const id = '11111111-0000-7000-8000-000000000001';
+const segment = '22222222-0000-7000-8000-000000000002';
+const child = '33333333-0000-7000-8000-000000000003';
+const lines = (...events) => events.map(e => JSON.stringify(e) + '\n').join('');
+const meta = (id, fields = {}) => ({ type: 'session_meta', payload: { id, cwd: home, ...fields } });
+const user = message => ({ type: 'event_msg', payload: { type: 'user_message', message } });
+const dir = path.join(home, 'sessions', '2026', '01', '01');
+const file = (n, key) => path.join(dir, `rollout-2026-01-01T10-00-0${n}-${key}.jsonl`);
+const original = file(1, id), current = file(2, `${id}_${segment}`), fork = file(3, child);
+try {
+  fs.mkdirSync(dir, { recursive: true });
+  const kept = lines(meta(id), user('original ✓'));
+  fs.writeFileSync(original, kept + lines(user('discarded')));
+  const first = await readMessages(original, { format: 'codex' });
+  const base = { thread_id: id, end_byte_offset: Buffer.byteLength(kept) };
+  fs.writeFileSync(current, lines(meta(id, { history_base: base }), user('continued')));
+  const forkBase = { thread_id: segment, end_byte_offset: fs.statSync(current).size };
+  fs.writeFileSync(fork, lines(meta(child, { forked_from_id: id, history_base: forkBase }), user('fork only')));
+  const proc = { id, home, file: current, alive: true, info: { sessionId: id, cwd: home, file: current } };
+  codexRuntime.procs.set(id, proc);
+  const live = await scanCodex([home]);
+  assert.equal(live.get(id).file, current);
+  assert.equal(findRollout(id, [home]).file, current);
+  assert.equal(findRollout(segment, [home]), null);
+  assert.equal(live.size, 2);
+  const chat = (file, query) => readMessages(file, { format: 'codex', ...query });
+  const now = await chat(current, { after: first.cursor });
+  assert.equal(now.reset, true);
+  assert.deepEqual(now.messages.map(m => m.text), ['original ✓', 'continued']);
+  assert.equal(now.messages[0].id, first.messages[0].id);
+  assert.deepEqual((await chat(current, { before: now.messages[1].id })).messages.map(m => m.text), ['original ✓']);
+  assert.deepEqual((await chat(fork)).messages.map(m => m.text), ['fork only']);
+  fs.appendFileSync(current, lines(user('new reply')));
+  assert.deepEqual((await chat(current, { after: now.cursor })).messages.map(m => m.text), ['new reply']);
+  codexRuntime.procs.delete(id);
+  const history = await scanCodex([home]);
+  assert.equal(history.get(id).file, current);
+  assert.equal(history.get(id).firstPrompt, 'original ✓');
+  assert.equal(history.get(id).lastPrompt, 'new reply');
+  assert.equal(history.get(child).forkedFrom, id);
+  console.log('PASS live and imported Codex continuations, rewind boundaries, scrolling and isolated fork history');
+
+  const next = '44444444-0000-7000-8000-000000000004';
+  const tomorrow = path.join(dir, '..', '02', `rollout-2026-01-02T10-00-01-${id}_${next}.jsonl`);
+  proc.file = proc.info.file = tomorrow;
+  codexRuntime.procs.set(id, proc);
+  assert.equal((await scanCodex([home])).get(id).file, tomorrow, 'a stale listing cannot roll back the bound file');
+  codexRuntime.procs.delete(id);
+  fs.mkdirSync(path.dirname(tomorrow));
+  fs.writeFileSync(tomorrow, lines(meta(id, { history_base: forkBase }), user('next day')));
+  fs.utimesSync(original, new Date(), new Date());
+  assert.equal((await scanCodex([home])).get(id).file, tomorrow);
+  const latest = await chat(tomorrow, { after: now.cursor });
+  assert.equal(latest.reset, true);
+  assert.deepEqual(latest.messages.map(m => m.text), ['original ✓', 'continued', 'next day']);
+  for (const msg of latest.messages) assert.deepEqual((await chat(tomorrow, { at: msg.id })).messages, [msg]);
+  const found = await chat(tomorrow, { after: first.cursor, findUser: m => m.text === 'continued' });
+  assert.deepEqual(found.messages, [latest.messages[1]]);
+  console.log('PASS Journal links and single-message lookups across a rewind');
+  fs.unlinkSync(original);
+  assert.equal((await scanCodex([home])).get(id).firstPrompt, 'continued');
+  const shorter = await chat(tomorrow, { after: latest.cursor });
+  assert.equal(shorter.reset, true);
+  assert.deepEqual(shorter.messages.map(m => m.text), ['continued', 'next day']);
+  fs.writeFileSync(original, kept);
+  assert.equal((await scanCodex([home])).get(id).firstPrompt, 'original ✓');
+  fs.unlinkSync(current);
+  assert.equal((await scanCodex([home])).get(id).firstPrompt, 'next day');
+  assert.deepEqual((await chat(tomorrow)).messages.map(m => m.text), ['next day']);
+  console.log('PASS chained same-thread rewinds across days, transient scans and unavailable history');
+} finally {
+  codexRuntime.procs.delete(id);
+  fs.rmSync(home, { recursive: true, force: true });
+}

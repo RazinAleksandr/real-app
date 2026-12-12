@@ -62,6 +62,10 @@ A house on a chip means the chat runs in the Space root. Click a region to zoom,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
 The card shows the last prompt and reply with Markdown formatting.
 
+A solid arrow points from a chat to its branch when both are on the Map. Hover over either chat to highlight
+the link. In the branch's card, click the name next to **Branched from** to open the original chat.
+Dashed arrows show work one chat delegated to another.
+
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
@@ -84,6 +88,9 @@ The card shows the last prompt and reply with Markdown formatting.
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Switch chats in Codex**. With `/fork`, the terminal tab follows the branch. It starts in the same project.
+  The original chat stays in the sidebar with its name and pin. With `/resume` or `/new`, each chat keeps its
+  own settings. After a rewind, Chat shows the conversation you kept and the messages that followed.
 - **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
   hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
   *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch
@@ -153,7 +160,7 @@ The same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
-A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
+A Space has a root folder, a browser profile and its windows. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
   sidebar's *Start with a Space*). Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
@@ -178,17 +185,36 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
   its files and its chats stay (the chats go back to Other).
 
-- **Enter** brings back the Space's windows exactly as saved: the Chrome profile with its tabs and window bounds,
-  the VS Code window at its saved frame and its terminals.
-- With the Accessibility permission, Enter first creates a new macOS desktop and switches to it. If the Space is
-  already open, Enter brings its windows forward, and macOS switches to their desktop.
-- **Close** saves, closes the windows and removes the desktop Real created for the Space.
-- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+In Real.app a Space is a set of macOS desktops with its windows on them: Chrome windows, VS Code and Cursor
+windows, Finder windows.
 
-While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
-`~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
-A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30). The Space header shows
-when it was last saved.
+- **What is in the Space**: every such window on one of its desktops. To add a window, move it to a desktop of the
+  Space (in Mission Control or with a keyboard shortcut). Real shows "*X is now in Northwind*" with **Undo**. To take
+  one out, right-click it under *Windows* → **Remove from Space**: it stays open where it is, and Close and Enter
+  leave it out.
+- **Windows** in the sidebar lists the Space's windows by desktop, as last saved: *Desktop 2 · here* is the one you
+  are on. Click a window to go to its desktop and bring it forward; right-click for *Go to Desktop n*. The line at the
+  top says how many desktops and windows the Space has and when it was saved.
+- **Enter** brings the Space back desktop by desktop: a new macOS desktop for each saved one, with its windows on it
+  (Chrome with its tabs and tab groups and window bounds, VS Code or Cursor with its files and Claude terminals,
+  Finder at its folder). The line shows the progress (*Desktop 2 of 3: atlas…*). At the end you are on the desktop
+  you used last. If the Space is already open, Enter switches to its desktop.
+- **Close** saves the Space, closes its windows and removes its desktops. A VS Code or Cursor window with unsaved
+  files stays open: Real lists it in *N windows need you*, with **Show** and **Save All and Close**. Its desktop stays
+  until that window closes. Unsaved files in a new, never saved file stay open after Save All too.
+- Real saves the Space by itself when its windows change (opened, closed, moved, resized), and every 15 s while the
+  server runs (`autosaveSeconds` in `~/.config/orbit/config.json`, 0 = off), only when something changed and never
+  during Enter or Close. A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30).
+- Real needs the Accessibility permission to make and switch desktops (menu-bar menu → *Grant Accessibility…*).
+  Without it, or if macOS refuses a new desktop, Enter opens everything on the current desktop and says so; then the
+  Space's windows are found by what they show (the Chrome profile's tabs, the folders).
+- Closing a VS Code or Cursor window only when nothing is unsaved needs the Contexts extension 0.1.7 or later in that
+  editor. With an older one, Close closes the window as before, and VS Code asks about unsaved files itself.
+- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops; *Windows* still shows what was
+  saved.
+- A Space of another machine (a connected server) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the machine's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 ## Lay out your folders
 
@@ -361,12 +387,13 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
-- **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
-  work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
-  by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
-  folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
-  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
-  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+- **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
+  none do, there is no Now. Under it, **Projects**, one row per project, like folders in Files: its name, its newest
+  chat and when, then how many chats wait for you (amber) and work (blue), and how many it has. The project with the
+  newest chat comes first; **↑↓** next to *Projects* orders them by Name or Chats instead, and the iPhone remembers it.
+  Projects without a chat for two weeks, and empty ones (dimmed), wait behind **Show N older**; General is last. Tap a
+  project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
+  days wait behind **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap

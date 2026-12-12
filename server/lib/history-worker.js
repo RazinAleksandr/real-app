@@ -33,12 +33,13 @@ function record(line, kind, entry) {
   for (const p of parts) entry.body.push(p);
 }
 
-function transcript(file, kind) {
+function transcript(file, kind, limit = Infinity) {
   if (!file) return [];
   let fd;
   try {
     fd = fs.openSync(file, 'r');
-    const { ino, size, mtimeMs } = fs.fstatSync(fd);
+    const { ino, size: bytes, mtimeMs } = fs.fstatSync(fd);
+    const size = Math.min(bytes, limit);
     let entry = files.get(file);
     if (entry && entry.ino === ino && entry.size === size && entry.mtimeMs === mtimeMs) return entry.body;
     if (!entry || entry.ino !== ino || size <= entry.size) entry = { ino, offset: 0, body: [] };
@@ -73,9 +74,13 @@ function transcript(file, kind) {
 parentPort.on('message', ({ id, topic, latest, agents, registeredFiles }) => {
   try {
     const present = new Set(registeredFiles);
+    for (const agent of agents) for (const part of agent.parts) present.add(part.file);
     for (const file of files.keys()) if (!present.has(file)) files.delete(file);
     const docs = agents.map(agent => ({
-      agent, body: [...passages(agent.lastPrompt, 'user'), ...passages(agent.lastReply, 'assistant'), ...transcript(agent.file, agent.agentKind)],
+      agent, body: [
+        ...passages(agent.lastPrompt, 'user'), ...passages(agent.lastReply, 'assistant'),
+        ...agent.parts.flatMap(p => transcript(p.file, agent.agentKind, p.length)), ...transcript(agent.file, agent.agentKind),
+      ],
     }));
     parentPort.postMessage({ id, hits: rankHistory(topic, docs, { latest }) });
   } catch (e) { parentPort.postMessage({ id, error: e.message }); }

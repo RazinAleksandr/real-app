@@ -209,11 +209,11 @@ export async function jumpToAgent(id, text = '') {
   openAgent(target);
 }
 
-setOnAgentRenamed((from, to) => {
+setOnAgentRenamed((from, to, reuse) => {
   const session = sessions.get(from);
   if (!session) return;
   sessions.delete(from);
-  if (sessions.has(to)) session.dispose();
+  if (reuse || sessions.has(to)) session.dispose();
   else { session.agentId = to; sessions.set(to, session); }
 });
 
@@ -252,7 +252,7 @@ class TermSession {
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
       linkHandler: { activate: (e, uri) => {
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, e.metaKey);
+        if (path) openChatPage(this.agentId, path, e.metaKey);
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,

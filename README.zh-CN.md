@@ -49,7 +49,7 @@ brew install --cask razinaleksandr/real/real
 
 ### 空间、项目、对话
 
-空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的 macOS 桌面，浏览器标签页和编辑器都保持你离开时的样子。
+空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的一组 macOS 桌面，浏览器、编辑器和 Finder 窗口都保持你离开时的样子；Close 保存并关闭它们，Enter 把它们恢复。
 空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目，新对话在其中一个副本里运行，所以智能体会读取仓库的 AGENTS.md 和 CLAUDE.md。
 
 <p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="三列：空间（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）"></p>
