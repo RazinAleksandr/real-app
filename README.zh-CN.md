@@ -55,7 +55,7 @@
 - [同时运行许多 Claude Code 和 Codex 会话](https://real-agents.dev/use-cases/many-sessions/)：在所有项目中看到哪个会话在工作、哪个在等你，并直接进入。
 - [工作和个人项目使用不同的 Claude Code 账号](https://real-agents.dev/use-cases/separate-accounts/)：每个空间一个账号，并行使用，互不登出。
 - [Claude Code 和 Codex 桌面应用对比](https://real-agents.dev/compare/)：Real 与其他应用并列，注明日期和来源。
-- [用 Real 开发 Real](https://real-agents.dev/blog/built-real-in-real/)：根据日志回顾一周——主对话写任务，各任务对话在自己的分支里工作，以及出过的问题。
+- [我如何同时运行十个编程智能体，又不漏掉谁在等我](https://real-agents.dev/blog/many-coding-agents/)（英文）：主对话写任务说明，每个任务一个对话、一个分支，以及三次失败各自变成的检查。
 
 ## 安装
 
