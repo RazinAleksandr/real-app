@@ -160,8 +160,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
     public let kind: String
     public let mime: String?
     public let size: Int?
-    public init(name: String, kind: String, mime: String? = nil, size: Int? = nil) {
-      (self.name, self.kind, self.mime, self.size) = (name, kind, mime, size)
+    /// Where it is on the Mac (what a chat's message names).
+    public let path: String?
+    public init(name: String, kind: String, mime: String? = nil, size: Int? = nil, path: String? = nil) {
+      (self.name, self.kind, self.mime, self.size, self.path) = (name, kind, mime, size, path)
     }
   }
 
@@ -191,6 +193,15 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
   public var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
   public var images: [Attachment] { (attachments ?? []).filter { $0.kind == "image" } }
   public var voices: [Attachment] { (attachments ?? []).filter { $0.kind == "audio" } }
+}
+
+/// A note as a file for a chat's message (`POST /api/notes/:id/for-chat`): its `note.md`, or `excerpts/<hash>.md` for
+/// words of it. `chatPath` has `~` for the home folder.
+public struct NoteForChat: Decodable, Sendable, Hashable {
+  public let noteId: String
+  public let path: String
+  public let chatPath: String
+  public let excerpt: Bool?
 }
 
 public struct NotesPage: Decodable, Sendable {
@@ -350,6 +361,12 @@ public struct RealAPI {
 
   public func placeNote(_ id: String) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/place", json: [:]))
+  }
+
+  /// The note's file for a chat's message (written again, so it is current); with `text`, a file of those words only.
+  public func noteForChat(_ id: String, text: String? = nil) async throws -> NoteForChat {
+    let body: [String: Any] = text.map { ["text": $0] } ?? [:]
+    return try JSONDecoder().decode(NoteForChat.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/for-chat", json: body))
   }
 
   /// One attachment per request, the bytes as they are.
