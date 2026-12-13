@@ -173,7 +173,7 @@ export function Switcher() {
             enterKeyHint="go"
           />
         </div>
-        <button type="button" className="m-switcher-cancel" onClick={closeSwitcher}>
+        <button type="button" className="m-switcher-cancel" onClick={closeSwitcher} data-back>
           Cancel
         </button>
       </div>

@@ -174,7 +174,7 @@ export function ImageViewer({ viewer, onClose }) {
             {i + 1} of {list.length}
           </span>
         )}
-        <button type="button" className="jn-viewer-close" onClick={onClose} aria-label="Close">
+        <button type="button" className="jn-viewer-close" onClick={onClose} aria-label="Close" data-back>
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -1064,7 +1064,7 @@ export function JournalHome({ onOpen, onBack = null, onClose = null }) {
     <div className="jn-screen jn-home">
       <header className="jn-bar">
         {onBack && (
-          <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
+          <button type="button" className="jn-circle" aria-label="Back" onClick={onBack} data-back>
             <Icon name="back" size={18} />
           </button>
         )}
@@ -1124,7 +1124,7 @@ function SpaceJournals({ space, onBack }) {
   return (
     <div className="jn-screen jn-view" style={{ '--tint': spaceAccent(spaces, space.id, theme) }}>
       <header className="jn-bar">
-        <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
+        <button type="button" className="jn-circle" aria-label="Back" onClick={onBack} data-back>
           <Icon name="back" size={18} />
         </button>
         <div className="jn-bar-title">
@@ -1174,7 +1174,7 @@ export function JournalView({ at, onBack }) {
   return (
     <div className="jn-screen jn-view" style={j.accent ? { '--tint': j.accent } : undefined}>
       <header className="jn-bar">
-        <button type="button" className="jn-circle" aria-label="Back" onClick={back}>
+        <button type="button" className="jn-circle" aria-label="Back" onClick={back} data-back>
           <Icon name="back" size={18} />
         </button>
         <div className="jn-bar-title">
@@ -1339,7 +1339,7 @@ export function ChatNotesSheet({ agent, onPick, onClose }) {
   return (
     <div className="jn-sheet jn-picker" role="dialog" aria-label="Notes">
       <header className="jn-sheet-head">
-        <button type="button" className="jn-circle jn-sheet-btn cancel" aria-label="Close" onClick={onClose}>
+        <button type="button" className="jn-circle jn-sheet-btn cancel" aria-label="Close" onClick={onClose} data-back>
           <Icon name="close" size={16} />
         </button>
         <div className="jn-sheet-title">

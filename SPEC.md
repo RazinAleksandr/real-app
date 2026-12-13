@@ -178,7 +178,10 @@ Through the relay (Use from anywhere, `server/lib/relay.js`, `relay/README.md`):
 the relay; a phone's Noise NK session is authenticated by its device token, then its HTTP requests (`/api/...` only)
 and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are replayed against 127.0.0.1 with the
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
-work whether or not LAN remote is on.
+work whether or not LAN remote is on. The relay also answers `/.well-known/assetlinks.json` (Digital Asset Links) from
+its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Real for Android (`android/`) is a
+Trusted Web Activity around the relay's phone web app, and Chrome shows it without an address bar, and Android opens
+the pairing link in it, only for an app listed there.
 
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
 every subscription while remote or the relay is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
@@ -475,6 +478,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
+  - *Android's Back* (`web/src/back.js`, only on Android: Chrome and Real for Android): it presses the Back, Close or
+    Cancel on top of the page (the last visible control marked `data-back`: a screen's Back, Go to Chat's Cancel, a
+    dialog's Cancel, the file and image viewers' Close, the AJournal's Back), or closes a menu or Quick Pick. While
+    there is one, the page holds a `CloseWatcher`, which Chrome hands Back to before its history; its `close` presses
+    the control, and a new watcher opens while there is still one. (History entries would not do: Chrome skips the ones
+    a page pushes without a tap, so the second Back in a row would leave Real.) Esc on a keyboard closes the watcher
+    too, after the page's own Esc handlers, so it does not step back twice. On Home there is none, so Back leaves Real;
+    Chrome before 120 has no `CloseWatcher`, and there Back always leaves. While a new chat, Space, project or note is
+    open (`newForm`, `mobile.newSpace`, `projectForm`, `noteSheet`) Back does nothing: its Cancel discards the text, a
+    swipe must not.
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
     title (its name with a chevron), the search button on Home, touch and hold on a chat's Back, or ⌘K (also the
     app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**

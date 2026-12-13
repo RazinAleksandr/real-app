@@ -110,7 +110,7 @@ function TopBar({ title, sub, onBack, onHoldBack, onTitle, left, right }) {
   return (
     <header className="m-top">
       {onBack ? (
-        <button type="button" className="m-back" onClick={() => !held.current && onBack()} aria-label="Back" {...holdProps}>
+        <button type="button" className="m-back" onClick={() => !held.current && onBack()} aria-label="Back" data-back {...holdProps}>
           <Icon name="back" size={20} />
         </button>
       ) : (

@@ -11,7 +11,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Lay out your folders](#lay-out-your-folders): repositories, worktrees, project instructions
 - [An account per Space](#an-account-per-space)
 - [VS Code](#vs-code)
-- [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
+- [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser, Real for Android
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [CLI](#cli)
 - [Limits](#limits)
@@ -386,6 +386,22 @@ the right, laid out like Apple's Journal.
   Tailscale network.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
+
+### Real for Android
+
+- The same phone page as in the browser, as an app of its own (`android/`, built from source until it is on Google
+  Play: [android/README.md](../android/README.md)). It runs in the phone's Chrome, full screen. Android 8 or later.
+- **Pair**: on the Mac, Real → Remote → **Use from anywhere**, then scan the QR code with the phone's camera. The link
+  opens in Real for Android, or in Chrome; either way the app is paired, because the app and Chrome share their
+  storage. The Mac lists the phone as *Android*.
+- **Back** (the gesture or the button) goes back as Back on the screen does: from a chat to the chat before or its
+  Space, from a Space to Home; it closes Go to Chat, a menu, a dialog or the file viewer. On Home it leaves Real.
+  While you write a new chat, Space, project or note, Back does nothing, so a stray swipe keeps your text: tap Cancel
+  to close it.
+- **Notifications**: Home → This device → Notifications → **Turn on**. Android asks once. They come while you are
+  away from the Mac, like the iPhone's, and a tap opens the chat. Turn them off there, or in Android Settings → Apps →
+  Real → Notifications.
+- The same Back works in Chrome on Android without the app.
 
 ## Keyboard shortcuts
 

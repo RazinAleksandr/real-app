@@ -22,6 +22,7 @@ under it too.
 | Server | [`server/`](server/) | Node, no build step. Reads `claude agents --json`, `~/.claude/sessions` and transcripts; one PTY per attached tab. API and data model: [SPEC.md](SPEC.md). |
 | Web UI | [`web/`](web/) | React, xterm.js and Cytoscape, built into `web/dist` and served by the server. Also the phone UI. |
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
+| Android | [`android/`](android/) | A Trusted Web Activity around the relay's phone web app; no code of its own. See [android/README.md](android/README.md). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 | Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |

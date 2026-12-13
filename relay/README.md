@@ -19,6 +19,10 @@ phone (web app from the relay) ──wss──▶ relay (Cloudflare Worker) ◀�
   token. Real keeps only the token's hash, and **Remove** in the Remote panel cuts that phone off.
 - **The Mac's slot is protected.** The Mac's id is the SHA-256 of a secret only the Mac holds. The Worker refuses a
   host connection without that secret, so nobody else can take over a Mac's slot.
+- **Android opens it in Real for Android.** The app (`android/`) is this web app in Chrome, full screen. The Worker
+  answers `/.well-known/assetlinks.json` from its `ANDROID_APPS` secret (`<app id>=<SHA-256 of its key>`, comma
+  separated; `android/README.md`), so Chrome drops its address bar there and the pairing link opens in the app.
+  Without the secret the list is empty and the app shows Chrome's address bar.
 - **The iPhone needs one extra step.** A Home Screen web app does not share storage with Safari. The relay build's
   manifest has no `start_url`, so the app starts from the address it was added from. That address carries the offer
   (`?pair=…`), and the app pairs by itself on its first start.

@@ -90,6 +90,7 @@ or `git stash pop`.
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
+| Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`) |
 
 - **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
   full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.

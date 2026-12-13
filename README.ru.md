@@ -103,6 +103,8 @@ brew install --cask razinaleksandr/real/real
   вы их открываете или пишете в них.
 - Real для iPhone ещё нет в App Store; пока его нет, соберите его из исходников ([ios/README.md](ios/README.md)) или
   откройте Real в браузере телефона по тому же QR-коду. Push-уведомлений в нём пока нет.
+- Real для Android (страница для телефона в Chrome, с уведомлениями) ещё нет в Google Play; соберите его из исходников
+  ([android/README.md](android/README.md)) или откройте Real в Chrome на телефоне по тому же QR-коду.
 - Для сборки приложения для Mac из исходников нужен `ctx`, его исходники пока не открыты. Сервер и веб-интерфейс
   собираются без него ([CONTRIBUTING.md](CONTRIBUTING.md)).
 

@@ -209,7 +209,7 @@ function RenameChatDialog({ dialog }) {
           onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
         {error && <p className="muted" role="alert">{error}</p>}
         <div className="btn-row right">
-          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button type="button" className="btn" onClick={close} data-back>Cancel</button>
           <button type="submit" className="btn primary" disabled={(!branch && !name.trim()) || busy}>{branch ? 'Branch' : 'Rename'}</button>
         </div>
       </form>
@@ -244,7 +244,7 @@ export function Dialog() {
             {dialog.body}
           </p>
           <div className="btn-row right">
-            <button type="button" className="btn" onClick={() => resolveDialog(false)}>
+            <button type="button" className="btn" onClick={() => resolveDialog(false)} data-back>
               Cancel
             </button>
             <button type="button" ref={okRef} className="btn primary" onClick={() => resolveDialog(true)}>
@@ -265,7 +265,7 @@ export function Dialog() {
         </p>
         <code className="modal-path">{dialog.path}</code>
         <div className="btn-row right">
-          <button type="button" className="btn" onClick={() => resolveDialog(false)}>
+          <button type="button" className="btn" onClick={() => resolveDialog(false)} data-back>
             Cancel
           </button>
           <button

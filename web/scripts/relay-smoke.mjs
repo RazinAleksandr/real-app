@@ -1,5 +1,5 @@
 // The phone web app through the relay, in a browser: the relay build (relay/build.mjs), a local stand-in relay that
-// serves it (server/test/dev-relay.mjs), a Real server with a scratch ORBIT_HOME, and an emulated iPhone.
+// serves it (server/test/dev-relay.mjs), a Real server with a scratch ORBIT_HOME, and an emulated iPhone and Android phone.
 // Nothing touches the user's own server or sessions. Run: npm run relay-smoke (builds the relay app first)
 import { chromium, devices } from 'playwright';
 import { execFileSync, spawn } from 'node:child_process';
@@ -34,7 +34,9 @@ const api = async (method, p, body) => {
 
 if (!process.env.RELAY_SMOKE_NO_BUILD) execFileSync(process.execPath, [path.join(repo, 'relay', 'build.mjs')], { stdio: 'ignore' });
 const { startDevRelay } = await import(path.join(repo, 'server', 'test', 'dev-relay.mjs'));
-const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public') });
+// a stand-in Android app for the relay's Digital Asset Links (Real for Android, android/)
+const ANDROID_APP = 'dev.example.real=aa:bb:cc';
+const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public'), androidApps: ANDROID_APP });
 
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home, { recursive: true });
@@ -56,9 +58,9 @@ for (let i = 0; i < 60; i++) {
 
 const browser = await chromium.launch();
 const iphone = devices['iPhone 15'];
-// navigator.standalone: false = Safari tab, true = opened from the Home Screen
-async function phone(standalone) {
-  const ctx = await browser.newContext({ ...iphone, colorScheme: 'dark' });
+// navigator.standalone: false = Safari tab, true = opened from the Home Screen. device: the phone to emulate.
+async function phone(standalone, device = iphone) {
+  const ctx = await browser.newContext({ ...device, colorScheme: 'dark' });
   if (standalone !== undefined) await ctx.addInitScript((v) => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => v, configurable: true }), standalone);
   const pg = await ctx.newPage();
   const direct = []; // API calls that went to the relay's origin in the clear (there must be none)
@@ -149,11 +151,42 @@ try {
     await app.pg.waitForSelector('.pair-screen .pair-error:has-text("removed on the Mac")', { timeout: 10000 });
     expect(!(await app.pg.evaluate(() => localStorage.getItem('real.relay'))), 'the pairing was kept');
   });
+
+  // Android: Chrome (and Real for Android, which is Chrome in a Trusted Web Activity) shares one storage, so the QR
+  // link pairs right there; no Add to Home Screen step, and Web Push works in it.
+  await check('Android Chrome after the QR scan: pairs at once, says "Android" on the Mac, offers notifications', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg, direct } = await phone(undefined, devices['Pixel 7']);
+    // the headless shell answers "denied" to every page; a phone's Chrome says "default" until asked
+    await ctx.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default', configurable: true }));
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    expect(!new URL(pg.url()).hash.includes('pair='), `the offer stayed in the address: ${pg.url().slice(0, 60)}`);
+    expect(direct.length === 0, `direct calls: ${direct.join()}`);
+    const devs = (await api('GET', '/api/relay')).devices;
+    expect(devs.some((d) => d.label === 'Android' && d.online), JSON.stringify(devs));
+    await pg.waitForSelector('.m-notify');
+    const st = await pg.locator('.m-notify').getAttribute('data-state');
+    expect(st === 'off' && (await pg.locator('.m-notify button:has-text("Turn on")').count()) === 1, `notifications: ${st}`);
+    await ctx.close();
+  });
+
+  await check('the relay names the Android app in /.well-known/assetlinks.json', async () => {
+    const r = await fetch(`${relay.url}/.well-known/assetlinks.json`);
+    const links = await r.json();
+    expect(r.ok && /application\/json/.test(r.headers.get('content-type')), `status ${r.status} ${r.headers.get('content-type')}`);
+    const t = links[0]?.target;
+    expect(links.length === 1 && links[0].relation[0] === 'delegate_permission/common.handle_all_urls', JSON.stringify(links));
+    expect(t.namespace === 'android_app' && t.package_name === 'dev.example.real' && t.sha256_cert_fingerprints[0] === 'AA:BB:CC', JSON.stringify(t));
+  });
 } finally {
   await browser.close();
+  // the server writes its files as it stops: wait for it (up to 3 s) before its folder goes
+  const exited = new Promise((r) => server.once('exit', r));
   server.kill('SIGTERM');
+  await Promise.race([exited, sleep(3000)]);
   await relay.close();
-  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5 });
 }
 
 const real = errors.filter((e) => !/Failed to load resource|WebSocket connection/.test(e));

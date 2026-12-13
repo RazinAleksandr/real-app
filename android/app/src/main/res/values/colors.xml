@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real for Android: the web app's theme_color and background_color (web/public/manifest.webmanifest), so the
+     system bars and the splash match the page. -->
+<resources>
+    <color name="bar">#181818</color>
+    <color name="background">#1F1F1F</color>
+</resources>
