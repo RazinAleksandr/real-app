@@ -251,9 +251,12 @@ Notes about your work: words, pictures, voice recordings and files, each in a Sp
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
 the activity bar opens AJournal on the right, beside the chat.
 
-- **The list** opens on the notes of the chat in focus: its project's and its Space's General. The name above the list
-  is a menu: All Notes, each Space and its projects, Unsorted. Notes whose reminder has come are first, under
-  **Reminders**; the rest are by day, newest first. 🔍 searches every note, including quotes and what recordings said.
+- **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
+  segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
+  rest are under their project's name with the Space's colour dot, the chat's project first. Click a project's name to
+  see only it (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
+  searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
+  Notes, each Space and its projects, Unsorted.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
 - **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
@@ -289,9 +292,12 @@ the activity bar opens AJournal on the right, beside the chat.
 - **Remember This**: select words in a terminal and press **⇧⌘J**, or right-click a message in the Chat view (hold it on
   the iPhone) and choose **Remember This…**. A new note opens in the chat's project with the words as a quote and the
   chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
-- **Work on This…** (a note's menu): pick the chat to work on it in; the chat in focus and the ones that fit the note
-  come first, then **New Chat in <project>…**. The note goes into that chat's message as an attachment, nothing is sent:
-  add your words and press Enter. The note then says where it went (**Open Chat**).
+- **Add to <chat>**: with a chat open, the blue button at the foot of a note (or the button on a note's row when you
+  point at it, or its menu) puts the note into that chat's message as an attachment. You can also drag a note from the
+  list into the chat. Nothing is sent: add your words and press Enter. The note then says where it went (**Open
+  Chat**). **Add to Another Chat…** (the ▾ by the button, or the menu) picks another chat: the ones of the note's
+  project come first, then **New Chat in <project>…**. On the iPhone a note opened from a chat has **Add to This Chat**
+  first in its menu.
 - **Add to chat** (a note's menu, or the book button by a chat's input on the phone) attaches the note to the chat's
   message the way a picture is attached: as its file, not its text. In the terminal it shows as a chip with the note's
   title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in

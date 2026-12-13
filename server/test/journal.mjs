@@ -164,7 +164,7 @@ async function unitChecks() {
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
 
-  // Words kept from a chat: a replayed phone save keeps one note; Work on This offers the chat it quotes and remembers
+  // Words kept from a chat: a replayed phone save keeps one note; Add to Chat offers the chat it quotes and remembers
   // where the note went.
   const source = { agentId: chat.id, messageId: 'm99.1', role: 'assistant', quote: 'Keep both\nlines.' };
   const entry = j.create({ id: '00000000-0000-4000-8000-000000000022', source, text: source.quote, spaceId: 'jdemo', projectId: 'alpha' });
@@ -179,20 +179,20 @@ async function unitChecks() {
   j.remove(loose.id);
   const { JournalWork } = await import('../lib/journal-work.js');
   const work = new JournalWork(j);
-  check('Work on This: the chat the note quotes comes first', work.plan(entry.id).matches.join() === chat.id);
+  check('Add to Chat: the chat the note quotes comes first', work.plan(entry.id).matches.join() === chat.id);
   const alternate = { ...chat, id: 'alternate' };
   const withoutSource = j.create({ text: 'alpha fix', spaceId: 'jdemo', projectId: 'alpha' });
   const unrelated = j.create({ text: 'Microphone calibration', spaceId: 'jdemo', projectId: 'alpha' });
   const list = registry.list;
   registry.list = () => [chat, alternate, { ...chat, id: 'wrong-project', projectId: 'beta' }];
-  check('Work on This: a tie offers both project chats; a new topic none', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
+  check('Add to Chat: a tie offers both project chats; a new topic none', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
   registry.list = list;
   j.remove(withoutSource.id);
   j.remove(unrelated.id);
   let badChat = null;
   try { work.handoff(entry.id, 'no-such-chat'); } catch (e) { badChat = e; }
   const handed = work.handoff(entry.id, chat.id);
-  check('Work on This: the note remembers the chat it went to (an unknown chat → 400 bad_chat)', badChat?.status === 400 && badChat.body?.error === 'bad_chat' &&
+  check('Add to Chat: the note remembers the chat it went to (an unknown chat → 400 bad_chat)', badChat?.status === 400 && badChat.body?.error === 'bad_chat' &&
     handed.work.agentId === chat.id && Number.isFinite(handed.work.at), JSON.stringify(handed.work));
   work.rename(chat.id, 'final-chat');
   const loaded = new Journal({ registry, config: {} }).load().require(entry.id);
@@ -495,7 +495,7 @@ async function serverChecks() {
   check('PATCH remindAt: null → Done; a time that is not one → 400 bad_reminder', done.status === 200 && !('remindAt' in done.data) && badTime.status === 400 && badTime.data.error === 'bad_reminder', badTime.status);
   const noChat = await api('POST', `/api/notes/${soon.data.id}/work`, { agentId: 'nope' });
   const noRecording = await api('DELETE', `/api/notes/${soon.data.id}/voice?name=nope.m4a`);
-  check('Work on This with an unknown chat → 400 bad_chat; Stop on no recording → 400 bad_voice_topic', noChat.status === 400 && noChat.data.error === 'bad_chat' &&
+  check('Add to Chat with an unknown chat → 400 bad_chat; Stop on no recording → 400 bad_voice_topic', noChat.status === 400 && noChat.data.error === 'bad_chat' &&
     noRecording.status === 400 && noRecording.data.error === 'bad_voice_topic', `${noChat.status} ${noRecording.status}`);
   await api('DELETE', `/api/notes/${soon.data.id}`);
 

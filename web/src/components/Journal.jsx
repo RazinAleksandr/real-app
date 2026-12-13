@@ -2,8 +2,8 @@
 // their transcript, files), in a Space and one of its projects (or its General), never in a single chat: every chat of
 // the project can use it (lib/journal.js on the server). A note can quote a chat, come back later (Remind Me: it
 // returns to Needs you) and go into a chat's message as an attachment (Add to <the chat in focus>, or another chat).
-// On the Mac it is a pane on the right (⌘J), like the others: the notes of the chat in focus (its project), or of any
-// Space or project, by day; a note opens over the list. On the phone it is a screen of its own (Mobile.jsx).
+// On the Mac it is a pane on the right (⌘J), like the others: the notes of the chat in focus (its project), its Space or
+// all of them, by project; a note opens over the list. On the phone it is a screen of its own (Mobile.jsx), by day.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
@@ -246,7 +246,7 @@ function ReminderTag({ note, now }) {
   );
 }
 
-// ------------------------------------------------------------------ Work on This
+// ------------------------------------------------------------------ Add to chat
 
 const NEW_CHAT = '\u0000new';
 // A note's drag into a chat (its terminal or its Chat view): the type carries the note's id.

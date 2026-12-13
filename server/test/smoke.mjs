@@ -557,7 +557,7 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   const tail = cx ? JSON.stringify((await api('GET', `/api/agents/${workerId}/messages`)).data.messages || []) : cli('tail', workerName);
   check(cx ? 'GET /api/agents/:id/messages (the rollout) has PONG' : 'orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
-  // Remember This on a real reply keeps its words and message; Work on This offers that chat first and records the
+  // Remember This on a real reply keeps its words and message; Add to Chat offers that chat first and records the
   // note going there (the page attaches it to the chat's message; nothing is sent).
   const sourceTurn = (await api('GET', `/api/agents/${workerId}/messages`)).data.messages?.find((m) => m.role === 'assistant' && m.text.includes('PONG'));
   if (sourceTurn) {
@@ -567,7 +567,7 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
     const plan = (await api('GET', endpoint)).data;
     const handed = await api('POST', endpoint, { agentId: workerId });
     const original = (await api('GET', `/api/agents/${workerId}/messages?at=${sourceTurn.id}`)).data.messages[0];
-    check('Journal keeps a real reply, and Work on This offers its chat and records the hand-off',
+    check('Journal keeps a real reply, and Add to Chat offers its chat and records the hand-off',
       entry.source?.messageId === sourceTurn.id && original?.id === sourceTurn.id && plan.matches?.[0] === workerId && handed.data.work?.agentId === workerId,
       `source=${!!original} matches=${JSON.stringify(plan.matches)} work=${handed.data.work?.agentId === workerId || handed.data.message}`);
     await api('DELETE', '/api/notes/' + entry.id);

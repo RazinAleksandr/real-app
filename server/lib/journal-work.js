@@ -1,4 +1,4 @@
-// Work on This: the chats a note fits (its project's chats, ranked by the words they share with it; the chat it quotes
+// Add to Chat…: the chats a note fits (its project's chats, ranked by the words they share with it; the chat it quotes
 // first), and the chat it went to. The page attaches the note to that chat's message (nothing is sent for the user);
 // the note remembers where it went (work: { agentId, at }).
 import { HttpError } from './util.js';

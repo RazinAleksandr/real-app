@@ -1123,7 +1123,7 @@ function notesRoute(d, method, path, q, body) {
     emitNote(d, n);
     return noteView(d, n);
   }
-  // Work on This: the chats that fit the note; the chat it went to.
+  // Add to Chat: the chats that fit the note; the chat it went to.
   const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
   if (work) {
     const n = requireNote(d, work[1]);

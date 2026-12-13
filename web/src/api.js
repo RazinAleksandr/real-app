@@ -180,7 +180,7 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
-  // Work on This: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
+  // Add to Chat: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
   journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
   journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
   // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }

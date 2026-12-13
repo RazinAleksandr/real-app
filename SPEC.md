@@ -212,7 +212,7 @@ HIDIdleTime); `remote.pushWhen: "always"` sends regardless.
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}}`. `q` also searches a note's quote and what its recordings said |
 | POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
 | GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?, remindAt?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place`. `remindAt`: a new time (Later) or `null` (Done, Remove Reminder); either clears `reminded`. 400 `bad_reminder` |
-| GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Work on This, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices) |
+| GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Add to Chat…, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices) |
 | POST | `/api/notes/:id/work` | `{agentId}` | `Note` with `work: {agentId, at}`: the page attached the note to that chat's message (nothing is sent). An unknown chat → 400 `bad_chat` |
 | POST | `/api/notes/:id/suggested-files` | `{path}` | `Note`: attaches one of the project files its recording mentions (`suggestedFiles`), copied. A repeat returns the existing attachment; a file not suggested → 400 `bad_voice_topic`, one that changed into a link → 409 `voice_file_changed` |
 | POST · DELETE | `/api/notes/:id/voice` | POST `{name}` \| `{name, entries: [{id, title, topic, text, files, selectedProjectFiles?}]}` \| `{name, keep: true}` · DELETE `?name=` | `Note` (the one with the recording). `{name}`: transcribe the recording (again: one not transcribed, stopped or failed; the words heard are kept). `entries`: Split, each chosen idea a note with its part of the audio (`excerpt.m4a`, `recording`), the files the speaker asked for and the mentioned project files as `suggestedFiles`; the idea with the note's own id fills this note (offered only for a blank note); safe to retry. `keep`: Keep One Note; a blank note takes a headline and every idea's words. Both answer the offer (`voice.kept`). DELETE: Stop transcribing (`voice.status: "stopped"`). 400 `bad_voice_topic`, 409 `voice_busy` (a split being saved), 409 `voice_file_changed` |
@@ -370,21 +370,26 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
 - **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
-  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** (a menu: the
-  focused chat's project with its Space's General, which it opens on; All Notes; each Space, its General and its
-  projects with notes; Unsorted; with counts), then the notes whose reminder came (**Reminders**, amber), then the rest
-  by day: a row is the title (or first line), two lines of text, the time, a clock with the reminder, marks for a quote,
-  a recording ("3 ideas" when one waits to be split) or pictures, the place when the list spans more than one, and a
-  picture's thumbnail. Search looks in every note (its words, quote and transcripts). A row's menu: Open, Add
-  Selection to <chat>, Work on This…, Mark Done / Remind Me…, Copy Text, Place Automatically, Delete…. On the phone the
-  list is the AJournal screen, opened on the Space it was opened from.
+  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
+  (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
+  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest under their
+  project's head (the Space's dot, the project, the Space when the list spans more than one, a count; the chat's
+  project first, then by the newest note). A head shows only its project: a line under the segments names it, with ‹
+  All to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
+  right (the time today, then Yesterday, the weekday, the date), one line of text, and marks only when there are some:
+  a clock with the reminder, a quote, a recording ("3 ideas" when one waits to be split), pictures (none when the row
+  shows a thumbnail), the place in a search. Search looks in every note (its words, quote and transcripts). A row's
+  menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done / Remind
+  Me…, Copy Text, Place Automatically, Delete… (last, in red). On the phone the list is the AJournal screen, opened on
+  the Space it was opened from, with the menu "which notes" and the place on each row.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
-  (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; where Work on This sent it; the
+  (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the
   title and the text; then its attachments in one list: pictures (a click shows them full size), recordings and files
   (the project files a recording mentions as dashed "+ name" chips: a click attaches one). Files are added with
-  Attach (Picture…, File…, Voice Recording), dropped on the note or pasted. New Note → Discard Note in More.
+  Attach (Picture…, File…, Voice Recording), dropped on the note or pasted. New Note → Discard Note in More. At the
+  foot (the Mac), **Add to <chat in focus>** with ▾ for Add to Another Chat…; with no chat in focus, Add to Chat….
 - **Voice** is recorded in the note: the mic (or Attach › Voice Recording) shows a bar at the foot (a blue dot, the
   time, the level, Cancel, Done; Esc cancels, after 30 s with a question). Done saves the note with the recording, which
   is transcribed at once (Stop; Transcribe again). Its card plays it; Transcript folds out its timed passages (a click
@@ -399,9 +404,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Remember This** (⇧⌘J on a terminal selection, Ctrl+Shift+J elsewhere; the Chat view's menu on a message): a new
   note in the chat's project with the words as its quote; you add a title or words, Remind Me, and close it to keep
   it (Discard Note in More drops it). Nothing is saved without a selection.
-- **Work on This…** (a note's menu): a list of chats, the one in focus first, then the ones Real matches to the note,
-  its project's, New Chat in <project>…, its Space's and the rest. The note goes into the chosen chat's message as an
-  attachment (nothing is sent; a new chat gets it in its first message), and the note records where it went.
+- **Add to <chat>**: the note goes into that chat's message as an attachment (nothing is sent), and the note records
+  where it went. On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
+  button on hover, the row's menu, or a row dragged into a chat's terminal or Chat view. **Add to Another Chat…**
+  (**Add to Chat…** with no chat in focus, and on the phone) lists the chats: the ones of the note's project Real
+  matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);
+  a new chat gets the note in its first message. On the iPhone a note opened from a chat (Remember This, or touch and
+  hold in the chat's Notes) has **Add to This Chat** first.
+- **Menus** (every context menu): rounded, a grey rounded highlight inset in the menu, an icon column when any item
+  has one, keys on the right, a destructive item last in red. A selection in the terminal or the Chat view: Copy (⌘C)
+  and Remember This… (⇧⌘J). A link in the terminal opens on the left button only, so a right-click's release over it
+  does not open it under its menu.
 - Voice attachments carry `voice.status` (queued, processing, publishing, ready, stopped, error), timed `passages`, the
   recording's `title` and its ideas (`entries`, each with `spokenFiles` and `projectFiles`). FFmpeg normalizes the
   recording on the Mac. Real first tries Codex Voice over WebRTC with an ephemeral thread and the signed-in ChatGPT
