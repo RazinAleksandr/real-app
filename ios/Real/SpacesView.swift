@@ -79,7 +79,7 @@ struct SpacesTab: View {
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { MacMenu() }
       }
-      // initial: a chat opened from another tab before this one was first shown (Work on This, a note's Open Chat)
+      // initial: a chat opened from another tab before this one was first shown (Add to Chat, a note's Open Chat)
       .onChange(of: model.opening, initial: true) { _, id in
         guard let id else { return }
         model.opening = nil
@@ -263,7 +263,7 @@ private struct ReminderRow: View {
     .contextMenu {
       Button("Mark Done", systemImage: "checkmark") { remind(nil) }
       Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
-      Button("Work on This…", systemImage: "arrow.up.forward.app") { model.workOn = note }
+      Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
     }
     .accessibilityIdentifier("reminder-\(note.id)")
   }

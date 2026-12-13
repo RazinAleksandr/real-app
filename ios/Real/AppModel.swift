@@ -26,11 +26,11 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  /// Work on This: the note whose chat is being picked.
-  var workOn: Note?
-  /// Notes waiting to go into a chat's message (Work on This): the chat adds them when it opens.
+  /// Add to Chat…: the note whose chat is being picked.
+  var addingToChat: Note?
+  /// Notes waiting to go into a chat's message (Add to Chat): the chat adds them when it opens.
   var pendingNotes: [String: Note] = [:]
-  /// Remember This…, Work on This and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// Remember This…, Add to Chat and reminders, on hold: only when the Mac's server has them on (GET /api/health →
   /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
   /// `-RealJournalActions YES` (UI tests).
   private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
@@ -52,7 +52,7 @@ final class AppModel {
     let id = UUID()
     var spaceId: String?
     var projectId: String?
-    /// Work on This in a new chat: the note goes into its first message.
+    /// Add to Chat… in a new chat: the note goes into its first message.
     var note: Note?
   }
   var mapFocus: String?

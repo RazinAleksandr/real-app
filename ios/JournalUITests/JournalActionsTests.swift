@@ -1,4 +1,4 @@
-// Remember This, Remind Me, Needs you and Work on This in the app's fixture world. They are on hold, off unless the
+// Remember This, Remind Me, Needs you and Add to Chat in the app's fixture world. They are on hold, off unless the
 // Mac turns them on: `-RealJournalActions YES` turns them on in the demo.
 import XCTest
 
@@ -33,7 +33,7 @@ final class JournalActionsTests: XCTestCase {
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the follow-up")).firstMatch.waitForExistence(timeout: 6))
   }
 
-  /// Off unless the Mac turns them on: no Remember This on a message, no Remind Me or Work on This in a note.
+  /// Off unless the Mac turns them on: no Remember This on a message, no Remind Me or Add to Chat in a note.
   @MainActor func testOffByDefaultOffersNoEntryActions() {
     let app = XCUIApplication()
     app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
@@ -48,9 +48,9 @@ final class JournalActionsTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Remind Me"].exists)
-    app.buttons["More"].tap()
+    app.buttons["note-more"].tap()
     XCTAssertTrue(app.buttons["Copy Text"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.buttons["Work on This…"].exists)
+    XCTAssertFalse(app.buttons["Add to Chat…"].exists)
   }
 
   /// A note whose reminder came is in Needs you on the home; Mark Done takes it out.
@@ -66,19 +66,43 @@ final class JournalActionsTests: XCTestCase {
     XCTAssertTrue(row.waitForNonExistence(timeout: 6))
   }
 
-  /// Work on This: pick a chat; the note is attached to its message there, nothing is sent; the note says where it went.
-  @MainActor func testWorkOnThisAttachesTheNoteToAChat() {
+  /// Add to Chat…: pick a chat; the note is attached to its message there, nothing is sent; the note says where it went.
+  @MainActor func testAddToChatAttachesTheNoteToAChat() {
     let app = XCUIApplication()
     app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealTab", "journal", "-RealRoute", "note:n4", "-chatMode", "chat"]
     app.launch()
-    let more = app.buttons["More"]
+    let more = app.buttons["note-more"]
     XCTAssertTrue(more.waitForExistence(timeout: 10))
     more.tap()
-    app.buttons["Work on This…"].tap()
+    XCTAssertFalse(app.buttons["Add to This Chat"].exists, "opened from AJournal, not from a chat")
+    app.buttons["Add to Chat…"].tap()
     let chat = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "eval-harness")).firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 6))
     chat.tap()
     XCTAssertTrue(app.staticTexts["Eval idea"].waitForExistence(timeout: 8), "the note is not attached in the chat")
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Note'")).firstMatch.exists)
+  }
+
+  /// A note opened from a chat (Remember This): Add to This Chat comes first and puts it in that chat's message at once.
+  @MainActor func testAddToThisChatFromTheChat() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launch()
+    let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 10))
+    if !message.isHittable { app.swipeDown() }
+    message.press(forDuration: 1.0)
+    app.buttons["Remember This…"].tap()
+    let title = app.descendants(matching: .any)["Title"]
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    title.typeText("Ask about rate limits")
+    app.buttons["note-more"].tap()
+    let here = app.buttons["Add to This Chat"]
+    XCTAssertTrue(here.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.buttons["Add to Another Chat…"].exists)
+    XCTAssertLessThan(here.frame.minY, app.buttons["Add to Another Chat…"].frame.minY, "Add to This Chat is not first")
+    here.tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Ask about rate limits"].waitForExistence(timeout: 8), "the note is not in the chat's message")
   }
 }

@@ -52,7 +52,7 @@ struct NewChatSheet: View {
     NavigationStack {
       Form {
         Section {
-          // Work on This in a new chat: the note goes into the first message, as its file
+          // Add to Chat… in a new chat: the note goes into the first message, as its file
           if let note = start.note {
             Label(note.title?.isEmpty == false ? note.title! : (note.text ?? "").split(separator: "\n").first.map(String.init) ?? "Note", systemImage: "book.pages")
               .lineLimit(1)
