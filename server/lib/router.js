@@ -1,7 +1,7 @@
 // /api/route: pick the agent a free-text message should go to, using a one-shot haiku call.
 import fs from 'node:fs';
 import path from 'node:path';
-import { searchSessions } from './history-search.js';
+import { searchChats } from './history-search.js';
 import { discoverProjects, getSpace, loadSpaces } from './spaces.js';
 import { CLAUDE_BIN, HttpError, ORBIT_HOME, relTime, run, saveState } from './util.js';
 
@@ -51,8 +51,9 @@ export class Router {
     const space = spaceId ? getSpace(spaceId) : null;
 
     const eligible = this.candidates();
-    const hits = await searchSessions(this.registry, { topic: text.slice(0, 2000), includeOther: true }, eligible).catch(() => []);
-    const matched = hits.filter(hit => !hit.related).map(hit => hit.agent);
+    const { results } = await searchChats(this.registry, { q: text.slice(0, 500), includeOther: true, limit: 8 }, { ids: eligible.map((a) => a.id), wait: 800 })
+      .catch(() => ({ results: [] }));
+    const matched = results.map((r) => r.agent);
     const matchedIds = new Set(matched.map(a => a.id));
     const cards = [...matched, ...eligible.filter(a => !matchedIds.has(a.id))].slice(0, MAX_CARDS);
     const byShort = new Map(cards.map((a) => [a.short, a]));

@@ -1,4 +1,5 @@
-// Search older Claude and Codex sessions by remembered work, using only synthetic local transcripts.
+// Chat search (POST /api/agents/search) over synthetic Claude and Codex transcripts: what is found and what is not,
+// how chats rank, Russian and English words, and how the index on disk follows the files as they grow and change.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,61 +10,143 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-history-'));
 process.env.ORBIT_HOME = tmp;
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 process.env.ORBIT_CLAUDE_BIN = '/usr/bin/false';
-const { searchSessions } = await import('../lib/history-search.js');
+const { searchChats, stopSearch } = await import('../lib/history-search.js');
 const { Router } = await import('../lib/router.js');
+const { queryTerms, stem, crossKey, snippet } = await import('../lib/history-text.js');
+const { searchMessages } = await import('../lib/history-rank.js');
+
 const rows = new Map(), meta = new Map();
 const registry = {
   list() { return [...rows.values()].sort((a, b) => b.lastActive - a.lastActive); },
-  get: id => rows.get(id), meta,
+  get: (id) => rows.get(id),
+  meta,
 };
-const claude = text => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
-const codex = text => ({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', content: [{ text }] } } });
-const line = r => JSON.stringify(r) + '\n';
-function add(id, agentKind, records, lastActive, spaceId = 'sample') {
+const at = (n) => new Date(Date.UTC(2026, 0, 1) + n * 60_000).toISOString();
+const user = (text, extra = {}) => ({ type: 'user', timestamp: at(1), message: { role: 'user', content: text }, ...extra });
+const reply = (text, extra = {}) => ({ type: 'assistant', timestamp: at(2), message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra });
+const codexUser = (text) => ({ type: 'event_msg', timestamp: at(1), payload: { type: 'user_message', message: text } });
+const codexReply = (text) => ({ type: 'event_msg', timestamp: at(2), payload: { type: 'item_completed', item: { type: 'AgentMessage', content: [{ text }] } } });
+const line = (r) => JSON.stringify(r) + '\n';
+function add(id, records, { kind = 'claude', lastActive = 1, spaceId = 'sample', name = id, branchOf = null } = {}) {
   const file = path.join(tmp, id + '.jsonl');
   fs.writeFileSync(file, records.map(line).join(''));
-  rows.set(id, { id, short: id.slice(0, 8), name: id, spaceId, projectId: 'sample', agentKind, lastActive, lastPrompt: 'Thank you', lastReply: 'All done' });
+  rows.set(id, { id, short: id.slice(0, 8), name, spaceId, projectId: 'sample', agentKind: kind, lastActive, branchOf, lastPrompt: 'Thanks', lastReply: 'Done' });
   meta.set(id, { transcript: file });
   return file;
 }
-const lookup = async (topic, options) => searchSessions(registry, { topic, ...options });
+const find = async (q, opts = {}) => (await searchChats(registry, { q, ...opts }, { wait: 20_000 })).results;
+const ids = async (q, opts) => (await find(q, opts)).map((r) => r.agent.id);
+
 try {
-  const q = parseQuestion('session where I managed to create termina tasks for shell bench 4.1');
-  assert(q && q.kind === 'about' && q.topic.endsWith('4.1') && !q.latest);
+  // The palette still answers "the last chat about X" itself; the topic is searched like anything typed.
+  const q = parseQuestion('open the last chat about first-token latency');
+  assert(q && q.kind === 'about' && q.latest && q.topic === 'first-token latency');
   assert.equal(parseQuestion('implement a history command'), null);
-  assert.equal(parseQuestion('Найди сессию, где я создал задачи').kind, 'about');
-  assert(parseQuestion('open the last chat about first-token latency').latest);
-  const target = add('older-work', 'codex', [codex('Planning the run'), codex('Created twelve terminal tasks for Shell-Bench v4.1. All validation checks passed.'), codex('Published the notes')], 1);
-  add('other-release', 'claude', [claude('Created terminal tasks for Shell-Bench 4.10.')], 5);
-  add('wrong-context', 'claude', [claude('Terminal font preferences'), claude('Meal planner 4.1')], 7);
-  add('hidden', 'claude', [claude('Created twelve terminal tasks for Shell-Bench 4.1.')], 9, 'other');
-  const query = 'I managed to create termina tasks for shell bench 4.1';
-  const hits = await lookup(query);
-  assert.deepEqual(hits.map(h => h.agent.id), ['older-work']);
-  assert.match(hits[0].detail, /validation checks passed/);
-  assert((await lookup(query, { includeOther: true, latest: true }))[0].agent.id === 'hidden');
-  const plan = add('newer-plan', 'codex', [{ type: 'event_msg', payload: { type: 'user_message', message: 'Please create terminal tasks for Shell Bench 4.1.' } }], 20);
-  assert.equal((await lookup(query))[0].agent.id, 'older-work');
-  fs.unlinkSync(plan);
-  add('two-turns', 'claude', [{type:'user',message:{content:'How is the Acorn 3.2 release going?'}}, claude('Completed the migration and verified invoices.')], 3);
-  assert.equal((await lookup('Acorn 3.2 invoice migration'))[0].agent.id, 'two-turns');
-  const file = add('claude-history', 'claude', [claude('Migrated the invoice ledger'), {type:'assistant', message:{content:[{type:'thinking',thinking:'hidden unicorn evidence'}]}}, {type:'user', message:{content:[{type:'tool_result', content:'hidden unicorn evidence'}]}}], 2);
-  assert.equal((await lookup('invoice ledger'))[0].agent.id, 'claude-history');
-  assert.equal((await lookup('hidden unicorn evidence')).length, 0);
-  const append = line(claude('Fixed the midnight rounding discrepancy'));
-  fs.appendFileSync(file, append.slice(0, -2));
-  assert.equal((await lookup('midnight rounding')).length, 0);
-  fs.appendFileSync(file, append.slice(-2));
-  assert.equal((await lookup('midnight rounding'))[0].agent.id, 'claude-history');
-  fs.writeFileSync(file, line(claude('New content')));
-  assert.equal((await lookup('midnight rounding')).length, 0);
+
+  // Words: Russian endings, English plurals, one key for a loanword in either alphabet.
+  assert.equal(stem('приложения'), stem('приложение'));
+  assert.equal(stem('удалили'), stem('удалить'));
+  assert.equal(stem('screenshots'), stem('screenshot'));
+  assert.equal(crossKey('скриншот').key, crossKey('screenshot').key);
+  assert.equal(crossKey('деплой').key, crossKey('deploy').key);
+  assert.deepEqual(queryTerms('где мы делали тур').map((t) => t.text), ['тур'], 'search-intent words are dropped');
+  const snip = snippet('a '.repeat(200) + 'the empty cart bug ' + 'b '.repeat(200), queryTerms('empty cart'));
+  assert(snip.text.startsWith('…') && snip.text.endsWith('…') && snip.ranges.length === 2);
+  assert.equal(snip.text.slice(...snip.ranges[0]), 'empty');
+
+  // What is searched: prompts and replies of Claude and Codex chats; not thinking, tool calls or their output.
+  add('checkout', [
+    user('Why does the checkout break on an empty cart?'),
+    { type: 'assistant', timestamp: at(2), message: { content: [{ type: 'thinking', thinking: 'hidden unicorn evidence' }, { type: 'tool_use', name: 'Read', input: { file_path: 'secret-walrus.txt' } }] } },
+    user([{ type: 'tool_result', tool_use_id: 't1', content: 'hidden unicorn evidence' }]),
+    reply('Fixed: the empty cart now shows a hint instead of a crash.'),
+  ], { lastActive: 10 });
+  add('shell-bench', [codexUser('Create the terminal tasks for Shell-Bench 4.1'), codexReply('Created twelve terminal tasks; all validation checks passed.')], { kind: 'codex', lastActive: 5 });
+  assert.deepEqual(await ids('empty cart'), ['checkout']);
+  assert.equal((await ids('validation checks'))[0], 'shell-bench');
+  assert.equal((await ids('terminal tasks shell bench'))[0], 'shell-bench');
+  assert.deepEqual(await ids('unicorn evidence'), [], 'thinking and tool output are not searched');
+  assert.deepEqual(await ids('walrus'), [], 'tool calls are not searched');
+  const [hit] = await find('empty cart crash');
+  assert.equal(hit.snippet.role, 'assistant');
+  assert.match(hit.snippet.text, /empty cart now shows a hint instead of a crash/);
+  assert.deepEqual(hit.snippet.ranges.map((r) => hit.snippet.text.slice(...r)), ['empty', 'cart', 'crash']);
+  const [named] = await find('shell');
+  assert.equal(named.agent.id, 'shell-bench');
+  assert.deepEqual(named.nameRanges.map((r) => 'shell-bench'.slice(...r)), ['shell']);
+
+  // Russian and English: endings, a query in one language about a chat in the other.
+  add('disk', [user('Удалили старые файлы kaggle с диска'), reply('Освободили 40 ГБ.')], { lastActive: 3 });
+  add('drop', [user('Let me drop a screenshot into the chat'), reply('Dropping images now attaches them.')], { lastActive: 4 });
+  add('links', [user('Make file links in replies clickable'), reply('Paths now open the file.')], { lastActive: 6 });
+  assert.equal((await ids('удалить файлы'))[0], 'disk');
+  assert.equal((await ids('скриншот'))[0], 'drop');
+  assert.equal((await ids('ссылки на файлы'))[0], 'links');
+  assert.equal((await ids('scre', { prefix: true }))[0], 'drop', 'the last word is a prefix while typing');
+
+  // A coordinating chat that mentions everything now and then does not outrank the chat that did the work.
+  const topics = ['release notes', 'invoice ledger', 'sprint board', 'design review', 'pricing page', 'onboarding'];
+  add('coordinator', Array.from({ length: 60 }, (_, i) => (i % 2 ? reply : user)(`Status of ${topics[i % topics.length]} and ${topics[(i + 3) % topics.length]}: step ${i} moves on.`)), { lastActive: 50, name: 'main' });
+  add('billing', [user('Migrate the invoice ledger to the new schema'), reply('The invoice ledger migration is done.'), user('Check the ledger totals'), reply('Ledger totals match.')], { lastActive: 2 });
+  assert.equal((await ids('invoice ledger'))[0], 'billing');
+
+  // The Other Space only when asked; "latest" puts the newest chat that has every word first.
+  add('hidden', [reply('The invoice ledger, archived copy.')], { lastActive: 90, spaceId: 'other' });
+  assert(!(await ids('invoice ledger')).includes('hidden'));
+  assert.equal((await ids('invoice ledger', { includeOther: true, latest: true }))[0], 'hidden');
+
+  // The index follows the files: a record counts once its line is complete; a replaced file is read again; a chat
+  // whose transcript is gone leaves the results.
+  const file = meta.get('checkout').transcript;
+  const more = line(reply('Fixed the midnight rounding discrepancy'));
+  fs.appendFileSync(file, more.slice(0, -2));
+  assert.deepEqual(await ids('midnight rounding'), []);
+  fs.appendFileSync(file, more.slice(-2));
+  assert.deepEqual(await ids('midnight rounding'), ['checkout']);
+  fs.writeFileSync(file, line(user('Rewritten: a note about quokkas')));
+  assert.deepEqual(await ids('midnight rounding'), []);
+  assert.deepEqual(await ids('quokkas'), ['checkout']);
+  fs.unlinkSync(meta.get('links').transcript);
+  assert.deepEqual(await ids('clickable'), []);
+
+  // /branch: the records Claude copied belong to the chat they came from, when that one is known.
+  add('parent', [user('Plan the alpha migration'), reply('Alpha migration plan ready.')], { lastActive: 7 });
+  add('branch', [
+    user('Plan the alpha migration', { forkedFrom: { sessionId: 'parent' } }),
+    reply('Alpha migration plan ready.', { forkedFrom: { sessionId: 'parent' } }),
+    user('Now the beta rollout'),
+  ], { lastActive: 8, branchOf: 'parent' });
+  const alpha = await ids('alpha migration');
+  assert(alpha[0] === 'parent' && !alpha.includes('branch'), alpha.join());
+  assert.deepEqual(await ids('beta rollout'), ['branch']);
+
+  // A pasted image is not text, and a record longer than the read buffer does not hide what follows it.
+  add('pasted', [
+    user([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR'.repeat(60_000) } }, { type: 'text', text: 'Look at the gift card form' }]),
+    user([{ type: 'tool_result', tool_use_id: 't2', content: 'x'.repeat(3 << 20) }]),
+    reply('The gift card form lost its border.'),
+  ], { lastActive: 9 });
+  assert.deepEqual(await ids('gift card form'), ['pasted']);
+  assert.equal((await find('gift card border'))[0].snippet.role, 'assistant');
+  assert.deepEqual(await ids('iVBOR'), []);
+
+  // The fixture world ranks with the same code.
+  const docs = [
+    { chat: { id: 'a', name: 'a', label: 'a', lastActive: 1 }, messages: [{ role: 'user', text: 'Fix the empty cart' }, { role: 'assistant', text: 'Fixed the empty cart crash' }] },
+    { chat: { id: 'b', name: 'b', label: 'b', lastActive: 2 }, messages: [{ role: 'user', text: 'The cart page header' }] },
+  ];
+  assert.deepEqual(searchMessages(queryTerms('empty cart'), docs).map((r) => r.id), ['a', 'b']);
+
+  await assert.rejects(searchChats(registry, { q: 'x'.repeat(501) }), (e) => e.status === 400 && e.body.error === 'bad_query');
+
+  // The router puts chats whose history matches the request first; with no answer from the model it picks the best.
   const router = new Router({ registry, state: { routerExamples: [] } });
-  const result = await router.route({ text: query, agentId: 'wrong-context' });
-  assert.equal(result.target.id, 'older-work');
-  assert.match(result.reason, /history/);
-  fs.unlinkSync(target);
-  const related = await lookup(query);
-  assert.equal(related[0].agent.id, 'other-release');
-  assert(related.every(hit => hit.related && hit.agent.id !== 'older-work'));
-  console.log('PASS history search: natural phrasing, earlier turns, versions, scope, updates, and removal');
-} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const routed = await router.route({ text: 'fix the invoice ledger totals again', agentId: 'coordinator' });
+  assert.equal(routed.target.id, 'billing');
+  assert.match(routed.reason, /history/);
+
+  console.log('PASS history search: text, ranking, languages, scope, updates, branches, images, router');
+} finally {
+  stopSearch();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
