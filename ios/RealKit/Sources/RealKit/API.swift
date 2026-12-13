@@ -292,6 +292,7 @@ public struct RealAPI {
   public func testPush() async throws -> Int {
     struct Sent: Decodable { let sent: Int }
     return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
+  }
   /// The chat search (`POST /api/agents/search`): names and conversations of every chat on the Mac, older ones too,
   /// best first. `prefix`: the last word may be the start of a word, while typing.
   public func searchChats(_ q: String, includeOther: Bool = false, prefix: Bool = true) async throws -> [ChatHit] {
