@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let events: EventStream
     private let desktops = Desktops()
     private let spaceController: SpaceController
+    private let windowWatcher: WindowWatcher
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
     private let zoom = InterfaceZoom()
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = ServerController(client: client, paths: paths)
         events = EventStream(endpoint: endpoint)
         spaceController = SpaceController(api: client, desktops: desktops)
+        windowWatcher = WindowWatcher(desktops: desktops, store: spaceController.store, file: paths.desktopMap)
         mainWindow = MainWindowController(endpoint: endpoint)
         palette = PaletteController(endpoint: endpoint)
         super.init()
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hotKey?.unregister()
         events.stop()
+        windowWatcher.stop()
         guard server.managesProcess else { return .terminateNow }
         Task {
             await server.stop(grace: 3)
@@ -137,10 +140,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
         spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+        spaceController.onBusyChange = { [weak self] id, busy in self?.windowWatcher.setBusy(id, busy) }
+        windowWatcher.onChanged = { [weak self] id in self?.autosaveSpace(id) }
+        windowWatcher.onTick = { [weak self] ids in ids.forEach { self?.spaceController.tidyIfDone($0) } }
+        windowWatcher.onWindowAdded = { [weak self] id, wid, title, app in
+            guard let self else { return }
+            self.mainWindow.bridge.call(.spaceWindowAdded(spaceId: id, wid: wid, title: title, app: app))
+        }
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.onOpenSuggestion = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openSuggestion(id))
+        }
+        notifications.onCloseSuggestion = { [weak self] id in
+            guard let client = self?.client else { return }
+            Task { try? await client.closeSuggestion(id) }
+        }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -204,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         events.reconnectNow()
         refreshSpaces()
         startSpacesPoll()
+        if options.uiSmokeSeconds == nil { windowWatcher.start() } // a test run never writes the user's desktops.json
     }
 
     /// The only modal alert: the server could not be started at all.
@@ -240,7 +263,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func refreshSpaces() {
         Task {
             do {
-                state.setSpaces(try await client.spaces())
+                let spaces = try await client.spaces()
+                // Spaces of another machine show its name; an older server without /api/machines shows its id.
+                let machines = spaces.contains(where: \.isRemote) ? (try? await client.machines()) ?? [] : []
+                state.setSpaces(spaces, machines: machines)
             } catch {
                 state.setSpacesError(error.localizedDescription)
             }
@@ -253,6 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .suggestion(let suggestion):
+            notifications.post(suggestion)
         }
     }
 
@@ -264,9 +292,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft):
+        case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft)
+            openAgent(id, draft: draft, viewOnly: viewOnly)
         case .copyShareLink(let link):
             guard page == .main else { return }
             NSPasteboard.general.clearContents()
@@ -277,6 +305,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             zoom.apply(action)
         case .update(let action):
             update(action)
+        case .journalReminder(let request, let id, let action, let due, let title, let place):
+            let bridge = page == .main ? mainWindow.bridge : palette.bridge
+            // On hold: with journalActions off nothing new is scheduled; reminders set before stay and can be removed.
+            if action == "set", !HeldFeature.journalActions.isOn(configFile: paths.configFile) {
+                return bridge.call(.reminderResult(request, due: nil, error: "Reminders are off in this version of Real."))
+            }
+            Task {
+                do {
+                    if action == "set", let due {
+                        try await JournalReminders.schedule(id, title: title, place: place, date: Date(timeIntervalSince1970: due / 1000))
+                    } else if action == "remove" { JournalReminders.remove(id) }
+                    let value = action == "get" ? await JournalReminders.scheduled(id) : (action == "set" ? due : nil)
+                    bridge.call(.reminderResult(request, due: value, error: nil))
+                } catch { bridge.call(.reminderResult(request, due: nil, error: error.localizedDescription)) }
+            }
         case .pickFolder(let requestId, let start):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
@@ -289,6 +332,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .showSpaceWindow(let id, let desktop, let wid):
+            if let wid, let w = windowWatcher.window(wid) {
+                Task { [weak self] in
+                    guard let self else { return }
+                    self.spaceController.show(id, desktop: desktop)
+                    await self.spaceController.idle()
+                    self.desktops.raise(wid: w.wid, pid: w.pid)
+                }
+            } else {
+                spaceController.show(id, desktop: desktop)
+            }
+        case .removeSpaceWindow(let id, let wid):
+            windowWatcher.exclude(wid: wid, from: id)
+            autosaveSpace(id)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -320,12 +377,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await updater.check(announce: true) }
     }
 
+    /// A Space of another machine has no windows on this Mac: Enter and Close are not offered for it, and a request
+    /// that comes anyway is dropped here (SpaceController checks again against a fresh list).
     private func enterSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("enter \(id) ignored: another machine's Space") }
         spaceController.enter(id)
     }
 
     private func closeSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("close \(id) ignored: another machine's Space") }
         spaceController.close(id)
+    }
+
+    /// A Space's windows changed: ctx saves it (only if something did change), then the sidebar refreshes.
+    private func autosaveSpace(_ id: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.client.windows(.autosave, space: id)
+            self.refreshSpaces()
+        }
     }
 
     /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.
@@ -340,9 +410,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil) {
+    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
     }
 
     private func showMainWindow() {

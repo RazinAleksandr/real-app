@@ -20,6 +20,39 @@ const { findRollout } = await import('../lib/codex.js');
 const { spawnPty } = await import('../lib/pty.js');
 const { CODEX_BIN } = await import('../lib/util.js');
 
+// Verify what the native backend actually applies when the remote terminal omits its CLI options.
+async function checkRemotePermissions(home, cwd, id) {
+  const { acquireBackend, terminalGateway } = await import('../lib/codex-protocol.js');
+  const { sharedCodexOptions } = await import('../lib/share-settings.js');
+  const { WebSocket } = await import('ws');
+  const { connect } = await import('node:net');
+  const { once } = await import('node:events');
+  const backend = await acquireBackend(home, cwd);
+  let gateway, client;
+  try {
+    gateway = await terminalGateway(backend, { shared: sharedCodexOptions({ sharedPreferences: {} }) }, () => {}, () => {});
+    client = new WebSocket('ws://localhost', { createConnection: () => connect(gateway.socket) });
+    await once(client, 'open');
+    async function request(seq, method, params) {
+      const signal = AbortSignal.timeout(10000);
+      client.send(JSON.stringify({id:seq, method, params}));
+      for (;;) {
+        const [bytes] = await once(client, 'message', { signal });
+        const reply = JSON.parse(bytes);
+        if (reply.id !== seq) continue;
+        assert(!reply.error, reply.error?.message);
+        return reply.result;
+      }
+    }
+    await request(1, 'initialize', { clientInfo: { name: 'real_test', version: '1' } });
+    client.send(JSON.stringify({method:'initialized', params:{}}));
+    const result = await request(2, 'thread/resume', {threadId:id});
+    assert.equal(result.approvalPolicy, 'on-request');
+    assert.equal(result.sandbox?.type, 'workspaceWrite');
+    console.log('PASS the native Codex backend applies the imported chat’s approvals and workspace sandbox');
+  } finally { client?.terminate(); gateway?.close(); backend.release(); }
+}
+
 async function checkTerminal(home, work, id) {
   const loopback = 'http://127.0.0.1:1';
   await fs.writeFile(path.join(home, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'synthetic-local-test' }));
@@ -102,7 +135,11 @@ try {
     assert.deepEqual(nativeTurns(bytes, 'codex').turns.map(t => t.prompt), ['Inherited', 'Selected']);
     assert(bytes.includes('Inherited output') && bytes.includes('Selected output'));
     assert(!bytes.includes('Later private turn') && !bytes.includes('Discarded parent turn'));
-    if (home === recipient) await checkTerminal(home, work, id);
+    if (home === recipient) {
+      await checkTerminal(home, work, id);
+      const unopened = await restoreNative(payload, home, work, home, local);
+      await checkRemotePermissions(home, work, unopened);
+    }
   }
   await assert.rejects(independentCodexHistory(shared, session, null, work), /copy a new link/);
   assert((await fs.readFile(leaf)).subarray(0, full.length).equals(full));

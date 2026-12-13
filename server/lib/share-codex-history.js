@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { CODEX_DIR } from './util.js';
-import { findRollout } from './codex.js';
+import { rolloutFiles } from './rollouts.js';
 import { fail, LIMIT } from './share-workspace.js';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -28,8 +28,12 @@ async function readPrefix(file, size) {
   } finally { await fh.close(); }
 }
 async function ancestorFile(id, home) {
-  const live = findRollout(id, [home]);
-  if (live) return live.file;
+  // history_base refers to one immutable segment. The registry returns the latest writer for a thread.
+  for (const group of rolloutFiles(home || CODEX_DIR).values()) {
+    const segment = group.files?.get(id);
+    if (segment) return segment;
+    if (group.file.endsWith(id + '.jsonl')) return group.file;
+  }
   const dir = path.join(home || CODEX_DIR, 'archived_sessions');
   const files = await fs.readdir(dir, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
   const archived = files.find(f => f.isFile() && f.name.startsWith('rollout-') && f.name.endsWith(id + '.jsonl'));

@@ -2,18 +2,20 @@
 // is a title and text with images, voice recordings and files, placed in Space → project (or the Space's General), or
 // not placed yet (Unsorted). Notes belong to a project, never to one chat: every chat of the project can use them. A
 // note written without a place is placed by a one-shot haiku call, like the ⌥Space router, with where the user was as
-// a hint; a note moved by hand becomes an example for the next ones. Chats get notes on request: the page pastes one
-// into a chat's input, and agents read them with `orbit notes`.
+// a hint; a note moved by hand becomes an example for the next ones. Chats get notes on request: the page attaches one
+// to a chat's message as a file (note.md, or a part of it in excerpts/), as a picture goes in by its path, and agents
+// read them with `orbit notes`.
 //
-//   ORBIT_HOME/journal/<id>/meta.json   the note (the source of truth)
-//   ORBIT_HOME/journal/<id>/note.md     the same note for agents and people: text, place, attachments by path
-//   ORBIT_HOME/journal/<id>/<file>      its attachments
-//   ORBIT_HOME/journal/examples.json    placements made by hand (text → place), the newest 40
+//   ORBIT_HOME/journal/<id>/meta.json              the note (the source of truth)
+//   ORBIT_HOME/journal/<id>/note.md                the same note for agents and people: text, place, attachments by path
+//   ORBIT_HOME/journal/<id>/excerpts/<hash>.md     a part of the note, attached to a chat on its own
+//   ORBIT_HOME/journal/<id>/<file>                 its attachments
+//   ORBIT_HOME/journal/examples.json               placements made by hand (text → place), the newest 40
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { CLAUDE_BIN, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
+import { CLAUDE_BIN, HOME, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { MAX_UPLOAD, uploadName, writeBody } from './uploads.js';
 
@@ -25,6 +27,9 @@ const MAX_TEXT = 100000;
 const MAX_TITLE = 500;
 // What Real reads to place a note, and what a search looks in: its title and its text.
 const noteWords = (n) => [n.title, n.text].filter((x) => x && x.trim()).join('\n');
+const EXCERPTS = 'excerpts';
+// A path as a chat shows it: ~/… under the home folder, so the reference stays short in the message.
+const tilde = (p) => (p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 
@@ -54,7 +59,8 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
-const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,24}$/.test(id);
+const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 
 export class Journal extends EventEmitter {
@@ -154,15 +160,49 @@ export class Journal extends EventEmitter {
     this.emit('note', this.view(n));
   }
 
+  // note.md: what an agent reads when the note is attached to its message (Claude Code takes it as @file).
   markdown(n) {
     const v = this.view(n);
-    const when = new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const lines = [`# Journal note · ${when}`, '', `Place: ${this.placeLabel(v)}`, '', ...(n.title ? [`## ${n.title}`, ''] : []), n.text.trim() || '(no text)'];
+    const when = `Journal note · ${this.when(n)}`;
+    const head = n.title ? [`# ${n.title}`, '', when] : [`# ${when}`, ''];
+    const lines = [...head, `Place: ${this.placeLabel(v)}`, '', n.text.trim() || '(no text)'];
     if (v.attachments.length) {
       lines.push('', 'Attachments:');
       for (const f of v.attachments) lines.push(`- ${f.kind}: ${f.path}`);
     }
     return lines.join('\n') + '\n';
+  }
+
+  // A part of the note: the words picked, with where they come from and the whole note's path.
+  excerptMarkdown(n, part) {
+    const v = this.view(n);
+    const lines = [`# ${n.title || 'Journal note'} (excerpt)`, '', `From a journal note · ${this.when(n)}`, `Place: ${this.placeLabel(v)}`, `The whole note: ${v.mdPath}`, '', part];
+    return lines.join('\n') + '\n';
+  }
+
+  when(n) {
+    return new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  // The note as a file for a chat's message, the way a picture goes in by its path: note.md, written again so it is
+  // current, or, with text, that part of it in excerpts/<hash>.md. → { noteId, path, chatPath (~/…), excerpt }
+  forChat(id, { text } = {}) {
+    const n = this.require(id);
+    const dir = this.dir(n.id);
+    if (text == null) {
+      const file = path.join(dir, 'note.md');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, this.markdown(n), { mode: 0o600 });
+      return { noteId: n.id, path: file, chatPath: tilde(file), excerpt: false };
+    }
+    const part = String(text).trim();
+    if (!part) throw new HttpError(400, { error: 'empty_excerpt', message: 'Select some text in the note first.' });
+    if (part.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The selection is longer than 100,000 characters.' });
+    const hash = crypto.createHash('sha256').update(part).digest('hex').slice(0, 12);
+    const file = path.join(dir, EXCERPTS, `${hash}.md`);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, this.excerptMarkdown(n, part), { mode: 0o600 });
+    return { noteId: n.id, path: file, chatPath: tilde(file), excerpt: true };
   }
 
   placeLabel(v) {
@@ -176,7 +216,14 @@ export class Journal extends EventEmitter {
   // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
-  create({ title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
+  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
+    if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
+    if (id && this.notes.has(id)) return this.view(this.require(id));
+    if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
+        /^m\d+(?:\.\d+)?$/.test(source.messageId) && ['user', 'assistant'].includes(source.role) &&
+        typeof source.quote === 'string' && source.quote.trim() && source.quote.length <= MAX_TEXT)) {
+      throw new HttpError(400, { error: 'bad_source', message: 'Select text from a conversation message.' });
+    }
     text = String(text || '');
     title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
@@ -186,9 +233,9 @@ export class Journal extends EventEmitter {
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
-    const auto = !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
+    const auto = !source && !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
     const n = {
-      id: newId(), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: id ?? newId(), ...(source ? { source: { agentId: source.agentId, messageId: source.messageId, role: source.role, quote: source.quote } } : {}), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
@@ -267,7 +314,7 @@ export class Journal extends EventEmitter {
   }
 
   freeName(n, name) {
-    const taken = new Set([...n.attachments.map((f) => f.name), 'meta.json', 'note.md']);
+    const taken = new Set([...n.attachments.map((f) => f.name), 'meta.json', 'note.md', EXCERPTS]);
     if (!taken.has(name)) return name;
     const ext = path.extname(name);
     const base = name.slice(0, name.length - ext.length);

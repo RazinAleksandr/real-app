@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, pairWithCode } from '../state.js';
 import { Spinner } from './common.jsx';
+import { isServerHost } from '../lib.js';
 
 // Shown instead of the app when the server answers token_required: the device trades the 6-digit code
 // from the Mac's Remote panel for the token. A Home Screen app on iPhone has its own storage, so the
-// token from a QR scan in Safari is not there; the code is typed inside the app.
+// token from a QR scan in Safari is not there; the code is typed inside the app. Real on a server (no Mac) prints the
+// code with `orbit access` in a shell on that server.
+const SERVER_MESSAGES = {
+  bad_code: 'Wrong code. Run orbit access on the server again and type the new code.',
+  code_expired: 'This code has expired or had too many tries. Run orbit access on the server for a new one.',
+};
 const MESSAGES = {
   bad_code: 'Wrong code. Check the Remote panel on the Mac and try again.',
   code_expired: 'This code has expired or had too many tries. Use the new code from the Remote panel on the Mac.',
@@ -19,6 +25,9 @@ export default function PairScreen() {
   const [error, setError] = useState(bootError);
   const input = useRef(null);
   useEffect(() => input.current?.focus(), []);
+
+  const server = isServerHost();
+  const message = (e) => (server && SERVER_MESSAGES[e]) || MESSAGES[e] || e;
 
   const submit = async (c) => {
     if (busy || c.length !== 6) return;
@@ -45,7 +54,7 @@ export default function PairScreen() {
         }}
       >
         <img className="pair-logo" src="./icon.svg" alt="" width="56" height="56" />
-        <h1>Pair with your Mac</h1>
+        <h1>{server ? 'Sign in to Real' : 'Pair with your Mac'}</h1>
         <p className="muted">Enter the 6-digit code to use Real on this device.</p>
         <input
           ref={input}
@@ -70,11 +79,18 @@ export default function PairScreen() {
               <Spinner size={12} /> Pairing…
             </>
           ) : error ? (
-            <span className="pair-error">{MESSAGES[error] || error}</span>
+            <span className="pair-error">{message(error)}</span>
           ) : null}
         </div>
         <p className="pair-hint muted">
-          <Icon name="remote" size={14} /> Mac → Real → Remote panel shows the code
+          <Icon name="remote" size={14} />{' '}
+          {server ? (
+            <span>
+              Get the code on the server: <code>orbit access</code>
+            </span>
+          ) : (
+            'Mac → Real → Remote panel shows the code'
+          )}
         </p>
       </form>
     </div>

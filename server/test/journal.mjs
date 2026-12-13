@@ -7,6 +7,7 @@
 //
 //   node test/journal.mjs
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { execFileSync, spawn } from 'node:child_process';
@@ -140,11 +141,59 @@ async function unitChecks() {
   check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(`${a.id}/shot-2.png`), names);
   const md2 = fs.readFileSync(withAudio.mdPath, 'utf8');
   check('note.md lists the attachments by path', md2.includes(`- image: ${path.join(JOURNAL_DIR, a.id, 'shot.png')}`) && md2.includes(`- audio: ${path.join(JOURNAL_DIR, a.id, 'memo.m4a')}`), '');
+  // A note for a chat's message, as a file: note.md (written again), or a part of it in excerpts/, by a ~/… path.
+  const forWhole = j.forChat(a.id);
+  const forPart = j.forChat(a.id, { text: '  alpha rollout  ' });
+  const forSame = j.forChat(a.id, { text: 'alpha rollout' });
+  const pmd = fs.readFileSync(forPart.path, 'utf8');
+  const short = (p) => (p.startsWith(os.homedir() + path.sep) ? '~' + p.slice(os.homedir().length) : p);
+  check('for a chat: the note as note.md, a selection as excerpts/<hash>.md (the same words, the same file), each by ~/…',
+    forWhole.path === withAudio.mdPath && !forWhole.excerpt && forWhole.chatPath === short(forWhole.path) && forPart.excerpt &&
+    path.dirname(forPart.path) === path.join(JOURNAL_DIR, a.id, 'excerpts') && forSame.path === forPart.path && forPart.chatPath === short(forPart.path) &&
+    pmd.includes('\n\nalpha rollout\n') && pmd.includes(`The whole note: ${withAudio.mdPath}`) && pmd.includes('Place: Journal demo (sandbox) › beta'), pmd.split('\n')[0]);
+  let noWords = null;
+  try { j.forChat(a.id, { text: '  ' }); } catch (err) { noWords = err; }
+  check('for a chat: an empty selection → 400 empty_excerpt', noWords?.status === 400 && noWords.body?.error === 'empty_excerpt', noWords?.message);
+  const clash = j.attach(a.id, j.freeName(j.notes.get(a.id), 'excerpts'), 1);
+  check('an attachment named excerpts does not take the excerpts folder', clash.attachments.at(-1).name === 'excerpts-2', clash.attachments.at(-1).name);
+  j.removeFile(a.id, 'excerpts-2');
   const without = j.removeFile(a.id, 'shot-2.png');
   check('an attachment removed', without.attachments.length === 2 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'shot-2.png')), without.attachments.length);
   let empty = null;
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
+
+  // A retried phone save and a separate, concurrent work send keep one note and one sent turn.
+  const source = { agentId: chat.id, messageId: 'm99.1', role: 'assistant', quote: 'Keep both\nlines.' };
+  const entry = j.create({ id: '00000000-0000-4000-8000-000000000022', source, text: source.quote, spaceId: 'jdemo', projectId: 'alpha' });
+  check('a replay preserves the offline ID, original quote and edits', j.update(entry.id, { title: 'Edited' }).source.quote === source.quote && j.create({ id: entry.id }).title === 'Edited');
+  const { JournalWork } = await import('../lib/journal-work.js');
+  const sent = [];
+  const work = new JournalWork(j, {
+    messages: async (_, q) => q.after ? { messages: sent } : { cursor: '100' },
+    send: async (_, text) => { sent.push({ id: 'm101', role: 'user', text }); },
+  });
+  const plan = work.plan(entry.id);
+  check('planning suggests the source chat without sending', plan.matches.join() === chat.id && plan.draft.includes(source.quote) && !sent.length);
+  const alternate = { ...chat, id: 'alternate' };
+  const withoutSource = j.create({ text: 'alpha fix', spaceId: 'jdemo', projectId: 'alpha' });
+  const unrelated = j.create({ text: 'Microphone calibration', spaceId: 'jdemo', projectId: 'alpha' });
+  const list = registry.list;
+  registry.list = () => [chat, alternate, { ...chat, id: 'wrong-project', projectId: 'beta' }];
+  check('a tie asks which project chat; a new topic offers a fresh draft', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
+  registry.list = list;
+  j.remove(withoutSource.id);
+  j.remove(unrelated.id);
+  const delivery = work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
+  const duplicate = await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' }).catch((e) => e.status);
+  const result = await delivery;
+  await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
+  work.rename('another-chat', 'final-chat');
+  const link = await work.link(entry.id);
+  check('concurrent and repeated sends deliver once; a renamed work chat retains its turn', duplicate === 409 && sent.length === 1 && result.work && link.agentId === 'final-chat' && link.messageId === 'm101');
+  const loaded = new Journal({ registry, config: {} }).load().require(entry.id);
+  check('reload preserves independent source and work links', loaded.source.messageId === 'm99.1' && loaded.source.agentId === chat.id && loaded.work.messageId === 'm101');
+  j.remove(entry.id);
 
   // lists
   const ids = (o) => o.notes.map((n) => n.id);
@@ -180,7 +229,7 @@ async function unitChecks() {
   // A title: kept, changed, in note.md and the search; a note with only a title is placed by it.
   const t1 = await settled(j.create({ title: '  Beta launch  ', text: '' }).id);
   const tmd = fs.readFileSync(j.view(t1).mdPath, 'utf8');
-  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.includes('## Beta launch') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
+  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.startsWith('# Beta launch\n\nJournal note · ') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
   const t2 = j.update(t1.id, { title: 'Beta launch notes' });
   check('a title changed; found by a search for it', t2.title === 'Beta launch notes' && ids(j.list({ q: 'launch notes' })).includes(t1.id) && j.view(a).title === '', t2.title);
   let tbad = null;
@@ -222,6 +271,23 @@ async function serverChecks() {
   const placed = await waitFor(() => frames.find((f) => f.type === 'note' && f.note?.id === id && !f.note.placing), 5000);
   check('an event brings the placed note to every page', placed?.note.projectId === 'beta' && placed.note.placedBy === 'auto', JSON.stringify(placed?.note || frames.at(-1)).slice(0, 160));
 
+  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  // and an entry saved with a quotation while they were on still opens as a note.
+  const health = await api('GET', '/api/health');
+  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+    health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
+  const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
+    source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
+  const off = await Promise.all([
+    api('GET', `/api/notes/${quoted.data.id}/work`), api('GET', `/api/notes/${quoted.data.id}/work?link=1`),
+    api('POST', `/api/notes/${quoted.data.id}/work`, { text: 'Start here.' }), api('POST', '/api/agents/search', { topic: 'keep this' }),
+  ]);
+  check('off: Work on this and session search answer 404 feature_off', off.every((r) => r.status === 404 && r.data.error === 'feature_off'),
+    off.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const reopened = await api('GET', `/api/notes/${quoted.data.id}`);
+  check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
+  await api('DELETE', `/api/notes/${quoted.data.id}`);
+
   const audio = Buffer.from('0123456789');
   const up = await api('POST', `/api/notes/${id}/files?name=${encodeURIComponent('voice note.m4a')}`, audio, { 'content-type': 'audio/mp4' });
   check('POST …/files?name= → an attachment', up.status === 200 && up.data.attachments?.[0]?.name === 'voice note.m4a' && up.data.attachments[0].kind === 'audio', JSON.stringify(up.data).slice(0, 160));
@@ -235,6 +301,8 @@ async function serverChecks() {
   fs.writeFileSync(src, 'jpeg');
   const imp = await api('POST', `/api/notes/${id}/files/import`, { path: src });
   check('POST …/files/import copies a file by path (from this Mac)', imp.status === 200 && imp.data.attachments.length === 2 && fs.existsSync(path.join(SERVER_HOME, 'journal', id, 'photo.jpg')), imp.status);
+  const fc = await api('POST', `/api/notes/${id}/for-chat`, { text: 'beta build' });
+  check('POST …/for-chat with text → an excerpt file for the chat', fc.status === 200 && fc.data.excerpt === true && fs.readFileSync(fc.data.path, 'utf8').includes('\n\nbeta build\n'), JSON.stringify(fc.data).slice(0, 160));
 
   const mv = await api('PATCH', `/api/notes/${id}`, { text: 'Fix the beta build script (and the docs)', spaceId: 'jdemo', projectId: null });
   check('PATCH text and place → placed by the user', mv.status === 200 && mv.data.projectId === null && mv.data.placedBy === 'user' && mv.data.text.endsWith('(and the docs)'), JSON.stringify(mv.data).slice(0, 120));
