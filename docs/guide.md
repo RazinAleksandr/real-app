@@ -144,6 +144,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+  A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
+  within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
+  are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
 - **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
   are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
