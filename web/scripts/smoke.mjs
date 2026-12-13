@@ -101,6 +101,26 @@ try {
       const body = saved[0].body;
       expect(body.source?.quote === quote && body.source.agentId && body.text === 'Check both delimiters.' && body.spaceId === 'northwind' && body.projectId === 'ledger', JSON.stringify(body));
       await p.waitForSelector('.journal-panel .jn-entry:has-text("Check both delimiters.")');
+      // The quote mark sits on the row's title line, next to when; not on a line of its own.
+      const kept = p.locator('.journal-panel .jn-entry:has-text("Check both delimiters.")');
+      expect((await kept.locator('.jn-nr-line .jn-nr-mark[title="Quotes a chat"]').count()) === 1 && !(await kept.locator('.jn-nr-meta .jn-nr-mark').count()), 'the quote mark takes a line of its own');
+      // A note that is only a quote: Copy Text and Place Automatically read the quote.
+      await p.locator('.xterm-helper-textarea').focus();
+      await p.keyboard.press(saveKey);
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.press(mac ? 'Meta+Enter' : 'Control+Enter');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      const onlyQuote = p.locator('.journal-panel .jn-entry:has(.jn-nr-title:text-is("Quote"))');
+      await onlyQuote.click({ button: 'right' });
+      await p.waitForSelector('.context-menu .cm-item:has-text("Copy Text")');
+      expect(!(await p.locator('.context-menu .cm-item:has-text("Copy Text")').isDisabled()) && !(await p.locator('.context-menu .cm-item:has-text("Place Automatically")').isDisabled()), 'a quote alone cannot be copied or placed');
+      await p.keyboard.press('Escape');
+      // The chat's list from one place (Northwind's General note deleted): its rows do not repeat the place.
+      await p.locator('.journal-panel .jn-entry:has-text("Quarterly planning")').click({ button: 'right' });
+      await p.click('.context-menu .cm-item:has-text("Delete…")');
+      await p.click('.modal .btn.primary:has-text("Delete")');
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Quarterly planning")', { state: 'detached' });
+      expect(!(await p.locator('.journal-panel .jn-proj-head').count()) && !(await p.locator('.journal-panel .jn-nr-place').count()), 'the rows of one project name their place');
     } finally { await p.close(); }
   });
   await check('main screen at launch (no saved tabs): Home, the guide open beside it', async () => {

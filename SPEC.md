@@ -376,11 +376,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   project's head (the Space's dot, the project, the Space when the list spans more than one, a count; the chat's
   project first, then by the newest note). A head shows only its project: a line under the segments names it, with ‹
   All to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
-  right (the time today, then Yesterday, the weekday, the date), one line of text, and marks only when there are some:
-  a clock with the reminder, a quote, a recording ("3 ideas" when one waits to be split), pictures (none when the row
-  shows a thumbnail), the place in a search. Search looks in every note (its words, quote and transcripts). A row's
-  menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done / Remind
-  Me…, Copy Text, Place Automatically, Delete… (last, in red). On the phone the list is the AJournal screen, opened on
+  right (the time today, then Yesterday, the weekday, the date) and, before it, small marks for what the note holds (a
+  quote, a recording, pictures (none when the row shows a thumbnail), files); then one line of text; then, only when
+  there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
+  holds notes from more than one place or is a search. Search looks in every note (its words, quote and transcripts).
+  A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
+  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
   the Space it was opened from, with the menu "which notes" and the place on each row.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then

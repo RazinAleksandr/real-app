@@ -7832,6 +7832,11 @@ a.jn-file-name:hover {
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
 }
+/* what the note holds, next to when it was written */
+.jn-note-row.ide .jn-nr-line .jn-nr-mark {
+  align-self: center;
+  color: var(--fg-faint);
+}
 .jn-note-row.ide .jn-nr-preview {
   margin-top: 2px;
   font-size: 12.5px;
