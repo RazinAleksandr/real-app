@@ -10,6 +10,7 @@ import { openTermSocket, uploadFile } from './api.js';
 import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
+import { modClick } from './lib.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 
 export { MONO };
@@ -77,7 +78,12 @@ const sessions = new Map();
 // Claude Code and Codex turn a pasted image path into an attachment ([Image #1]); Codex takes one path per paste.
 // Real.app hands over files dragged in from Finder by their own paths (dropPaths); an image pasted with ⌘V, or a
 // file dropped in a browser, is saved on the Mac first (POST /api/uploads).
-export const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+// A Windows path (Real for Windows) is quoted the way Windows Terminal pastes a dropped file: in double quotes when it
+// has a space or a character a shell would read.
+export const quotePath = (p) => {
+  if (/^([A-Za-z]:[\\/]|\\\\)/.test(p)) return /^[^\s"'&|<>^%!;,()]+$/.test(p) ? p : `"${p}"`;
+  return /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+};
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 export function uploadName(file) {
@@ -238,7 +244,7 @@ class TermSession {
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
       linkHandler: { activate: (e, uri) => {
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, e.metaKey);
+        if (path) openChatPage(agentId, path, modClick(e));
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
@@ -349,7 +355,7 @@ class TermSession {
             range: { start: { x: col[f.start] + 1, y }, end: { x: col[f.end - 1] + 1, y } },
             text: f.text,
             decorations: { pointerCursor: true, underline: true },
-            activate: (e) => openFileLink(link, { meta: e.metaKey }),
+            activate: (e) => openFileLink(link, { meta: modClick(e) }),
             hover: () => (this.hoverLink = link),
             leave: () => (this.hoverLink = null),
           };
