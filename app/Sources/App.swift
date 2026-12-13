@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.mainWindow.bridge.call(.openNote(id))
         }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.reminders = client
         notifications.onOpenSuggestion = { [weak self] id in
             self?.showMainWindow()
             self?.mainWindow.bridge.call(.openSuggestion(id))
@@ -220,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func serverReachable() {
+        if !hasReachedServer { Task { [client] in await JournalReminders.migrate(client) } }
         hasReachedServer = true
         mainWindow.loadAppIfNeeded()
         palette.preload()
@@ -279,6 +281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .reminder(let reminder):
+            notifications.post(reminder)
+        case .note(let id, let due):
+            if !due { notifications.withdraw(noteId: id) }
         case .suggestion(let suggestion):
             notifications.post(suggestion)
         }
@@ -305,21 +311,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             zoom.apply(action)
         case .update(let action):
             update(action)
-        case .journalReminder(let request, let id, let action, let due, let title, let place):
-            let bridge = page == .main ? mainWindow.bridge : palette.bridge
-            // On hold: with journalActions off nothing new is scheduled; reminders set before stay and can be removed.
-            if action == "set", !HeldFeature.journalActions.isOn(configFile: paths.configFile) {
-                return bridge.call(.reminderResult(request, due: nil, error: "Reminders are off in this version of Real."))
-            }
-            Task {
-                do {
-                    if action == "set", let due {
-                        try await JournalReminders.schedule(id, title: title, place: place, date: Date(timeIntervalSince1970: due / 1000))
-                    } else if action == "remove" { JournalReminders.remove(id) }
-                    let value = action == "get" ? await JournalReminders.scheduled(id) : (action == "set" ? due : nil)
-                    bridge.call(.reminderResult(request, due: value, error: nil))
-                } catch { bridge.call(.reminderResult(request, due: nil, error: error.localizedDescription)) }
-            }
         case .pickFolder(let requestId, let start):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }

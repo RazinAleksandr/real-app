@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab } from '../state.js';
 import { MOD, cx, STATUS_LABEL, hostCaps } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
@@ -29,6 +29,7 @@ export function TitleBar() {
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   // On a server remote access is always on (it is the only way in): the item shows the phone relay alone.
   const remoteState = useApp((s) => s.remote);
@@ -38,7 +39,7 @@ export function StatusBar() {
   const events = useApp((s) => s.events);
   const agent = useApp(activeAgent);
   const c = counts(agents);
-  const inbox = inboxItems({ agents, done }).length;
+  const inbox = inboxItems({ agents, done, notes }).length;
 
   return (
     <footer className={cx('statusbar', fixtures && 'fixtures')}>

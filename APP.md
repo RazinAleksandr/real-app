@@ -59,7 +59,6 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
-| `{type:'journalReminder', requestId, noteId, action, due?, title?, place?}` | Reads, sets or removes a local notification. A set uses a future Unix timestamp in milliseconds. Returns `reminderResult(requestId, due, error)`. On hold, off by default: a `set` answers an error and schedules nothing unless `config.json` has `"features": {"journalActions": true}` (read at each request, as the server reads it at start); reading and removing always work, so reminders set before stay until they fire or are removed. |
 | `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
@@ -78,7 +77,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
-| `openNote(noteId)` | A notification tap opens its Journal entry. Snooze and Done act on the reminder on this device. |
+| `openNote(noteId)` | A reminder notification tapped: the note opens in AJournal (the page loads the notes first if it has to). |
 | `openSuggestion(id)` | A proactive suggestion's notification was clicked (on hold: `features.proactive`); the page asks `POST /api/proactive/suggestions/:id/open` and opens the chat with the draft typed, or the New chat form. Real.app posts these notifications from `{type:'suggestion'}` frames (category `proactive.suggestion`); closing one unopened posts `…/close`. |
 | `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
@@ -89,6 +88,14 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
 store with the main window, so the theme stays in sync. The server's `notify` frames carry `workedMs`, which the app
 uses for the "done only after 20 s of work" rule.
+
+**Reminders** (`JournalReminders.swift`): the server keeps each note's reminder (`remindAt`) and sends a `reminder`
+frame when one comes; the app posts it as a notification titled with the note (subtitle "Reminder"), one per note.
+Its actions change the note on the server with `PATCH /api/notes/:id {remindAt}`: *Remind Me in 1 Hour* moves it an
+hour on, *Done* takes it off; a click opens the note (`openNote`). A `note` frame for a note whose reminder is no
+longer due (done or moved on another device, deleted) withdraws the notification. Reminders an earlier build kept only
+on this Mac (pending `journal.<id>` notifications) are moved to the server the first time the server answers, then
+removed here.
 
 ## Enter / close a Space (native)
 

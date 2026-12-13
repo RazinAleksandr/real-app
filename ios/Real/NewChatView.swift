@@ -52,7 +52,13 @@ struct NewChatSheet: View {
     NavigationStack {
       Form {
         Section {
-          TextField("What should it do? (optional)", text: $prompt, axis: .vertical)
+          // Work on This in a new chat: the note goes into the first message, as its file
+          if let note = start.note {
+            Label(note.title?.isEmpty == false ? note.title! : (note.text ?? "").split(separator: "\n").first.map(String.init) ?? "Note", systemImage: "book.pages")
+              .lineLimit(1)
+              .foregroundStyle(.secondary)
+          }
+          TextField(start.note == nil ? "What should it do? (optional)" : "What should it do with the note?", text: $prompt, axis: .vertical)
             .lineLimit(3...10)
             .focused($promptFocused)
         } footer: {
@@ -164,10 +170,21 @@ struct NewChatSheet: View {
     if let projectId { body["projectId"] = projectId }
     if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }
     if !copies.isEmpty { UserDefaults.standard.set(copyPick, forKey: copyKey) }
-    if !trimmedPrompt.isEmpty { body["prompt"] = trimmedPrompt }
+    var first = trimmedPrompt
+    if let note = start.note {
+      do {
+        first = [try await noteWord(note), first].filter { !$0.isEmpty }.joined(separator: " ")
+      } catch {
+        self.error = "Couldn’t get the note from the Mac. \(error.localizedDescription)"
+        busy = false
+        return
+      }
+    }
+    if !first.isEmpty { body["prompt"] = first }
     if !trimmedName.isEmpty { body["name"] = trimmedName }
     do {
       let id = try await model.createChat(body)
+      if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
       dismiss()
       model.opening = id
       return
@@ -191,6 +208,20 @@ struct NewChatSheet: View {
       return
     }
     await create(trusted: true)
+  }
+}
+
+extension NewChatSheet {
+  /// The note as a chat names it: `@~/…/note.md` for Claude Code, its path for Codex.
+  fileprivate func noteWord(_ note: Note) async throws -> String {
+    let codex = kind == "codex"
+    if model.isDemo {
+      let path = "/Users/dev/.config/orbit/journal/\(note.id)/note.md"
+      return MessageAttachments.noteWord(chatPath: "~/.config/orbit/journal/\(note.id)/note.md", path: path, codex: codex)
+    }
+    guard let api = model.api else { throw URLError(.notConnectedToInternet) }
+    let file = try await api.noteForChat(note.id)
+    return MessageAttachments.noteWord(chatPath: file.chatPath, path: file.path, codex: codex)
   }
 }
 

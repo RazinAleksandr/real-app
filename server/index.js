@@ -27,7 +27,7 @@ import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
-import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalVoice } from './lib/journal-voice.js';
@@ -60,8 +60,8 @@ void shares.git.cleanup();
 setInterval(() => shares.git.cleanup(), 3600000).unref();
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalWork = new JournalWork(journal);
 const journalVoice = new JournalVoice(journal);
-const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -469,8 +469,16 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ id: b.id, dictation: b.dictation === true, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      // On hold (journalActions): a reminder is set only with the feature on; one set before can still be cleared.
+      if (b.remindAt != null) requireFeature(config, 'journalActions');
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt, remindAt: b.remindAt });
     }
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
+    const id = decodeURIComponent(mm[1]);
+    requireFeature(config, 'journalActions');
+    if (m === 'GET') return journalWork.plan(id);
+    if (m === 'POST') return journalWork.handoff(id, (await readBody(req)).agentId);
   }
   // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
   if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
@@ -497,21 +505,25 @@ async function api(req, res, url, auth = {}) {
     }
     throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
   }
-  if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/dictation$/))) return journalVoice.cancel(decodeURIComponent(mm[1]));
-  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
-    const { name, entries } = await readBody(req);
-    return entries === undefined ? journalVoice.start(decodeURIComponent(mm[1]), name) : journalVoice.accept(decodeURIComponent(mm[1]), name, entries);
-  }
-  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
-    requireFeature(config, 'journalActions');
+  // A note's recording: { name } transcribes it (again), { name, entries } splits it into notes, { name, keep: true }
+  // keeps it one note; DELETE ?name= stops transcribing.
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
     const id = decodeURIComponent(mm[1]);
-    if (m === 'GET') return q.has('link') ? journalWork.link(id) : journalWork.plan(id);
-    if (m === 'POST') return journalWork.send(id, await readBody(req));
+    if (m === 'DELETE') return journalVoice.stop(id, q.get('name'));
+    if (m === 'POST') {
+      const { name, entries, keep } = await readBody(req);
+      if (entries !== undefined) return journalVoice.accept(id, name, entries);
+      return keep === true ? journalVoice.keep(id, name) : journalVoice.start(id, name);
+    }
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (m === 'GET') return journal.view(journal.require(id));
-    if (m === 'PATCH') return journal.update(id, await readBody(req));
+    if (m === 'PATCH') {
+      const b = await readBody(req);
+      if (b.remindAt != null) requireFeature(config, 'journalActions');
+      return journal.update(id, b);
+    }
     if (m === 'DELETE') return journal.remove(id);
   }
   // The note (or, with text, a part of it) as a file to attach to a chat's message.
@@ -792,6 +804,14 @@ const stopProjectPolling = startProjectPolling(() => {
 });
 journal.on('note', (note) => broadcast({ type: 'note', note }));
 journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
+// A note's reminder came: every window shows it in Needs you; the Mac (Real.app posts its own notification from this
+// event) and the phone are told.
+journal.on('reminder', (note) => {
+  broadcast({ type: 'reminder', note });
+  const title = note.title || note.text.trim().split('\n')[0].slice(0, 80) || 'Note';
+  osNotify(`Reminder: ${title}`, note.title ? note.text : '');
+  phoneNotify(null, reminderPayload(note)).catch((e) => console.error('[orbit] push:', e.message));
+});
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
 let relayTick = null;
 onRelayChange(() => {
@@ -811,7 +831,8 @@ codexRuntime.on('activity', proc => registry.updateCodex(proc));
 codexRuntime.on('notice', ev => registry.notifyCodex(ev));
 // /fork, /resume and /new switch the terminal between distinct threads. Only the open view follows it.
 codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse }) => {
-  if (pending) registry.dropFlags(from);
+  // a chat started with no message got its real id: the notes sent to it follow
+  if (pending) { registry.dropFlags(from); journalWork.rename(from, to); }
   const source = forkedFrom && registry.get(forkedFrom);
   if (source && source.id !== to) registry.setFlags(to, branchFlags(source, branchedAt));
   registry.updateCodex(codexRuntime.get(to), true);
@@ -832,14 +853,16 @@ registry.on('notify', (ev) => {
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+journal.startReminders();
 
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
-async function phoneNotify(ev) {
+// A push to the phone when nobody is at the Mac: Web Push to the phone page, and the Real iPhone app's chats through the
+// relay (it schedules note reminders itself; suggestions go to Web Push only).
+async function phoneNotify(ev, payload = ev?.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev)) {
   if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  const payload = ev.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev);
-  await Promise.all([hasSubscriptions() && sendPush(payload), !ev.suggestion && hasPushDevices() && pushToDevices(payload)]);
+  await Promise.all([hasSubscriptions() && sendPush(payload), ev && !ev.suggestion && hasPushDevices() && pushToDevices(payload)]);
 }
 
 function suggestionPayload(sug) {

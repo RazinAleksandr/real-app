@@ -74,7 +74,7 @@ extension SpaceWindowsAPI {
 }
 
 /// Stateless HTTP client for the Orbit API.
-final class OrbitClient: SpaceWindowsAPI {
+final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
     let endpoint: ServerEndpoint
     private let session: URLSession
 
@@ -113,6 +113,16 @@ final class OrbitClient: SpaceWindowsAPI {
                                  as: WindowsActionResult.self)
     }
 
+    /// `PATCH /api/notes/:id {remindAt}`: a note's reminder moved (ms) or taken off (nil: Done).
+    func remind(note id: String, at ms: Double?) async throws {
+        struct Ack: Decodable { let id: String }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let body = try JSONSerialization.data(withJSONObject: ["remindAt": ms.map { $0 as Any } ?? NSNull()])
+        _ = try await request("api/notes/\(path)", method: "PATCH", data: body, as: Ack.self)
+    }
+
     /// A suggestion's notification was closed unopened (the proactive brain learns from it).
     func closeSuggestion(_ id: String) async throws {
         struct Closed: Decodable { let id: String }
@@ -128,14 +138,15 @@ final class OrbitClient: SpaceWindowsAPI {
         return (response.statusCode, String(decoding: data, as: UTF8.self))
     }
 
-    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Int]? = nil,
+    /// body: a small JSON object of numbers; data: a JSON body made by the caller (a reminder's time or null).
+    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Int]? = nil, data: Data? = nil,
                                        timeout: TimeInterval = 15, as type: T.Type) async throws -> T {
         var request = URLRequest(url: endpoint.url(path), timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = (try? JSONEncoder().encode(body ?? [:])) ?? Data("{}".utf8)
+            request.httpBody = data ?? (try? JSONEncoder().encode(body ?? [:])) ?? Data("{}".utf8)
         }
         let (data, response) = try await load(request)
         guard (200..<300).contains(response.statusCode) else {

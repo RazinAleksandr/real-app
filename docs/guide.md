@@ -330,50 +330,66 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 ## AJournal
 
-Short notes with pictures and voice, each in a Space and one of its projects (or its General). A note belongs to the
-project, not to one chat: every chat of the project can use it. ⌘J or the book icon above the Map opens the panel on
-the right, laid out like Apple's Journal.
+Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
+General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
+the activity bar opens AJournal on the right, beside the chat.
 
-- The home, the same as in the iPhone app: **Insights** (three numbers side by side: weeks in a row with a note,
-  entries and days this year) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
-- A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
-  entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
-  as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
-  moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
-- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. At the bottom of the page
-  are its **Images** (**+** adds, or ⌘V, or a drop) and its **Audio** (**Record**; while recording, **Discard** throws
-  the take away and **Save** saves the recording entry; macOS asks for the microphone once), and **Add files…** for documents.
-- In AJournal, press **Record ideas**, dictate one or more ideas, and press **Finish**. The square **Cancel** button discards the take during recording. While Real is creating entries, the square cancels the job and removes its unfinished entries. The timer and processing status appear in place. Real gives each idea a headline, topic and text. When a recording has several topics, each entry gets its own audio clip. The first entry also keeps the full recording. Saying “attach invoice.pdf” copies a unique matching file from the entry’s project. If several files match, open the saved entry and choose **Attach** beside the path you mean.
-- To review topics before creating entries, open a note, choose **Record**, speak, press **Save**. The original entry opens while the Mac transcribes. An offline iPhone sends the recording when it reconnects. Older recordings have a **Transcribe recording** button.
-- Expand **Transcript** to see the words, or search for a phrase in AJournal. Choose **Split into 2 topics** (or **Review 1 topic**) to review the suggested entries. Each has an editable headline, topic and text, the original passage, and its time range. Uncheck any topic you want to leave for later. **Cancel** keeps the recording together.
-- Each draft suggests relevant files already attached to the original. For a recording saved in a project, **Suggested project files** also shows matching filenames with their relative paths. Check the ones to copy. **Save entries** creates independent entries in the same journal with playable excerpts. **Original recording** returns to the passage in the full recording. **Work on this** includes the selected files and the excerpt in your chat draft.
-- For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI’s file transcription API. Local Whisper handles recordings when neither route succeeds. The progress control names the active transcriber. FFmpeg prepares the audio on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then receives the transcript and attached filenames to draft entries. Project filename matching happens locally.
-- Under it all, one button says where the note goes, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto
-  (Real picks the Space and project) and the Spaces; a Space opens its projects, with Auto (Real picks one of its
-  projects), General first and *‹ Spaces* to go back. A pick, a click outside or Esc closes it; ↑↓ move, → opens a
-  Space, ← goes back. In a Space's journal the menu is only its projects; in a project's the place is settled. On the
-  home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
-  side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
-  *Placing…*. Your choices teach Auto.
-- Captures from chats, **Work on this** and reminders are off by default while on hold: `"features":
+- **The list** opens on the notes of the chat in focus: its project's and its Space's General. The name above the list
+  is a menu: All Notes, each Space and its projects, Unsorted. Notes whose reminder has come are first, under
+  **Reminders**; the rest are by day, newest first. 🔍 searches every note, including quotes and what recordings said.
+- **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
+  Note** throws a new one away.
+- **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
+  picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
+  go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
+  ⌥Space; until it is done the note says *Placing…*. Your moves teach Auto.
+- **Attach** (the paperclip): a picture, a file or a voice recording. You can also drop files on the note or paste
+  them. Attachments are listed under the text: pictures as thumbnails (a click shows them full size), recordings as
+  players, files as chips.
+- **Record your voice** with the mic in a note. A bar at the bottom shows the time and the level: **Done** keeps the
+  recording, **Cancel** (or Esc) throws it away; a take over 30 seconds asks first. macOS asks for the microphone once.
+  Real transcribes it right away (**Stop** stops it, **Transcribe** starts again). **Transcript** shows the words with
+  their times (a click plays from there); **Add Transcript to Note** copies them into the text.
+- **Several ideas in one recording**: Real offers them in the recording's card, e.g. *3 ideas in this recording*, with
+  a headline and the time of each. Edit a headline, uncheck an idea you don't want, then **Split into N Notes**: each
+  becomes its own note with its part of the audio (**Open It** goes back to the whole recording). **Keep One Note**
+  leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
+  with one idea it is filled in at once.
+- Saying "attach invoice.pdf" in a recording attaches that file from the note's project to the idea you said it in.
+  When several files have that name, or a file is only mentioned, it shows as a dashed **+ name** chip: click it to
+  attach it.
+- For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is
+  unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the
+  Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI's file transcription API. Local Whisper handles
+  recordings when neither route succeeds. The progress line names the active transcriber. FFmpeg prepares the audio
+  on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then
+  reads the transcript to find the ideas. Project filename matching happens on the Mac.
+- **Remind Me** (the clock in a note, or a note's menu): In 1 Hour, Tonight, Tomorrow, Next Week, or Pick a Date &
+  Time…. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
+  on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
+  **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
+  note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
+- **Remember This**, **Remind Me** and **Work on This** are off by default while on hold: `"features":
   {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
-  follows the Mac). Entries saved with them stay ordinary notes when they are off.
-- Select words in the Mac terminal and press **⇧⌘J**. On iPhone, hold a message in **Chat** and choose **Remember This…**. The editor keeps the quote and lets you add a title and your own note. Include a tag such as `#followup` in your note to find it in Journal search. If several messages contain the same words, you can choose the original message.
-- Choose **No reminder**, **In 1 hour**, **Tomorrow at 9:00 AM**, or **Choose date and time…**. Press **Save entry** (⌘Enter on Mac) to save the quote, note and reminder together. The reminder appears on the device where you set it. Tap it to open the entry. **Snooze 1 hour** reschedules it and **Done** keeps the entry. Open the entry’s reminder to change or remove it.
-- **Work on this** opens a draft addressed to a matching chat in the entry’s project. Choose **Change** to use a different chat. Tied matches ask you to choose. A new topic starts with a new-chat draft. Review the text and attachment paths, add instructions and press **Send**. The entry then shows **Open conversation**, which returns to the sent turn. **Original message** still opens the quotation’s source.
-- Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
-- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) attaches the note to the chat's
+  follows the Mac). Notes saved with them stay ordinary notes when they are off.
+- **Remember This**: select words in a terminal and press **⇧⌘J**, or right-click a message in the Chat view (hold it on
+  the iPhone) and choose **Remember This…**. A new note opens in the chat's project with the words as a quote and the
+  chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
+- **Work on This…** (a note's menu): pick the chat to work on it in; the chat in focus and the ones that fit the note
+  come first, then **New Chat in <project>…**. The note goes into that chat's message as an attachment, nothing is sent:
+  add your words and press Enter. The note then says where it went (**Open Chat**).
+- **Add to chat** (a note's menu, or the book button by a chat's input on the phone) attaches the note to the chat's
   message the way a picture is attached: as its file, not its text. In the terminal it shows as a chip with the note's
   title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
-  as pictures (`[Image #1]`); its voice notes and files are listed in the file. Nothing is sent: add your words or
-  press Enter.
-- **Part of a note**: select words in an entry and click **Add to …** over them (or right-click, *Add Selection to
-  …*; in an open entry, select in its text and use ⋯). Only those words go in, as a file of their own that says which
-  note they come from. Agents can also read notes themselves: `orbit notes`.
-- On the phone: the book icon (on the home screen or in a Space) opens the AJournal home; **+** to write, a tap to
-  open an entry. In a chat, the book button next to the input lists the notes of its project and of its Space's
-  General; a tap attaches one to your message, as a card above it (× takes it off).
-  Recording needs https (Tailscale); keyboard dictation works anywhere.
+  as pictures (`[Image #1]`); its recordings and files are listed in the file.
+- **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
+  Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
+  themselves: `orbit notes`.
+- Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
+- On the phone: the book icon (on the home screen or in a Space) opens AJournal on that Space's notes; the pencil
+  writes one, a tap opens one full screen. In a chat, the book button next to the input lists the notes of its project
+  and of its Space's General; a tap attaches one to your message, as a card above it (× takes it off). Recording needs
+  https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 

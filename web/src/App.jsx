@@ -7,8 +7,7 @@ import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
-import JournalActions from './components/JournalActions.jsx';
-import { JournalDictation, JournalPanel } from './components/Journal.jsx';
+import { JournalPanel } from './components/Journal.jsx';
 import Palette from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
@@ -32,7 +31,7 @@ import { RELAY_MODE } from './api.js';
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.fileView || st.isMobile || st.journalAction || st.shareDialog || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
+  if (st.fileView || st.isMobile || st.shareDialog || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -107,7 +106,7 @@ export default function App() {
   }
 
   return (
-    <JournalDictation><div className={isMobile ? 'app mobile' : 'app'}>
+    <div className={isMobile ? 'app mobile' : 'app'}>
       {isMobile ? (
         <Mobile />
       ) : (
@@ -125,7 +124,6 @@ export default function App() {
       )}
       {RELAY_MODE && <RelayBanner />}
       <FileViewer />
-      <JournalActions />
       <ContextMenu />
       <QuickPick />
       <Toasts />
@@ -140,6 +138,6 @@ export default function App() {
       <Tour />
       <WhatsNew />
       <ZoomHud />
-    </div></JournalDictation>
+    </div>
   );
 }

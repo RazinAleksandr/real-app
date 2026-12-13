@@ -1,6 +1,6 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
   machineFor, machineLine, openConnectServer, openConnectPhone,
 } from '../state.js';
@@ -16,6 +16,7 @@ export default function ActivityBar() {
   useApp((s) => s.machines); // a Space of another machine shows its name and whether it is online
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
@@ -33,7 +34,7 @@ export default function ActivityBar() {
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const [dropOn, setDropOn] = useState(null); // the Space a chat is being dragged over (Move to Space)
   const chatDrag = (e) => e.dataTransfer.types.includes(AGENT_DND);
-  const inboxCount = inboxItems({ agents, done }).length;
+  const inboxCount = inboxItems({ agents, done, notes }).length;
   const clickSpace = (e, id) => (e.altKey ? openSpaceBeside(id) : selectSpace(id, { toggle: true }));
   const beside = spacesSideBySide({ groups }) || [];
   const spaceMenu = (e, sp) => {

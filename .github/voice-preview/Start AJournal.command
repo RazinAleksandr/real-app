@@ -34,9 +34,9 @@ for i in {1..100}; do
   kill -0 "$server"
   if curl -fsS --noproxy '*' "$url/api/health" >/dev/null 2>&1; then
     # AJournal lists a project after its first entry. Seed only this disposable test Journal.
-    curl -fsS --noproxy '*' -H 'Content-Type: application/json' --data       '{"id":"c5749c19-3553-46ad-be08-ff59f3ad7a2c","spaceId":"Test Space","projectId":"Voice ideas","title":"Try Record ideas","text":"Record two topics in this project. Ask to attach invoice.txt to the first one."}'       "$url/api/notes" >/dev/null
+    curl -fsS --noproxy '*' -H 'Content-Type: application/json' --data       '{"id":"c5749c19-3553-46ad-be08-ff59f3ad7a2c","spaceId":"Test Space","projectId":"Voice ideas","title":"Try voice in a note","text":"Click the mic in this note and record two topics. Ask to attach invoice.txt to the first one."}'       "$url/api/notes" >/dev/null
     open "$url"
-    print "Open AJournal (book icon) and click Record ideas. Press Control-C here to stop."
+    print "Open AJournal (book icon), open Try voice in a note and click the mic. Press Control-C here to stop."
     wait "$server"
     exit
   fi

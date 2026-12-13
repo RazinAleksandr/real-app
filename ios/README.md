@@ -26,12 +26,19 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
   Codex attach or read), and Notes: an AJournal note of the chat's project attached to the message as its file, as the
   Mac's Add to chat does, and shown as a chip once sent (nothing is sent until you tap send). A chat that isn't running shows Resume in place of its terminal.
-- **Remember This…** (off by default while on hold; shown when the Mac has `"features": {"journalActions": true}` in
-  `~/.config/orbit/config.json`) on a Chat message keeps its wording and source. Add a title, your own note or #tags, choose a reminder, then tap **Save entry**. You can set a local reminder even while the Mac is offline. **Work on this** in the entry opens a draft you can send after reconnecting.
-- **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
-  hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
-  time it was written, when the Mac is back.
-  Tap **Record ideas** in AJournal, dictate, and tap **Finish**. The iPhone keeps the audio until it reaches the paired Mac. The Mac transcribes it and creates an entry per topic. A unique project file you ask for is attached to its entry. Open the entry to choose among ambiguous matches.
+- **AJournal**: the notes of your projects, the ones whose reminder came first, then by day; the filter button picks
+  All Notes, a Space, its General or a project. A note has its title and text, then its pictures, recordings and files;
+  **Attach** adds a photo, a file or a voice recording, the mic records in the note. The Mac transcribes a recording,
+  and a recording with several ideas offers them in the note: **Split into N Notes** (each with its part of the audio)
+  or **Keep One Note**. A note written while the Mac is away waits on the phone and goes to the Mac, with the time it
+  was written, when the Mac is back.
+- **Remind Me** (the clock in a note): the note comes back in Needs you on the home and first in AJournal, with a
+  notification on the phone (scheduled here, so it comes even while the Mac is away). **Later** and **Done** on the
+  notification change it on the Mac.
+- **Remember This…** on a Chat message: a new note in the chat's project with the words as a quote (**Open Chat** goes
+  back to them). **Work on This…** in a note's menu: pick a chat and the note is attached to its message there; a new
+  chat gets it in its first message. Nothing is sent until you send. Remember This, Remind Me and Work on This are on
+  hold: off unless the Mac has `"features": {"journalActions": true}` in `~/.config/orbit/config.json`.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
@@ -116,8 +123,10 @@ cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
                                                # notifications reach a stand-in Apple
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
-# From ios/RealKit, run the disconnect, local capture, reconnect and work-link test on a simulator:
+# From ios/RealKit, run the offline note, reconnect, Work on This and reminder test on a simulator:
 # E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
+# AJournal on a simulator (Remember This, Needs you, Work on This, voice in a note):
+xcodebuild test -project ios/Real.xcodeproj -scheme Real -destination 'id=<simulator-UDID>' -parallel-testing-enabled NO
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```

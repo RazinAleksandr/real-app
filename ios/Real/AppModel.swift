@@ -26,8 +26,11 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  var journalDraft: Note?
-  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// Work on This: the note whose chat is being picked.
+  var workOn: Note?
+  /// Notes waiting to go into a chat's message (Work on This): the chat adds them when it opens.
+  var pendingNotes: [String: Note] = [:]
+  /// Remember This…, Work on This and reminders, on hold: only when the Mac's server has them on (GET /api/health →
   /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
   /// `-RealJournalActions YES` (UI tests).
   private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
@@ -39,10 +42,18 @@ final class AppModel {
     opening = agent.id
   }
 
+  /// Opens the chat with the note attached to its message (nothing is sent).
+  func attach(_ note: Note, to agent: Agent) {
+    pendingNotes[agent.id] = note
+    showJournalChat(agent)
+  }
+
   struct NewChat: Identifiable {
     let id = UUID()
     var spaceId: String?
     var projectId: String?
+    /// Work on This in a new chat: the note goes into its first message.
+    var note: Note?
   }
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
@@ -468,7 +479,6 @@ final class AppModel {
     demoMachines = []
     linkedChats = [:]
     journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
-    Fixtures.journalTurns = [:]
     #if DEBUG
       // `-RealFixtureMachines YES`: Research is on a second machine ("homelab"), Personal on a third one that is offline.
       if Fixtures.machines {
@@ -614,7 +624,12 @@ final class AppModel {
         self.openEvents(m)
         Task {
           await self.refresh(m)
-          if self.machines.first === m { await self.journal.flush(self.api) }
+          // the AJournal is the first machine's: notes and reminders kept while it was away go to it now
+          if self.machines.first === m {
+            await self.journal.flush(self.api)
+            await self.journal.flushReminders(self.api)
+            if let api = self.api { await JournalReminders.migrate(MacReminders(api: api)) }
+          }
           await self.setUpPush()
           await self.sendPushToken(to: m)
         }
@@ -646,6 +661,7 @@ final class AppModel {
       Task {
         await refresh()
         await journal.flush(api)
+        await journal.flushReminders(api)
       }
     }
   }
@@ -724,6 +740,8 @@ final class AppModel {
         }
       // the AJournal is the first machine's
       case "note": if self.machines.first === m { self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil) }
+      // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
+      case "reminder": if self.machines.first === m, let n = e.note { self.journal.apply(note: n, deletedId: nil) }
       // a Space or project made on that machine or on another phone
       case "spaces":
         Task {

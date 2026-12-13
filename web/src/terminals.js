@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -405,7 +405,8 @@ class TermSession {
   }
 
   remember(quote) {
-    setState({ journalAction: { type: 'remember', agentId: this.agentId, quote, nonce: Date.now() }, contextMenu: null });
+    setState({ contextMenu: null });
+    captureQuote({ agentId: this.agentId, quote });
   }
 
   // In mouse-reporting mode Codex owns the drag. Read the selected cells without intercepting its mouse events.
