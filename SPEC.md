@@ -587,7 +587,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   caret. While the terminal is open the composer types into it
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
-  start with the text first; a tap fills in "/name ", nothing is sent until Send.
+  start with the text first; a tap fills in "/name ", nothing is sent until Send. Photos, files and AJournal notes
+  (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
+  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
+  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
+  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
+  `splitMessage`).
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a

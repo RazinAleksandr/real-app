@@ -353,8 +353,10 @@ the right, laid out like Apple's Journal.
   glide; the Map springs back so it never leaves the screen, and pinching all the way out shows the whole Map.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
-  note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
-  its project and its Space's General; a tap adds one to the message.
+  note, over the buttons that add them. In a chat, the book icon lists the notes of its project and its Space's
+  General; a tap attaches one to the message as a card above the field (its title and first photo; × takes it off),
+  as **Add to chat** does on the Mac: the chat gets the note's file, not its text, and its photos as photos. In the
+  chat it shows as a chip with the note's title.
 - The iPhone app has no push notifications yet. The phone web app (below) does.
 
 ### In a phone's browser

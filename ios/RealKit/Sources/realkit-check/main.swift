@@ -219,6 +219,26 @@ func offline() throws {
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
+func attachmentChecks() {
+  typealias M = MessageAttachments
+  let home = "/Users/dev/.config/orbit/journal/k3x9/note.md"
+  check("a note in a message: @~/… for Claude Code, the path for Codex; quoted when it has spaces",
+    M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: false) == "@~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: true) == "~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/My Real/journal/k3x9/note.md", path: "/Users/dev/My Real/journal/k3x9/note.md", codex: false)
+        == "@\"/Users/dev/My Real/journal/k3x9/note.md\"")
+  let sent = M.split("@~/.config/orbit/journal/k3x9/note.md /Users/dev/.config/orbit/journal/k3x9/sketch.png [Image #2]"
+    + " '/Users/dev/.config/orbit/uploads/my report.pdf' Compare these")
+  check("a sent message: its note (with its own picture), [Image #2] and an uploaded file as chips, then the words",
+    sent.chips == [.note(id: "k3x9", excerpt: false, images: 1), .image("Image #2"), .file("my report.pdf")]
+      && sent.parts == [.text("Compare these")], "\(sent)")
+  let inline = M.split("Look at ~/.config/orbit/journal/k3x9/excerpts/0a1b2c3d4e5f.md first")
+  check("a note's words later in the message are a chip there; other words stay text",
+    inline.chips.isEmpty && inline.parts == [.text("Look at "), .note(id: "k3x9", excerpt: true), .text(" first")], "\(inline)")
+  check("a path that is no picture or upload ends the chips", M.split("src/app.js is slow").chips.isEmpty
+    && M.split("[Image #1]Why").chips == [.image("Image #1")] && M.split("[Image #1]Why").parts == [.text("Why")])
+}
+
 func fileLinkChecks() {
   let texts = { (s: String) in FileLinks.findPaths(s).map(\.text) }
   check("file links: a path with \"/\", a file name with an extension, :line; no URL, www., glob or punctuation",
@@ -391,6 +411,14 @@ func e2e(_ link: String) async {
       "Journal through the session: a kept note keeps its time; a photo goes up as bytes and comes back the same",
       abs(note.createdAt - written) < 1 && withFile.images.first?.name == "photo-1.jpg" && back == photo,
       "\(withFile.attachments?.map(\.name) ?? []) \(back.count) bytes")
+    // Into a chat: the note's file, then words of it as a file of their own; Claude Code takes the ~ path.
+    let file = try await api.noteForChat(note.id)
+    let part = try await api.noteForChat(note.id, text: "written")
+    check(
+      "Journal into a chat: the note's file and a part of it, by paths a chat reads",
+      file.path.hasSuffix("/journal/\(note.id)/note.md") && file.chatPath.hasPrefix("~/") && file.excerpt == false
+        && part.path.contains("/journal/\(note.id)/excerpts/") && part.excerpt == true,
+      "\(file.chatPath) \(part.chatPath)")
     try await api.deleteNote(note.id)
   } catch {
     check("Journal through the session", false, "\(error)")
@@ -529,6 +557,7 @@ do {
     await e2e(args[2])
   } else {
     try offline()
+    attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
   }

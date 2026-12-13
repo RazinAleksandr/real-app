@@ -3951,6 +3951,14 @@ try {
       const sent = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text));
       expect(sent.length === 1 && /^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md Rerun them now$/.test(sent[0]), `sent: ${JSON.stringify(sent)}`);
       expect((await m.locator('.att-tray').count()) === 0 && (await m.locator('.c-user .c-bubble').last().textContent()).endsWith('Rerun them now'), 'after sending');
+      // A note with no words: a space after its @file, so Claude Code's file list is closed and Enter sends.
+      await m.click('.c-notes');
+      await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
+      await m.waitForSelector('.att-chip[data-attach="note"]');
+      await m.click('.c-send');
+      await m.waitForSelector('.att-tray', { state: 'detached' });
+      const alone = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text).at(-1));
+      expect(/^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md $/.test(alone), `sent alone: ${JSON.stringify(alone)}`);
     } finally {
       await ctx.close();
     }

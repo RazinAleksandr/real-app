@@ -134,10 +134,10 @@ final class TerminalSession: NSObject {
   // MARK: input
 
   /// A message from the composer, as web Session.submitText: a paste (bracketed when it has lines), then Enter.
-  /// `files`: photos and files on the Mac, each path its own bracketed paste a moment apart first, as web pastePaths
-  /// does with a dropped file: Claude Code and Codex turn an image into `[Image #1]` and read any other file.
-  /// False: not open here (the caller sends it through the Mac's /send instead).
-  func submit(_ text: String, files: [ChatAttachment] = []) -> Bool {
+  /// `files`: photos, files and notes on the Mac, each its own bracketed paste a moment apart first, as web
+  /// pasteAttachments does: Claude Code and Codex turn an image into `[Image #1]` and read any other file (a note's
+  /// file: Claude Code's `@~/…/note.md`). False: not open here (the caller sends it through the Mac's /send instead).
+  func submit(_ text: String, files: [ChatAttachment] = [], codex: Bool = false) -> Bool {
     guard phase == .open, !waking, socket != nil || fixture else { return false }
     if fixture {
       // the demo: the message shows as typed, and what would happen with a Mac
@@ -146,11 +146,17 @@ final class TerminalSession: NSObject {
       return true
     }
     Task { @MainActor [weak self] in
-      for path in files.compactMap(\.path) {
-        self?.send("\u{1B}[200~\(ChatAttachment.quoted(path))\u{1B}[201~")
-        try? await Task.sleep(for: .milliseconds(250))
+      let (steps, spaced) = ChatAttachment.steps(files, codex: codex)
+      for step in steps {
+        switch step {
+        case .paste(let word):
+          self?.send("\u{1B}[200~\(word)\u{1B}[201~")
+          try? await Task.sleep(for: .milliseconds(250))
+        case .type(let keys): self?.send(keys)
+        }
       }
-      if !text.isEmpty { self?.send(text.contains("\n") ? "\u{1B}[200~\(text)\u{1B}[201~" : text) }
+      let typed = spaced || codex || text.isEmpty ? text : " " + text
+      if !typed.isEmpty { self?.send(typed.contains("\n") ? "\u{1B}[200~\(typed)\u{1B}[201~" : typed) }
       try? await Task.sleep(for: .milliseconds(60))
       self?.send("\r")
     }
