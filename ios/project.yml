@@ -20,6 +20,7 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: ../app/Sources/JournalReminders.swift
       - path: Real
         type: syncedFolder
     dependencies:
@@ -48,3 +49,30 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
+  JournalTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [JournalTests]
+    dependencies:
+      - target: Real
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.tests.journal
+        GENERATE_INFOPLIST_FILE: YES
+  JournalUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [JournalUITests]
+    dependencies:
+      - target: Real
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journal
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Real:
+    build:
+      targets:
+        Real: all
+    test:
+      targets: [JournalTests, JournalUITests]

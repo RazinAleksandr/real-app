@@ -4,6 +4,8 @@
 // month, as cards with their pictures and voice notes under the text.
 // On the Mac it is a panel on the right (⌘J); on the phone a screen of its own (Mobile.jsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { EntryActions, journalAction } from './JournalActions.jsx';
+import { isApp } from '../app.js';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
@@ -470,20 +472,20 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length;
   const dirty = note ? title !== (note.title || '') || text !== note.text || place !== null || files.length || paths.length || removed.length : !empty;
 
-  const save = async () => {
+  const save = async (after = onDone) => {
     if (busy || rec.recording) return;
-    if (note && !dirty) return onDone?.(note);
+    if (note && !dirty) return after?.(note);
     if (!note && empty) return onCancel?.();
     setBusy(true);
     const r = await saveNote({ id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed });
     setBusy(false);
-    if (r) onDone?.(r);
+    if (r) after?.(r);
   };
   const cancel = () => {
     if (rec.recording) rec.stop(true);
     onCancel?.();
   };
-  if (actionsRef) actionsRef.current = { save: () => (rec.recording ? rec.stop() : save()), cancel, busy };
+  if (actionsRef) actionsRef.current = { save: (after) => (rec.recording ? rec.stop() : save(after)), cancel, busy };
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
       e.preventDefault();
@@ -939,6 +941,7 @@ export function noteMenuItems(note) {
   return [
     a && { label: `Add to ${a.name}`, run: () => addNotesToChat([note]) },
     a && { separator: true },
+    isApp() && { label: 'Set Reminder…', run: () => journalAction('reminder', { note }) },
     { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
@@ -1319,6 +1322,7 @@ export function NoteSheet({ inPanel = false }) {
         onDone={closeNoteSheet}
         onCancel={closeNoteSheet}
       />
+      {note && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}
     </div>
   );
 }

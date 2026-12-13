@@ -32,6 +32,7 @@ struct ChatView: View {
   @State private var branchError: String?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
+  @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -115,6 +116,9 @@ struct ChatView: View {
         .presentationDetents([.medium, .large])
     }
     .sheet(item: $viewing) { FileViewer(link: $0) }
+    .sheet(item: $remember) { m in
+      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
+    }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -259,11 +263,14 @@ struct ChatView: View {
           if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            if m.role == "user" {
-              UserBubble(text: m.text ?? "")
-            } else {
-              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
+            Group {
+              if m.role == "user" {
+                UserBubble(text: m.text ?? "")
+              } else {
+                MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
+              }
             }
+            .contextMenu { Button("Remember This…", systemImage: "bookmark") { remember = m } }
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
