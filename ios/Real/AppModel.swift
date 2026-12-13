@@ -78,7 +78,18 @@ final class AppModel {
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? found[id] }
+
+  /// Chats the search found that are older than the chat list: kept so they open like the others.
+  private(set) var found: [String: Agent] = [:]
+  func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
+
+  /// The chat search on the Mac (none in the demo: its names and last messages are searched on the phone). The
+  /// phone lists the chats outside every Space too, so the search has them.
+  func searchChats(_ q: String) async -> [ChatHit] {
+    guard !isDemo, let api else { return [] }
+    return (try? await api.searchChats(q, includeOther: true)) ?? []
+  }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
