@@ -1076,6 +1076,7 @@ function notesRoute(d, method, path, q, body) {
       emitNote(d, n);
       return noteView(d, n);
     })();
+  }
   const cancellation = path.match(/^\/api\/notes\/([^/]+)\/dictation$/);
   if (cancellation && method === 'DELETE') {
     const n = notes.find((item) => item.id === cancellation[1]);
