@@ -7287,22 +7287,48 @@ a.jn-file-name:hover {
   font-size: 15px;
 }
 /* Phone and narrow window: a Space's projects are rows (name, newest chat, amber/blue counts, chats, chevron); a tap
-   opens one, its chats indented under it. "Show N older" opens the asleep chats older than 2 days. */
+   opens one, its chats indented under it. "Show N older" opens the asleep chats older than 2 days. "+" at the end of
+   the row starts a chat in the project; a long press opens its menu (no text selection or callout). */
+.m-project-head {
+  display: flex;
+  align-items: center;
+  background: var(--bg-editor);
+  border-bottom: 1px solid var(--border);
+}
 .m-project-row {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 52px;
-  padding: 7px 14px 7px 16px;
-  background: var(--bg-editor);
+  padding: 7px 8px 7px 16px;
+  background: none;
   border: 0;
-  border-bottom: 1px solid var(--border);
   text-align: left;
   color: var(--fg-strong);
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
-.m-project-row:active {
+.m-project-head:has(.m-project-row:active) {
+  background: var(--bg-hover);
+}
+.m-project-add {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-right: 6px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.m-project-add:active {
   background: var(--bg-hover);
 }
 .m-project-main {
@@ -7457,7 +7483,8 @@ a.jn-file-name:hover {
 @media (hover: hover) {
   .m-row:hover,
   .m-more:hover,
-  .m-project-row:hover {
+  .m-project-head:has(.m-project-row:hover),
+  .m-project-add:hover {
     background: var(--bg-hover);
   }
   .m-chip:not(.on):hover {
