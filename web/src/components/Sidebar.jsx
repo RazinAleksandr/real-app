@@ -6,13 +6,13 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, sortProjects,
+  AGENT_DND, sortChats, splitOlder, sortProjects, hostCaps,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
@@ -131,6 +131,7 @@ function SpaceView() {
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
   const projectSort = useApp((s) => s.projectSort.sidebar);
+  const mc = useApp((s) => machineFor(space, s));
   // While the pointer is over the list (and a second after), projects keep their places: a project does not move
   // away from under the mouse when another one gets a new chat.
   const [held, setHeld] = useState(false);
@@ -427,6 +428,7 @@ function SpaceView() {
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
           {space.title}
+          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another computer in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />
@@ -870,7 +872,7 @@ export function RemoteView() {
       </div>
       <div className="pane-body">
         {!RELAY_MODE && <RelaySection />}
-        {remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
+        {!hostCaps.lan ? null : remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
         <PushTest />
       </div>
     </div>
@@ -884,7 +886,7 @@ const RELAY_STATUS = {
 };
 
 // Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
-function RelaySection() {
+export function RelaySection() {
   const relay = useApp((s) => s.relay);
   const fixtures = useApp((s) => s.fixtures);
   const [busy, setBusy] = useState(false);

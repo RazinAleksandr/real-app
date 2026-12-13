@@ -4,8 +4,9 @@ The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' jour
 (`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
-- **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
-  device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
+- **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
+  with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
+  the Mac cuts it off. More computers: the menu at the top right → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
@@ -41,7 +42,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
   support, the source code and SwiftTerm's license.
 
-Not yet: notifications (they need APNs and a push service on the Mac's side).
+- **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
+  as on the Mac's phone web app. The app asks once after pairing. The notification is sealed on the Mac with a key
+  only this iPhone has; the relay and Apple carry "A chat is waiting for you", and the app's extension
+  (`RealNotify/`) shows the chat's name and text. A tap opens the chat. Off in iOS Settings → Notifications → Real.
+  They need the relay's APNs key (`relay/README.md` → iPhone notifications).
 
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
@@ -53,7 +58,7 @@ plugin).
 - **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
-It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
+It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
 
 ## Layout
 
@@ -63,7 +68,10 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  the APNs token to the Mac, a tap opens the chat).
+- `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
+  key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
 ## Build and run on your iPhone
@@ -101,8 +109,9 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 ## Checks
 
 ```sh
-cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
-cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
+cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links, a sealed notification
+cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
+                                               # notifications reach a stand-in Apple
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
@@ -131,4 +140,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
-- `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
+  after another.
+- `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Computers…, `-RealRoute add-computer`
+  Add Computer… (Scan QR Code, Paste Link).

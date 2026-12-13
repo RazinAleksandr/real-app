@@ -134,8 +134,11 @@ The same palette opens over any app with ⌥Space.
 
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
-- **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+- **New Space**: **+** under the Spaces in the left bar → *New Space…* (also ⌘K → *Spaces: New Space…*, and at first
+  launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, or another computer you added (an
+  offline one is greyed and cannot be picked; *Add Computer…* adds one and comes back here with it picked). On
+  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
+  folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks it) or one of the
   folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
@@ -159,6 +162,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   already open, Enter brings its windows forward, and macOS switches to their desktop.
 - **Close** saves, closes the windows and removes the desktop Real created for the Space.
 - In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+- A Space of another computer (one you added) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the computer's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
 `~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
@@ -284,8 +290,8 @@ the right, laid out like Apple's Journal.
 
 - A native app for iOS 26 (`ios/`): free, no account. It comes from the App Store (once it is there), the TestFlight
   beta, or a build from source ([ios/README.md](../ios/README.md)).
-- **Pair**: on the Mac, Real → Remote → turn on **Use from anywhere**, and a QR code appears. On the iPhone,
-  **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
+- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (it turns on **Use from anywhere** by itself, so
+  the QR code is there at once). On the iPhone, **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (waiting for an answer, the longest waiting
@@ -293,7 +299,16 @@ the right, laid out like Apple's Journal.
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  project); the iPhone remembers the chip. The computer menu at the top right lists the computers, with
+  **Computers…**, **Add Computer…** and About Real.
+- **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
+  workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
+  code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Add Computer…** has **Scan QR
+  Code** and **Paste Link**: when you are in the server's terminal on the iPhone itself (an SSH app), copy the link and
+  tap Paste Link. Their Spaces show in one list; with more than one computer each Space and chat names its computer in
+  grey, and the Spaces of a computer that is offline are dimmed (open them to see what was there). **Computers…**
+  shows each one's state; swipe to rename or remove it. Notifications come from every computer, and a tap opens the
+  chat on the one that sent it. New Space asks where the folder is. AJournal is the first computer's.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
@@ -339,7 +354,7 @@ the right, laid out like Apple's Journal.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
-- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+- When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
   link copied on the Mac; with the microphone off, notes still take text and photos.
@@ -350,7 +365,11 @@ the right, laid out like Apple's Journal.
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
   note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
   its project and its Space's General; a tap adds one to the message.
-- The iPhone app has no push notifications yet. The phone web app (below) does.
+- **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
+  Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
+  while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
+  for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
+  Notifications → Real; **Forget** the Mac turns them off on the Mac too.
 
 ### In a phone's browser
 
@@ -451,3 +470,36 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.
+
+### That server in Real on your Mac
+
+Real on the Mac can show the server's Spaces and chats next to its own, and make new Spaces there. Click **+** at the
+bottom of the Spaces in the activity bar and choose **Add Computer…**. Pick the server from the list (the hosts of your `~/.ssh/config`)
+or type `user@host`. Real signs in over SSH with your keys, asks Real there for a one-time invitation and connects:
+nothing to copy. If `ssh <server>` asks for a password or a new host key in Terminal, sort that out there first: Real
+uses your keys only and never asks for a password. Signed in as root, Real finds the account that runs Real there.
+No SSH to it (Docker, Coder)? Choose **Paste a link instead**: run `orbit pair` on the server (in Docker:
+`docker compose exec real orbit pair`) and paste the link it prints. If the server has no Spaces yet, New Space opens
+with **Where** set to it: Choose… browses the server's folders. Otherwise its first Space opens. The server's Spaces appear in the activity bar and on the home
+screen, with the computer's name in grey after the title and a small globe on its tile (green online, grey offline); its chats open, run and type as the Mac's own, and the
+Inbox shows those that need you. The Mac reaches the server through the relay, encrypted end to end, like the phone;
+the server lists it as "Real on <your Mac>" and can remove it.
+
+- When the server is off or out of reach its Spaces stay listed and dim; the name says "Offline, last seen 5m ago".
+  They come back by themselves.
+- A file link in a server's chat opens read-only from the server (inside its Spaces); Quick Look, Finder and VS Code
+  are only for the Mac's own files.
+- A server's chat moves only between that server's Spaces, and its accounts are changed on the server.
+- More Spaces there: New Space → **Where** → the server.
+- Rename…, Remove and Add Computer… are in Settings → Computers too. Remove also takes the Mac off the server's devices when it answers.
+- The phone paired with the Mac sees the server's chats too. Notifications for them come from the server: pair the
+  phone with the server as well (`orbit pair` there, then Add Computer… in the iPhone app).
+- Journal, Usage and the Map show the Mac's own for now.
