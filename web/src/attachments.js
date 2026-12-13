@@ -75,7 +75,11 @@ export function messageWith(items, text, agentKind) {
   const words = items.flatMap((it) => attachmentWords(it, agentKind));
   // A command or skill runs only from the start of the message: it stays first.
   const cmd = /^[/$]\S+/.exec(text.trim())?.[0] || '';
-  return [cmd, ...words, text.trim().slice(cmd.length).trim()].filter(Boolean).join(' ');
+  const rest = text.trim().slice(cmd.length).trim();
+  const out = [cmd, ...words, rest].filter(Boolean).join(' ');
+  // Claude Code gets a one-line message as typed: "@…" last would leave its file list open, and Enter would pick from
+  // it instead of sending. A space after it closes the list.
+  return !rest && words.at(-1)?.startsWith('@') ? `${out} ` : out;
 }
 
 // A message as sent → its attachments (as chips) and the rest. At the start: notes' references, pictures' and files'

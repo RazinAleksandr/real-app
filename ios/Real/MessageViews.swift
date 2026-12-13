@@ -1,21 +1,66 @@
 import RealKit
 import SwiftUI
 
-/// What you wrote: a bubble on the right. A dim one until the transcript has it.
+/// What you wrote: a bubble on the right. A dim one until the transcript has it. What it carries (AJournal notes,
+/// pictures, files at its start; a note's reference anywhere) shows as chips, as on the Mac (web Attachments.jsx), not
+/// as the paths the chat was given.
 struct UserBubble: View {
   let text: String
   var pending = false
+  @Environment(AppModel.self) private var model
 
   var body: some View {
+    let (chips, parts) = MessageAttachments.split(text)
     HStack {
       Spacer(minLength: 52)
       // grey, as in chat apps: colour in Real means a status (blue is working)
-      Text(text)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(Array(chips.enumerated()), id: \.offset) { _, c in chip(c) }
+        if !parts.isEmpty || chips.isEmpty { words(parts) }
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
     }
     .opacity(pending ? 0.55 : 1)
+  }
+
+  private func chip(_ c: MessageAttachments.Chip) -> some View {
+    let (icon, label, images): (String, String, Int) =
+      switch c {
+      case .note(let id, let excerpt, let n): (excerpt ? "text.quote" : "book.closed", title(id), n)
+      case .image(let name): ("photo", name, 0)
+      case .file(let name): ("doc", name, 0)
+      }
+    return HStack(spacing: 5) {
+      Image(systemName: icon).font(.caption)
+      Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+      if images > 0 {
+        Text("\(Image(systemName: "photo")) \(images)").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .padding(.horizontal, 8)
+    .padding(.vertical, 4)
+    .background(.fill.secondary, in: .rect(cornerRadius: 8, style: .continuous))
+    .accessibilityElement(children: .combine)
+  }
+
+  /// The words, a note's reference among them as its title.
+  private func words(_ parts: [MessageAttachments.Part]) -> Text {
+    parts.reduce(Text(verbatim: "")) { t, p in
+      switch p {
+      case .text(let s): Text("\(t)\(Text(verbatim: s))")
+      case .note(let id, let excerpt):
+        Text("\(t)\(Image(systemName: excerpt ? "text.quote" : "book.closed")) \(Text(verbatim: title(id)).fontWeight(.semibold))")
+      }
+    }
+  }
+
+  /// A note's title, else its first line.
+  private func title(_ id: String) -> String {
+    guard let n = model.journal.notes.first(where: { $0.id == id }) else { return "Journal note" }
+    let first = (n.title ?? "").isEmpty ? (n.text ?? "").split(separator: "\n").first.map(String.init) ?? "" : n.title ?? ""
+    return first.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled note" : first.trimmingCharacters(in: .whitespaces)
   }
 }
 
