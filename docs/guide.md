@@ -380,6 +380,9 @@ the right, laid out like Apple's Journal.
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
   opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**
   row. Projects without chats come after the others, folded; tap one to open it.
+- **New chat in a project**: tap **+** at the end of the project's row, or **New chat** at the top of an open project,
+  or touch and hold the project (right-click in a narrow window) and choose **New Chat in <project>**. The New chat
+  screen opens with that project chosen. General works the same, also in a Space with no chats yet.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same

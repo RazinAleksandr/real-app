@@ -3651,6 +3651,75 @@ try {
     }
   });
 
+  await check('narrow window: New chat in a project from its open list, its "+" and its long-press menu, in General and in an empty project', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    const group = (t) => `.m-group:has(.m-project-row .m-group-title:text-is("${t}"))`;
+    // the New chat screen is open for this project ('' = General); then it is closed again
+    const formFor = async (pid, how) => {
+      await m.waitForSelector('.m-new-chat .nf-project', { timeout: 3000 }).catch(() => {});
+      const got = (await m.locator('.m-new-chat .nf-project').count()) ? await m.locator('.m-new-chat .nf-project').inputValue() : null;
+      expect(got === pid, `${how}: the New chat form is ${got === null ? 'not open' : `in "${got}"`}, not in "${pid}"`);
+      await m.click('.m-new-chat .m-switcher-cancel');
+      await m.waitForSelector('.m-new-chat', { state: 'detached' });
+    };
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      // an open project with chats: "New chat" is the first row of its list
+      await m.waitForSelector(`${group('Atlas')} .m-project-row[aria-expanded="true"]`);
+      const first = await m.locator(`${group('Atlas')} > :nth-child(2)`).getAttribute('class');
+      expect(/m-new-chat-row/.test(first || ''), `the first row under an open Atlas: ${first}`);
+      await m.locator(`${group('Atlas')} .m-new-chat-row`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('atlas', 'New chat row in Atlas');
+      // "+" on the project's row, as in the wide sidebar; the project stays as it was
+      const open = await m.locator(`${group('ledger')} .m-project-row`).getAttribute('aria-expanded');
+      await m.locator(`${group('ledger')} .m-project-add`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('ledger', '"+" on ledger');
+      expect((await m.locator(`${group('ledger')} .m-project-row`).getAttribute('aria-expanded')) === open, '"+" folded or opened the project');
+      // a long press on the row: New Chat in <project>; the row does not fold
+      const row = m.locator(`${group('AIOps')} .m-project-row`);
+      await row.scrollIntoViewIfNeeded();
+      const was = await row.getAttribute('aria-expanded');
+      const box = await row.boundingBox();
+      await m.mouse.move(box.x + 60, box.y + box.height / 2);
+      await m.mouse.down();
+      await m.waitForTimeout(700);
+      await m.mouse.up();
+      expect((await row.getAttribute('aria-expanded')) === was, 'the long press folded or opened the project');
+      await m.locator('.context-menu .cm-item:has-text("New Chat in AIOps")').click({ timeout: 2000 }).catch(() => {});
+      await formFor('aiops', 'long press on AIOps');
+      // a right click (the Mac's narrow window) gives the same menu
+      await m.locator(`${group('ledger')} .m-project-row`).click({ button: 'right' });
+      await m.locator('.context-menu .cm-item:has-text("New Chat in ledger")').click({ timeout: 2000 }).catch(() => {});
+      await formFor('ledger', 'right click on ledger');
+      // an empty project: "+" on its folded row, and its New chat row once opened
+      await m.locator(`${group('design-system')} .m-project-add`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('design-system', '"+" on the empty design-system');
+      await m.click(`${group('design-system')} .m-project-row`);
+      await m.locator(`${group('design-system')} .m-new-chat-row`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('design-system', 'New chat row in the empty design-system');
+      // General: its New chat row, and its "+"
+      await m.locator(`${group('General')} .m-new-chat-row`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('', 'New chat row in General');
+      await m.locator(`${group('General')} .m-project-add`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('', '"+" on General');
+
+      // a new Space has no chats: its General is there all the same, with New chat in it
+      await m.click('.m-top .m-back');
+      await m.click('.m-new-space');
+      await m.keyboard.type('Tailspin');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-top:has-text("Tailspin")');
+      expect((await m.locator(group('General')).count()) === 1, 'a Space without chats has no General');
+      await m.locator(`${group('General')} .m-project-add`).click({ timeout: 2000 }).catch(() => {});
+      await formFor('', '"+" on the empty General');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('narrow window: a Codex chat with no first message opens at once; its first message moves the open chat to the real id', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
     await ctx.addInitScript(appBridge);
@@ -3663,7 +3732,7 @@ try {
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
       await m.evaluate(() => { const g = document.querySelector('.m-group[data-empty] .m-project-row'); g?.scrollIntoView(); });
       await m.click('.m-group[data-empty] .m-project-row');
-      await m.click('.m-new-chat-row');
+      await m.click('.m-group[data-empty] .m-new-chat-row');
       await m.waitForSelector('.m-new-chat .nf-agent');
       await m.click('.m-new-chat .nf-agent [data-agent="codex"]');
       await m.click('.m-new-chat input.input');

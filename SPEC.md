@@ -502,6 +502,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
     `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
     it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
+  - *New chat in a project* (the web phone page and the narrow window): an open project (and General) starts with a
+    **New chat** row above its chats; its row ends with a **+** (as in the sidebar), which does not fold it; a long
+    press on the row (a right click in the narrow window) opens its menu: **New Chat in <project>**, Expand / Collapse,
+    Show on Map, Copy Path. Each opens the New chat screen with that project (General: none) chosen. General stands
+    there without chats too (folded), so a new Space's first chat can start in it. Not in Other (`space.virtual`).
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
     `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
     rule is `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen
