@@ -3734,7 +3734,7 @@ try {
       await p.click('.journal-panel .jn-fab');
       await p.waitForSelector('.jn-sheet .jn-title-input');
       expect((await pill().getAttribute('aria-label')) === 'Place: Northwind, Atlas', `place: ${await pill().getAttribute('aria-label')}`);
-      expect((await sections()) === 'Images|Audio', `sections: ${await sections()}`);
+      expect((await sections()) === 'Images|Audio|Files', `sections: ${await sections()}`);
       expect((await p.locator('.jn-sheet [aria-label="Audio"] .jn-rec-btn').textContent()).trim() === 'Record', 'Record under Audio');
       await pill().click();
       await p.waitForSelector(menu);
@@ -5438,6 +5438,56 @@ try {
       await m.waitForTimeout(200);
       expect(!(await m.getByText('Remember This…', { exact: true }).count()), 'a chat message offers Remember This…');
     } finally { await m.close(); }
+  });
+
+  await check('AJournal records ideas in place and automatically creates the topics', async () => {
+    const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    try {
+      const p = await micBrowser.newPage({ permissions: ['microphone'], viewport: { width: 1370, height: 900 } });
+      await p.goto('http://127.0.0.1:' + PORT + '/?fixtures=1');
+      await p.locator('.activity-bar [title^="AJournal"]').click();
+      await p.getByRole('button', { name: 'Record ideas', exact: true }).click();
+      await p.getByRole('button', { name: 'Cancel recording', exact:true }).click();
+      await p.getByText('Recording discarded', { exact:true }).waitFor();
+      await p.getByRole('button', { name: 'Record ideas', exact: true }).click();
+      const stop = p.getByRole('button', { name: 'Finish recording', exact: true });
+      await stop.waitFor();
+      expect(await p.getByRole('dialog').count() === 0, 'recording opened an editor');
+      await p.locator('[data-journal="all"]').click();
+      await p.waitForTimeout(600);
+      await stop.click();
+      await p.getByText('2 Journal entries created', { exact: true }).waitFor({ timeout: 8000 });
+      expect(await p.locator('.jn-view .jn-bar-main').innerText() === 'All Entries', 'saving changed the journal view');
+      await p.locator('.jn-entry').getByText('Prepare the demo report', {exact:true}).first().waitFor();
+      await p.locator('.jn-entry').getByText('Arrange the budget call', {exact:true}).first().waitFor();
+    } finally { await micBrowser.close(); }
+  });
+  await check('Voice journal: review a timestamp, edit a headline and confirm one project file before creating an entry', async () => {
+    const p = await browser.newPage({ viewport: { width: 1370, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('[data-journal="all"]');
+      await p.locator('.jn-entry').getByText('Call with the lab', {exact:true}).first().click();
+      await p.getByRole('button', { name: 'Transcribe recording' }).click();
+      await p.getByRole('button', { name: 'Split into 2 topics' }).click();
+      const fields = p.locator('.jn-topic-review fieldset');
+      const file = fields.first().getByLabel('reports/latency.pdf');
+      expect(!await file.isChecked(), 'project file selected before confirmation');
+      await file.check();
+      await fields.first().getByLabel('Headline').fill('Review the edited report');
+      await fields.nth(1).locator('legend input').uncheck();
+      await p.getByRole('button', { name: 'Save 1 entry' }).click();
+      await p.getByRole('button', { name: 'Review 1 topic' }).waitFor();
+      await p.locator('.jn-sheet-btn.done').click();
+      const child = p.locator('.jn-entry').filter({ hasText: 'Review the edited report' });
+      await child.waitFor();
+      expect((await child.innerText()).includes('latency.pdf'), 'confirmed PDF missing');
+      await child.getByText('Review the edited report', {exact:true}).click();
+      await p.getByRole('button', { name: /Original recording/ }).click();
+      await p.getByRole('button', { name: 'Review 1 topic' }).waitFor();
+    } finally { await p.close(); }
   });
 
   await check('Journal quotation, reminder tap, editable work draft and independent turn links', async () => {

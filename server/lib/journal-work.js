@@ -31,7 +31,9 @@ export class JournalWork {
     }).sort((a, b) => b.score - a.score);
     const best = ranked[0]?.score;
     const matches = ranked.filter((a) => best >= 3 && a.score === best).map((a) => a.id);
-    const draft = [note.title, note.text, ...this.journal.view(note).attachments.map((f) => f.path)].filter(Boolean).join('\n\n');
+    const files = this.journal.view(note).attachments;
+    const topicFiles = note.dictation && files.some((f) => f.excerpt) ? files.filter((f) => !f.voice?.automatic) : files;
+    const draft = [note.title, note.text, ...topicFiles.map((f) => f.path)].filter(Boolean).join('\n\n');
     return { matches, draft };
   }
 

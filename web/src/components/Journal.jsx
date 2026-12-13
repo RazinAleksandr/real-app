@@ -3,15 +3,17 @@
 // home with Insights and the list of journals (All Entries, each Space, Unsorted); a journal is its entries by
 // month, as cards with their pictures and voice notes under the text.
 // On the Mac it is a panel on the right (⌘J); on the phone a screen of its own (Mobile.jsx).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { VoiceTopics, recordingProgress, voiceRange } from './VoiceTopics.jsx';
 import { EntryActions, journalAction } from './JournalActions.jsx';
 import { isApp } from '../app.js';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
-  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces, featureOn,
+  openContextMenu, noteContext, upsertNote, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces, featureOn,
 } from '../state.js';
-import { noteFileUrl } from '../api.js';
+import { api, uploadNoteFile, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, initials } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
@@ -36,7 +38,7 @@ export function dayLabel(ms, now = Date.now()) {
 export const timeOf = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 export function matchesNote(n, q) {
   if (!q) return true;
-  const hay = `${n.title || ''}\n${n.text}\n${n.attachments.map((f) => f.name).join(' ')}`.toLowerCase();
+  const hay = `${n.title || ''}\n${n.text}\n${[n.topic, n.recording?.quote, ...n.attachments.flatMap((f) => [f.name, ...(f.voice?.passages || []).map((s) => s.text)])].join(' ')}`.toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -185,17 +187,28 @@ const fmtTime = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Mat
 export function useRecorder(onDone) {
   const [rec, setRec] = useState(null); // { started }
   const [, tick] = useState(0);
+  const done = useRef(onDone);
+  done.current = onDone;
   const ref = useRef(null); // { mr, stream, discard }
   useEffect(() => {
     if (!rec) return;
     const t = setInterval(() => tick((x) => x + 1), 250);
     return () => clearInterval(t);
   }, [rec]);
-  useEffect(() => () => ref.current?.stream.getTracks().forEach((t) => t.stop()), []);
+  useEffect(() => () => {
+    if (ref.current) { ref.current.discard = true; ref.current.stream.getTracks().forEach((t) => t.stop()); }
+  }, []);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const start = async () => {
+    if (ref.current || pending.current) return;
     if (!canRecord()) return toast({ kind: 'warn', title: 'Recording is not available here', body: RECORD_HINT });
+    pending.current = true;
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) { stream.getTracks().forEach((t) => t.stop()); return; }
       const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
       const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       const chunks = [];
@@ -204,26 +217,153 @@ export function useRecorder(onDone) {
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         if (ref.current === cur) ref.current = null;
+        setRec(null);
         if (cur.discard || !chunks.length) return;
         const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
         const ext = mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-        onDone(new File(chunks, `voice-${stamp()}.${ext}`, { type: mime }));
+        done.current(new File(chunks, `voice-${stamp()}.${ext}`, { type: mime }));
       };
       mr.start(250);
       ref.current = cur;
       setRec({ started: Date.now() });
     } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop());
       errorToast(e, e?.name === 'NotAllowedError' ? 'Microphone access was refused' : 'Could not start recording');
-    }
+    } finally { pending.current = false; }
   };
   const stop = (discard = false) => {
     if (ref.current) {
       ref.current.discard = discard;
       if (ref.current.mr.state !== 'inactive') ref.current.mr.stop();
     }
-    setRec(null);
   };
   return { recording: !!rec, seconds: rec ? (Date.now() - rec.started) / 1000 : 0, start, stop, available: canRecord() };
+}
+
+const DictationMount = createContext(null);
+export function DictationDock() {
+  const mount = useContext(DictationMount);
+  return <div ref={mount} />;
+}
+
+export function JournalDictation({ children }) {
+  const [dock, mount] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [captureId, setCaptureId] = useState(() => {
+    try { return sessionStorage.getItem('journal.dictation'); } catch { return null; }
+  });
+  useEffect(() => {
+    try {
+      if (captureId) sessionStorage.setItem('journal.dictation', captureId);
+      else sessionStorage.removeItem('journal.dictation');
+    } catch { /* Storage can be disabled. */ }
+  }, [captureId]);
+  const draft = useRef(null);
+  const voice = useApp((s) => s.notes.find((n) => n.id === captureId)?.attachments.find((f) => f.voice?.automatic));
+  const [cancelling, setCancelling] = useState(false);
+  async function cancelSaved(id) {
+    setCancelling(true);
+    try {
+      await api.cancelDictation(id);
+      draft.current = null;
+      setCaptureId(null);
+      toast({ title: 'Dictation cancelled' });
+    } catch (e) {
+      if (e.code === 'dictation_finished') { draft.current = null; setCaptureId(null); }
+      errorToast(e, 'Could not cancel dictation');
+    } finally { setCancelling(false); }
+  }
+  async function send() {
+    const capture = draft.current;
+    if (!capture?.file || capture.sending) return;
+    if (capture.cancelled) return cancelSaved(capture.body.id);
+    capture.sending = true;
+    capture.transfer = new AbortController();
+    setUploading(true);
+    try {
+      let n = await api.createNote(capture.body);
+      if (!capture.cancelled && !n.attachments.some((f) => f.name === capture.file.name))
+        n = await uploadNoteFile(n.id, capture.file, capture.file.name, capture.transfer.signal);
+      if (!capture.cancelled) {
+        // A processing event can precede the upload acknowledgement (which still says queued).
+        const live = getState().notes.find((item) => item.id === n.id);
+        const liveVoice = live?.attachments.find((f) => f.voice?.automatic)?.voice;
+        if (!liveVoice || live.updatedAt < n.updatedAt) upsertNote(n);
+        setCaptureId(n.id);
+        draft.current = null;
+      }
+    } catch (e) { if (!capture.cancelled) errorToast(e, 'Could not upload the recording. Click Retry upload.'); }
+    finally {
+      if (capture.cancelled) await cancelSaved(capture.body.id);
+      capture.sending = false;
+      setUploading(false);
+    }
+  }
+  const rec = useRecorder((file) => { if (draft.current) { draft.current.file = file; send(); } });
+  const status = voice?.voice.status;
+  const processing = ['queued', 'processing', 'publishing'].includes(status);
+  useEffect(() => {
+    if (status === 'ready') {
+      const count = voice.voice.entries.length;
+      const suggestions = voice.voice.entries.map((e) => getState().notes.find((n) => n.id === e.id)).filter((n) => n?.suggestedFiles?.paths.length);
+      toast({ title: count === 1 ? '1 Journal entry created' : count + ' Journal entries created',
+        ...(suggestions.length && { body: 'Choose which matching project files to attach.',
+          actions: suggestions.map((n) => ({ label: suggestions.length === 1 ? 'Choose files' : n.title, run: () => {
+            if (!getState().isMobile && !getState().journalOpen) toggleJournal(true);
+            openNoteSheet({ id: n.id });
+          } })) }) });
+      setCaptureId(null);
+    }
+    if (status === 'error') {
+      const retry = () => api.voiceTopics(captureId, { name: voice.name }).then((note) => {
+        upsertNote(note);
+        setCaptureId(note.id);
+      }).catch((e) => errorToast(e, 'Could not retry processing'));
+      toast({ kind: 'error', title: 'Recording saved. Could not create entries.', body: voice.voice.error,
+        actions: [{ label: 'Retry processing', run: retry }] });
+      setCaptureId(null);
+    }
+  }, [status, captureId]);
+  function begin() {
+    if (!rec.available) return rec.start();
+    const s = getState();
+    const place = journalOf(s.journalAt, { notes: s.notes, spaces: s.spaces, theme: s.resolvedTheme })?.place || defaultNotePlace(s);
+    const at = place === 'auto' ? {} : place;
+    draft.current = { body: { id: crypto.randomUUID(), title: 'Voice recording', dictation: true, context: noteContext(), ...at } };
+    rec.start();
+  }
+  const retryUpload = !!draft.current?.file;
+  const canCancel = rec.recording || uploading || retryUpload || processing;
+  const cancelLabel = rec.recording ? 'Cancel recording' : 'Cancel idea creation';
+  function cancel() {
+    if (rec.recording) {
+      draft.current = null;
+      rec.stop(true);
+      toast({ title: 'Recording discarded' });
+    } else if (draft.current?.sending) {
+      draft.current.cancelled = true;
+      setCancelling(true);
+      draft.current.transfer.abort();
+    } else {
+      const id = draft.current?.body.id || captureId;
+      if (id) cancelSaved(id);
+    }
+  }
+  const label = rec.recording ? 'Finish recording' : cancelling ? 'Cancelling…' : uploading ? 'Uploading…' : retryUpload ? (draft.current.cancelled ? 'Retry cancel' : 'Retry upload') : processing ? recordingProgress(voice.voice) : 'Record ideas';
+  const click = () => {
+    if (rec.recording) rec.stop();
+    else if (retryUpload) send();
+    else begin();
+  };
+  const button = <div className={cx('jn-dictate', rec.recording && 'listening', !dock && 'floating')}>
+    <button type="button" title={canCancel ? label : "Your signed-in Codex account transcribes recordings through Codex Voice or an audio-capable model. Real can also use a configured OpenAI transcription API. Whisper is the local fallback."} aria-label={label} disabled={uploading || processing || cancelling} onClick={click}>
+      <Icon name={rec.recording ? 'check' : 'mic'} size={17} />{rec.recording ? 'Finish · ' + fmtTime(rec.seconds) : label}</button>
+    {canCancel && <button type="button" className="jn-cancel-dictation" title={cancelLabel} aria-label={cancelLabel} disabled={cancelling} onClick={cancel}>
+      <Icon name="stop" size={18} /></button>}
+  </div>;
+  return <DictationMount.Provider value={mount}>{children}
+    {(dock || canCancel) && createPortal(button, dock || document.body)}
+  </DictationMount.Provider>;
 }
 
 // ------------------------------------------------------------------ pieces
@@ -503,7 +643,7 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
 // A note being written or changed, the whole height like Apple's Journal: a title and the text, then at the bottom its
 // Images (+ adds), its Audio (Record) and any files; under it all, where it goes (PlaceMenu). actionsRef gets { save }
 // for the sheet's Done. fixed: what the journal it was opened from settles (see PlaceMenu).
-export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = [], fixed = null, autoFocus = 0, onDone, onCancel, actionsRef = null }) {
+export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = [], fixed = null, autoFocus = 0, onDone, onCancel, actionsRef = null, recording = null }) {
   const [title, setTitle] = useState(note?.title || '');
   const [text, setText] = useState(note?.text || '');
   const [place, setPlace] = useState(note ? null : initialPlace); // null: an edit that keeps the note's place
@@ -516,6 +656,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   const root = useRef(null);
   const ta = useRef(null);
   const picker = useRef(null);
+  const filePicker = useRef(null);
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -527,7 +668,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
     });
     if (add.length) setFiles((xs) => [...xs, ...add]);
   };
-  const rec = useRecorder((f) => addFiles([f]));
+  const rec = useRecorder((file) => save((saved) => openNoteSheet({ id: saved.id }), file));
 
   useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
   useEffect(() => {
@@ -551,14 +692,17 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length;
   const dirty = note ? title !== (note.title || '') || text !== note.text || place !== null || files.length || paths.length || removed.length : !empty;
 
-  const save = async (after = onDone) => {
-    if (busy || rec.recording) return;
-    if (note && !dirty) return after?.(note);
-    if (!note && empty) return onCancel?.();
+  const save = async (after = onDone, recordingFile = null) => {
+    if (busy || rec.recording && !recordingFile) return;
+    if (note && !dirty && !recordingFile) return after?.(note);
+    if (!note && empty && !recordingFile) return onCancel?.();
     setBusy(true);
-    const r = await saveNote({ id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed });
+    const uploads = files.map((f) => f.file);
+    if (recordingFile) uploads.push(recordingFile);
+    const r = await saveNote({ id: note?.id, title, text, place: place ?? undefined, files: uploads, paths: paths.map((p) => p.path), removed });
     setBusy(false);
     if (r) after?.(r);
+    else if (recordingFile) addFiles([recordingFile]);
   };
   const cancel = () => {
     if (rec.recording) rec.stop(true);
@@ -568,7 +712,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
       e.preventDefault();
-      save();
+      if (rec.recording) rec.stop(); else save();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -649,6 +793,13 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
           onChange={(e) => setText(e.target.value)}
           onPaste={onPaste}
         />
+        {!!note?.suggestedFiles?.paths.length && <strong>Suggested project files</strong>}
+        {note?.suggestedFiles?.paths.map((path) => <button key={path} type="button" className="btn small"
+          onClick={() => api.attachSuggested(note.id, path).then(upsertNote).catch((e) => errorToast(e, 'Could not attach the file'))}>Attach {path}</button>)}
+        {note?.topic && !note.recording && <strong>{note.topic}</strong>}
+        {note?.recording && <div className="jn-voice-topics"><strong>{note.topic}</strong><blockquote>{note.recording.quote}</blockquote>
+          <button type="button" className="btn small" disabled={!getState().notes.some((n) => n.id === note.recording.noteId)}
+            onClick={() => save(() => openNoteSheet({ id: note.recording.noteId, recording: note.recording }))}>Original recording · {voiceRange(note.recording)}</button></div>}
         <div className="jn-attach">
           <section className="jn-attach-sec" aria-label="Images">
             <h4 className="jn-attach-head">Images</h4>
@@ -672,7 +823,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
               <div className="jn-voices">
                 {voices.map((v) => (
                   <div key={v.key} className="jn-voice-item">
-                    <VoiceTile src={v.src} name={v.name} />
+                    <VoiceTile src={v.src} name={v.name} start={recording?.name === v.name ? recording.start : undefined} />
                     <button type="button" className="jn-x" aria-label={`Remove ${v.name}`} onClick={v.remove}>
                       <Icon name="close" size={10} />
                     </button>
@@ -680,6 +831,8 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
                 ))}
               </div>
             )}
+            {(rec.recording || files.some((f) => f.kind === 'audio')) && <small>Your signed-in Codex account transcribes recordings through Codex Voice or an audio-capable model. Real can also use a configured OpenAI transcription API. Whisper is the local fallback.</small>}
+            {kept.filter((f) => f.kind === 'audio' && !f.excerpt).map((file) => <VoiceTopics key={file.voice?.key || file.name} note={note} file={file} />)}
             {rec.recording ? (
               <div className="jn-rec" role="group" aria-label="Recording">
                 <span className="jn-rec-dot" />
@@ -699,8 +852,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
               </button>
             )}
           </section>
-          {others.length > 0 && (
-            <section className="jn-attach-sec" aria-label="Files">
+          <section className="jn-attach-sec" aria-label="Files">
               <h4 className="jn-attach-head">Files</h4>
               <div className="jn-files">
                 {others.map((f) => (
@@ -713,8 +865,9 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
                   </span>
                 ))}
               </div>
+              <button type="button" className="btn small" onClick={() => filePicker.current?.click()}>Add files…</button>
+              <input ref={filePicker} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
             </section>
-          )}
         </div>
       </div>
       <div className="jn-compose-foot">
@@ -864,7 +1017,7 @@ function useWaveform(src, name) {
 }
 
 // A voice note: play, its waveform (tap it to seek), its length.
-export function VoiceTile({ src, name = '' }) {
+export function VoiceTile({ src, name = '', start }) {
   const ref = useRef(null);
   const wave = useWaveform(src, name);
   const [playing, setPlaying] = useState(false);
@@ -904,7 +1057,11 @@ export function VoiceTile({ src, name = '' }) {
         ref={ref}
         src={src}
         preload="metadata"
-        onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
+        onLoadedMetadata={(e) => {
+          const audio = e.currentTarget;
+          setDur(audio.duration);
+          if (start !== undefined) { audio.currentTime = start; audio.parentElement.scrollIntoView({block: 'nearest'}); }
+        }}
         onDurationChange={(e) => setDur(e.currentTarget.duration)}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onPlay={() => setPlaying(true)}
@@ -1066,9 +1223,11 @@ export function EntryCard({ note, onOpenImage, chatName = null, hideSpace = fals
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
     >
+      {note.topic && <small className="jn-topic-label">{note.topic}</small>}
       <EntryText title={note.title} text={note.text} clamp />
       <PhotoMosaic note={note} onOpenImage={onOpenImage} max={compact ? 4 : 8} />
       <VoiceList note={note} max={compact ? 2 : 8} />
+      {note.attachments.some((f) => f.voice?.entries?.some((e) => !e.saved)) && <button className="btn small" onClick={(e) => { e.stopPropagation(); open(); }}>Review recording topics</button>}
       {files.length > 0 && (
         <div className="jn-entry-files">
           {files.map((f) => (
@@ -1344,6 +1503,7 @@ export function JournalPanel() {
       }}
     >
       {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onClose={() => toggleJournal(false)} />}
+      <DictationDock />
       <NoteSheet inPanel />
       <SelectionAttach />
     </aside>
@@ -1404,9 +1564,13 @@ export function NoteSheet({ inPanel = false }) {
         actionsRef={actions}
         initialPlace={sheet.place || 'auto'}
         initialPaths={sheet.paths || []}
+        recording={sheet.recording}
         fixed={sheet.fixed || null}
         autoFocus={note ? 0 : sheet.nonce}
-        onDone={closeNoteSheet}
+        onDone={(saved) => {
+          if (!note && saved?.attachments.some((f) => f.kind === 'audio')) openNoteSheet({ id: saved.id });
+          else closeNoteSheet();
+        }}
         onCancel={closeNoteSheet}
       />
       {note && entryActions && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}

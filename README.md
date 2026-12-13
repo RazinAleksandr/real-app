@@ -30,6 +30,8 @@ and which one waits for you, and one click takes you into the real session. Each
 and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
 session that you can also open from a terminal.
 
+Press **Record ideas** in AJournal, dictate, and press **Finish**. Real creates one entry per topic and attaches a uniquely named project file when you ask for it. In an open note, you can also record for manual review.
+
 ## Install
 
 ```sh
@@ -121,3 +123,5 @@ to [Discussions](https://github.com/RazinAleksandr/real-app/discussions); securi
 ([LinkedIn](https://www.linkedin.com/in/a-razin)).
 
 If Real saves you time, a star helps others find it. Questions and ideas: [Discussions](https://github.com/RazinAleksandr/real-app/discussions).
+
+A voice recording can become several entries. Review the proposed headlines, topics, text and timed excerpts, and confirm any matching project files before saving.

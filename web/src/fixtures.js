@@ -1000,6 +1000,14 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
+// Two timed topics for the recorded lab-call fixture.
+function fixtureVoice(note) {
+  const passages = [{ start: 0, end: 2, text: 'Attach the latency report for the demo.' }, { start: 2, end: 4, text: 'Arrange a separate call about the budget.' }];
+  const entries = passages.map((p, i) => ({ id: newNoteId(), first: i, last: i, title: i ? 'Arrange the budget call' : 'Prepare the demo report',
+    text: p.text, topic: i ? 'Budget' : 'Demo latency', files: [], projectFiles: note.projectId && !i ? ['reports/latency.pdf'] : [] }));
+  return { key: newNoteId(), status: 'ready', passages, entries };
+}
+
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
@@ -1112,12 +1120,52 @@ function notesRoute(d, method, path, q, body) {
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = { id: b.id || newNoteId(), source: b.source, dictation: b.dictation, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
     if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  const cancellation = path.match(/^\/api\/notes\/([^/]+)\/dictation$/);
+  if (cancellation && method === 'DELETE') {
+    const n = notes.find((item) => item.id === cancellation[1]);
+    if (n) {
+      if (!n.dictation || n.attachments.some((f) => f.voice?.status === 'ready')) throw new FixtureHttpError(409, { error: 'dictation_finished' });
+      return notesRoute(d, 'DELETE', '/api/notes/' + n.id, q);
+    }
+    return { ok: true };
+  }
+  const suggested = path.match(/^\/api\/notes\/([^/]+)\/suggested-files$/);
+  if (suggested && method === 'POST') {
+    const n = requireNote(d, suggested[1]);
+    if (n.suggestedFiles?.paths.includes(body.path)) {
+      n.attachments.push(attachment(body.path.split('/').pop()));
+      n.suggestedFiles.paths = n.suggestedFiles.paths.filter((p) => p !== body.path);
+      emitNote(d, n);
+    }
+    return noteView(d, n);
+  }
+  const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
+  if (voice && method === 'POST') {
+    const n = requireNote(d, voice[1]);
+    const file = n.attachments.find((f) => f.kind === 'audio' && f.name === body.name);
+    if (!file) throw new FixtureHttpError(400, { error: 'bad_voice_topic' });
+    file.voice ||= fixtureVoice(n);
+    for (const edit of body.entries || []) {
+      const entry = file.voice.entries.find((e) => e.id === edit.id);
+      if (!entry || entry.saved) continue;
+      const segment = file.voice.passages[entry.first];
+      const child = { ...n, id: entry.id, createdAt: Date.now(), updatedAt: Date.now(), title: edit.title, topic: edit.topic, text: edit.text,
+        recording: { noteId: n.id, name: file.name, start: segment.start, end: segment.end, quote: segment.text },
+        source: undefined, work: undefined, attachments: [{ ...attachment('excerpt.wav', { url: humUrl(2) }), excerpt: true },
+          ...n.attachments.filter((a) => edit.files.includes(a.name)), ...(edit.selectedProjectFiles || []).map((p) => attachment(p.split('/').pop()))] };
+      notes.unshift(child);
+      entry.saved = true;
+      emitNote(d, child);
+    }
     emitNote(d, n);
     return noteView(d, n);
   }
@@ -1189,7 +1237,24 @@ function notesRoute(d, method, path, q, body) {
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    const file = attachment(name, { url, size: body?.size || 0, mime: body?.type });
+    if (file.kind === 'audio') file.voice = fixtureVoice(n);
+    n.attachments.push(file);
+    if (n.dictation && file.voice && !n.attachments.some((a) => a.voice?.automatic)) {
+      file.voice.automatic = true;
+      for (const [i, draft] of file.voice.entries.entries()) {
+        const segment = file.voice.passages[draft.first];
+        const fields = { title: draft.title, topic: draft.topic, text: draft.text, suggestedFiles: { paths: draft.projectFiles } };
+        if (i === 0) { draft.id = n.id; Object.assign(n, fields); }
+        else {
+          const child = { ...n, ...fields, dictation: false, id: draft.id, recording: {noteId: n.id, name, start: segment.start, end: segment.end, quote: segment.text},
+            attachments: [{ ...attachment('excerpt.wav', { url: humUrl(2) }), excerpt: true }] };
+          notes.unshift(child);
+          emitNote(d, child);
+        }
+        draft.saved = true;
+      }
+    }
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);

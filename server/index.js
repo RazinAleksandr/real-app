@@ -30,6 +30,7 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalVoice } from './lib/journal-voice.js';
 import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
@@ -55,6 +56,7 @@ const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalVoice = new JournalVoice(journal);
 const journalWork = new JournalWork(journal, agents);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
@@ -446,7 +448,7 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, dictation: b.dictation === true, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
   }
   // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
@@ -474,6 +476,11 @@ async function api(req, res, url, auth = {}) {
     }
     throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
   }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/dictation$/))) return journalVoice.cancel(decodeURIComponent(mm[1]));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
+    const { name, entries } = await readBody(req);
+    return entries === undefined ? journalVoice.start(decodeURIComponent(mm[1]), name) : journalVoice.accept(decodeURIComponent(mm[1]), name, entries);
+  }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
     requireFeature(config, 'journalActions');
     const id = decodeURIComponent(mm[1]);
@@ -488,6 +495,9 @@ async function api(req, res, url, auth = {}) {
   }
   // The note (or, with text, a part of it) as a file to attach to a chat's message.
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/for-chat$/))) return journal.forChat(decodeURIComponent(mm[1]), await readBody(req));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/suggested-files$/))) {
+    return journalVoice.attachSuggested(decodeURIComponent(mm[1]), (await readBody(req)).path);
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.

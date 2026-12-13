@@ -152,7 +152,7 @@ export function saveState(state) {
 // ---- processes ---------------------------------------------------------------------------
 
 // Run a command without a shell; stdin is /dev/null unless `input` is given.
-export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {}) {
+export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env, signal } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -160,6 +160,7 @@ export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {})
     let child;
     try {
       child = spawn(cmd, args, {
+        signal,
         cwd,
         env: env || process.env,
         stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
