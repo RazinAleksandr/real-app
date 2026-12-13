@@ -88,7 +88,7 @@ try {
     const { ctx, pg, direct } = await phone();
     await pg.goto(`${relay.url}/`);
     await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
-    await pg.waitForSelector('.pair-screen :text("Use from anywhere")');
+    await pg.waitForSelector('.pair-screen :text("+ → Connect iPhone…")');
     expect(direct.length === 0, `direct calls: ${direct.join()}`);
     await ctx.close();
   });
