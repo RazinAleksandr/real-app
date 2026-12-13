@@ -338,6 +338,8 @@ export function noteMenuItems(note, part = null, { open = true } = {}) {
   const due = isDue(note);
   // On hold (features.journalActions): Add to Chat and reminders.
   const held = featureOn('journalActions');
+  // what the note says: a note that is only a quote copies, and is placed by, its quote
+  const words = [note.title, note.text, note.source?.quote].map((x) => x?.trim()).filter(Boolean).join('\n\n');
   return [
     open && { label: 'Open', icon: 'journal', run: () => openNoteSheet({ id: note.id }) },
     a && part && { label: `Add Selection to ${a.name}`, icon: 'chatAdd', run: () => addNotesToChat([note], part) },
@@ -354,8 +356,8 @@ export function noteMenuItems(note, part = null, { open = true } = {}) {
       },
     },
     { separator: true },
-    { label: 'Copy Text', icon: 'copy', run: () => copyText([note.title, note.text].filter(Boolean).join('\n\n')), disabled: !note.text.trim() && !note.title },
-    { label: 'Place Automatically', icon: 'sparkle', run: () => moveNote(note.id, 'auto'), disabled: (!note.text.trim() && !note.title) || note.placing },
+    { label: 'Copy Text', icon: 'copy', run: () => copyText(words), disabled: !words },
+    { label: 'Place Automatically', icon: 'sparkle', run: () => moveNote(note.id, 'auto'), disabled: !words || note.placing },
     { separator: true },
     { label: 'Delete…', icon: 'trash', danger: true, run: () => deleteNote(note.id) },
   ].filter(Boolean);
@@ -1758,11 +1760,10 @@ function PlaceText({ note }) {
 }
 
 // What a note holds, in small grey marks: its reminder, a recording (or what Real does with it), pictures, files, a quote.
-// thumb: the row shows its first picture already, so no picture mark.
-function NoteMeta({ note, now, showPlace, time = true, thumb = false }) {
+// thumb: the row shows its first picture already, so no picture mark. marks: false when the row shows the icon marks on
+// its title line (the IDE, like a paperclip next to a mail's date), so a quote alone does not take a line of its own.
+function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = true }) {
   const audio = note.attachments.filter((f) => f.kind === 'audio');
-  const images = note.attachments.filter((f) => f.kind === 'image').length;
-  const files = note.attachments.filter((f) => f.kind === 'file').length;
   const working = audio.find((f) => WORKING.includes(f.voice?.status));
   const offer = audio.find(splitOffer);
   return (
@@ -1775,7 +1776,21 @@ function NoteMeta({ note, now, showPlace, time = true, thumb = false }) {
         </span>
       )}
       {offer && <span className="jn-nr-mark offer">{offer.voice.entries.length} ideas</span>}
-      {!working && !offer && audio.length > 0 && (
+      {marks && <NoteMarks note={note} thumb={thumb} />}
+      {showPlace && <PlaceText note={note} />}
+    </div>
+  );
+}
+
+// The icon marks: a recording, pictures, files, a quote, added to a chat.
+function NoteMarks({ note, thumb = false }) {
+  const audio = note.attachments.filter((f) => f.kind === 'audio');
+  const images = note.attachments.filter((f) => f.kind === 'image').length;
+  const files = note.attachments.filter((f) => f.kind === 'file').length;
+  const busy = audio.some((f) => WORKING.includes(f.voice?.status) || splitOffer(f));
+  return (
+    <>
+      {!busy && audio.length > 0 && (
         <span className="jn-nr-mark" title={`${audio.length} recording${audio.length === 1 ? '' : 's'}`}>
           <Icon name="mic" size={11} />
           {audio.length > 1 ? audio.length : ''}
@@ -1803,8 +1818,7 @@ function NoteMeta({ note, now, showPlace, time = true, thumb = false }) {
           <Icon name="chat" size={11} />
         </span>
       )}
-      {showPlace && <PlaceText note={note} />}
-    </div>
+    </>
   );
 }
 
@@ -1870,10 +1884,11 @@ function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
       <div className="jn-nr-main">
         <div className="jn-nr-line">
           <span className="jn-nr-title">{title}</span>
+          <NoteMarks note={note} thumb={!!image} />
           {when}
         </div>
         {preview && <div className="jn-nr-preview">{preview}</div>}
-        <NoteMeta note={note} now={now} showPlace={showPlace} time={false} thumb={!!image} />
+        <NoteMeta note={note} now={now} showPlace={showPlace} time={false} marks={false} />
       </div>
       {thumb}
       <AddHover note={note} />
@@ -1900,8 +1915,9 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   const list = q ? s.notes.filter((n) => matchesNote(n, q)) : scope.notes;
   const due = q ? [] : list.filter((n) => isDue(n, now)).sort((x, y) => x.remindAt - y.remindAt);
   const days = byDay(q ? list : list.filter((n) => !isDue(n, now)), now);
-  const showPlace = !!q || !scope.sp || scope.here || scope.at.project === '*';
   const ide = !mobile;
+  const places = new Set(list.map((n) => `${n.spaceId}|${n.projectId}`)).size;
+  const showPlace = ide ? !!q || places > 1 : !!q || !scope.sp || scope.here || scope.at.project === '*';
   const rest = q ? list : list.filter((n) => !isDue(n, now));
   const projects = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byProject(rest, s, hereKey(s)) : null;
   const manySpaces = new Set(list.map((n) => n.spaceId || '')).size > 1;

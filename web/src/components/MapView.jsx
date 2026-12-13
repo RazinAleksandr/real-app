@@ -147,6 +147,7 @@ export default function MapView({ visible, mobile = false }) {
   const done = useApp((s) => s.done);
   const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const spaceOps = useApp((s) => s.spaceOps);
+  const menuOpen = useApp((s) => !!s.contextMenu); // the tooltip steps aside while a menu is open
 
   const [range, setRange] = useState(() => ls.get('mapRange', 'all'));
   const [query, setQuery] = useState('');
@@ -1147,7 +1148,7 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && !mobile && !menuOpen && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
       {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
 
