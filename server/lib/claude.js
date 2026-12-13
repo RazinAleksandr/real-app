@@ -115,10 +115,12 @@ function positional(prompt) {
 export async function createBackground({ cwd, name, args = [], promptFile, prompt, configDir = null }) {
   const argv = ['--bg', ...(name ? ['-n', name] : []), ...args];
   if (promptFile) argv.push('--append-system-prompt-file', promptFile);
-  if (prompt) argv.push(...positional(prompt));
+  // --add-dir takes any number of folders: the prompt after it needs `--`, or it is read as one more.
+  if (prompt) argv.push(...(argv.includes('--add-dir') ? ['--', prompt] : positional(prompt)));
   const r = await claude(argv, { configDir, cwd, timeout: 30000 });
   const output = r.stdout + r.stderr;
   if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
+  if (/added folder not trusted/i.test(output)) throw new HttpError(409, { error: 'added_untrusted', message: output.trim().split('\n')[0].slice(0, 300), output: output.trim().slice(0, 1000) });
   if (/not logged in|please run \/login|log in to/i.test(output) && !parseBackgrounded(output)) throw notSignedIn(output);
   const id8 = parseBackgrounded(output);
   if (!id8) throw new HttpError(500, { error: 'create_failed', message: 'claude --bg did not report a session id', output: output.trim().slice(0, 1000) });
@@ -165,6 +167,7 @@ export async function resumeBackground({ sessionId, cwd, name, args = [], prompt
     const r = await claude(argv, { configDir, cwd, timeout: 30000 });
     output = r.stdout + r.stderr;
     if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
+    if (/added folder not trusted/i.test(output)) throw new HttpError(409, { error: 'added_untrusted', message: output.trim().split('\n')[0].slice(0, 300) });
     const got = parseBackgrounded(output);
     if (!got) break;
     if (got !== want) {

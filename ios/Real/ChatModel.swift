@@ -23,6 +23,12 @@ final class ChatModel {
       case .steps(let list): "steps:\(list[0].id)"
       }
     }
+    var ts: Double? {
+      switch self {
+      case .message(let m), .question(let m, _): m.ts
+      case .steps(let list): list[0].ts
+      }
+    }
   }
 
   let agentId: String

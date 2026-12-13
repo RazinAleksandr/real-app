@@ -18,6 +18,7 @@ const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REPO = path.dirname(SERVER_DIR);
 const SANDBOX = path.join(REPO, '.sandbox', 'codex');
 const WORK = path.join(SANDBOX, 'work');
+const ARGS_LOG = path.join(SANDBOX, 'codex-args.log'); // every codex command line the fake was run with
 const HOME_DIR = path.join(SANDBOX, 'orbit-home');
 const ACCOUNTS = path.join(SANDBOX, 'codex-accounts');
 const PORT = Number(process.env.SMOKE_CODEX_PORT || 47805);
@@ -122,7 +123,7 @@ async function main() {
   const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
-      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500', FAKE_CODEX_META_MS: '1200' },
+      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500', FAKE_CODEX_META_MS: '1200', FAKE_CODEX_ARGS_LOG: ARGS_LOG },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000))) throw new Error('server did not start');
@@ -164,6 +165,11 @@ async function main() {
   const a = cr.data;
   check('POST /api/agents agentKind codex → running Codex chat in the Space account', cr.status === 200 && a.agentKind === 'codex' && a.attachable && a.account === 'codex-cxdemo' && a.name === 'cx-first' && a.projectId === 'alpha' && a.cwd === WORK,
     `${cr.status} ${JSON.stringify(cr.data).slice(0, 200)}`);
+  // The Space brief, as developer instructions (a -c override), with the chat's project.
+  const launches = () => fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => !['login', 'app-server'].includes(x[0]));
+  const briefOf = (argv) => { const i = argv.indexOf('-c'); return i >= 0 && argv[i + 1].startsWith('developer_instructions=') ? JSON.parse(argv[i + 1].slice('developer_instructions='.length)) : null; };
+  const said = briefOf(launches().at(-1) || []);
+  check('Codex is started with the Space brief (developer_instructions), naming its project', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.endsWith(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}).`), JSON.stringify(launches().at(-1)));
   const rollouts = fs.readdirSync(path.join(home, 'sessions'), { recursive: true }).filter((f) => String(f).endsWith('.jsonl'));
   check('its rollout is in the Space\'s Codex home', rollouts.length === 1 && String(rollouts[0]).includes(a.id), rollouts.join());
   check('short id is the tail (Codex ids share their head)', a.short === a.id.replace(/-/g, '').slice(-8) && (await api('GET', `/api/agents/${a.short}`)).data.id === a.id, a.short);
@@ -239,6 +245,8 @@ async function main() {
   const wake = await api('POST', `/api/agents/${a.id}/send`, { text: 'after stop', submit: true });
   const woke = await waitFor(async () => { const x = (await api('GET', `/api/agents/${a.id}`)).data; return x.lastReply === 'PONG: after stop' && x; }, 10000);
   check('send to a stopped Codex chat → codex resume <id> <prompt>', wake.data.ok && wake.data.via === 'resume' && woke && woke.attachable, `${JSON.stringify(wake.data)} ${woke?.status}`);
+  const resumed = launches().filter((x) => x[0] === 'resume').at(-1) || [];
+  check('… resumed with the same brief (Codex adds developer instructions again only when they change)', briefOf(resumed) === said, JSON.stringify(resumed).slice(0, 200));
   const term3 = openWs(`/ws/term?agent=${a.id}&cols=100&rows=30`);
   await term3.opened;
   check('the terminal shows the resumed session', await waitFor(() => /resumed/.test(strip(term3.text)), 5000), strip(term3.text).replace(/\s+/g, ' ').slice(0, 120));
@@ -306,7 +314,9 @@ async function main() {
   }
 
   // Branch…: a new thread with the conversation (Codex's fork), running, in the same place; the first goes on.
+  const t0 = Date.now();
   const br = await api('POST', `/api/agents/${a.id}/branch`, {});
+  check('… branchedAt: when it was made (its Chat view starts there)', br.data?.branchedAt >= t0 && br.data.branchedAt <= Date.now(), `${br.data?.branchedAt} ${t0}`);
   check('Branch… a Codex chat: a new running chat in the same project, branched from it, named as Codex names it (its first message)',
     br.status === 200 && br.data.id !== a.id && br.data.attachable && br.data.branchOf === a.id && br.data.projectId === 'alpha' && br.data.name === 'hello',
     `${br.status} ${JSON.stringify(br.data).slice(0, 300)}`);
@@ -336,6 +346,20 @@ async function main() {
   const login2 = await api('POST', '/api/accounts/codex-cxdemo/login', {});
   const done2 = await waitFor(async () => { const r = await api('GET', `/api/logins/${login2.data.loginId}`); return ['done', 'failed'].includes(r.data.state) && r.data; }, 15000);
   check('signing in again clears it', done2?.state === 'done' && done2.account?.loggedIn === true && !done2.account?.problem, `${done2?.state} ${JSON.stringify(done2?.account || {}).slice(0, 120)}`);
+
+  // The account's own developer_instructions win: an override would replace them. The account's config.toml is a link
+  // to ~/.codex/config.toml: take the link out and write a file of the test's own ('wx' never follows a link), then
+  // put the link back, so the user's config is never touched.
+  const cfg = path.join(home, 'config.toml');
+  const linked = fs.lstatSync(cfg, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(cfg) : null;
+  fs.rmSync(cfg, { force: true });
+  fs.writeFileSync(cfg, 'developer_instructions = "my own rules"\n', { flag: 'wx' });
+  const own = (await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-own', prompt: 'hi', agentKind: 'codex' })).data;
+  const ownArgs = launches().at(-1) || [];
+  check('a Codex account whose config.toml sets developer_instructions gets no brief', own?.id && !ownArgs.some((x) => String(x).startsWith('developer_instructions=')), JSON.stringify(ownArgs).slice(0, 200));
+  if (own?.id) await api('POST', `/api/agents/${own.id}/stop`);
+  fs.rmSync(cfg, { force: true });
+  if (linked) fs.symlinkSync(linked, cfg);
 
   const back = await api('PUT', '/api/spaces/cxdemo/account', { agent: 'codex', account: 'default' });
   const ctx2 = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;

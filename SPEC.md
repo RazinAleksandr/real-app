@@ -74,6 +74,18 @@ which the existing `ctx` tool already handles.
   **Projects** are auto-discovered as the non-hidden immediate subdirectories of `root`, merged with `projects` overrides.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+
+  **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
+  `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
+  `X/commondir` leads to the shared one. Root folders with one shared git folder are one project, named after the
+  clone (the folder whose `.git` is that folder), else the copy on the repository's default branch (its `HEAD`), else
+  the first by name; a root folder that holds a bare repository (`api/.git`, its worktrees inside) is itself the
+  project. The project gets `checkouts: [{path, branch, main}]`: the main copy first (the clone, else the copy on the
+  default branch), then the worktrees `<common>/worktrees/*/gitdir` lists that still exist, by path; copies in a
+  hidden folder (`.claude/worktrees/`, `~/.codex/worktrees/`) are left out of it. The other folders' names become its
+  `aliases`: a `projectSet` or override that names one means the project (`projectIdIn`), so a chat moved there before
+  stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
+  to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
   `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
@@ -112,7 +124,16 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
                                     // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
-                                    // show it as any chat (no nesting); its tooltip names that chat
+                                    // show it as any chat (no nesting) with a neutral ⑂ before its name; its tooltip
+                                    // (iPhone: long press) says "Branched from <name>", or "another chat" when that one
+                                    // is not listed
+            branchedAt: number|null,  // a branch: where it left that chat (ms). Branch… in Real: when it was made (the
+                                    // copied lines keep their times, older; its own messages are newer); /branch: the
+                                    // newest copied line; Codex's fork outside Real: the rollout's start. The Chat view
+                                    // puts a thin line "⑂ Branched from <name> ›" (a click opens that chat) before the
+                                    // first message newer than this, at the top when all are (a Codex branch shows only
+                                    // its own) and nothing older is left to load, at the end when none is yet. A branch
+                                    // of a branch names its own parent only
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
             status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
             attachable: boolean,      // true when it is a running background session
@@ -168,7 +189,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
@@ -194,6 +215,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
+| GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
@@ -239,6 +261,20 @@ started twice; Move here takes it over. Open in VS Code: 400.
 Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
 attach use the account that runs the session.
 
+**The Space brief** (`spaceBrief` in `spaces.js`): every chat Real starts, resumes or branches in a Space with a folder
+is told, at launch, how the Space is laid out: "You are working in a Real Space "<title>" (<root>): an area of the
+user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
+its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
+unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
+so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
+Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
+and resume (Codex writes them into the rollout once, and again only when they change). Left out when `claudeArgs`
+set a system prompt (`--append-system-prompt[-file]`, `--system-prompt[-file]`) or the Codex account's `config.toml`
+sets `developer_instructions` (an override would replace them). Checked live (Claude Code 2.1.346, codex-cli
+0.155.1): asked from the Space root to clone a repository and set up `main` and `deploy`, both agents put the copies
+at the Space level without it and in the project's folder with it.
+
 WebSocket:
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
@@ -276,12 +312,21 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
+  Under the folder: "The folder that holds your projects, not a repository itself." and, 250 ms after typing stops,
+  `GET /api/folder`: a warning (amber) when it is a repository ("… is a Git repository: its folders (src, docs) would
+  become projects. Pick the folder that holds it.") or holds copies ("The folders in … are copies of one repository.
+  Pick the folder above it, …"), a grey note naming the copies that show as one project. The narrow window's New
+  Space says the same. The intro (dialog, *Start with a Space*, narrow window) ends "One folder per product: keep its
+  repository and worktrees in it."
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
-  - Projects (A–Z, ignoring case; collapsible; every chat whose `projectId` is the project in the order of
+  - Projects (A–Z, ignoring case, by default; the ↑↓ button by the section's "+" is a menu Recent activity / Name /
+    Chats, kept on the device in `localStorage` `orbit.projectSort.sidebar`, `lib.js` `sortProjects`; projects without
+    chats after the others A–Z either way; while the pointer is over the tree and 1 s after, projects keep their
+    places; collapsible; every chat whose `projectId` is the project in the order of
     [Phone navigation](#phone-navigation) (pinned first, then most recent; old asleep ones behind "Show N older"), with a status dot, name, a pin mark when pinned, a grey
     agent mark (✻ Claude Code, `>_` Codex) and relative time; a quiet house mark when `runsIn` is `root`, fainter when `projectSource` is `inferred`; "+" on hover = new chat in it).
     The section's own "+" is New Project: a name field at the top (Enter → `POST /api/spaces/:id/projects`, Esc cancels);
@@ -295,7 +340,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
-  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
+  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
+  `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the
+  branch as the hint), then *project folder* when that is not one of them, then *Space root*, and sends
+  `runIn:"checkout", checkout`. Default: the choice last made in this project (`runInCopy` in localStorage) while it
+  still exists, else the main copy. Codex outside the copies: a line "Codex won't read the repository's AGENTS.md
+  here. Run it in a copy." With more than one
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
   The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
@@ -326,7 +376,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   and remembers the answers per chat (and, for a bare name, per set of bases). In Real.app a click is Quick Look
   (`previewFile`), ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code
   (`code`) and Copy Path; a folder opens in Finder (`openFolder`), and its menu is Open in Finder and Copy Path.
-  Folders are links only in Real.app. A browser or the phone opens `GET /api/files` in a new tab; through the relay
+  Folders are links only in Real.app. A browser or the phone page opens `GET /api/files` in a new tab (the iPhone app
+  in its own viewer: "iPhone app file links"); through the relay
   the page fetches the bytes and shows them as an inert type (text, an image, a PDF). A Markdown file (`.md`,
   `.markdown`, `.mdx`) opens instead in Real's own read-only viewer (`components/FileViewer.jsx`, also *Preview* in
   the link's menu): **Preview** renders it (markdown-it without raw HTML; tables, task lists, heading anchors;
@@ -403,19 +454,27 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     this visit; the sidebar remembers it per project.
   - *Pin* puts the chat at the top of its own project, with a pin mark. There is no Pinned section anywhere. The server
     keeps the time of pinning (`pinnedAt`); pinning a pinned chat again keeps it.
-  - *Projects* A–Z, ignoring case (`localeCompare`, base sensitivity), General last. Never by activity: a project keeps
-    its place.
-  - *Folding*: a tap on a project's header folds it; folded, it shows its counts (● needs input, ● working, ● open; no
-    zeros). Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
+  - *Projects* (`lib.js` `sortProjects`, RealKit `ChatOrder.spaceProjects`): the ones with chats by the ↑↓ menu by
+    *Projects*: **Recent activity** (the project's newest `lastActive` first; the default on the phone, the iPhone app
+    and the narrow window), **Name** (A–Z, ignoring case: `localeCompare`, base sensitivity; the sidebar's default) or
+    **Chats** (the most live chats first); ties by name. Then the projects without chats A–Z, General last. Kept per
+    device (`orbit.projectSort.phone` / `.sidebar`; the iPhone app's `UserDefaults` `projectSort`).
+  - *A project's row* (phone, narrow window, iPhone app): the name (semibold; dimmed without chats), under it the newest
+    chat and its age ("atlas-main · 2m"); on the right an amber count of chats that need input and a blue one of chats
+    that work (each only when > 0), the number of live chats in grey, and a chevron that turns when the project is open.
+    Its chats follow it, indented.
+  - *Folding*: a tap on a project's row folds it. Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
     so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
   - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
-    an empty group is not shown. Rows: dot, name, Space › project, the last reply or prompt (green "Finished ·" after a
+    an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
+    is on), the last reply or prompt (green "Finished ·" after a
     `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
     shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
-  - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every chat
+  - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
+    and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
@@ -442,8 +501,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
     the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
     projects also shows a **New project** row under the header.
-  - *Projects in a Space*, as the sidebar: the ones with chats A–Z, then the empty ones (in `space.projects`, no chats)
-    A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
+  - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
+    `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
     it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
     `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
@@ -465,20 +524,25 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   notifications, one line with "Send a test".
 - **iPhone app home** (`SpacesTab`): chips All + `visibleSpaces` (badge: its needs_input count; `UserDefaults`
   `homeSpace`) over Needs you (lastActive ascending), Working, Open (failed, live_elsewhere, idle and attachable) and
-  Recent (5 asleep), newest first, each up to 8 rows then "Show N more"; rows: dot, name, Space › project, the last
+  Recent (5 asleep), newest first, each up to 8 rows then "Show N more"; rows: dot, name, Space › project (only the
+  project while one Space's chip is on), the last
   reply or prompt (green "Finished ·" after a working → open change the phone saw, until opened), age. Then the Space
-  cards. The order is held while touched, as below.
+  cards, with room under the last one for the floating tab bar. The order is held while touched, as below.
 - **iPhone app lists** (`ios/Real/SpacesView.swift`, rules in `ios/RealKit/Sources/RealKit/Navigation.swift`
-  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects by name, General
-  last. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
+  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects as rows in one
+  inset grouped section (*A project's row* above; the order of the ↑↓ menu, `ChatOrder.ProjectSort`, Recent activity
+  by default), General last, with room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
   `lastActive`; asleep chats (dormant, or idle and not attachable: a grey dot) older than 2 days behind "Show N older"
-  (a project left empty shows its 3 newest). A tap on a project's header folds it (`UserDefaults` `collapsedProjects`);
-  folded, it shows ●needs ●working ●open counts, and new activity does not unfold it. While a list is touched or
+  (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
+  activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
   `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
-  demo, with the server's messages (`AppModel.demoCheck`). New chat needs no first message for Claude Code or Codex;
+  demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
+  them ("atlas-main · main", the main one first), *Project folder* when that is not one, *Space folder*; the default is
+  the choice last made in that project (`UserDefaults` `newChatRunIn.<space>/<project>`), else the main copy; it sends
+  `runIn:"checkout", checkout`, and the footer says what the agent reads there. New chat needs no first message for Claude Code or Codex;
   a refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex chat
   started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
   follows; the demo does the same with its own Codex chats.
@@ -507,6 +571,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+- **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
+  view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
+  `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
+  file extension and an optional `:line:col`, a whole inline code span or one-line code block (spaces and all), a
+  quoted path with spaces, a Markdown link to `file://` or to a path. A message asks `POST /api/agents/:id/paths`
+  through the relay with the folders it names as `bases`; the messages on screen ask together, and the answers are
+  remembered per chat (a bare name per set of bases, `FileLinkCache`). Files become links in the text (a
+  `real-file:` URL the view opens itself); folders do not, and a `file:` link to nothing opens nothing. A tap opens
+  the file read-only in a sheet from `GET /api/files` through the relay: Markdown rendered (**Preview**) or as text
+  (**Raw**, remembered in `fileRaw`; a `:line` link starts in Raw), other text and code with line numbers, scrolled to
+  a `:line` and that line marked, and the rest (images, PDF, audio, video, other files) in Quick Look, with markup
+  off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
+  `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
+  atlas-streaming chat).
 
 ## Non-goals for v1
 

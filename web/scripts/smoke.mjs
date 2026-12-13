@@ -492,7 +492,7 @@ try {
     // newer than voice-latency (2 min vs 7): above it, as any chat would be
     expect(b < parent, `order: ${rows.map((r) => r.name).join(', ')}`);
     expect(rows[b].pad === rows[parent].pad, `indent ${rows[parent].pad} vs ${rows[b].pad}`);
-    expect(rows[b].title.includes('Branch of voice-latency'), `tooltip: ${rows[b].title}`);
+    expect(rows[b].title.includes('Branched from voice-latency'), `tooltip: ${rows[b].title}`);
   });
 
   await check('a chat whose job runs its /branch copy: Resume asks first (Cancel starts nothing), then resumes it as itself', async () => {
@@ -703,6 +703,85 @@ try {
       await m.getByRole('heading', { name: 'Branch Chat' }).waitFor({ state: 'detached' });
       const req = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/branch$/.test(r.path)));
       expect(req.length === 1, `branch requests: ${req.length}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('A branch: ⑂ before its name in the lists (the tooltip names its first chat); in its Chat view a line where it branched, naming that chat (a click opens it), or "another chat" when that one is gone; a branch of a branch names its own parent', async () => {
+    // the wide sidebar: the mark, and none on other chats
+    const w = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await w.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await w.click('.ab-space[data-space="research"]');
+      const mark = w.locator('.row-agent:has-text("streaming-vocoder") .branch-mark');
+      expect((await mark.count()) === 1, 'no ⑂ on the branch row');
+      expect((await mark.locator('title').textContent()) === 'Branched from voice-latency', `mark tooltip: ${await mark.locator('title').textContent()}`);
+      expect((await w.locator('.row-agent:has-text("streaming-vocoder")').getAttribute('title')).includes('Branched from voice-latency'), 'row tooltip');
+      expect((await w.locator('.row-agent:has-text("voice-wakeword") .branch-mark').count()) === 0, 'a mark on a chat that is no branch');
+    } finally {
+      await w.close();
+    }
+    // the narrow window: the rows and the Chat view
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    const openChat = async (space, name) => {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click(`.m-row:has(.m-space-badge):has-text("${space}")`);
+      await m.click(`.m-row:has-text("${name}")`);
+      await m.click('.m-seg-btn:has-text("Chat")');
+      await m.waitForSelector('.c-chat .c-user');
+    };
+    // where the line stands: [messages before, messages after]
+    const around = () => m.locator('.c-list').evaluate((el) => {
+      const kids = [...el.children];
+      const i = kids.findIndex((k) => k.classList.contains('c-branch'));
+      const msg = (k) => k.matches('.c-user, .c-assistant, .c-step, .c-steps, .c-question');
+      return i < 0 ? null : [kids.slice(0, i).filter(msg).length, kids.slice(i + 1).filter(msg).length];
+    });
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      expect((await m.locator('.m-row:has-text("streaming-vocoder") .branch-mark').count()) === 1, 'no ⑂ in the narrow list');
+      expect((await m.locator('.m-row:has-text("voice-wakeword") .branch-mark').count()) === 0, 'a ⑂ on a chat that is no branch');
+
+      await openChat('Research', 'streaming-vocoder');
+      await m.waitForSelector('.c-branch');
+      const at = await around();
+      expect(at && at[0] > 0 && at[1] > 0, `the line is not between the first chat's messages and its own: ${JSON.stringify(at)}`);
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from voice-latency', `line: ${await m.locator('.c-branch').innerText()}`);
+      await m.click('.c-branch button');
+      await m.waitForFunction(() => document.querySelector('.m-title-main')?.textContent.includes('voice-latency'));
+      expect((await m.locator('.c-branch').count()) === 0, 'the first chat shows a branch line');
+
+      // its first chat is gone: "another chat", nothing to click
+      await openChat('Personal', 'orbit-map-design');
+      await m.waitForSelector('.c-branch');
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from another chat' && (await m.locator('.c-branch button').count()) === 0, `gone: ${await m.locator('.c-branch').innerHTML()}`);
+      await m.click('button[aria-label="Back"]');
+      expect((await m.locator('.m-row:has-text("orbit-map-design") .branch-mark title').textContent()) === 'Branched from another chat', 'gone: row tooltip');
+
+      // Branch… twice: a new branch has only the copied messages, so its line is at the end; a branch of it names it
+      const branch = async (from, name) => {
+        if (from) await openChat('Northwind', from); // else the chat open now (a reload would reset the fixtures)
+        await m.click('button[aria-label="Actions"]');
+        await m.getByText('Branch…', { exact: true }).click();
+        await m.keyboard.type(name);
+        await m.keyboard.press('Enter');
+        await m.waitForFunction((n) => document.querySelector('.m-title-main')?.textContent.includes(n), name);
+        await m.click('.m-seg-btn:has-text("Chat")').catch(() => {});
+        await m.waitForSelector('.c-branch');
+      };
+      await branch('atlas-evals', 'evals-try-b');
+      const end = await around();
+      expect(end && end[0] > 0 && end[1] === 0, `a new branch's line: ${JSON.stringify(end)}`);
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from atlas-evals', 'new branch line');
+      await branch(null, 'evals-try-c');
+      expect((await m.locator('.c-branch').innerText()).trim() === 'Branched from evals-try-b', `branch of a branch: ${await m.locator('.c-branch').innerText()}`);
+      expect((await m.locator('.c-branch').count()) === 1, 'more than one branch line');
+      await m.click('button[aria-label="Back"]');
+      for (const n of ['evals-try-b', 'evals-try-c']) expect((await m.locator(`.m-row:has-text("${n}")`).first().locator('.branch-mark').count()) === 1, `${n}: one ⑂`);
     } finally {
       await ctx.close();
     }
@@ -1032,7 +1111,7 @@ try {
     const proj = await page.locator('.new-form select.nf-project').inputValue();
     expect(proj === 'ledger', `project preselected = ${proj}`);
     const runIn = await page.locator('.run-in button[aria-checked="true"] code').innerText();
-    expect(runIn === 'northwind/', `default run in = ${runIn} (most Northwind chats run in the root)`);
+    expect(runIn === 'ledger/', `default run in = ${runIn} (ledger is a clone: its copy)`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.new-form', { state: 'detached' });
   });
@@ -1138,29 +1217,29 @@ try {
   });
 
   await check('new chat: Run in sends runIn and is remembered per Space', async () => {
-    await page.hover('.row-project:has-text("Atlas")');
-    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.hover('.row-project:has-text("AIOps")');
+    await page.click('.row-project:has-text("AIOps") .row-action');
     await page.waitForSelector('.new-form');
     const labels = await page.locator('.run-in button code').allInnerTexts();
-    expect(labels[0] === 'northwind/' && labels[1] === 'northwind/atlas/', `labels: ${labels}`);
+    expect(labels[0] === 'northwind/' && labels[1] === 'northwind/aiops/', `labels: ${labels}`);
     await page.selectOption('.new-form select.nf-project', '');
     expect(await page.locator('.run-in button').nth(1).isDisabled(), 'project folder enabled for General');
-    await page.selectOption('.new-form select.nf-project', 'atlas');
-    await page.click('.run-in button:has-text("northwind/atlas/")');
+    await page.selectOption('.new-form select.nf-project', 'aiops');
+    await page.click('.run-in button:has-text("northwind/aiops/")');
     await page.fill('.new-form input', 'runin-folder');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.tab.active:has-text("runin-folder")');
     await page.waitForSelector('.row-agent:not(.root-run):has-text("runin-folder")');
     // remembered: the next form in Northwind defaults to the project folder
-    await page.hover('.row-project:has-text("Atlas")');
-    await page.click('.row-project:has-text("Atlas") .row-action');
+    await page.hover('.row-project:has-text("AIOps")');
+    await page.click('.row-project:has-text("AIOps") .row-action');
     const def = await page.locator('.run-in button[aria-checked="true"] code').innerText();
-    expect(def === 'northwind/atlas/', `remembered run in = ${def}`);
+    expect(def === 'northwind/aiops/', `remembered run in = ${def}`);
     await page.click('.run-in button:has-text("northwind/")');
     await page.fill('.new-form input', 'runin-root');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.tab.active:has-text("runin-root")');
-    await page.waitForSelector('.row-agent.root-run:has-text("runin-root")'); // belongs to Atlas, runs in the root
+    await page.waitForSelector('.row-agent.root-run:has-text("runin-root")'); // belongs to AIOps, runs in the root
   });
 
   await check('Map: click a project region zooms in with a breadcrumb, Esc steps out', async () => {
@@ -2168,6 +2247,100 @@ try {
       await ctx.close();
     }
   }
+
+  await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watch(p);
+    const rows = () => p.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`));
+    const openForm = async () => {
+      await p.hover('.row-section:has-text("General")');
+      await p.click('.row-section:has-text("General") .row-action');
+      await p.waitForSelector('.new-form');
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.ab-space[data-space="northwind"]');
+      if (!(await p.locator('.space-view .pane-title:has-text("Northwind")').count())) await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+      const newProject = await p.locator('.row-section:has-text("Projects") .row-action[title^="New project"]').getAttribute('title');
+      expect(/one per product or repository/.test(newProject), `New project row: ${newProject}`);
+      await openForm();
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      let got = (await rows()).join(' ; ');
+      expect(got === 'atlas-main/|true ; atlas-passkeys/|false ; atlas-streaming/|false ; northwind/atlas/|false ; northwind/|false', `Atlas: ${got}`);
+      const hints = (await p.locator('.new-form .run-in .ri-hint').allInnerTexts()).join(',');
+      expect(hints === 'main,feat/passkeys,fix/stream-flush,project folder,Space root', `hints: ${hints}`);
+      await p.selectOption('.new-form .nf-project', 'ledger');
+      got = (await rows()).join(' ; ');
+      expect(got === 'ledger/|true ; northwind/|false', `ledger (a plain clone): ${got}`);
+      await p.selectOption('.new-form .nf-project', 'aiops');
+      got = (await rows()).join(' ; ');
+      expect(/^northwind\/\|(true|false) ; northwind\/aiops\/\|(true|false)$/.test(got), `aiops (no Git), as before: ${got}`);
+      // Codex outside the copies: the form says it won't read AGENTS.md; Claude there gets the main copy (no note)
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      await p.click('.new-form .ri-opt:has-text("Space root")');
+      expect((await p.locator('.new-form .nf-note').count()) === 0, 'a note for Claude outside the copies');
+      await p.click('.new-form .nf-agent [data-agent="codex"]');
+      const note = await p.locator('.new-form .nf-note').innerText().catch(() => '');
+      expect(/Codex won't read the repository's AGENTS\.md here/.test(note), `Codex note: ${note}`);
+      // a copy picked and created: runIn checkout with its path; the next New chat in Atlas picks it again
+      await p.click('.new-form .ri-opt:has-text("atlas-passkeys/")');
+      expect((await p.locator('.new-form .nf-note').count()) === 0, 'the Codex note stays inside a copy');
+      await p.evaluate(() => { globalThis.__orbitFixtureRequests = []; });
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const sent = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+      expect(sent.length === 1 && sent[0].runIn === 'checkout' && sent[0].checkout === '/Users/dev/work/northwind/atlas/atlas-passkeys', `sent: ${JSON.stringify(sent)}`);
+      await openForm();
+      await p.selectOption('.new-form .nf-project', 'atlas');
+      got = (await rows()).join(' ; ');
+      expect(got.startsWith('atlas-main/|false ; atlas-passkeys/|true'), `remembered copy: ${got}`);
+      await p.keyboard.press('Escape');
+      // New Space: the hint, and the folder check
+      await p.click('.ab-add');
+      await p.waitForSelector('.ns-dialog');
+      expect(/One folder per product/.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro does not say one folder per product');
+      expect((await p.locator('.ns-dialog .ns-hint:has-text("not a repository itself")').count()) === 1, 'no "not a repository" hint');
+      const folderNote = async (path) => {
+        await p.click('#ns-root');
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.type(path);
+        await p.waitForTimeout(450);
+        return (await p.locator('.ns-dialog .ns-note').count()) ? [await p.locator('.ns-dialog .ns-note').innerText(), await p.locator('.ns-dialog .ns-note.warn').count()] : null;
+      };
+      let n = await folderNote('~/work/northwind/atlas/atlas-main');
+      expect(n && /is a Git repository: its folders \(src, docs\) would become projects\. Pick the folder that holds it\./.test(n[0]) && n[1] === 1, `a repository: ${n}`);
+      n = await folderNote('~/work/northwind/atlas');
+      expect(n && /are copies of one repository\. Pick the folder above it/.test(n[0]) && n[1] === 1, `a folder of copies: ${n}`);
+      n = await folderNote('~/work/clients');
+      expect(n && n[0] === 'site and site-redesign are copies of one repository: they show as one project.' && n[1] === 0, `copies among projects: ${n}`);
+      n = await folderNote('~/work/elsewhere');
+      expect(n === null, `a plain new folder: ${n}`);
+      await p.keyboard.press('Escape');
+      // the guide's Map card
+      const guide = await p.evaluate(() => document.body.innerText);
+      expect(!guide.includes('Spaces → projects → chats'), 'the old Map card text');
+    } finally {
+      await p.close();
+    }
+    // the narrow window: the same Run in for Atlas
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      // the "New chat" row of an empty project, then Atlas in its project list
+      await m.click('.m-project-row:has(.m-group-title:text-is("design-system"))');
+      await m.click('.m-group:has(.m-group-title:text-is("design-system")) .m-new-chat-row');
+      await m.waitForSelector('.m-new-chat .new-form .run-in');
+      await m.selectOption('.new-form .nf-project', 'atlas');
+      const got = await m.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`).join(' ; '));
+      expect(got.startsWith('atlas-main/|true ; atlas-passkeys/|false ; atlas-streaming/|false'), `narrow Atlas: ${got}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('palette page in a browser: Enter opens the main page with the agent and the draft', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
@@ -3275,28 +3448,91 @@ try {
     }
   });
 
-  await check('phone Space: projects with chats A–Z, then the empty ones, General last; a pin stands at the top of its project; a project folds (counts) and stays folded', async () => {
+  await check('phone Space: projects by recent activity (the ↑↓ menu: Name, Chats; kept), the empty ones after them, General last; a row has its newest chat, amber/blue counts and its size; a pin stands at the top of its project; a project folds and stays folded', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
     watch(m);
+    const heads = () => m.locator('.m-project-row .m-group-title').allTextContents();
+    const sortBy = async (label) => {
+      await m.click('.m-projects-head .m-project-sort');
+      await m.click(`.context-menu .cm-item:has-text("${label}")`);
+    };
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
-      await m.waitForSelector('.m-group-head:has-text("Atlas")');
-      const heads = (await m.locator('.m-group-head .m-group-title').allTextContents());
-      // as the sidebar: projects with chats A–Z, then the empty ones A–Z (design-system), General last
-      expect(heads.join(',') === 'agent-evals,AIOps,Atlas,ledger,design-system,General', `groups: ${heads}`);
+      await m.waitForSelector('.m-project-row:has-text("Atlas")');
+      // by default the project of the newest chat first; the empty ones A–Z after them (design-system), General last
+      expect((await heads()).join(',') === 'ledger,Atlas,agent-evals,AIOps,design-system,General', `recent: ${await heads()}`);
+      const atlas = m.locator('.m-project-row:has(.m-group-title:text-is("Atlas"))');
+      const sub = await atlas.locator('.m-project-sub').innerText();
+      expect(/^atlas-main · /.test(sub), `Atlas sub line: ${sub}`);
+      const badges = await atlas.evaluate((r) => [...r.querySelectorAll('.m-project-badge, .m-project-count')].map((b) => `${b.className.replace('m-project-', '')}:${b.textContent}`).join(' '));
+      expect(badges === 'badge needs:1 badge working:2 count:29', `Atlas counts: ${badges}`);
+      expect((await m.locator('.m-project-row:has(.m-group-title:text-is("design-system")) .m-project-count, .m-project-row:has(.m-group-title:text-is("design-system")) .m-project-sub').count()) === 0, 'an empty project shows a count or a chat');
+      const h = await atlas.evaluate((r) => r.getBoundingClientRect().height);
+      expect(h <= 60, `a project row is ${h}px tall`);
+      await sortBy('Name');
+      expect((await heads()).join(',') === 'agent-evals,AIOps,Atlas,ledger,design-system,General', `name: ${await heads()}`);
+      await m.reload();
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.waitForSelector('.m-project-row:has-text("Atlas")');
+      expect((await heads()).join(',') === 'agent-evals,AIOps,Atlas,ledger,design-system,General', `name after reload: ${await heads()}`);
+      await m.click('.m-projects-head .m-project-sort');
+      const marks = await m.locator('.context-menu .cm-item').evaluateAll((l) => l.map((x) => x.textContent));
+      expect(marks.join('|') === 'Recent activity|✓Name|Chats', `menu: ${marks}`);
+      await m.click('.context-menu .cm-item:has-text("Chats")');
+      expect((await heads()).join(',') === 'Atlas,ledger,agent-evals,AIOps,design-system,General', `chats: ${await heads()}`);
+      await sortBy('Recent activity');
+      // a touched list keeps its order: AIOps gets the newest chat under the finger, moves up once let go (+2 s)
+      await m.dispatchEvent('.m-scroll', 'pointerdown');
+      await m.evaluate(() => window.__orbitFixtureFinish('aiops-docs'));
+      await m.waitForSelector('.m-project-row:has(.m-group-title:text-is("AIOps")) .m-project-sub:has-text("aiops-docs")');
+      expect((await heads())[0] === 'ledger', `moved under the finger: ${await heads()}`);
+      await m.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup')));
+      await m.waitForFunction(() => document.querySelector('.m-project-row .m-group-title')?.textContent === 'AIOps', null, { timeout: 4000 });
       expect((await m.locator('.m-section:text-is("Pinned")').count()) === 0, 'a Pinned section is shown');
-      const first = await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().innerText();
-      expect(first.startsWith('atlas-main') && (await m.locator('.m-group:has(.m-group-head:has-text("Atlas")) .m-row').first().locator('.m-pin').count()) === 1, `first in Atlas: ${first}`);
-      await m.waitForSelector('.m-group:has(.m-group-head:has-text("Atlas")) .m-more:has-text("older")');
+      const first = await m.locator('.m-group:has(.m-project-row:has-text("Atlas")) .m-row').first().innerText();
+      expect(first.startsWith('atlas-main') && (await m.locator('.m-group:has(.m-project-row:has-text("Atlas")) .m-row').first().locator('.m-pin').count()) === 1, `first in Atlas: ${first}`);
+      await m.waitForSelector('.m-group:has(.m-project-row:has-text("Atlas")) .m-more:has-text("older")');
       expect((await m.locator('.m-row:has-text("atlas-a11y")').count()) === 0, 'an old asleep chat is shown');
-      await m.click('.m-group-head:has-text("Atlas")');
-      await m.waitForSelector('.m-group-head[aria-expanded="false"]:has-text("Atlas") .m-group-counts');
+      await m.click('.m-project-row:has-text("Atlas")');
+      await m.waitForSelector('.m-project-row[aria-expanded="false"]:has-text("Atlas") .m-project-badge.needs');
       expect((await m.locator('.m-row:has-text("atlas-main")').count()) === 0, 'a folded project still shows its chats');
       await m.reload();
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
-      await m.waitForSelector('.m-group-head[aria-expanded="false"]:has-text("Atlas")');
+      await m.waitForSelector('.m-project-row[aria-expanded="false"]:has-text("Atlas")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('sidebar: the ↑↓ by PROJECTS orders projects (Name by default, Recent activity, Chats; kept apart from the phone\'s); under the mouse they hold their places', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const names = () => p.locator('.row-project .row-label').evaluateAll((l) => l.map((x) => x.textContent.trim()));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.row-project:has-text("Atlas")');
+      expect((await names()).join(',') === 'agent-evals,AIOps,Atlas,ledger,design-system', `name: ${await names()}`);
+      await p.hover('.row-section:has-text("Projects")');
+      await p.click('.row-section:has-text("Projects") .project-sort');
+      await p.click('.context-menu .cm-item:has-text("Recent activity")');
+      expect((await names()).join(',') === 'ledger,Atlas,agent-evals,AIOps,design-system', `recent: ${await names()}`);
+      // the mouse over the list: a project that gets the newest chat stays put until the mouse leaves (+1 s)
+      await p.hover('.row-project:has-text("ledger")');
+      await p.evaluate(() => window.__orbitFixtureFinish('aiops-docs'));
+      await wait(600);
+      expect((await names())[0] === 'ledger', `moved under the mouse: ${await names()}`);
+      await p.mouse.move(900, 400);
+      await p.waitForFunction(() => document.querySelector('.row-project .row-label')?.textContent.trim() === 'AIOps', null, { timeout: 4000 });
+      await p.reload();
+      await p.waitForSelector('.row-project:has-text("Atlas")');
+      // the fixtures start again: by recent activity, ledger first
+      expect((await names()).join(',') === 'ledger,Atlas,agent-evals,AIOps,design-system', `the choice is not kept: ${await names()}`);
+      await p.click('.row-section:has-text("Projects") .project-sort', { force: true });
+      await p.click('.context-menu .cm-item:has-text("Chats")');
+      expect((await names()).join(',') === 'Atlas,ledger,agent-evals,AIOps,design-system', `chats: ${await names()}`);
     } finally {
       await ctx.close();
     }
@@ -3320,7 +3556,9 @@ try {
       await m.click('.m-chip:has-text("Research")');
       await m.waitForSelector('.m-chip.on:has-text("Research")');
       const where = await m.locator('.m-group .m-row-where').allTextContents();
-      expect(where.length && where.every((w) => w.startsWith('Research')), `filtered: ${where}`);
+      // one Space's chip: a row names only the project (no "Research ›")
+      expect(where.length && where.every((w) => ['lab-dashboard', 'proposals', 'voice-agents', 'wiki', 'General'].includes(w)), `filtered: ${where}`);
+      expect((await m.locator('.m-group .m-row').count()) === (await m.locator('.m-group .m-row-where').count()), 'a row without its project');
       expect((await m.locator('.m-chip:has-text("Research") .m-chip-badge').innerText()) === '2', 'the chip badge is not the waiting count');
       await m.reload();
       await m.waitForSelector('.m-chip.on:has-text("Research")');
@@ -3396,8 +3634,9 @@ try {
       await m.waitForTimeout(300);
       expect((await m.locator('.m-new-chat').count()) === 0, 'New chat opened after New project');
       // shown open, after the projects with chats, with its New chat row
-      const heads = await m.locator('.m-scroll .m-group-head').evaluateAll((l) => l.map((x) => `${x.querySelector('.m-group-title').textContent}${x.getAttribute('aria-expanded') === 'true' ? '' : '-'}`));
-      expect(heads.join() === 'lab-dashboard,proposals,voice-agents,wiki,field-notes,General', `heads: ${heads}`);
+      const heads = await m.locator('.m-scroll .m-project-row').evaluateAll((l) => l.map((x) => `${x.querySelector('.m-group-title').textContent}${x.getAttribute('aria-expanded') === 'true' ? '' : '-'}`));
+      // by recent activity (the narrow window's default), the new empty one after them
+      expect(heads.join() === 'voice-agents,proposals,lab-dashboard,wiki,field-notes,General', `heads: ${heads}`);
       const row = m.locator('.m-group:has(.m-group-title:text-is("field-notes")) .m-new-chat-row');
       expect((await row.count()) === 1, 'no New chat row in the new project');
       await row.click();
@@ -3415,7 +3654,7 @@ try {
       await m.waitForSelector('.m-np', { state: 'detached' });
       expect((await m.locator('.m-empty-more').count()) === 0, 'Show N empty projects is still there');
       const groups = await m.locator('.m-scroll .m-group').evaluateAll((l) => l.map((g) => ({
-        t: g.querySelector('.m-group-title').textContent, open: g.querySelector('.m-group-head').getAttribute('aria-expanded') === 'true', empty: g.hasAttribute('data-empty'),
+        t: g.querySelector('.m-group-title').textContent, open: g.querySelector('.m-project-row').getAttribute('aria-expanded') === 'true', empty: g.hasAttribute('data-empty'),
       })));
       const proj = groups.filter((g) => g.t !== 'General');
       const emptyOnes = proj.filter((g) => g.empty);
@@ -3423,7 +3662,7 @@ try {
       const az = [...names].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
       expect(names.length >= 2 && names.join() === az.join() && proj.slice(proj.length - emptyOnes.length).every((g) => g.empty), `projects: ${JSON.stringify(groups)}`);
       expect(emptyOnes.filter((g) => g.t !== 'Atlas-notes').every((g) => !g.open), 'an old empty project is open');
-      await m.click('.m-group-head:has(.m-group-title:text-is("blog"))');
+      await m.click('.m-project-row:has(.m-group-title:text-is("blog"))');
       expect((await m.locator('.m-group:has(.m-group-title:text-is("blog")) .m-new-chat-row').count()) === 1, 'the opened empty project has no New chat row');
     } finally {
       await ctx.close();
@@ -3440,8 +3679,8 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-group[data-group="needs"]');
       await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
-      await m.evaluate(() => { const g = document.querySelector('.m-group[data-empty] .m-group-head'); g?.scrollIntoView(); });
-      await m.click('.m-group[data-empty] .m-group-head');
+      await m.evaluate(() => { const g = document.querySelector('.m-group[data-empty] .m-project-row'); g?.scrollIntoView(); });
+      await m.click('.m-group[data-empty] .m-project-row');
       await m.click('.m-new-chat-row');
       await m.waitForSelector('.m-new-chat .nf-agent');
       await m.click('.m-new-chat .nf-agent [data-agent="codex"]');
@@ -4200,7 +4439,7 @@ try {
       });
 
       await check('New Project: "+" next to Projects asks a name; Enter makes it, shown open with New chat; a taken name is refused', async () => {
-        await n.click('.row-section:has-text("Projects") .row-action');
+        await n.click('.row-section:has-text("Projects") .row-action[title^="New project"]');
         await n.waitForSelector('.np-input');
         await n.keyboard.type('billing');
         expect((await n.locator('.np-hint').innerText()) === '~/work/acme/billing', `hint: ${await n.locator('.np-hint').innerText()}`);
@@ -4212,7 +4451,7 @@ try {
         expect((await n.inputValue('.new-form .nf-project')) === 'billing', 'the new chat is not in billing');
         await n.keyboard.press('Escape');
         await n.waitForSelector('.new-form', { state: 'detached' });
-        await n.click('.row-section:has-text("Projects") .row-action');
+        await n.click('.row-section:has-text("Projects") .row-action[title^="New project"]');
         await n.keyboard.type('api');
         await n.keyboard.press('Enter');
         await n.waitForSelector('.np-hint.np-error:has-text("already exists")');

@@ -8,6 +8,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Sidebar and chats](#sidebar-and-chats)
 - [⌘K: send a request to the right chat](#k-send-a-request-to-the-right-chat)
 - [Spaces: enter and close](#spaces-enter-and-close)
+- [Lay out your folders](#lay-out-your-folders): repositories, worktrees, project instructions
 - [An account per Space](#an-account-per-space)
 - [VS Code](#vs-code)
 - [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
@@ -49,7 +50,9 @@ The card shows the last prompt and reply with Markdown formatting.
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
-- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root),
+- **Sidebar**: Projects, A–Z (every chat about the project; a house mark = it runs in the Space root; **↑↓** next to
+  the header's **+** orders them by Recent activity, Name or Chats instead, and the Mac remembers it; while the mouse is
+  over the list, projects keep their places),
   General (not about one project, or about the whole Space). In each, pinned chats come first (right-click → *Pin*),
   then the most recent; chats that have been asleep for more than 2 days wait behind *Show N older*.
   Right-click → *Move to Project…* reassigns a root chat (or back to Automatic). Or drag the chat in the sidebar onto a
@@ -66,6 +69,10 @@ The card shows the last prompt and reply with Markdown formatting.
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
+  hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
+  *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch
+  names the chat it was made from. Branches stay ordinary rows in their project, by recency, never nested.
 - **Rename a chat**: right-click it, choose **Rename…**, type the new name and press **Enter**. **Esc** cancels.
   The name updates throughout Real and stays with the same chat and history.
 - **Move to Space**: right-click a chat → *Move to Space…*, or drag it from the sidebar or the inbox onto a Space in
@@ -73,7 +80,9 @@ The card shows the last prompt and reply with Markdown formatting.
   shows in the new Space; its project there comes from the files it touched. *Back to …* returns it to the Space of
   its folder.
 - **New chat** (⌘N, the **+** on a project or on General, or *New chat* in an empty one): pick the project and
-  where it runs: the Space root or the project folder. The name is optional: left empty, the agent names the chat
+  where it runs (**Run in**): the Space root or the project folder. For a project in Git, Run in lists its copies
+  first, with their branches: the main copy is picked, or the copy you picked last time in that project (see
+  [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
@@ -131,10 +140,16 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
   folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
   The folder is created if it does not exist; the home folder itself is
-  refused. Its folders become projects, and the chats that ran in it leave Other for it. Real writes the Space to
+  refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
+  your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
+  become projects) or holds the copies of one repository (pick the folder above it). Real writes the Space to
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+- **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
+  are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
+  that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
+  folders. If your Codex `config.toml` has its own `developer_instructions`, Real keeps them and adds nothing.
 - **Rename Space**: "…" in the sidebar, or right-click the Space in the left bar → *Rename Space…*. On a narrow
   window, use "…" at the top of the Space. Enter a unique name and save. Its folder, chats, accounts and saved windows stay attached to it.
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
@@ -151,6 +166,37 @@ While the server runs, every Space with open windows is saved every 15 s (`autos
 `~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
 A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30). The Space header shows
 when it was last saved.
+
+## Lay out your folders
+
+A Space is an area of your work (a company, a client, personal). A project is one product: a folder in the Space.
+Its repository and all its copies (the clone, worktrees) live in that folder, or side by side in the Space root.
+
+```
+~/work/acme/              Space
+  website/                project: a plain clone
+  api/                    project: a bare repository and its worktrees
+    .git/
+    api-main/
+    api-fix-login/
+```
+
+- **Worktrees**: folders that are copies of one Git repository show as one project, wherever they are in the Space
+  root: a clone with worktrees next to it (`web/`, `web-feat-x/`), or a folder that holds a bare repository and its
+  worktrees (`api/` above). Real reads Git's own files for this and runs no `git`. The project takes the name of the
+  clone's folder (or the folder that holds the repository). A worktree that another app made outside the Space (the
+  Codex app, Conductor) belongs to that project too, not to Other. Chats keep their history, and a chat you moved to
+  a project yourself stays there. Folders that are not in Git stay one project each.
+- **Where a chat runs**: in New chat, **Run in** lists the project's copies, the main copy first, then *project
+  folder* (when it holds the copies) and *Space root*. The main copy is the default, or the copy you picked last time
+  in that project.
+- **Project instructions**: Claude Code and Codex read `AGENTS.md` and `CLAUDE.md` from the folder they start in and
+  the folders above it, not from the folders below. A chat that runs in a copy gets the repository's instructions. A
+  Claude Code chat that runs in the Space root or the folder that holds the copies gets the main copy as an added
+  folder with its `CLAUDE.md` (Real passes `--add-dir`; if Claude has not trusted that copy yet, the chat starts
+  without it). Codex has no such option, and the form says so. For Codex chats in the folder that holds the copies,
+  link the file once yourself: `ln -s api-main/AGENTS.md ~/work/acme/api/AGENTS.md`. Codex reads it at start; it
+  points to one branch's copy, and it breaks if that copy goes.
 
 ## An account per Space
 
@@ -248,17 +294,20 @@ the right, laid out like Apple's Journal.
   first), **Working**, **Open** (running and free), then **Recent** (the last five that went to sleep; opening one
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
-  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you; the iPhone remembers the
-  chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
+  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
-  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (the Space folder or
-  the project's). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
+  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
+  project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
-- **A Space**: its projects by name (the ones without chats after the others, folded), General last. In a project, pinned chats stand on top (a pin mark), then the
-  newest; chats asleep for more than two days wait behind **Show N older**. Tap a project's name to fold it: folded,
-  it shows how many of its chats need you, work or are open, and it stays folded on this iPhone. Swipe a chat to pin
-  or archive it. While your finger is on the list the chats keep their places; new order comes once you let go.
+- **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
+  work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
+  by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
+  folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
+  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
+  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+  places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
   one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
@@ -279,6 +328,11 @@ the right, laid out like Apple's Journal.
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
   start of the message). A Codex chat lists its skills as **$name** (the repo's `.agents/skills`, `~/.agents/skills`,
   `~/.codex/skills`); type **$** for those alone.
+- **Files named in a chat**: in **Chat**, the files the agent names (`src/app.ts:42`, `docs/plan.md`, a picture, a
+  PDF) are links once the Mac finds them, from the chat's folder, its project or its Space. Tap one to read it here:
+  Markdown as a page (**Raw** shows its text), code with line numbers at the line named, pictures, PDFs and media in
+  Quick Look. Nothing can be changed from the iPhone. Only files inside a Space's folders open; folders are not
+  links.
 - **Photos and files in a message**: **+** at the start of the message field adds photos or files (Files: iCloud
   Drive, On My iPhone, other apps), up to 10, 30 MB each. Each goes to the Mac as you pick it (kept under
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes
@@ -309,7 +363,8 @@ the right, laid out like Apple's Journal.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
-  Research…) narrow the list to one Space and show how many of its chats need you; the phone remembers the chip.
+  Research…) narrow the list to one Space and show how many of its chats need you (then a row names only the project);
+  the phone remembers the chip.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
@@ -319,9 +374,10 @@ the right, laid out like Apple's Journal.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
   the message.
-- **A Space**: its projects A–Z, then General. Pinned chats stand at the top of their project; chats asleep for more
-  than 2 days wait behind *Show N older*. Tap a project's name to fold it: it then shows how many chats need you, work
-  and are open, and stays folded.
+- **A Space**: as on the iPhone, one row per project (its newest chat and when; amber: wait for you, blue: work; how
+  many chats), the project with the newest chat first (**↑↓** by *Projects*: Name or Chats; remembered on this
+  device), the ones without chats after them, dimmed, General last. Tap a project to open or fold it; it stays as you
+  left it. Pinned chats stand at the top of their project; chats asleep for more than 2 days wait behind *Show N older*.
 - **New Space** and **New project** work as in the sidebar: **+** next to Spaces on Home opens New Space (the folder
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
   opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**

@@ -86,6 +86,11 @@ function absorb(text, acc, { dropFirst, dropLast }) {
     if (o.cwd && !acc.cwd) acc.cwd = o.cwd;
     // /branch copies the conversation into a new session; every copied line names the session it came from.
     if (o.forkedFrom?.sessionId && !acc.forkedFrom) acc.forkedFrom = o.forkedFrom.sessionId;
+    // Where the branch starts: the newest copied line (the copies keep the first chat's timestamps).
+    if (o.forkedFrom?.sessionId && o.timestamp) {
+      const t = Date.parse(o.timestamp);
+      if (t > (acc.branchedAt || 0)) acc.branchedAt = t;
+    }
     // Activity is the conversation only: a prompt, a tool result or a reply. Lines Claude writes when it merely starts
     // (resume: titles, hooks, meta lines, attachments) do not count, or opening a chat would move it up its project.
     if (o.timestamp && ((o.type === 'user' && !o.isMeta) || o.type === 'assistant')) {
@@ -110,7 +115,7 @@ async function readRange(fh, start, len) {
 }
 
 async function parseFile(file, size, mtimeMs) {
-  const acc = { name: null, prevName: null, aiTitle: null, cwd: null, forkedFrom: null, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
+  const acc = { name: null, prevName: null, aiTitle: null, cwd: null, forkedFrom: null, branchedAt: 0, lastTs: 0, lastPromptLine: null, lastUserPrompt: null, lastReply: null, userCount: 0, prompts: new Set() };
   const fh = await fs.promises.open(file, 'r');
   try {
     if (size <= HEAD + TAIL) {
@@ -149,6 +154,7 @@ async function parseFile(file, size, mtimeMs) {
     prevName: acc.prevName,
     aiTitle: acc.aiTitle,
     forkedFrom: acc.forkedFrom,
+    branchedAt: acc.branchedAt || null,
     lastPrompt: acc.lastPromptLine || acc.lastUserPrompt || null,
     lastReply: acc.lastReply,
     lastActive: acc.lastTs || Math.round(mtimeMs),

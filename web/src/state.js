@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { store as ls, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
@@ -104,6 +104,7 @@ let state = {
   sidebarWidth: wls.get('sidebarWidth', 290),
   splitRatio: wls.get('splitRatio', 0.5),
   collapsed: ls.get('collapsed', {}),
+  projectSort: { sidebar: 'name', phone: 'recent', ...ls.get('projectSort', {}) }, // lib.js PROJECT_SORTS
   groups: firstScreen.groups,
   activeGroup: firstScreen.activeGroup,
   screens: savedScreens || {}, // the other Spaces' screens (see cleanScreen)
@@ -191,6 +192,12 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
+export function branchSource(a, s = state) {
+  return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
+}
+export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
+
 export function agentById(id, s = state) {
   return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || null;
 }
@@ -1134,6 +1141,16 @@ export function toggleCollapsed(key, value) {
   setState({ collapsed });
 }
 
+// The order of a Space's projects in the sidebar or on the phone (lib.js sortProjects), kept on this device.
+export function projectSortMenu(where) {
+  return PROJECT_SORTS.map((o) => ({ label: o.label, checked: state.projectSort[where] === o.id, run: () => setProjectSort(where, o.id) }));
+}
+export function setProjectSort(where, by) {
+  const projectSort = { ...state.projectSort, [where]: by };
+  ls.set('projectSort', { ...ls.get('projectSort', {}), [where]: by });
+  setState({ projectSort });
+}
+
 export function updateSettings(patch) {
   const settings = { ...state.settings, ...patch };
   ls.set('settings', settings);
@@ -1302,6 +1319,19 @@ export function defaultRunIn(spaceId, s = state) {
 export function rememberRunIn(spaceId, runIn) {
   ls.set('runIn', { ...ls.get('runIn', {}), [spaceId]: runIn });
 }
+// A project kept in Git: where its last new chat ran (a copy's path, 'project' or 'root') if that is still there,
+// else its main copy, so the agent reads the repository's AGENTS.md and CLAUDE.md.
+export function defaultRunInCopy(space, project) {
+  const copies = project?.checkouts || [];
+  if (!copies.length) return null;
+  const last = ls.get('runInCopy', {})[`${space.id}/${project.id}`];
+  return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
+}
+// New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
+export const inspectFolder = (path) => api.inspectFolder(path);
+export function rememberRunInCopy(space, project, value) {
+  ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
+}
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
 export function defaultAgentKind(spaceId) {
@@ -1423,8 +1453,13 @@ export async function sendChatDraft(key) {
 }
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
-  const body = { spaceId, projectId, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+// runIn: 'root', 'project' or 'checkout' (with `checkout`, a copy's path); none for a project: the server's default
+// (its main copy when it is in Git, else its folder).
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty }) {
+  const body = { spaceId, projectId };
+  if (!projectId || runIn === 'root') body.runIn = 'root';
+  else if (runIn === 'checkout' && checkout) Object.assign(body, { runIn, checkout });
+  else if (runIn) body.runIn = 'project';
   if (name) body.name = name;
   if (prompt) body.prompt = prompt;
   if (persistEmpty) body.persistEmpty = true;

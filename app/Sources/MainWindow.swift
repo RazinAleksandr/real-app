@@ -5,6 +5,10 @@ import WebKit
 
 @MainActor
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    /// Narrow enough that the web UI's phone layout (below 768 CSS px) is reachable at every interface zoom, down to
+    /// 50 %: at 75 % a 640-point minimum kept the window at 853 CSS px, so it never switched.
+    static let minWidth: CGFloat = 360
+
     private enum Content: Equatable { case placeholder, app, failed }
 
     let bridge: WebBridge
@@ -27,7 +31,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         window.title = "Real"
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 640, height: 420)
+        window.minSize = NSSize(width: Self.minWidth, height: 420)
         window.contentView = webView
         window.delegate = self
         if !window.setFrameUsingName("Orbit-home") { window.center() }
