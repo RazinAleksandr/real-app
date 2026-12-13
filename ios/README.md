@@ -23,8 +23,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
-  Codex attach or read), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
-  send). A chat that isn't running shows Resume in place of its terminal.
+  Codex attach or read), and Notes: an AJournal note of the chat's project attached to the message as its file, as the
+  Mac's Add to chat does, and shown as a chip once sent (nothing is sent until you tap send). A chat that isn't running shows Resume in place of its terminal.
 - **Remember This…** on a Chat message keeps its wording and source. Add a title, your own note or #tags, choose a reminder, then tap **Save entry**. You can set a local reminder even while the Mac is offline. **Work on this** in the entry opens a draft you can send after reconnecting.
 - **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
@@ -128,7 +128,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
-  `-RealChatFile <name>` and a file.
+  `-RealChatFile <name>` and a file, `-RealChatNotes '(<note id>,…)'` and those Journal notes as cards.
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe

@@ -90,8 +90,10 @@ which the existing `ctx` tool already handles.
   `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
-- `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
-  of date and place, for agents and `grep`) and its attachments; `journal/examples.json`: the last 40 notes the user
+- `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (the note as Markdown for agents
+  and `grep`: its title as the heading, then "Journal note · date", its place, its text and its attachments by path),
+  `excerpts/<hash>.md` (parts of it attached to chats on their own: the words, where they come from and the whole
+  note's path) and its attachments; `journal/examples.json`: the last 40 notes the user
   moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off.
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
   SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
@@ -210,6 +212,7 @@ every subscription while remote or the relay is on, if nobody has touched the Ma
 | GET | `/api/notes/:id/work` | `?link=1` for the sent turn | Returns `{matches, draft}` by default. Tied project chats remain choices. The link returns `{agentId, messageId}` after the harness records the turn, or 409 `turn_pending` while it is being written. |
 | POST | `/api/notes/:id/work` | `{agentId?, agentKind?, text}` | Sends the reviewed draft. With no chat ID, creates a chat in the entry’s project. Returns the entry with its work link. Replaying a completed send returns the existing link. A simultaneous send returns 409 `work_sending`. |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
+| POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
 | POST | `/api/notes/:id/files?name=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`) |
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
@@ -365,6 +368,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
   Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map
   when a new group is created.
+  **Notes into a chat** (`web/src/attachments.js`): a note goes into a chat's message as a file, the way a picture is
+  dropped on a terminal: `POST /api/notes/:id/for-chat` writes it, and the reference is `@~/…/journal/<id>/note.md` in
+  Claude Code (which reads the file into the message as it is sent, as `@file`) or the path in Codex (which reads it
+  itself), followed by the note's pictures as paths (`[Image #1]`); voice notes and other files are listed in the
+  file. Words selected in an entry (a button over them, or Add Selection to … in its menu; in the open entry, its ⋯)
+  go in the same way as `excerpts/<hash>.md`. Nothing is sent. The terminal gets each reference as its own bracketed
+  paste, with a space after a note's (it closes Claude Code's `@` file list). Where a note's reference shows in the
+  terminal (the message being written or the conversation), an xterm decoration covers its cells with a chip: the
+  journal icon and the note's title, or the selected words and the note's title; a reference broken over two rows
+  gets a chip on each part; with the cursor inside it, or in the alternate screen, the path shows as it is. The text
+  under the chip is unchanged, so editing, copying and sending see the path.
   **File links** (`web/src/filelinks.js`): a path on screen (the terminal, through an xterm link provider; the Chat
   view's messages, inline code and code blocks too) becomes a link once `POST /api/agents/:id/paths` says it is a file
   or a folder. Relative paths are looked for from the chat's folder, then its project's, then its Space's root, so
@@ -438,10 +452,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
   send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
   (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
-  and images or copied files pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted
-  paths; a drop elsewhere on a narrow window's chat screen goes to its terminal, or to the Chat view's message when that
-  view is open. A drop is taken by the chat under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
-  (`localStorage` `orbit.chatDraft.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
+  and images or copied files pasted into its composer (saved with `POST /api/uploads`) are attachments, as are AJournal
+  notes (the book button, or Add to chat in AJournal): cards in a row above the message (a picture's preview, else an
+  icon, a name and a line such as "Note · 2 images"; × takes one off). Send puts their references before the words
+  (after a leading `/command` or `$skill`, which must stay first): a file's path as a shell word, a note as described
+  under "Notes into a chat"; Send works with attachments and no words. In the bubbles, references at the start of a
+  user message (and a note's anywhere) show as small chips; `[Image #1]` too. A drop elsewhere on a narrow window's
+  chat screen goes to its terminal, or to the Chat view's message when that view is open. A drop is taken by the chat
+  under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
+  (`localStorage` `orbit.chatDraft.<id>`, and the attachments in `orbit.chatAttach.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
   `<pasted_content id="…">` tags without the tags (also for `lastPrompt`).
   Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
@@ -572,7 +591,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   caret. While the terminal is open the composer types into it
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
-  start with the text first; a tap fills in "/name ", nothing is sent until Send.
+  start with the text first; a tap fills in "/name ", nothing is sent until Send. Photos, files and AJournal notes
+  (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
+  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
+  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
+  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
+  `splitMessage`).
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a

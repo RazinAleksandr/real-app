@@ -171,6 +171,8 @@ const P = {
       <path d="M8 5.1v3.3M6.35 6.75h3.3" />
     </>
   ),
+  // a part of a note: an opening quote
+  quote: <path d="M3 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M3 9.5h3.5v3H3ZM9.5 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M9.5 9.5H13v3H9.5Z" />,
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>

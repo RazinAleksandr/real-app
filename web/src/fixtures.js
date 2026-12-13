@@ -1095,6 +1095,20 @@ function notesRoute(d, method, path, q, body) {
     emitNote(d, n);
     return noteView(d, n);
   }
+  // The note (or a part of it) as a file for a chat's message; the words of each part are kept for the smoke test.
+  m = path.match(/^\/api\/notes\/([^/]+)\/for-chat$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    const dir = `${NOTE_DIR}/${n.id}`;
+    if (body?.text == null) return { noteId: n.id, path: `${dir}/note.md`, chatPath: `${dir}/note.md`.replace(HOME, '~'), excerpt: false };
+    const part = String(body.text).trim();
+    if (!part) throw new FixtureHttpError(400, { error: 'empty_excerpt', message: 'Select some text in the note first.' });
+    let h = 5381;
+    for (const ch of part) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+    const file = `${dir}/excerpts/${h.toString(16).padStart(12, '0')}.md`;
+    (d.excerpts ||= {})[file] = part;
+    return { noteId: n.id, path: file, chatPath: file.replace(HOME, '~'), excerpt: true };
+  }
   m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
   if (m && method === 'POST') {
     const n = requireNote(d, decodeURIComponent(m[1]));

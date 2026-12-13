@@ -7,6 +7,7 @@
 //
 //   node test/journal.mjs
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { execFileSync, spawn } from 'node:child_process';
@@ -140,6 +141,22 @@ async function unitChecks() {
   check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(`${a.id}/shot-2.png`), names);
   const md2 = fs.readFileSync(withAudio.mdPath, 'utf8');
   check('note.md lists the attachments by path', md2.includes(`- image: ${path.join(JOURNAL_DIR, a.id, 'shot.png')}`) && md2.includes(`- audio: ${path.join(JOURNAL_DIR, a.id, 'memo.m4a')}`), '');
+  // A note for a chat's message, as a file: note.md (written again), or a part of it in excerpts/, by a ~/… path.
+  const forWhole = j.forChat(a.id);
+  const forPart = j.forChat(a.id, { text: '  alpha rollout  ' });
+  const forSame = j.forChat(a.id, { text: 'alpha rollout' });
+  const pmd = fs.readFileSync(forPart.path, 'utf8');
+  const short = (p) => (p.startsWith(os.homedir() + path.sep) ? '~' + p.slice(os.homedir().length) : p);
+  check('for a chat: the note as note.md, a selection as excerpts/<hash>.md (the same words, the same file), each by ~/…',
+    forWhole.path === withAudio.mdPath && !forWhole.excerpt && forWhole.chatPath === short(forWhole.path) && forPart.excerpt &&
+    path.dirname(forPart.path) === path.join(JOURNAL_DIR, a.id, 'excerpts') && forSame.path === forPart.path && forPart.chatPath === short(forPart.path) &&
+    pmd.includes('\n\nalpha rollout\n') && pmd.includes(`The whole note: ${withAudio.mdPath}`) && pmd.includes('Place: Journal demo (sandbox) › beta'), pmd.split('\n')[0]);
+  let noWords = null;
+  try { j.forChat(a.id, { text: '  ' }); } catch (err) { noWords = err; }
+  check('for a chat: an empty selection → 400 empty_excerpt', noWords?.status === 400 && noWords.body?.error === 'empty_excerpt', noWords?.message);
+  const clash = j.attach(a.id, j.freeName(j.notes.get(a.id), 'excerpts'), 1);
+  check('an attachment named excerpts does not take the excerpts folder', clash.attachments.at(-1).name === 'excerpts-2', clash.attachments.at(-1).name);
+  j.removeFile(a.id, 'excerpts-2');
   const without = j.removeFile(a.id, 'shot-2.png');
   check('an attachment removed', without.attachments.length === 2 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'shot-2.png')), without.attachments.length);
   let empty = null;
@@ -212,7 +229,7 @@ async function unitChecks() {
   // A title: kept, changed, in note.md and the search; a note with only a title is placed by it.
   const t1 = await settled(j.create({ title: '  Beta launch  ', text: '' }).id);
   const tmd = fs.readFileSync(j.view(t1).mdPath, 'utf8');
-  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.includes('## Beta launch') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
+  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.startsWith('# Beta launch\n\nJournal note · ') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
   const t2 = j.update(t1.id, { title: 'Beta launch notes' });
   check('a title changed; found by a search for it', t2.title === 'Beta launch notes' && ids(j.list({ q: 'launch notes' })).includes(t1.id) && j.view(a).title === '', t2.title);
   let tbad = null;
@@ -267,6 +284,8 @@ async function serverChecks() {
   fs.writeFileSync(src, 'jpeg');
   const imp = await api('POST', `/api/notes/${id}/files/import`, { path: src });
   check('POST …/files/import copies a file by path (from this Mac)', imp.status === 200 && imp.data.attachments.length === 2 && fs.existsSync(path.join(SERVER_HOME, 'journal', id, 'photo.jpg')), imp.status);
+  const fc = await api('POST', `/api/notes/${id}/for-chat`, { text: 'beta build' });
+  check('POST …/for-chat with text → an excerpt file for the chat', fc.status === 200 && fc.data.excerpt === true && fs.readFileSync(fc.data.path, 'utf8').includes('\n\nbeta build\n'), JSON.stringify(fc.data).slice(0, 160));
 
   const mv = await api('PATCH', `/api/notes/${id}`, { text: 'Fix the beta build script (and the docs)', spaceId: 'jdemo', projectId: null });
   check('PATCH text and place → placed by the user', mv.status === 200 && mv.data.projectId === null && mv.data.placedBy === 'user' && mv.data.text.endsWith('(and the docs)'), JSON.stringify(mv.data).slice(0, 120));

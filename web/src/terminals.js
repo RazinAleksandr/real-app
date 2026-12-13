@@ -12,6 +12,7 @@ import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, ag
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
+import { quotePath, NOTE_REF, noteLabel, noteRef, excerptText } from './attachments.js';
 
 export { MONO };
 
@@ -78,7 +79,6 @@ const sessions = new Map();
 // Claude Code and Codex turn a pasted image path into an attachment ([Image #1]); Codex takes one path per paste.
 // Real.app hands over files dragged in from Finder by their own paths (dropPaths); an image pasted with ⌘V, or a
 // file dropped in a browser, is saved on the Mac first (POST /api/uploads).
-export const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 export function uploadName(file) {
@@ -180,11 +180,11 @@ export function queueInput(agentId, text) {
 // terminal is quiet, without Enter. A dormant agent is resumed first; one that runs in another terminal
 // cannot take input, so it only opens (its tab offers Move here). An agent the store does not know yet (just created elsewhere) opens
 // directly: attaching resumes it on the server.
-export async function jumpToAgent(id, text = '') {
+export async function jumpToAgent(id, text = '', items = null) {
   let a = agentById(id);
   if (a && !a.attachable && a.status === 'live_elsewhere') {
     openAgent(a.id);
-    if (text) {
+    if (text || items?.length) {
       toast({
         kind: 'warn',
         title: `${a.name} runs in another terminal`,
@@ -200,7 +200,7 @@ export async function jumpToAgent(id, text = '') {
     if (!a) return;
   }
   const target = a ? a.id : id;
-  if (text) queueInput(target, text);
+  if (text || items?.length) getSession(target).queueInput(text, items);
   openAgent(target);
 }
 
@@ -214,6 +214,15 @@ setOnTabClosed((key) => {
   }
 });
 
+// The notes' titles show in the chips over their references: draw them again when the notes change.
+let lastNotes = null;
+subscribeState(() => {
+  const notes = getState().notes;
+  if (notes === lastNotes) return;
+  lastNotes = notes;
+  for (const sess of sessions.values()) if (sess.chips.size) sess.redrawChips();
+});
+
 let lastTheme = null;
 let lastOptions = null;
 subscribeState(() => {
@@ -225,6 +234,50 @@ subscribeState(() => {
   for (const sess of sessions.values()) sess.applyOptions();
 });
 
+// A note's chip over its reference in the terminal (TermSession.drawChips): the journal icon and the note's title; a
+// part of a note shows its words (when this page attached it) or "excerpt". The path under it stays the terminal's.
+const CHIP_ICON = {
+  note: '<path d="M3.5 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8Z"/><path d="M5.5 2.5v11M8.5 2.5v3.5l1.25-1 1.25 1V2.5"/>',
+  excerpt: '<path d="M3 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M3 9.5h3.5v3H3ZM9.5 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M9.5 9.5H13v3H9.5Z"/>',
+};
+// part: 'head' or 'tail' of a reference broken over two rows; the label goes in one of them.
+function fillChip(el, ref, part = null, label = true) {
+  el.classList.add('term-chip');
+  const chip = document.createElement('span');
+  chip.className = part ? `term-chip-in ${part}` : 'term-chip-in';
+  el.replaceChildren(chip);
+  if (!label) return;
+  const { title } = noteLabel(ref.noteId);
+  const words = ref.excerpt ? excerptText(ref.path) : null;
+  chip.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CHIP_ICON[ref.excerpt ? 'excerpt' : 'note']}</svg>`;
+  const name = document.createElement('span');
+  name.className = 'term-chip-name';
+  name.textContent = words ? `“${words.replace(/\s+/g, ' ')}”` : title;
+  chip.append(name);
+  if (ref.excerpt) {
+    const from = document.createElement('span');
+    from.className = 'term-chip-from';
+    from.textContent = words ? title : 'excerpt';
+    chip.append(from);
+  }
+}
+
+// A row's text and, for each character, its cell (a wide character takes two), as fileLinks reads them.
+function rowCells(line, y) {
+  if (!line) return null;
+  let text = '';
+  const col = [];
+  for (let x = 0; x < line.length; x++) {
+    const cell = line.getCell(x);
+    if (!cell || cell.getWidth() === 0) continue;
+    const ch = cell.getChars() || ' ';
+    for (let i = 0; i < ch.length; i++) col.push(x);
+    text += ch;
+  }
+  col.push(line.length);
+  return { y, text, col };
+}
+
 class TermSession {
   constructor(agentId) {
     this.agentId = agentId;
@@ -232,7 +285,7 @@ class TermSession {
     this.host.className = 'term-host';
     this.term = new Terminal({
       ...termOptions(),
-      allowProposedApi: false,
+      allowProposedApi: true, // registerDecoration: the chips over notes' references
       drawBoldTextInBrightColors: false,
       macOptionClickForcesSelection: true,
       // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
@@ -251,7 +304,8 @@ class TermSession {
     this.status = 'idle'; // idle | connecting | open | closed
     this.info = null;
     this.listeners = new Set();
-    this.pending = null;
+    this.pending = null; // { text, items } to type once the prompt is up
+    this.chips = new Map(); // key → { deco, marker }: notes' references shown as chips
     this.gotOutput = false;
     this.tail = '';
     this.decoder = new TextDecoder();
@@ -272,6 +326,8 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
+    this.term.onRender(() => this.scheduleChips());
+    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -426,6 +482,102 @@ class TermSession {
       this.term.paste(quotePath(p));
     }
     this.term.focus();
+  }
+
+  // Attachments (attachments.js) into the input, not sent: each note's reference, then its pictures, each as its own
+  // paste a moment apart, as files dropped one by one. A space closes Claude Code's "@" file list after a reference
+  // and keeps the next one apart; Codex puts its own after a picture.
+  async pasteAttachments(items) {
+    const kind = agentById(this.agentId)?.agentKind;
+    const steps = items.flatMap((it) => (it.kind === 'note' || it.kind === 'excerpt' ? [{ ref: noteRef(it, kind) }, ...it.images.map((p) => ({ path: p }))] : [{ path: it.path }]));
+    let spaced = true;
+    for (const [i, st] of steps.entries()) {
+      if (i) await new Promise((r) => setTimeout(r, 250));
+      if (st.ref) {
+        this.term.paste(`${spaced ? '' : ' '}${st.ref} `);
+        spaced = true;
+      } else {
+        if (!spaced && kind !== 'codex') this.send(' ');
+        this.term.paste(quotePath(st.path));
+        spaced = kind === 'codex';
+      }
+    }
+    this.term.focus();
+  }
+
+  // A note's reference on screen, in the message being written or in the conversation, is shown as a chip with the
+  // note's title, as Claude Code shows a picture as [Image #1]. Only what the eye reads changes: the text under it
+  // stays the path for editing, copying and sending. With the cursor in it, or split over two rows, it stays text.
+  scheduleChips() {
+    if (this.chipFrame || !this.opened) return;
+    this.chipFrame = requestAnimationFrame(() => {
+      this.chipFrame = 0;
+      this.drawChips();
+    });
+  }
+
+  drawChips() {
+    const buf = this.term.buffer.active;
+    const seen = new Set();
+    if (buf.type === 'normal') {
+      const cursorY = buf.baseY + buf.cursorY;
+      const rows = [];
+      for (let y = buf.viewportY; y < buf.viewportY + this.term.rows; y++) rows.push(rowCells(buf.getLine(y), y));
+      const covered = new Map(); // row → first column taken by a reference that began on the row above
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r) continue;
+        // This row and the next as one text: a reference broken over two rows (Claude Code and Codex wrap the message
+        // themselves and indent the next row; xterm wraps a long line) reads whole.
+        const next = rows[i + 1];
+        const end = r.text.trimEnd().length;
+        const lead = next ? next.text.length - next.text.trimStart().length : 0;
+        const joined = next ? r.text.slice(0, end) + next.text.slice(lead) : r.text;
+        if (!joined.includes('/journal/')) continue;
+        for (const m of joined.matchAll(NOTE_REF)) {
+          const a = m.index;
+          const b = a + m[0].length;
+          if (a >= end || r.col[a] < (covered.get(r.y) ?? 0)) continue;
+          const segs = [{ y: r.y, x: r.col[a], w: r.col[Math.min(b, end)] - r.col[a] }];
+          if (b > end) {
+            segs.push({ y: next.y, x: next.col[lead], w: next.col[lead + b - end] - next.col[lead] });
+            covered.set(next.y, next.col[lead + b - end]);
+          }
+          if (segs.some((g) => g.y === cursorY && buf.cursorX >= g.x && buf.cursorX < g.x + g.w)) continue;
+          const ref = { noteId: m[1], excerpt: !!m[3], path: m[0].replace(/^@/, '') };
+          const main = segs.length > 1 && segs[1].w > segs[0].w ? 1 : 0; // the label goes in the longer part
+          segs.forEach((g, k) => {
+            const key = `${g.y}:${g.x}:${g.w}:${k}:${m[0]}`;
+            seen.add(key);
+            if (this.chips.has(key)) return;
+            const marker = this.term.registerMarker(g.y - cursorY);
+            const deco = marker && this.term.registerDecoration({ marker, x: g.x, width: g.w, layer: 'top' });
+            if (!deco) return void marker?.dispose();
+            const part = segs.length === 1 ? null : k === 0 ? 'head' : 'tail';
+            deco.onRender((el) => {
+              if (!el.firstChild) fillChip(el, ref, part, k === main);
+            });
+            this.chips.set(key, { deco, marker });
+          });
+        }
+      }
+    }
+    for (const [key, c] of this.chips) {
+      if (seen.has(key)) continue;
+      c.deco.dispose();
+      c.marker.dispose();
+      this.chips.delete(key);
+    }
+  }
+
+  // The notes' titles changed: draw the chips again.
+  redrawChips() {
+    for (const c of this.chips.values()) {
+      c.deco.dispose();
+      c.marker.dispose();
+    }
+    this.chips.clear();
+    this.scheduleChips();
   }
 
   // ⌘V with an image and no text on the clipboard (a screenshot, "Copy Image"): xterm alone would paste nothing.
@@ -616,8 +768,8 @@ class TermSession {
     return i >= 0 && this.tail.indexOf('\u276f', i) < 0;
   }
 
-  queueInput(text) {
-    this.pending = text;
+  queueInput(text, items = null) {
+    this.pending = text || items?.length ? { text, items } : null;
     if (this.status === 'open' && this.gotOutput) this.armQuiet();
   }
 
@@ -630,9 +782,10 @@ class TermSession {
   flushPending() {
     if (!this.pending || !this.ws || this.ws.readyState !== 1) return;
     if (this.waking()) return; // the next output arms the flush again
-    const text = this.pending;
+    const { text, items } = this.pending;
     this.pending = null;
-    this.send(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+    if (text) this.send(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+    if (items?.length) this.pasteAttachments(items);
     this.focus();
   }
 
@@ -646,6 +799,7 @@ class TermSession {
   dispose() {
     this.closeSocket();
     clearTimeout(this.quietTimer);
+    cancelAnimationFrame(this.chipFrame);
     cancelAnimationFrame(this.raf);
     if (this.ro) this.ro.disconnect();
     this.listeners.clear();

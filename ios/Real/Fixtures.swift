@@ -19,6 +19,8 @@ enum Fixtures {
     static var chatPhotos: Int { UserDefaults.standard.integer(forKey: "RealChatPhotos") }
     /// `-RealChatFile <name>`: and a file of that name after them.
     static var chatFile: String? { UserDefaults.standard.string(forKey: "RealChatFile") }
+    /// `-RealChatNotes '(id,id)'`: and these Journal notes, as cards.
+    static var chatNotes: [String] { UserDefaults.standard.stringArray(forKey: "RealChatNotes") ?? [] }
     /// `-RealAuto <seconds>`: then the opened chat answers its open question with option `-RealAutoAnswer N`, or
     /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
     static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }

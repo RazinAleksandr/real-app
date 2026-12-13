@@ -2750,7 +2750,7 @@ try {
     }
   });
 
-  await check('narrow window: Finder files and ⌘V images go into the Chat view\'s message, and into the Terminal view from anywhere on its screen', async () => {
+  await check('narrow window: Finder files and ⌘V images are cards above the Chat view\'s message (sent as paths before the words), and go into the Terminal view from anywhere on its screen', async () => {
     const ctx = await browser.newContext({ viewport: { width: 480, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -2762,32 +2762,36 @@ try {
         const r = document.querySelector(sel).getBoundingClientRect();
         window.orbitApp.dropFiles(paths, { x: r.x + r.width / 2, y: r.y + r.height / 2 });
       }, { sel, paths });
-      // Chat view: dropped on the messages, the paths go after what is typed
+      // Chat view: dropped on the messages, each file is a card above the message (what is typed stays as it is)
+      const cards = () => p.locator('.att-tray .att-chip').evaluateAll((l) => l.map((x) => `${x.dataset.attach}:${x.title}`));
       await p.click('.c-chat .c-text');
       await p.keyboard.type('look at');
       await drop('.c-chat', ['/Users/dev/shot.png', '/Users/dev/My shot.png']);
-      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('shot.png'), null, { timeout: 3000 })
-        .catch(() => {});
+      await p.waitForFunction(() => document.querySelectorAll('.att-tray .att-chip').length === 2, null, { timeout: 3000 }).catch(() => {});
       let v = await p.locator('.c-chat .c-text').inputValue();
-      expect(v === "look at /Users/dev/shot.png '/Users/dev/My shot.png' ", `composer after drop: ${JSON.stringify(v)}`);
+      expect(v === 'look at' && (await cards()).join('|') === 'image:shot.png|image:My shot.png', `composer after drop: ${JSON.stringify(v)} ${await cards()}`);
       expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat"');
       // Dropped on a "… finished" toast over the message (the corner the screenshot thumbnail is dragged from)
       await p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
       await p.waitForSelector('.toast:has-text("atlas-main finished")');
       await drop('.toast', ['/Users/dev/toast.png']);
-      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('toast.png'), null, { timeout: 3000 }).catch(() => {});
-      v = await p.locator('.c-chat .c-text').inputValue();
-      expect(v.endsWith(' /Users/dev/toast.png '), `composer after a drop on a toast: ${JSON.stringify(v)}`);
+      await p.waitForFunction(() => document.querySelectorAll('.att-tray .att-chip').length === 3, null, { timeout: 3000 }).catch(() => {});
+      expect((await cards()).at(-1) === 'image:toast.png', `composer after a drop on a toast: ${await cards()}`);
       expect((await p.locator('.toast:has-text("Drop files on a chat")').count()) === 0, 'toast "Drop files on a chat" after a drop on a toast');
-      // ⌘V of an image in the composer: saved on the Mac, its path added
+      // ⌘V of an image in the composer: saved on the Mac, a card with its picture
       await p.evaluate(() => {
         const dt = new DataTransfer();
         dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }));
         document.querySelector('.c-chat .c-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       });
-      await p.waitForFunction(() => document.querySelector('.c-chat .c-text').value.includes('/uploads/'), null, { timeout: 3000 }).catch(() => {});
-      v = await p.locator('.c-chat .c-text').inputValue();
-      expect(/ \/Users\/dev\/\.config\/orbit\/uploads\/\S+\/pasted-\S+\.png $/.test(v), `composer after ⌘V: ${JSON.stringify(v)}`);
+      await p.waitForSelector('.att-tray .att-chip.photo img[src^="blob:"]', { timeout: 3000 }).catch(() => {});
+      expect(/^image:pasted-\S+\.png$/.test((await cards()).at(-1)) && (await p.locator('.att-chip.photo').count()) === 1, `composer after ⌘V: ${await cards()}`);
+      // Sent: the paths first (each a shell word), then the words; the cards go
+      await p.click('.c-chat .c-send');
+      await p.waitForSelector('.att-tray', { state: 'detached' });
+      const sent = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text));
+      expect(sent.length === 1 && /^\/Users\/dev\/shot\.png '\/Users\/dev\/My shot\.png' \/Users\/dev\/toast\.png \/Users\/dev\/\.config\/orbit\/uploads\/\S+\/pasted-\S+\.png look at$/.test(sent[0]), `sent: ${JSON.stringify(sent)}`);
+      await p.waitForSelector('.c-user .att-pill:has-text("My shot.png")');
       // Terminal view: dropped on the key row (not the terminal itself), still into this chat's terminal
       await p.click('.m-seg-btn:has-text("Terminal")');
       await p.waitForFunction(() => document.querySelector('.m-term .xterm-rows')?.textContent.includes('Welcome'));
@@ -3259,7 +3263,7 @@ try {
     }
   });
 
-  await check('AJournal: ⌘J opens its home (Insights, journals; no Places); Space → project → notes; the place is a button with a menu (Esc, outside, keys); + in a Space files the note inside it; Images, Audio, Finder files; Add to chat types it (not sent); move; delete; it always opens on its home', async () => {
+  await check('AJournal: ⌘J opens its home (Insights, journals; no Places); Space → project → notes; the place is a button with a menu (Esc, outside, keys); + in a Space files the note inside it; Images, Audio, Finder files; Add to chat attaches its file, shown as a chip (not sent); selected words attach on their own; move; delete; it always opens on its home', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -3332,14 +3336,37 @@ try {
       expect(months.join('|') === 'October', `months: ${months}`);
       expect((await p.locator('.journal-panel .jn-entry').count()) === 3, 'the Atlas notes');
 
-      // Add to chat: the note's text goes into the chat's input as a paste; nothing is sent.
+      // Add to chat: the note goes into the chat's input as a file, as a picture would (Claude Code's @file, not its
+      // text), and shows as a chip with its title over the reference; nothing is sent.
       await p.click(`${entry('Rerun the evals')} .jn-entry-btn[title^="Add to atlas-evals"]`);
-      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text.includes('[Journal note')), null, { timeout: 4000 });
+      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text.includes('/journal/')), null, { timeout: 4000 });
       const pasted = await p.evaluate(() => globalThis.__orbitFakePastes.map((x) => x.text).join('\n'));
-      expect(pasted.includes('Rerun the evals with the old system prompt') && pasted.includes('Northwind › Atlas]') && !pasted.includes('› chat'), `pasted: ${pasted}`);
-      await p.waitForSelector('.toast:has-text("Note added to atlas-evals")');
+      expect(/^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md $/.test(pasted) && !pasted.includes('Rerun the evals'), `pasted: ${pasted}`);
+      await p.waitForSelector('.toast:has-text("Note attached to atlas-evals")');
+      await p.waitForSelector('.term-host .term-chip:has-text("Eval drop: rerun first")');
       const sends = await p.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.endsWith('/send')).length);
       expect(sends === 0, `sent ${sends} times`);
+      // Words selected in an entry: a button over them attaches just those words, as a file of their own; a click
+      // that ends the selection does not open the entry.
+      const words = 'Eval set was stale';
+      const li = p.locator(`${entry('Atlas launch retro')} li:has-text("${words}")`);
+      const liBox = await li.boundingBox();
+      await p.mouse.move(liBox.x + 2, liBox.y + liBox.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(liBox.x + 125, liBox.y + liBox.height / 2, { steps: 6 });
+      await p.mouse.up();
+      await p.waitForSelector('.jn-sel-attach:has-text("Add to atlas-evals")');
+      expect((await p.locator('.journal-panel .jn-sheet').count()) === 0, 'the selection opened the entry');
+      const picked = await p.evaluate(() => getSelection().toString().trim());
+      await p.click('.jn-sel-attach');
+      await p.waitForSelector('.toast:has-text("Selection attached to atlas-evals")');
+      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text.includes('/excerpts/')));
+      const part = await p.evaluate(() => globalThis.__orbitFakePastes.at(-1).text);
+      expect(/^@~\/\.config\/orbit\/journal\/[\w-]+\/excerpts\/[0-9a-f]+\.md $/.test(part), `excerpt pasted: ${part}`);
+      const excerpts = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/for-chat') && r.body?.text).map((r) => r.body.text));
+      expect(excerpts.length === 1 && excerpts[0] === picked && picked.startsWith('Eval set'), `the selection sent: ${JSON.stringify(excerpts)} (${picked})`);
+      await p.waitForSelector(`.term-host .term-chip:has-text("${picked.slice(0, 12)}")`);
+      expect((await p.locator('.jn-sel-attach').count()) === 0, 'the button stays after attaching');
 
       // Back: the Space; its + writes a note that Real files in one of its projects.
       await p.click('.journal-panel .jn-circle[aria-label="Back"]');
@@ -3897,7 +3924,7 @@ try {
     }
   });
 
-  await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat puts one in the message (not sent)', async () => {
+  await check('phone AJournal: its home; a Space’s entries with a voice mosaic; + files the note inside the Space; a note opens full screen and saves; Notes in a chat attaches one to the message as a card (not sent), sent as its file and shown as a chip', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();
     watch(m);
@@ -3959,10 +3986,32 @@ try {
       expect((await m.locator('.jn-picker .jn-picker-head:has-text("This chat")').count()) === 0, 'no "This chat" group');
       await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
       await m.waitForSelector('.jn-picker', { state: 'detached' });
-      const text = await m.locator('.c-text').inputValue();
-      expect(text.startsWith('[Journal note') && text.includes('Rerun the evals'), `message: ${text}`);
+      // The note is a card above the message (its title; Note), the message stays empty; nothing is sent.
+      await m.waitForSelector('.att-tray .att-chip[data-attach="note"]:has-text("Eval drop: rerun first")');
+      expect((await m.locator('.c-text').inputValue()) === '', 'the note went into the text');
       const sends = await m.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.endsWith('/send')).length);
       expect(sends === 0, `sent ${sends} times`);
+      // × takes it off; picked again, it is sent before the words as Claude Code's @file and shows as a chip.
+      await m.click('.att-chip[data-attach="note"] .att-x');
+      await m.waitForSelector('.att-tray', { state: 'detached' });
+      await m.click('.c-notes');
+      await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
+      await m.waitForSelector('.att-chip[data-attach="note"]');
+      await m.click('.c-text');
+      await m.keyboard.type('Rerun them now');
+      await m.click('.c-send');
+      await m.waitForSelector('.c-user .att-pill:has-text("Eval drop: rerun first")');
+      const sent = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text));
+      expect(sent.length === 1 && /^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md Rerun them now$/.test(sent[0]), `sent: ${JSON.stringify(sent)}`);
+      expect((await m.locator('.att-tray').count()) === 0 && (await m.locator('.c-user .c-bubble').last().textContent()).endsWith('Rerun them now'), 'after sending');
+      // A note with no words: a space after its @file, so Claude Code's file list is closed and Enter sends.
+      await m.click('.c-notes');
+      await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
+      await m.waitForSelector('.att-chip[data-attach="note"]');
+      await m.click('.c-send');
+      await m.waitForSelector('.att-tray', { state: 'detached' });
+      const alone = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text).at(-1));
+      expect(/^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md $/.test(alone), `sent alone: ${JSON.stringify(alone)}`);
     } finally {
       await ctx.close();
     }

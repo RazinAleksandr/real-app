@@ -701,15 +701,6 @@ export function defaultNotePlace(s = state) {
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
 }
 
-// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
-export function noteForChat(n, { withImages = false, s = state } = {}) {
-  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
-  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
-  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
-  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
-}
-
 // ------------------------------------------------------------------ layout / tabs
 
 // Drops an empty group of a split (two Spaces side by side keep both sides, empty or not).

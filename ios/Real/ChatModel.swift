@@ -133,9 +133,9 @@ final class ChatModel {
     hasMore = page.hasMore ?? false
   }
 
-  /// `files`: photos and files on the Mac (`/api/uploads`), each path pasted on its own before the text, as a file
-  /// dropped on the Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's
-  /// is typed.
+  /// `files`: photos, files and notes on the Mac (`/api/uploads`, a note's file), each pasted on its own before the
+  /// text, as a file dropped on the Mac's terminal, so the chat attaches it (`ChatAttachment.steps`). Codex's input is
+  /// pasted by the Mac already; Claude Code's is typed.
   func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
@@ -148,11 +148,14 @@ final class ChatModel {
     pending.append(p)
     error = nil
     do {
-      for path in files.compactMap(\.path) {
-        let word = ChatAttachment.quoted(path)
-        try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
+      let (steps, spaced) = ChatAttachment.steps(files, codex: codex)
+      for step in steps {
+        switch step {
+        case .paste(let word): try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
+        case .type(let keys): try await api.send(agentId, text: keys, submit: false)
+        }
       }
-      try await api.send(agentId, text: t, submit: true)
+      try await api.send(agentId, text: spaced || codex || t.isEmpty ? t : " " + t, submit: true)
       return true
     } catch {
       pending.removeAll { $0.id == p.id }

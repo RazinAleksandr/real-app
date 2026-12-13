@@ -185,6 +185,8 @@ export const api = {
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
+  // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
+  noteForChat: (id, text) => request('POST', `/api/notes/${encodeURIComponent(id)}/for-chat`, text == null ? {} : { text }),
   importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
