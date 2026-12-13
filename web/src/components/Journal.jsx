@@ -1663,42 +1663,46 @@ function ScopeBar({ scope }) {
   );
 }
 
-// Direction 1: the notes by project, the chat's project first, then by the newest note; a project head narrows to it.
-function byProject(notes, s, hereKeyOf) {
-  const groups = new Map();
+// The notes by place, in an order that never depends on the chat in focus: Spaces in the activity bar's order (then
+// a Space it does not show), Unsorted last; in a Space its projects by name, General last.
+function byPlace(notes, s) {
+  const order = new Map(s.spaces.map((sp, i) => [sp.id, i]));
+  const spaces = new Map();
   for (const n of notes) {
-    const key = n.spaceId ? `${n.spaceId}\u0000${n.projectId || ''}` : '';
-    if (!groups.has(key)) groups.set(key, { key, spaceId: n.spaceId || null, projectId: n.projectId || null, notes: [] });
-    groups.get(key).notes.push(n);
+    const sid = n.spaceId || '';
+    if (!spaces.has(sid)) {
+      const sp = sid ? s.spaces.find((x) => x.id === sid) || null : null;
+      spaces.set(sid, { key: sid || 'unsorted', spaceId: sid || null, title: sp ? sp.title : sid || 'Unsorted', sp, notes: [], projects: new Map() });
+    }
+    const g = spaces.get(sid);
+    g.notes.push(n);
+    const pid = (sid && n.projectId) || '';
+    if (!g.projects.has(pid)) {
+      g.projects.set(pid, { key: `${sid}/${pid}`, spaceId: sid || null, projectId: pid || null, name: !sid ? 'Unsorted' : pid ? projectTitle(g.sp, pid) : 'General', notes: [] });
+    }
+    g.projects.get(pid).notes.push(n);
   }
-  const list = [...groups.values()];
-  const newest = (g) => Math.max(...g.notes.map((n) => n.createdAt));
-  return list.sort((x, y) => (y.key === hereKeyOf) - (x.key === hereKeyOf) || newest(y) - newest(x));
+  const rank = (g) => (!g.spaceId ? 2e9 : order.get(g.spaceId) ?? 1e9);
+  const byName = (x, y) => !x.projectId - !y.projectId || x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: 'base' });
+  return [...spaces.values()]
+    .sort((x, y) => rank(x) - rank(y) || x.title.localeCompare(y.title))
+    .map((g) => ({ ...g, projects: [...g.projects.values()].sort(byName) }));
 }
 
-// A project's head: a band of its own that stays on top while its notes scroll. The chevron (or the band) folds the
-// group, remembered on this device like the sidebar's projects; the name shows only that project.
-function ProjectHead({ group, showSpace, folded, onFold }) {
-  const spaces = useApp((s) => s.spaces);
-  const sp = group.spaceId ? spaces.find((x) => x.id === group.spaceId) : null;
-  const name = sp ? (group.projectId ? projectTitle(sp, group.projectId) : 'General') : 'Unsorted';
+// A group's head (a Space, or a project): a band of its own that stays on top while its notes scroll. The chevron
+// folds the group, remembered on this device as the sidebar's folds are; the name shows only that Space or project.
+function GroupHead({ space = false, name, count, folded, onFold, onOpen, title }) {
   return (
-    <h3 className="jn-proj-head" onClick={(e) => !e.target.closest('.jn-proj-head-btn') && onFold()}>
-      <button type="button" className="jn-proj-chev" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${name}`}>
+    <h3 className={cx('jn-proj-head', space && 'jn-space-head')}>
+      <button type="button" className="jn-proj-chev" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${name}`} onClick={onFold}>
         <Icon name={folded ? 'chevronRight' : 'chevronDown'} size={12} />
       </button>
-      <button
-        type="button"
-        className="jn-proj-head-btn"
-        title={`Only ${sp ? `${sp.title} › ${name}` : name}`}
-        onClick={() => setJournalAt(sp ? { kind: 'space', id: sp.id, project: group.projectId } : { kind: 'unsorted' })}
-      >
-        <span className="jn-dot" />
-        <span className="jn-proj-name">{name}</span>
-        {showSpace && sp && <span className="jn-proj-space">{sp.title}</span>}
+      <button type="button" className="jn-proj-head-btn" title={title} onClick={onOpen}>
+        {space && <span className="jn-dot" />}
+        <span className={space ? 'jn-space-name' : 'jn-proj-name'}>{name}</span>
       </button>
       <span className="jn-grow" />
-      <span className="jn-group-count">{group.notes.length}</span>
+      <span className="jn-group-count">{count}</span>
     </h3>
   );
 }
@@ -1916,10 +1920,35 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   const places = new Set(list.map((n) => `${n.spaceId}|${n.projectId}`)).size;
   const showPlace = ide ? !!q || places > 1 : !!q || !scope.sp || scope.here || scope.at.project === '*';
   const rest = q ? list : list.filter((n) => !isDue(n, now));
-  const projects = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byProject(rest, s, hereKey(s)) : null;
-  const manySpaces = new Set(list.map((n) => n.spaceId || '')).size > 1;
+  // In the IDE, notes from more than one place are grouped: in All by Space, then project; else by project.
+  const placed = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byPlace(rest, s) : null;
+  const spaceLevel = placed && scope.at.kind === 'all';
   // In the IDE a group's notes sit inside a line, so it is plain which notes belong to which head.
   const inGroup = (rows) => (ide ? <div className="jn-group-notes">{rows}</div> : rows);
+  const rows = (notes) => inGroup(notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />));
+  const projectGroup = (g) => {
+    const key = `notes:p:${g.key}`;
+    const only = g.spaceId ? { kind: 'space', id: g.spaceId, project: g.projectId } : { kind: 'unsorted' };
+    const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
+    return (
+      <section key={g.key} className="jn-group jn-proj-group" aria-label={g.name} style={accent ? { '--space': accent } : undefined}>
+        <GroupHead name={g.name} count={g.notes.length} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} onOpen={() => setJournalAt(only)} title={`Only ${g.name}`} />
+        {!folded[key] && rows(g.notes)}
+      </section>
+    );
+  };
+  // All: a Space's head (its colour, name and count), then its projects; Unsorted holds its notes directly.
+  const spaceGroup = (g) => {
+    const key = `notes:s:${g.key}`;
+    const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
+    const only = g.spaceId ? { kind: 'space', id: g.spaceId, project: '*' } : { kind: 'unsorted' };
+    return (
+      <section key={g.key} className={cx('jn-group jn-space-group', !g.spaceId && 'unsorted')} aria-label={g.title} style={accent ? { '--space': accent } : undefined}>
+        <GroupHead space name={g.title} count={g.notes.length} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} onOpen={() => setJournalAt(only)} title={`Only ${g.title}`} />
+        {!folded[key] && (g.spaceId ? g.projects.map((p) => projectGroup(p)) : rows(g.notes))}
+      </section>
+    );
+  };
   const newNote = () => openNoteSheet({ place: scope.place });
   const search = () => {
     setSearching((x) => !x);
@@ -2004,17 +2033,10 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
             )}
           </section>
         )}
-        {projects
-          ? projects.map((g) => {
-              const key = `jn:${g.spaceId || ''}/${g.projectId || ''}`;
-              const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
-              return (
-                <section key={g.key} className={cx('jn-group jn-proj-group', folded[key] && 'folded')} aria-label="Project" style={accent ? { '--space': accent } : undefined}>
-                  <ProjectHead group={g} showSpace={manySpaces} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} />
-                  {!folded[key] && inGroup(g.notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />))}
-                </section>
-              );
-            })
+        {placed
+          ? spaceLevel
+            ? placed.map((g) => spaceGroup(g))
+            : placed.flatMap((g) => g.projects).map((g) => projectGroup(g))
           : days.map((g) => (
               <section key={g.key} className="jn-group" aria-label={g.label}>
                 <h3 className="jn-group-head">{g.label}</h3>

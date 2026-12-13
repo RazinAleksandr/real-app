@@ -8030,30 +8030,28 @@ a.jn-file-name:hover {
   font-weight: 600;
   color: var(--fg-faint);
 }
-/* A group of notes in the IDE (a project, or the reminders that came): its head is a band of its own that stays on
-   top while the notes scroll, the notes sit inside a line of the Space's colour, and a gap parts one group from the
-   next, as the sections of VS Code's sidebar, Linear and Things. */
+/* Groups of notes in the IDE (the reminders that came; in All a Space, then its projects; else projects): each head
+   is a band of its own that stays on top while its notes scroll (a project's under its Space's), the notes sit inside
+   a line of the Space's colour, and a gap parts one group from the next, as the sections of VS Code's sidebar, Linear
+   and Things. */
 .jn-proj-head,
 .jn-list-view.ide .jn-group.due .jn-group-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
   height: 30px;
   margin: 0;
   padding: 0 16px 0 6px;
-  background: color-mix(in srgb, var(--fg) 7%, var(--bg-sidebar));
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg-sidebar));
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  user-select: none;
 }
 .jn-list-view.ide .jn-group.due .jn-group-head {
   gap: 7px;
   padding-left: 14px;
-  cursor: default;
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0;
@@ -8061,7 +8059,23 @@ a.jn-file-name:hover {
   color: var(--status-needs);
 }
 .jn-list-view.ide .jn-group + .jn-group {
-  margin-top: 14px;
+  margin-top: 16px;
+}
+/* a Space: the band in its colour, a little taller; its projects' bands stay under it */
+.jn-space-head {
+  height: 32px;
+  background: color-mix(in srgb, var(--space, var(--fg-faint)) 18%, var(--bg-sidebar));
+  border-color: color-mix(in srgb, var(--space, var(--fg-faint)) 35%, var(--border));
+}
+.jn-space-group .jn-proj-group .jn-proj-head {
+  top: 32px;
+  z-index: 1;
+  height: 28px;
+  padding-left: 18px;
+  border-top: 0;
+}
+.jn-list-view.ide .jn-space-group .jn-proj-group + .jn-proj-group {
+  margin-top: 6px;
 }
 .jn-proj-chev {
   flex: none;
@@ -8085,27 +8099,27 @@ a.jn-file-name:hover {
   padding: 2px 6px;
   border-radius: 6px;
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--fg-strong);
+}
+.jn-space-head .jn-proj-head-btn {
+  font-size: 13px;
+  font-weight: 700;
 }
 .jn-proj-head-btn:hover {
   background: color-mix(in srgb, var(--fg) 9%, transparent);
 }
-.jn-proj-head .jn-dot {
+.jn-space-head .jn-dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 3px;
 }
-.jn-proj-name {
+.jn-proj-name,
+.jn-space-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.jn-proj-space {
-  flex: none;
-  font-weight: 400;
-  color: var(--fg-faint);
 }
 .jn-proj-head .jn-group-count,
 .jn-list-view.ide .jn-group.due .jn-group-head .jn-group-count {
@@ -8117,6 +8131,9 @@ a.jn-file-name:hover {
 .jn-group-notes {
   margin: 4px 0 0 15px;
   border-left: 2px solid color-mix(in srgb, var(--space, var(--fg-faint)) 55%, transparent);
+}
+.jn-space-group .jn-proj-group .jn-group-notes {
+  margin-left: 27px;
 }
 .jn-group.due .jn-group-notes {
   border-left-color: color-mix(in srgb, var(--status-needs) 55%, transparent);
