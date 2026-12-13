@@ -336,9 +336,10 @@ the activity bar opens AJournal on the right, beside the chat.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
-  rest are in a group per project, the chat's project first: a band with the project's name, its Space and a count, then
-  its notes inside a line of the Space's colour. The chevron folds a group (Real remembers it); click a project's name
-  to see only it (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
+  rest are grouped, always in the same order whichever chat you are in: in **All** by Space (in the order of the
+  activity bar, each with its colour and a count), then by project inside it (by name, General last). A project's
+  notes sit inside a line of the Space's colour. The chevron folds a Space or a project (Real remembers it); click a
+  name to see only that Space or project (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
   searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
   Notes, each Space and its projects, Unsorted.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard

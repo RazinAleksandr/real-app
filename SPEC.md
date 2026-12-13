@@ -601,13 +601,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
   the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
   (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
-  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest under their
-  project's head (a chevron, the Space's dot, the project, the Space when the list spans more than one, a count; the
-  chat's project first, then by the newest note). Each group stands apart: its head is a band of its own that stays on
-  top while its notes scroll, its notes sit inside a line of the Space's colour (amber for Reminders), and a gap parts
-  it from the next. The chevron (or the band) folds a group, kept on this device with the sidebar's folds
-  (`collapsed`, key `jn:<space>/<project>`). The project's name shows only it: a line under the segments names it,
-  with ‹ All to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
+  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
+  order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
+  is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
+  project, by project the same way. Each group stands apart: its head is a band of its own that stays on top while
+  its notes scroll (a project's under its Space's), its notes sit inside a line of the Space's colour (amber for
+  Reminders), and a gap parts one Space from the next. The chevron folds a Space or a project (only the chevron),
+  kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
+  all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
+  to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
   right (the time today, then Yesterday, the weekday, the date) and, before it, small marks for what the note holds (a
   quote, a recording, pictures (none when the row shows a thumbnail), files); then one line of text; then, only when
   there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
