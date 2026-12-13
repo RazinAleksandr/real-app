@@ -16,7 +16,23 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 const hostIdOf = (secret) => crypto.createHash('sha256').update(secret).digest('base64url').slice(0, 22);
 
-export function startDevRelay({ port = 0, staticDir = null } = {}) {
+// Digital Asset Links for Real for Android, as the Worker's assetLinks (ANDROID_APPS there, androidApps here).
+function assetLinks(spec) {
+  const apps = [];
+  for (const item of String(spec || '').split(/[\s,]+/).filter(Boolean)) {
+    const [pkg, fp] = item.split('=');
+    if (!pkg || !fp) continue;
+    let app = apps.find((a) => a.target.package_name === pkg);
+    if (!app) {
+      app = { relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: [] } };
+      apps.push(app);
+    }
+    app.target.sha256_cert_fingerprints.push(fp.toUpperCase());
+  }
+  return apps;
+}
+
+export function startDevRelay({ port = 0, staticDir = null, androidApps = '' } = {}) {
   const rooms = new Map(); // hostId → { host, clients: Map(c → ws) }
   const room = (id) => {
     if (!rooms.has(id)) rooms.set(id, { host: null, clients: new Map() });
@@ -30,6 +46,10 @@ export function startDevRelay({ port = 0, staticDir = null } = {}) {
     if (url.pathname === '/relay/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, relay: 'real', version: 1 }));
+    }
+    if (url.pathname === '/.well-known/assetlinks.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(assetLinks(androidApps)));
     }
     if (!staticDir) {
       res.writeHead(404);

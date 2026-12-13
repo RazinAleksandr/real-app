@@ -1736,6 +1736,60 @@ try {
     expect(ios.sw === 0, 'a service worker was registered in fixtures mode');
   });
 
+  // Android's Back (back.js): Chrome sends it to the page's CloseWatcher, and the page presses its own Back, Close or
+  // Cancel. Two Backs in a row must both stay in the page (Chrome skips history entries a page adds on its own).
+  await check('Android Back: Go to Chat closes, chat → Space → Home, a typed new chat stays, Home leaves', async () => {
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    const back = async () => {
+      expect(await m.evaluate(() => window.__realSystemBack()), 'Back would leave Real here');
+      await wait(150);
+    };
+    const title = () => m.locator('.m-screen .m-title-main').first().innerText();
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await m.waitForSelector('.m-row');
+      await m.click('.m-row:has(.m-space-badge):has-text("Acme")');
+      await m.click('.m-row:has-text("dark-mode")');
+      await m.waitForSelector('.c-chat .c-user');
+      await m.click('.m-title-btn');
+      await m.waitForSelector('.m-switcher[aria-label="Go to Chat"]');
+      await back();
+      expect((await m.locator('.m-switcher').count()) === 0, 'Go to Chat stayed open');
+      expect((await m.locator('.c-chat').count()) === 1, 'the chat closed with Go to Chat');
+      await back();
+      expect((await title()) === 'Acme', `after Back from the chat: ${await title()}`);
+      // a menu: Back closes it, the Space stays
+      await m.click('.m-top button[aria-label="Space actions"]');
+      await m.waitForSelector('.context-menu');
+      await back();
+      expect((await m.locator('.context-menu').count()) === 0, 'the menu stayed open');
+      expect((await title()) === 'Acme', `after Back from the menu: ${await title()}`);
+      await back();
+      expect((await title()) === 'Real', `after Back from the Space: ${await title()}`);
+      // New chat with a message typed (an empty project of Northwind): Back keeps it, Cancel closes it
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await m.click('.m-project-row:has(.m-group-title:text-is("design-system"))');
+      await m.click('.m-group:has(.m-group-title:text-is("design-system")) .m-new-chat-row');
+      await m.waitForSelector('.m-new-chat textarea');
+      await m.locator('.m-new-chat textarea').first().click();
+      await m.keyboard.type('Draft that must not be lost');
+      await back();
+      expect((await m.locator('.m-new-chat textarea').first().inputValue()) === 'Draft that must not be lost', 'Back threw the new chat away');
+      await m.click('.m-new-chat .m-switcher-cancel');
+      await back();
+      expect((await title()) === 'Real', `after Back from Northwind: ${await title()}`);
+      // Home: nothing to go back to, so Back leaves Real
+      await wait(150);
+      expect(!(await m.evaluate(() => window.__realSystemBack())), 'Home still takes Back');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- phone chat (Chat.jsx)
   // Fixtures (?demo=simple) first, then a live server mocked with routes (every /api and /ws request), so nothing
   // reaches 127.0.0.1:47800 and no real session is touched.
