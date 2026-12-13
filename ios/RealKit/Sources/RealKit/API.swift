@@ -142,7 +142,7 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
       return b
     }
   }
-  /// Work on This: the chat the note was attached to, and when.
+  /// Add to Chat: the chat the note was attached to, and when.
   public struct Work: Codable, Hashable, Sendable {
     public let agentId: String
     public let at: Double?
@@ -379,7 +379,7 @@ public struct RealAPI {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
   }
 
-  /// Work on This: the chats of the note's project that fit it best.
+  /// Add to Chat…: the chats of the note's project that fit it best.
   public struct WorkPlan: Decodable, Sendable { public let matches: [String] }
   public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
   /// The note went into that chat's message (nothing is sent): the note records where.

@@ -59,8 +59,8 @@ struct MainView: View {
     }
     .tabBarMinimizeBehavior(.onScrollDown)
     // New chat, from any Spaces screen; the chat it starts opens in the Spaces tab
-    .sheet(item: $model.workOn) { note in
-      WorkOnThisSheet(note: note).presentationDetents([.medium, .large])
+    .sheet(item: $model.addingToChat) { note in
+      AddToChatSheet(note: note).presentationDetents([.medium, .large])
     }
     .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
     #if DEBUG

@@ -282,7 +282,7 @@ final class JournalStore {
     } catch { return (error as? APIError)?.message ?? error.localizedDescription }
   }
 
-  /// Work on This: the note went into that chat's message; the note records where.
+  /// Add to Chat: the note went into that chat's message; the note records where.
   func handoff(_ note: Note, to agentId: String, api: RealAPI?) async {
     if demo {
       var n = note

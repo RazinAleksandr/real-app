@@ -17,7 +17,7 @@ struct NoteEditor: View {
   @State private var place: NotePlace = .auto
   @State private var added: [NewFile] = []
   @State private var removed: Set<String> = []
-  /// A new note saved while open (a recording, Work on This): it is that note now.
+  /// A new note saved while open (a recording, Add to Chat): it is that note now.
   @State private var savedId: String?
   /// A new note's reminder, until it is saved.
   @State private var remindAt: Double?
@@ -159,8 +159,15 @@ struct NoteEditor: View {
     }
     ToolbarItem(placement: .primaryAction) {
       Menu("More", systemImage: "ellipsis") {
-        Button("Work on This…", systemImage: "arrow.up.forward.app") { Task { await workOnThis() } }
-          .disabled(isNew && title.isEmpty && text.isEmpty && added.isEmpty && source == nil)
+        // Opened from a chat: that chat first, then any other.
+        if let chat = compose.chat {
+          Button("Add to This Chat", systemImage: "text.bubble") { Task { await addToChat(chat) } }
+            .disabled(isEmpty)
+        }
+        Button(compose.chat == nil ? "Add to Chat…" : "Add to Another Chat…", systemImage: compose.chat == nil ? "text.bubble" : "bubble.left.and.bubble.right") {
+          Task { await addToChat(nil) }
+        }
+        .disabled(isEmpty)
         Button("Copy Text", systemImage: "doc.on.doc") {
           UIPasteboard.general.string = [title, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
@@ -177,6 +184,7 @@ struct NoteEditor: View {
           }
         }
       }
+      .accessibilityIdentifier("note-more") // a chat's own More is under the sheet
     }
     ToolbarItem(placement: .confirmationAction) {
       Button("Done", systemImage: "checkmark") { Task { await save(close: true) } }
@@ -465,11 +473,20 @@ struct NoteEditor: View {
     await save(close: false)
   }
 
-  private func workOnThis() async {
+  private var isEmpty: Bool { isNew && title.isEmpty && text.isEmpty && added.isEmpty && source == nil }
+
+  /// Add to This Chat (`chat`) or Add to Chat… (nil: pick one): the note is saved, then goes into the chat's message;
+  /// nothing is sent.
+  private func addToChat(_ chat: Agent?) async {
     await save(close: false)
     guard let note else { return }
     dismiss()
-    model.workOn = note
+    if let chat {
+      Task { await model.journal.handoff(note, to: chat.id, api: model.api) }
+      model.attach(note, to: chat)
+    } else {
+      model.addingToChat = note
+    }
   }
 
   /// Keeps the note: a new one is made (with its reminder and quote), an existing one changed. `close`: and the sheet

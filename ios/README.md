@@ -35,8 +35,9 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   notification on the phone (scheduled here, so it comes even while the Mac is away). **Later** and **Done** on the
   notification change it on the Mac.
 - **Remember This…** on a Chat message: a new note in the chat's project with the words as a quote (**Open Chat** goes
-  back to them). **Work on This…** in a note's menu: pick a chat and the note is attached to its message there; a new
-  chat gets it in its first message. Nothing is sent until you send.
+  back to them). **Add to Chat…** in a note's menu: pick a chat and the note is attached to its message there; a new
+  chat gets it in its first message. A note opened from a chat (Remember This, or touch and hold in the chat's
+  **Notes**) has **Add to This Chat** first. Nothing is sent until you send.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
@@ -113,9 +114,9 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
-# From ios/RealKit, run the offline note, reconnect, Work on This and reminder test on a simulator:
+# From ios/RealKit, run the offline note, reconnect, Add to Chat and reminder test on a simulator:
 # E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
-# AJournal on a simulator (Remember This, Needs you, Work on This, voice in a note):
+# AJournal on a simulator (Remember This, Needs you, Add to Chat, voice in a note):
 xcodebuild test -project ios/Real.xcodeproj -scheme Real -destination 'id=<simulator-UDID>' -parallel-testing-enabled NO
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code

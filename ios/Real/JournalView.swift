@@ -69,6 +69,8 @@ struct Compose: Identifiable {
   var lockedSpace: String?
   var recording: Note.Recording?
   var source: Note.Source?
+  /// The chat it was opened from (Remember This, the chat's Notes): Add to This Chat comes first.
+  var chat: Agent?
 }
 
 /// AJournal (web Journal.jsx): the notes of a scope, the ones whose reminder came first, then by day. A note opens
@@ -232,7 +234,7 @@ private struct ScopeMenu: View {
 }
 
 /// One note in the list: its title (or first line), two lines of it, then when, its reminder and what it carries;
-/// a picture's thumbnail at the side. Its menu: Open, Work on This, Remind Me, Copy, Move, Place, Delete.
+/// a picture's thumbnail at the side. Its menu: Open, Add to Chat, Remind Me, Copy, Move, Place, Delete.
 struct NoteRow: View {
   @Environment(AppModel.self) private var model
   let note: Note
@@ -335,7 +337,7 @@ struct NoteRow: View {
 
   @ViewBuilder private func menu(due: Bool) -> some View {
     Button("Open", systemImage: "doc.text", action: open)
-    Button("Work on This…", systemImage: "arrow.up.forward.app") { model.workOn = note }
+    Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
     if due {
       Button("Mark Done", systemImage: "checkmark") { remind(nil) }
       Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }

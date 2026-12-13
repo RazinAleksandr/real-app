@@ -1,4 +1,4 @@
-// A note's reminders as notifications on this iPhone, and Work on This: the chat that gets the note in its message.
+// A note's reminders as notifications on this iPhone, and Add to Chat…: the chat that gets the note in its message.
 import RealKit
 import SwiftUI
 import UserNotifications
@@ -107,11 +107,11 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
   }
 }
 
-// MARK: Work on This
+// MARK: Add to Chat
 
-/// Work on This (web Journal.jsx workOnThis): the chat that gets the note in its message, nothing sent. The chats that
+/// Add to Chat… (web Journal.jsx chooseChat): the chat that gets the note in its message, nothing sent. The chats that
 /// fit come first: the ones Real matches to the note, its project's, then a new chat there, its Space's, the rest.
-struct WorkOnThisSheet: View {
+struct AddToChatSheet: View {
   let note: Note
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -145,7 +145,7 @@ struct WorkOnThisSheet: View {
         if !rest.isEmpty { Section("Other Chats") { ForEach(rest.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }.prefix(40)) { row($0) } } }
       }
       .searchable(text: $query, prompt: "Chats")
-      .navigationTitle("Work on This")
+      .navigationTitle("Add to Chat")
       .navigationSubtitle("The note goes into the chat’s message. Nothing is sent.")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
