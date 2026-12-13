@@ -8030,18 +8030,52 @@ a.jn-file-name:hover {
   font-weight: 600;
   color: var(--fg-faint);
 }
+/* A group of notes in the IDE (a project, or the reminders that came): its head is a band of its own that stays on
+   top while the notes scroll, the notes sit inside a line of the Space's colour, and a gap parts one group from the
+   next, as the sections of VS Code's sidebar, Linear and Things. */
+.jn-proj-head,
 .jn-list-view.ide .jn-group.due .jn-group-head {
-  color: var(--status-needs);
-}
-.jn-proj-head {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
   align-items: center;
+  gap: 2px;
+  height: 30px;
   margin: 0;
-  padding: 12px 18px 4px 12px;
-  background: var(--bg-sidebar);
+  padding: 0 16px 0 6px;
+  background: color-mix(in srgb, var(--fg) 7%, var(--bg-sidebar));
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+}
+.jn-list-view.ide .jn-group.due .jn-group-head {
+  gap: 7px;
+  padding-left: 14px;
+  cursor: default;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--status-needs);
+}
+.jn-list-view.ide .jn-group + .jn-group {
+  margin-top: 14px;
+}
+.jn-proj-chev {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+}
+.jn-proj-chev:hover {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
 }
 .jn-proj-head-btn {
   display: inline-flex;
@@ -8055,21 +8089,38 @@ a.jn-file-name:hover {
   color: var(--fg-strong);
 }
 .jn-proj-head-btn:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
 }
 .jn-proj-head .jn-dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 3px;
 }
+.jn-proj-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .jn-proj-space {
+  flex: none;
   font-weight: 400;
   color: var(--fg-faint);
 }
-.jn-proj-head .jn-group-count {
+.jn-proj-head .jn-group-count,
+.jn-list-view.ide .jn-group.due .jn-group-head .jn-group-count {
   font-size: 11px;
-  color: var(--fg-faint);
+  font-weight: 500;
+  color: var(--fg-muted);
 }
-.jn-proj-group + .jn-proj-group {
-  margin-top: 4px;
+/* the line under the chevron, in the Space's colour (grey for Unsorted, amber for the reminders) */
+.jn-group-notes {
+  margin: 4px 0 0 15px;
+  border-left: 2px solid color-mix(in srgb, var(--space, var(--fg-faint)) 55%, transparent);
+}
+.jn-group.due .jn-group-notes {
+  border-left-color: color-mix(in srgb, var(--status-needs) 55%, transparent);
+}
+.jn-group-notes .jn-note-row.ide {
+  margin: 0 8px 0 4px;
 }
