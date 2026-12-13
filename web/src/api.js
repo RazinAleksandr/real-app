@@ -182,7 +182,6 @@ export const api = {
   },
   // Work on This: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
   journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
-  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
   journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
   // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }
   // keeps it one note; DELETE stops the transcription.
