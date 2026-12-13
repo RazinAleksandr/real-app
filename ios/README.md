@@ -136,7 +136,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in
   that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
-  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
+  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealUntrusted YES` makes its folder one the agent hasn't trusted yet:
+  Start asks *Trust <folder>?* first (Trust and Start). `-RealBottom YES` opens the home and a Space at their end.
   `-RealManyProjects YES` gives Personal 36 projects (Cyrillic and long names, empty ones, General chats);
   `-RealShowOlder YES|NO` opens a Space with its Older section open or folded; `-RealSearch <text>` with that typed
   in Find a project; `-RealScrollTo <row id>` scrolled to that row (a project's id, a chat's id or `general`).

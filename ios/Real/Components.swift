@@ -341,3 +341,40 @@ func shortPath(_ path: String?) -> String? {
   if let r = path.range(of: #"^/Users/[^/]+"#, options: .regularExpression), !home.isEmpty { return "~" + path[r.upperBound...] }
   return path
 }
+
+extension View {
+  /// Trust and Start, for a 409 `untrusted`: "Trust <folder>?" with its path and what trusting it allows, as the agent
+  /// asks in its own terminal. Cancel leaves everything as it was; `trust` gets the refusal to answer.
+  func trustDialog(_ refusal: Binding<APIError?>, agentKind: String?, trust: @escaping (APIError) -> Void) -> some View {
+    modifier(TrustDialog(refusal: refusal, agentKind: agentKind, trust: trust))
+  }
+}
+
+private struct TrustDialog: ViewModifier {
+  @Binding var refusal: APIError?
+  let agentKind: String?
+  let trust: (APIError) -> Void
+  /// The one asked last: the title stays while the dialog goes away.
+  @State private var shown: APIError?
+
+  private var folder: String {
+    guard let path = (refusal ?? shown)?.path, !path.isEmpty else { return "this folder" }
+    return (path as NSString).lastPathComponent
+  }
+
+  private func agentName(_ e: APIError) -> String { (e.agent ?? agentKind) == "codex" ? "Codex" : "Claude Code" }
+
+  func body(content: Content) -> some View {
+    content
+      .confirmationDialog(
+        "Trust \(folder)?", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+        titleVisibility: .visible, presenting: refusal
+      ) { e in
+        Button("Trust and Start") { trust(e) }
+        Button("Cancel", role: .cancel) {}
+      } message: { e in
+        Text("\(e.path ?? "")\n\(agentName(e)) will be able to read and run code in this folder.")
+      }
+      .onChange(of: refusal?.path) { _, _ in if let refusal { shown = refusal } }
+  }
+}
