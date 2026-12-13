@@ -7639,3 +7639,6 @@ button.jn-place-btn:hover,
   font-size: 16px;
   min-height: 38px;
 }
+
+/* A missing activity source is neutral, never a successful completion. */
+.dot-unknown { background: var(--fg-faint); }
