@@ -7702,3 +7702,370 @@ a.jn-file-name:hover {
     transform: translate(-50%, 3px);
   }
 }
+
+/* ---------------------------------------------------------------- AJournal in the IDE: the list by project */
+
+/* Menus as macOS draws them: a rounded, lightly translucent panel, items inset with a rounded highlight, an icon
+   column and the shortcut on the right. */
+.context-menu {
+  min-width: 180px;
+  padding: 5px;
+  border-radius: 9px;
+  border: 0.5px solid var(--border-widget);
+  background: color-mix(in srgb, var(--bg-menu) 88%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: 0 10px 32px var(--shadow), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+.cm-item {
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.cm-item > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.cm-check {
+  width: 12px;
+  margin-left: 0;
+}
+.cm-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.cm-item.sel:not(:disabled) .cm-icon {
+  color: inherit;
+}
+.cm-icon-gap {
+  width: 14px;
+  flex: none;
+}
+.cm-kbd {
+  color: var(--fg-faint);
+  opacity: 1;
+  letter-spacing: 0.02em;
+}
+.cm-item.sel:not(:disabled) .cm-kbd {
+  color: inherit;
+  opacity: 0.85;
+}
+.cm-sep {
+  margin: 4px 8px;
+  height: 0.5px;
+}
+/* the highlight: a rounded grey shape inside the menu, the words stay as they are (Raycast, Linear, Notion, Dia) */
+.context-menu .cm-item.sel:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+  color: var(--fg-strong);
+}
+.context-menu .cm-item.sel:not(:disabled) .cm-kbd {
+  color: var(--fg-muted);
+}
+/* what cannot be undone: last, in red */
+.context-menu .cm-item.danger,
+.context-menu .cm-item.danger .cm-icon,
+.context-menu .cm-item.danger.sel:not(:disabled) {
+  color: var(--status-failed);
+}
+
+/* the pane: a plain title, not a VS Code section label */
+.journal-panel .jn-head .pane-title {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg-strong);
+}
+.journal-panel .btn {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg-strong);
+  font-weight: 500;
+}
+.journal-panel .btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+.journal-panel .btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.journal-panel .btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* a row in every direction: the title and when on one line, a line of words, marks only when there are some */
+.jn-note-row.ide {
+  position: relative;
+  margin: 0 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  gap: 10px;
+}
+.jn-note-row.ide:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.jn-note-row.ide .jn-nr-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.jn-note-row.ide .jn-nr-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg-strong);
+}
+.jn-nr-when {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+.jn-note-row.ide .jn-nr-preview {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  -webkit-line-clamp: 1;
+}
+.jn-note-row.ide .jn-nr-meta {
+  margin-top: 5px;
+  gap: 10px;
+  color: var(--fg-muted);
+}
+.jn-nr-meta:empty {
+  display: none;
+}
+.jn-note-row.ide .jn-nr-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+}
+.jn-note-row.ide.due .jn-nr-title {
+  color: var(--fg-strong);
+}
+/* the quick action: Add to <chat>, on hover in place of when the note was written */
+.jn-row-add {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  display: none;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--bg-sidebar);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  color: var(--fg-muted);
+}
+.jn-note-row:hover .jn-row-add {
+  display: inline-flex;
+}
+.jn-note-row:hover .jn-nr-when {
+  visibility: hidden;
+}
+.jn-row-add:hover {
+  color: var(--accent-fg);
+  background: var(--accent);
+  box-shadow: none;
+}
+.jn-note-row[draggable='true'] {
+  cursor: default;
+}
+
+/* the open note: its main action at the foot */
+.jn-add-bar {
+  flex: none;
+  display: flex;
+  gap: 1px;
+  margin: 0 14px 12px;
+}
+.jn-add-main {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px 0 0 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12.5px;
+}
+.jn-add-main:only-child {
+  border-radius: 8px;
+}
+.jn-add-main b {
+  font-weight: 600;
+}
+.jn-add-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-add-more {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 8px 8px 0;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.jn-add-main:hover,
+.jn-add-more:hover {
+  background: var(--accent-hover);
+}
+.journal-panel .jn-title-input {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.journal-panel .jn-text {
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.journal-panel .jn-place-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--space, var(--fg)) 14%, transparent);
+  color: var(--fg-strong);
+  font-weight: 500;
+}
+
+/* which notes: segments; the notes by project under a head with the Space's dot */
+.jn-seg-wrap {
+  flex: none;
+  padding: 2px 12px 8px;
+}
+.jn-seg {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.jn-seg-btn {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.jn-seg-btn:hover {
+  color: var(--fg-strong);
+}
+.jn-seg-btn.on {
+  background: color-mix(in srgb, var(--fg) 14%, var(--bg-sidebar));
+  color: var(--fg-strong);
+  box-shadow: 0 1px 2px var(--shadow), 0 0 0 0.5px var(--border-strong);
+}
+:root[data-theme='light'] .jn-seg-btn.on {
+  background: var(--bg-editor);
+}
+.jn-seg-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+.jn-crumb-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
+  border-radius: 5px;
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+.jn-crumb-back:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-strong);
+}
+.jn-crumb-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jn-list-view.ide .jn-group-head {
+  padding: 14px 18px 4px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-weight: 600;
+  color: var(--fg-faint);
+}
+.jn-list-view.ide .jn-group.due .jn-group-head {
+  color: var(--status-needs);
+}
+.jn-proj-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 12px 18px 4px 12px;
+  background: var(--bg-sidebar);
+}
+.jn-proj-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--fg-strong);
+}
+.jn-proj-head-btn:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.jn-proj-head .jn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.jn-proj-space {
+  font-weight: 400;
+  color: var(--fg-faint);
+}
+.jn-proj-head .jn-group-count {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.jn-proj-group + .jn-proj-group {
+  margin-top: 4px;
+}
