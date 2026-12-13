@@ -8,7 +8,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { VoiceTopics, recordingProgress, voiceRange } from './VoiceTopics.jsx';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
+  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
   openContextMenu, noteContext, upsertNote, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces,
 } from '../state.js';
 import { api, uploadNoteFile, noteFileUrl } from '../api.js';
