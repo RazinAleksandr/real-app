@@ -4,8 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { journalAction } from './JournalActions.jsx';
-import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent } from '../state.js';
+import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
 import { noteItems, messageWith, isImagePath } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
@@ -600,7 +599,7 @@ export function ChatView({ agent, chat }) {
     e.preventDefault();
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
-    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => journalAction('remember', { source: { agentId: id, messageId: m.id, role: m.role, quote } }) }]);
+    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) }]);
   };
   let prevTs = 0;
   const rows = [];

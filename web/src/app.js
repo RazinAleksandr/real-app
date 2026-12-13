@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  loadNotes, openNoteSheet, toggleJournal, refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -45,26 +45,6 @@ function folderPicked({ requestId, path } = {}) {
   if (!resolve) return;
   picks.delete(requestId);
   resolve(typeof path === 'string' && path ? path : null);
-}
-
-const reminders = new Map();
-export function journalReminder(action, noteId, fields = {}) {
-  const requestId = 'reminder-' + (++pickSeq);
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reminders.delete(requestId);
-      reject(new Error('Real did not answer the reminder request.'));
-    }, 60000);
-    reminders.set(requestId, (due, error) => {
-      clearTimeout(timer);
-      if (error) reject(new Error(error));
-      else resolve(due);
-    });
-    if (!post('journalReminder', { action, requestId, noteId, ...fields })) {
-      reminders.get(requestId)(null, 'Open Real on your Mac to schedule a reminder.');
-      reminders.delete(requestId);
-    }
-  });
 }
 
 // Run fn once the first data load is done (native calls may arrive before that).
@@ -196,9 +176,16 @@ async function selectSpaceFromApp(spaceId) {
   if (getState().spaces.some((s) => s.id === spaceId)) selectSpace(spaceId);
 }
 
-// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
+// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed. A tapped
+// reminder with Real closed: /?note=<id> opens the note.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
+  const noteId = params.get('note');
+  if (noteId) {
+    params.delete('note');
+    history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
+    openNoteLink(noteId);
+  }
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
@@ -212,6 +199,15 @@ function openFromUrl() {
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
   whenBooted(() => jumpToAgent(agentId));
+}
+
+// A note from a notification (Real.app's, the phone's push, ?note=): the notes may not be loaded yet.
+export function openNoteLink(id) {
+  whenBooted(async () => {
+    if (!getState().notes.some((n) => n.id === id)) await loadNotes();
+    if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This note is no longer here.' });
+    openNote(id);
+  });
 }
 
 // Hooks the palette page sets (reset and focus when the panel is shown again).
@@ -325,19 +321,11 @@ export function initBridge({ page = 'main' } = {}) {
     updateState(st) {
       whenBooted(() => updateState(st));
     },
-    // The answer to pickFolder: { requestId, path } (path null when cancelled).
-    reminderResult(id, due, error) {
-      reminders.get(id)?.(due, error);
-      reminders.delete(id);
-    },
+    // A reminder's notification was clicked: its note, in the AJournal pane.
     openNote(id) {
-      whenBooted(async () => {
-        await loadNotes();
-        if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This entry is no longer available.' });
-        toggleJournal(true);
-        openNoteSheet({ id });
-      });
+      openNoteLink(id);
     },
+    // The answer to pickFolder: { requestId, path } (path null when cancelled).
     folderPicked(result) {
       folderPicked(result);
     },

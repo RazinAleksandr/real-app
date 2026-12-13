@@ -26,6 +26,7 @@ const PROMPTS = path.join(SANDBOX, 'prompts.log');
 const PORT = Number(process.env.SMOKE_JOURNAL_PORT || 47806);
 const BASE = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ids0 = (o) => o.notes.map((n) => n.id);
 
 const results = [];
 function check(name, ok, evidence = '') {
@@ -163,40 +164,74 @@ async function unitChecks() {
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
 
-  // A retried phone save and a separate, concurrent work send keep one note and one sent turn.
+  // Words kept from a chat: a replayed phone save keeps one note; Work on This offers the chat it quotes and remembers
+  // where the note went.
   const source = { agentId: chat.id, messageId: 'm99.1', role: 'assistant', quote: 'Keep both\nlines.' };
   const entry = j.create({ id: '00000000-0000-4000-8000-000000000022', source, text: source.quote, spaceId: 'jdemo', projectId: 'alpha' });
   check('a replay preserves the offline ID, original quote and edits', j.update(entry.id, { title: 'Edited' }).source.quote === source.quote && j.create({ id: entry.id }).title === 'Edited');
+  const loose = j.create({ source: { agentId: chat.id, quote: 'From the terminal' }, spaceId: 'jdemo', projectId: 'alpha' });
+  const qmd = fs.readFileSync(loose.mdPath, 'utf8');
+  check('words from a terminal (no message id) are a quote too, in note.md and the search', loose.source.quote === 'From the terminal' && !('messageId' in loose.source) &&
+    qmd.includes('Quoted from a chat:\n> From the terminal') && ids0(j.list({ q: 'from the terminal' })).includes(loose.id), qmd.split('\n').slice(-4).join(' | '));
+  let badQuote = null;
+  try { j.create({ source: { agentId: chat.id, quote: '  ' } }); } catch (e) { badQuote = e; }
+  check('a quote without words → 400 bad_source', badQuote?.status === 400 && badQuote.body?.error === 'bad_source', badQuote?.message);
+  j.remove(loose.id);
   const { JournalWork } = await import('../lib/journal-work.js');
-  const sent = [];
-  const work = new JournalWork(j, {
-    messages: async (_, q) => q.after ? { messages: sent } : { cursor: '100' },
-    send: async (_, text) => { sent.push({ id: 'm101', role: 'user', text }); },
-  });
-  const plan = work.plan(entry.id);
-  check('planning suggests the source chat without sending', plan.matches.join() === chat.id && plan.draft.includes(source.quote) && !sent.length);
+  const work = new JournalWork(j);
+  check('Work on This: the chat the note quotes comes first', work.plan(entry.id).matches.join() === chat.id);
   const alternate = { ...chat, id: 'alternate' };
   const withoutSource = j.create({ text: 'alpha fix', spaceId: 'jdemo', projectId: 'alpha' });
   const unrelated = j.create({ text: 'Microphone calibration', spaceId: 'jdemo', projectId: 'alpha' });
   const list = registry.list;
   registry.list = () => [chat, alternate, { ...chat, id: 'wrong-project', projectId: 'beta' }];
-  check('a tie asks which project chat; a new topic offers a fresh draft', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
+  check('Work on This: a tie offers both project chats; a new topic none', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
   registry.list = list;
   j.remove(withoutSource.id);
   j.remove(unrelated.id);
-  const delivery = work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
-  const duplicate = await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' }).catch((e) => e.status);
-  const result = await delivery;
-  await work.send(entry.id, { agentId: 'another-chat', text: 'Start here.' });
-  work.rename('another-chat', 'final-chat');
-  const link = await work.link(entry.id);
-  check('concurrent and repeated sends deliver once; a renamed work chat retains its turn', duplicate === 409 && sent.length === 1 && result.work && link.agentId === 'final-chat' && link.messageId === 'm101');
+  let badChat = null;
+  try { work.handoff(entry.id, 'no-such-chat'); } catch (e) { badChat = e; }
+  const handed = work.handoff(entry.id, chat.id);
+  check('Work on This: the note remembers the chat it went to (an unknown chat → 400 bad_chat)', badChat?.status === 400 && badChat.body?.error === 'bad_chat' &&
+    handed.work.agentId === chat.id && Number.isFinite(handed.work.at), JSON.stringify(handed.work));
+  work.rename(chat.id, 'final-chat');
   const loaded = new Journal({ registry, config: {} }).load().require(entry.id);
-  check('reload preserves independent source and work links', loaded.source.messageId === 'm99.1' && loaded.source.agentId === chat.id && loaded.work.messageId === 'm101');
+  check('a renamed chat: the quote and the handoff follow it, also after a reload', loaded.source.agentId === 'final-chat' && loaded.source.messageId === 'm99.1' && loaded.work.agentId === 'final-chat');
   j.remove(entry.id);
 
+  // Remind Me: a time on the note; when it comes, the note is announced once ('reminder') and stays due until Done.
+  const fired = [];
+  j.on('reminder', (n) => fired.push(n.id));
+  const later = Date.now() + 3600_000;
+  const r1 = j.create({ text: 'Ask the lab about the A100', spaceId: 'jdemo', projectId: 'alpha', remindAt: later });
+  let badRemind = null;
+  try { j.update(r1.id, { remindAt: 'tomorrow' }); } catch (e) { badRemind = e; }
+  check('a reminder is kept on the note; a time that is not one → 400 bad_reminder', r1.remindAt === later && badRemind?.status === 400 && badRemind.body?.error === 'bad_reminder', badRemind?.message);
+  j.startReminders();
+  check('a reminder still to come is not announced', j.fireReminders() === 0 && !fired.length);
+  const past = Date.now() - 1000;
+  j.update(r1.id, { remindAt: past });
+  await waitFor(() => fired.length, 2000, 20);
+  const r2 = j.require(r1.id);
+  check('a reminder that came: announced once, marked reminded, still on the note (due)', fired.join() === r1.id && r2.reminded === past && r2.remindAt === past && j.fireReminders() === 0, fired.join());
+  const r3 = j.update(r1.id, { remindAt: Date.now() + 60_000 });
+  check('Later: a new time, not reminded yet', r3.remindAt > Date.now() && !('reminded' in r3));
+  const r4 = j.update(r1.id, { remindAt: null });
+  check('Done: the reminder is off the note', !('remindAt' in r4) && !('reminded' in r4));
+  j.stopReminders();
+  const missedMeta = path.join(JOURNAL_DIR, r1.id, 'meta.json');
+  fs.writeFileSync(missedMeta, JSON.stringify({ ...JSON.parse(fs.readFileSync(missedMeta, 'utf8')), remindAt: past }));
+  const woke = new Journal({ registry, config: {} }).load();
+  const missed = [];
+  woke.on('reminder', (n) => missed.push(n.id));
+  woke.startReminders();
+  await waitFor(() => missed.length, 2000, 20);
+  woke.stopReminders();
+  check('a reminder that came while Real was off is announced when it starts', missed.join() === r1.id && woke.require(r1.id).reminded === past, missed.join());
+  j.remove(r1.id);
+
   // lists
-  const ids = (o) => o.notes.map((n) => n.id);
+  const ids = ids0;
   const all = j.list();
   check('list: newest first', all.notes[0].createdAt >= all.notes.at(-1).createdAt && all.total === j.notes.size, all.total);
   check('list by project, by chat (its project\'s notes), General, Unsorted', ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).includes(f.id) && ids(j.list({ agentId: chat.short })).join() === ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).join() && ids(j.list({ agentId: chat.short })).includes(c.id) &&
@@ -253,8 +288,8 @@ async function unitChecks() {
     recognize: async () => { recognitions++; return [{ start: 0, end: 4, text: 'Attach the invoice PDF.' }, { start: 5, end: 8, text: 'Water the seedlings tomorrow.' }]; },
     draft: async () => {
       if (++drafts === 1) throw Error('Agent offline');
-      return [{ first: 0, last: 0, topic: 'Billing', title: 'Check invoice', text: 'Review the invoice.', requestedFiles: ['invoice.pdf'], files: ['receipt.pdf', 'invented.pdf'] },
-        { first: 1, last: 1, topic: 'Garden', title: 'Water seedlings', text: 'Water them tomorrow.', files: [] }];
+      return { title: 'Invoice and seedlings', entries: [{ first: 0, last: 0, topic: 'Billing', title: 'Check invoice', text: 'Review the invoice.', requestedFiles: ['invoice.pdf'], files: ['receipt.pdf', 'invented.pdf'] },
+        { first: 1, last: 1, topic: 'Garden', title: 'Water seedlings', text: 'Water them tomorrow.', files: [] }] };
     },
     excerpt: async (_source, dest, start, end) => fs.writeFileSync(dest, `audio ${start} to ${end}`),
   });
@@ -291,74 +326,101 @@ async function unitChecks() {
   check('voice: a later topic gets only its passage and confirmed files', voiceJournal.require(garden.id).attachments.length === 1 && voice().entries.every((e) => e.saved) &&
     fs.readFileSync(voiceJournal.filePath(garden.id, 'excerpt.m4a').file, 'utf8') === 'audio 5 to 8');
 
-  const dictate = async () => {
-    const n = voiceJournal.create({ dictation: true, spaceId: 'jdemo', projectId: 'alpha' });
-    await voiceJournal.addFile(n.id, body(Buffer.from('audio')), 'ideas.wav');
+  // A recording in a blank note: its ideas are offered (the note takes the first); one idea fills the note in.
+  const recordInBlank = async (file = 'ideas.wav', extra = {}) => {
+    const n = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha', ...extra });
+    await voiceJournal.addFile(n.id, body(Buffer.from('audio')), file);
     await engine.queue;
     return voiceJournal.require(n.id);
   };
+  const ideasOf = (n) => n.attachments.find((f) => f.voice).voice;
   const total = voiceJournal.notes.size;
-  const first = await dictate();
-  check('dictation: two spoken ideas produce exactly two entries without review', voiceJournal.notes.size === total + 2 && first.title === 'Check invoice' && first.attachments.some((f) => f.excerpt) &&
-    first.attachments[0].voice.entries.every((e) => e.saved) && first.attachments[0].voice.status === 'ready');
-  check('dictation: one explicitly named project file is attached only to its topic', first.attachments.some((f) => f.projectPath === 'docs/invoice.pdf') &&
-    voiceJournal.require(first.attachments[0].voice.entries[1].id).attachments.length === 1);
+  const first = await recordInBlank();
+  const offer = ideasOf(first);
+  check('a blank note: two ideas are offered, not split by themselves; the note takes the first', voiceJournal.notes.size === total + 1 && offer.status === 'ready' &&
+    offer.entries.length === 2 && offer.entries[0].id === first.id && !offer.entries.some((e) => e.saved) && !first.title, JSON.stringify(offer.entries.map((e) => e.id === first.id)));
+  check('the file the speaker asked for is found in the project (attached when the idea is saved)', offer.entries[0].spokenFiles.join() === 'docs/invoice.pdf' && !offer.entries[1].spokenFiles.length);
+  await engine.accept(first.id, 'ideas.wav', offer.entries);
+  const filled = voiceJournal.require(first.id);
+  const second = voiceJournal.require(offer.entries[1].id);
+  check('Split: the note becomes the first idea with its file; the second is a new note with its own clip; the offer is answered',
+    filled.title === 'Check invoice' && filled.attachments.some((f) => f.projectPath === 'docs/invoice.pdf') && !filled.attachments.some((f) => f.excerpt) &&
+    second.recording.noteId === first.id && second.attachments.length === 1 && second.attachments[0].excerpt && ideasOf(filled).kept === true &&
+    ideasOf(filled).entries.every((e) => e.saved), JSON.stringify(filled.attachments.map((f) => f.name)));
+  const keepOne = await recordInBlank('keep.wav');
+  const keptOne = await engine.keep(keepOne.id, 'keep.wav');
+  check('Keep One Note: a blank note takes every idea\'s words; no new notes', keptOne.title === 'Invoice and seedlings' && keptOne.text === 'Review the invoice.\n\nWater them tomorrow.' &&
+    !voiceJournal.notes.has(ideasOf(keptOne).entries[1].id) && ideasOf(keptOne).kept === true, `${keptOne.title} | ${keptOne.text}`);
+  const written = await recordInBlank('written.wav', { text: 'My own words' });
+  check('a note with words keeps them: the ideas are only offered as new notes', ideasOf(written).entries.every((e) => e.id !== written.id) && written.text === 'My own words');
   fs.writeFileSync(path.join(dir, 'invoice.pdf'), 'another invoice');
-  const ambiguous = await dictate();
-  check('dictation: duplicate basenames stay suggestions on an already saved entry', ambiguous.suggestedFiles.paths.length === 2 &&
-    !ambiguous.attachments.some((f) => f.projectPath));
+  const ambiguous = await recordInBlank('ambiguous.wav');
+  await engine.accept(ambiguous.id, 'ambiguous.wav', ideasOf(ambiguous).entries);
+  const amb = voiceJournal.require(ambiguous.id);
+  check('two files with the asked-for name stay suggestions', amb.suggestedFiles.paths.length === 2 && !amb.attachments.some((f) => f.projectPath));
   engine.attachSuggested(ambiguous.id, 'invoice.pdf');
   engine.attachSuggested(ambiguous.id, 'invoice.pdf');
-  check('dictation: confirming a suggested file twice attaches one copy', voiceJournal.require(ambiguous.id).attachments.filter((f) => f.projectPath === 'invoice.pdf').length === 1);
+  check('confirming a suggested file twice attaches one copy', voiceJournal.require(ambiguous.id).attachments.filter((f) => f.projectPath === 'invoice.pdf').length === 1);
   const { projectIndex, requestedProjectFiles } = await import('../lib/voice-files.js');
   fs.writeFileSync(path.join(dir, 'Makefile'), 'all:');
-  const index = await projectIndex(ambiguous);
+  const index = await projectIndex(amb);
   const requested = requestedProjectFiles(index, ['Makefile', 'invoice'], 'Attach the Makefile and the invoice.');
-  check('dictation: an exact extensionless filename attaches; an incomplete name asks which of the matching files', requested.exact.join() === 'Makefile' &&
+  check('an exact extensionless filename attaches; an incomplete name asks which of the matching files', requested.exact.join() === 'Makefile' &&
     requested.suggestions.includes('invoice.pdf') && requested.suggestions.includes('docs/invoice.pdf'));
   const oldDraft = engine.draft;
-  engine.draft = async () => [{first: 0, last: 1, title: 'Billing', topic: 'Invoice', text: 'Read the invoice.', files: []}];
+  engine.draft = async () => ({ title: 'Billing', entries: [{first: 0, last: 1, title: 'Billing', topic: 'Invoice', text: 'Read the invoice.', files: []}] });
   const beforeSingle = voiceJournal.notes.size;
-  const single = await dictate();
-  check('dictation: a single idea creates one entry and keeps its recording; a mention alone never attaches a project file', voiceJournal.notes.size === beforeSingle + 1 &&
-    single.topic === 'Invoice' && single.attachments.length === 1 && single.attachments[0].kind === 'audio');
+  const single = await recordInBlank('single.wav');
+  check('one idea fills the blank note in, keeps its recording; a mention alone never attaches a project file', voiceJournal.notes.size === beforeSingle + 1 &&
+    single.title === 'Billing' && single.topic === 'Invoice' && single.attachments.length === 1 && single.attachments[0].kind === 'audio' && ideasOf(single).status === 'ready');
   engine.draft = oldDraft;
   const excerpt = engine.excerpt;
-  engine.excerpt = async (source, dest, start, end) => {
-    if (start > 0) throw Error('Audio encoder unavailable');
-    return excerpt(source, dest, start, end);
-  };
-  const partial = await dictate();
-  const retryIds = partial.attachments[0].voice.entries.map((e) => e.id);
+  engine.excerpt = async () => { throw Error('Audio encoder unavailable'); };
+  const partial = await recordInBlank('partial.wav');
+  const retryIds = ideasOf(partial).entries.map((e) => e.id);
+  let splitError = null;
+  try { await engine.accept(partial.id, 'partial.wav', ideasOf(partial).entries); } catch (e) { splitError = e; }
   const beforeRetry = voiceJournal.notes.size;
   engine.excerpt = excerpt;
-  engine.start(partial.id, 'ideas.wav');
-  await engine.queue;
-  const resumed = voiceJournal.require(partial.id).attachments[0].voice;
-  check('dictation: retry finishes the remaining entry using the original topic IDs', partial.attachments[0].voice.status === 'error' &&
-    resumed.status === 'ready' && resumed.entries.every((e, i) => e.saved && e.id === retryIds[i]) && voiceJournal.notes.size === beforeRetry + 1);
+  await engine.accept(partial.id, 'partial.wav', ideasOf(voiceJournal.require(partial.id)).entries);
+  const resumed = ideasOf(voiceJournal.require(partial.id));
+  check('Split again after a failure finishes the rest with the same ideas', splitError && resumed.entries[0].saved && resumed.entries.every((e, i) => e.saved && e.id === retryIds[i]) &&
+    voiceJournal.notes.size === beforeRetry + 1, splitError?.message);
 
-  let arrived, unblock;
-  const started = new Promise((resolve) => { arrived = resolve; });
-  const slowClip = new Promise((resolve) => { unblock = resolve; });
-  engine.excerpt = async (source, dest, start, end, signal) => {
-    if (start > 0) { arrived(signal); await slowClip; }
-    await excerpt(source, dest, start, end);
-  };
-  const cancelCount = voiceJournal.notes.size;
-  const cancelled = voiceJournal.create({ dictation: true, spaceId: 'jdemo', projectId: 'alpha' });
-  await voiceJournal.addFile(cancelled.id, body(Buffer.from('audio')), 'cancel.wav');
-  const jobSignal = await started;
-  engine.cancel(cancelled.id);
-  engine.cancel(cancelled.id);
-  unblock();
+  // Stop: transcribing stops, the recording stays; Transcribe starts again.
+  let heard, release;
+  const listening = new Promise((resolve) => { heard = resolve; });
+  const hold = new Promise((resolve) => { release = resolve; });
+  const recognize = engine.recognize;
+  engine.recognize = async (file, signal) => { heard(signal); await hold; return recognize(file, signal); };
+  const slow = voiceJournal.create({ title: 'Slow memo', spaceId: 'jdemo', projectId: 'alpha' });
+  await voiceJournal.addFile(slow.id, body(Buffer.from('audio')), 'slow.wav');
+  const jobSignal = await listening;
+  const stopped = engine.stop(slow.id, 'slow.wav');
+  release();
   await engine.queue;
-  check('cancel while publishing aborts the job and leaves no partial topic entries', jobSignal.aborted && voiceJournal.notes.size === cancelCount &&
-    !voiceJournal.notes.has(cancelled.id));
-  let finishedError;
-  try { engine.cancel(single.id); } catch (e) { finishedError = e; }
-  check('a late cancellation keeps the completed entry', finishedError?.status === 409 && voiceJournal.notes.has(single.id));
+  check('Stop: the job is aborted, the recording stays, not transcribed', jobSignal.aborted && ideasOf(stopped).status === 'stopped' &&
+    ideasOf(voiceJournal.require(slow.id)).status === 'stopped' && voiceJournal.require(slow.id).attachments.length === 1);
+  engine.recognize = recognize;
+  engine.start(slow.id, 'slow.wav');
+  await engine.queue;
+  check('Transcribe after Stop: heard and its ideas offered', ideasOf(voiceJournal.require(slow.id)).status === 'ready' && ideasOf(voiceJournal.require(slow.id)).entries.length === 2);
 
+  // Ideas recorded with the old Record button: a note like the others; a recording it was cancelling is kept, stopped.
+  const legacy = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha' });
+  await voiceJournal.addFile(legacy.id, body(Buffer.from('audio')), 'old.wav');
+  await engine.queue;
+  const legacyMeta = path.join(JOURNAL_DIR, legacy.id, 'meta.json');
+  const lm = JSON.parse(fs.readFileSync(legacyMeta, 'utf8'));
+  lm.dictation = true;
+  lm.dictationContext = { spaceId: 'jdemo', within: null };
+  lm.attachments[0].voice.status = 'cancelling';
+  fs.writeFileSync(legacyMeta, JSON.stringify(lm));
+  const reloaded = new Journal({ registry, config: { classifyNotes: false } }).load();
+  new JournalVoice(reloaded, { recognize: async () => [], draft: async () => [], excerpt: async () => {} });
+  const migrated = reloaded.require(legacy.id);
+  check('an old dictation loads as a note; its cancelled recording stays, stopped', !('dictation' in migrated) && !('dictationContext' in migrated) &&
+    migrated.placeLater?.spaceId === 'jdemo' && migrated.attachments[0].voice.status === 'stopped', JSON.stringify(migrated).slice(0, 200));
 }
 
 // ---- the server ---------------------------------------------------------------------------------------------------
@@ -423,6 +485,19 @@ async function serverChecks() {
   check('orbit notes in a project folder → that project\'s notes, attachments by path', here.includes('Ask about the alpha deadline') && !here.includes('beta build'), here.split('\n')[0]);
   const every = cli(['notes', '--all']);
   check('orbit notes --all', every.includes('Fix the beta build script (and the docs)') && every.includes(`image: ${path.join(SERVER_HOME, 'journal', id, 'photo.jpg')}`), '');
+
+  // Remind Me over HTTP: the reminder comes as a 'reminder' event (Real.app and the phone notify from it).
+  const soon = await api('POST', '/api/notes', { title: 'Book the A100', text: 'For the vocoder tests', spaceId: 'jdemo', projectId: 'alpha', remindAt: Date.now() + 400 });
+  const rang = await waitFor(() => frames.find((f) => f.type === 'reminder' && f.note?.id === soon.data.id), 4000, 50);
+  check('POST /api/notes with remindAt → a reminder event when it comes', soon.status === 200 && rang?.note.reminded === soon.data.remindAt, JSON.stringify(rang?.note || soon.data).slice(0, 160));
+  const done = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: null });
+  const badTime = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: 'soon' });
+  check('PATCH remindAt: null → Done; a time that is not one → 400 bad_reminder', done.status === 200 && !('remindAt' in done.data) && badTime.status === 400 && badTime.data.error === 'bad_reminder', badTime.status);
+  const noChat = await api('POST', `/api/notes/${soon.data.id}/work`, { agentId: 'nope' });
+  const noRecording = await api('DELETE', `/api/notes/${soon.data.id}/voice?name=nope.m4a`);
+  check('Work on This with an unknown chat → 400 bad_chat; Stop on no recording → 400 bad_voice_topic', noChat.status === 400 && noChat.data.error === 'bad_chat' &&
+    noRecording.status === 400 && noRecording.data.error === 'bad_voice_topic', `${noChat.status} ${noRecording.status}`);
+  await api('DELETE', `/api/notes/${soon.data.id}`);
 
   const del = await api('DELETE', `/api/notes/${id}`);
   const gone = await waitFor(() => frames.find((f) => f.type === 'note' && f.id === id && f.deleted), 3000);

@@ -180,12 +180,15 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  // Work on This: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
   journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
   journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
-  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
-  cancelDictation: (id) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/dictation'),
-  attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
+  journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
+  // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }
+  // keeps it one note; DELETE stops the transcription.
   voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
+  stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
+  attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),

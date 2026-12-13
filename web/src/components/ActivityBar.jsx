@@ -12,6 +12,7 @@ export default function ActivityBar() {
   const showOther = useApp((s) => s.settings.showOther);
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
@@ -28,7 +29,7 @@ export default function ActivityBar() {
   const list = visibleSpaces({ spaces, settings: { showOther } });
   const [dropOn, setDropOn] = useState(null); // the Space a chat is being dragged over (Move to Space)
   const chatDrag = (e) => e.dataTransfer.types.includes(AGENT_DND);
-  const inboxCount = inboxItems({ agents, done }).length;
+  const inboxCount = inboxItems({ agents, done, notes }).length;
   const clickSpace = (e, id) => (e.altKey ? openSpaceBeside(id) : selectSpace(id, { toggle: true }));
   const beside = spacesSideBySide({ groups }) || [];
   const spaceMenu = (e, sp) => {
