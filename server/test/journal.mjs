@@ -7,6 +7,7 @@
 //
 //   node test/journal.mjs
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { execFileSync, spawn } from 'node:child_process';
@@ -25,6 +26,7 @@ const PROMPTS = path.join(SANDBOX, 'prompts.log');
 const PORT = Number(process.env.SMOKE_JOURNAL_PORT || 47806);
 const BASE = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ids0 = (o) => o.notes.map((n) => n.id);
 
 const results = [];
 function check(name, ok, evidence = '') {
@@ -140,14 +142,96 @@ async function unitChecks() {
   check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(`${a.id}/shot-2.png`), names);
   const md2 = fs.readFileSync(withAudio.mdPath, 'utf8');
   check('note.md lists the attachments by path', md2.includes(`- image: ${path.join(JOURNAL_DIR, a.id, 'shot.png')}`) && md2.includes(`- audio: ${path.join(JOURNAL_DIR, a.id, 'memo.m4a')}`), '');
+  // A note for a chat's message, as a file: note.md (written again), or a part of it in excerpts/, by a ~/… path.
+  const forWhole = j.forChat(a.id);
+  const forPart = j.forChat(a.id, { text: '  alpha rollout  ' });
+  const forSame = j.forChat(a.id, { text: 'alpha rollout' });
+  const pmd = fs.readFileSync(forPart.path, 'utf8');
+  const short = (p) => (p.startsWith(os.homedir() + path.sep) ? '~' + p.slice(os.homedir().length) : p);
+  check('for a chat: the note as note.md, a selection as excerpts/<hash>.md (the same words, the same file), each by ~/…',
+    forWhole.path === withAudio.mdPath && !forWhole.excerpt && forWhole.chatPath === short(forWhole.path) && forPart.excerpt &&
+    path.dirname(forPart.path) === path.join(JOURNAL_DIR, a.id, 'excerpts') && forSame.path === forPart.path && forPart.chatPath === short(forPart.path) &&
+    pmd.includes('\n\nalpha rollout\n') && pmd.includes(`The whole note: ${withAudio.mdPath}`) && pmd.includes('Place: Journal demo (sandbox) › beta'), pmd.split('\n')[0]);
+  let noWords = null;
+  try { j.forChat(a.id, { text: '  ' }); } catch (err) { noWords = err; }
+  check('for a chat: an empty selection → 400 empty_excerpt', noWords?.status === 400 && noWords.body?.error === 'empty_excerpt', noWords?.message);
+  const clash = j.attach(a.id, j.freeName(j.notes.get(a.id), 'excerpts'), 1);
+  check('an attachment named excerpts does not take the excerpts folder', clash.attachments.at(-1).name === 'excerpts-2', clash.attachments.at(-1).name);
+  j.removeFile(a.id, 'excerpts-2');
   const without = j.removeFile(a.id, 'shot-2.png');
   check('an attachment removed', without.attachments.length === 2 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'shot-2.png')), without.attachments.length);
   let empty = null;
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
 
+  // Words kept from a chat: a replayed phone save keeps one note; Work on This offers the chat it quotes and remembers
+  // where the note went.
+  const source = { agentId: chat.id, messageId: 'm99.1', role: 'assistant', quote: 'Keep both\nlines.' };
+  const entry = j.create({ id: '00000000-0000-4000-8000-000000000022', source, text: source.quote, spaceId: 'jdemo', projectId: 'alpha' });
+  check('a replay preserves the offline ID, original quote and edits', j.update(entry.id, { title: 'Edited' }).source.quote === source.quote && j.create({ id: entry.id }).title === 'Edited');
+  const loose = j.create({ source: { agentId: chat.id, quote: 'From the terminal' }, spaceId: 'jdemo', projectId: 'alpha' });
+  const qmd = fs.readFileSync(loose.mdPath, 'utf8');
+  check('words from a terminal (no message id) are a quote too, in note.md and the search', loose.source.quote === 'From the terminal' && !('messageId' in loose.source) &&
+    qmd.includes('Quoted from a chat:\n> From the terminal') && ids0(j.list({ q: 'from the terminal' })).includes(loose.id), qmd.split('\n').slice(-4).join(' | '));
+  let badQuote = null;
+  try { j.create({ source: { agentId: chat.id, quote: '  ' } }); } catch (e) { badQuote = e; }
+  check('a quote without words → 400 bad_source', badQuote?.status === 400 && badQuote.body?.error === 'bad_source', badQuote?.message);
+  j.remove(loose.id);
+  const { JournalWork } = await import('../lib/journal-work.js');
+  const work = new JournalWork(j);
+  check('Work on This: the chat the note quotes comes first', work.plan(entry.id).matches.join() === chat.id);
+  const alternate = { ...chat, id: 'alternate' };
+  const withoutSource = j.create({ text: 'alpha fix', spaceId: 'jdemo', projectId: 'alpha' });
+  const unrelated = j.create({ text: 'Microphone calibration', spaceId: 'jdemo', projectId: 'alpha' });
+  const list = registry.list;
+  registry.list = () => [chat, alternate, { ...chat, id: 'wrong-project', projectId: 'beta' }];
+  check('Work on This: a tie offers both project chats; a new topic none', work.plan(withoutSource.id).matches.length === 2 && !work.plan(unrelated.id).matches.length);
+  registry.list = list;
+  j.remove(withoutSource.id);
+  j.remove(unrelated.id);
+  let badChat = null;
+  try { work.handoff(entry.id, 'no-such-chat'); } catch (e) { badChat = e; }
+  const handed = work.handoff(entry.id, chat.id);
+  check('Work on This: the note remembers the chat it went to (an unknown chat → 400 bad_chat)', badChat?.status === 400 && badChat.body?.error === 'bad_chat' &&
+    handed.work.agentId === chat.id && Number.isFinite(handed.work.at), JSON.stringify(handed.work));
+  work.rename(chat.id, 'final-chat');
+  const loaded = new Journal({ registry, config: {} }).load().require(entry.id);
+  check('a renamed chat: the quote and the handoff follow it, also after a reload', loaded.source.agentId === 'final-chat' && loaded.source.messageId === 'm99.1' && loaded.work.agentId === 'final-chat');
+  j.remove(entry.id);
+
+  // Remind Me: a time on the note; when it comes, the note is announced once ('reminder') and stays due until Done.
+  const fired = [];
+  j.on('reminder', (n) => fired.push(n.id));
+  const later = Date.now() + 3600_000;
+  const r1 = j.create({ text: 'Ask the lab about the A100', spaceId: 'jdemo', projectId: 'alpha', remindAt: later });
+  let badRemind = null;
+  try { j.update(r1.id, { remindAt: 'tomorrow' }); } catch (e) { badRemind = e; }
+  check('a reminder is kept on the note; a time that is not one → 400 bad_reminder', r1.remindAt === later && badRemind?.status === 400 && badRemind.body?.error === 'bad_reminder', badRemind?.message);
+  j.startReminders();
+  check('a reminder still to come is not announced', j.fireReminders() === 0 && !fired.length);
+  const past = Date.now() - 1000;
+  j.update(r1.id, { remindAt: past });
+  await waitFor(() => fired.length, 2000, 20);
+  const r2 = j.require(r1.id);
+  check('a reminder that came: announced once, marked reminded, still on the note (due)', fired.join() === r1.id && r2.reminded === past && r2.remindAt === past && j.fireReminders() === 0, fired.join());
+  const r3 = j.update(r1.id, { remindAt: Date.now() + 60_000 });
+  check('Later: a new time, not reminded yet', r3.remindAt > Date.now() && !('reminded' in r3));
+  const r4 = j.update(r1.id, { remindAt: null });
+  check('Done: the reminder is off the note', !('remindAt' in r4) && !('reminded' in r4));
+  j.stopReminders();
+  const missedMeta = path.join(JOURNAL_DIR, r1.id, 'meta.json');
+  fs.writeFileSync(missedMeta, JSON.stringify({ ...JSON.parse(fs.readFileSync(missedMeta, 'utf8')), remindAt: past }));
+  const woke = new Journal({ registry, config: {} }).load();
+  const missed = [];
+  woke.on('reminder', (n) => missed.push(n.id));
+  woke.startReminders();
+  await waitFor(() => missed.length, 2000, 20);
+  woke.stopReminders();
+  check('a reminder that came while Real was off is announced when it starts', missed.join() === r1.id && woke.require(r1.id).reminded === past, missed.join());
+  j.remove(r1.id);
+
   // lists
-  const ids = (o) => o.notes.map((n) => n.id);
+  const ids = ids0;
   const all = j.list();
   check('list: newest first', all.notes[0].createdAt >= all.notes.at(-1).createdAt && all.total === j.notes.size, all.total);
   check('list by project, by chat (its project\'s notes), General, Unsorted', ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).includes(f.id) && ids(j.list({ agentId: chat.short })).join() === ids(j.list({ spaceId: 'jdemo', projectId: 'alpha' })).join() && ids(j.list({ agentId: chat.short })).includes(c.id) &&
@@ -180,7 +264,7 @@ async function unitChecks() {
   // A title: kept, changed, in note.md and the search; a note with only a title is placed by it.
   const t1 = await settled(j.create({ title: '  Beta launch  ', text: '' }).id);
   const tmd = fs.readFileSync(j.view(t1).mdPath, 'utf8');
-  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.includes('## Beta launch') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
+  check('a title alone: kept (trimmed), in note.md, placed by it', t1.title === 'Beta launch' && tmd.startsWith('# Beta launch\n\nJournal note · ') && t1.projectId === 'beta' && t1.placedBy === 'auto', `${t1.title} ${t1.projectId}`);
   const t2 = j.update(t1.id, { title: 'Beta launch notes' });
   check('a title changed; found by a search for it', t2.title === 'Beta launch notes' && ids(j.list({ q: 'launch notes' })).includes(t1.id) && j.view(a).title === '', t2.title);
   let tbad = null;
@@ -189,6 +273,154 @@ async function unitChecks() {
   const off = new Journal({ registry, config: { classifyNotes: false } }).load();
   const quiet = off.create({ text: 'beta beta' });
   check('classifyNotes: false → nothing placed automatically', quiet.placing === false && quiet.spaceId === null, '');
+  const { JournalVoice } = await import('../lib/journal-voice.js');
+  const voiceJournal = new Journal({ registry, config: { classifyNotes: false } });
+  const recording = voiceJournal.create({ title: 'Field memo', spaceId: 'jdemo', projectId: 'alpha' });
+  const dir = path.join(WORK, 'alpha');
+  execFileSync('git', ['init', '-q'], {cwd: dir});
+  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'docs/invoice.pdf'), 'project version one');
+  fs.writeFileSync(path.join(WORK, 'beta/invoice.pdf'), 'other project');
+  fs.symlinkSync(path.join(WORK, 'beta/invoice.pdf'), path.join(dir, 'outside-invoice.pdf'));
+  await voiceJournal.addFile(recording.id, body(Buffer.from('included')), 'receipt.pdf');
+  let recognitions = 0, drafts = 0;
+  const engine = new JournalVoice(voiceJournal, {
+    recognize: async () => { recognitions++; return [{ start: 0, end: 4, text: 'Attach the invoice PDF.' }, { start: 5, end: 8, text: 'Water the seedlings tomorrow.' }]; },
+    draft: async () => {
+      if (++drafts === 1) throw Error('Agent offline');
+      return { title: 'Invoice and seedlings', entries: [{ first: 0, last: 0, topic: 'Billing', title: 'Check invoice', text: 'Review the invoice.', requestedFiles: ['invoice.pdf'], files: ['receipt.pdf', 'invented.pdf'] },
+        { first: 1, last: 1, topic: 'Garden', title: 'Water seedlings', text: 'Water them tomorrow.', files: [] }] };
+    },
+    excerpt: async (_source, dest, start, end) => fs.writeFileSync(dest, `audio ${start} to ${end}`),
+  });
+  const voice = () => voiceJournal.require(recording.id).attachments.find((f) => f.name === 'memo.wav').voice;
+  await voiceJournal.addFile(recording.id, body(Buffer.from('audio')), 'memo.wav');
+  await engine.queue;
+  check('voice: search the original transcript even if the drafting agent fails', voice().status === 'error' && voiceJournal.list({q:'seedlings tomorrow'}).notes.some((n) => n.id === recording.id));
+  engine.start(recording.id, 'memo.wav');
+  await engine.queue;
+  const [bill, garden] = voice().entries;
+  check('voice: retry reuses transcription; only existing attachments and matching files in this project are suggested',
+    recognitions === 1 && drafts === 2 && bill.files.join() === 'receipt.pdf' && bill.projectFiles.join() === 'docs/invoice.pdf' && !garden.projectFiles.length);
+  const accept = (choice) => engine.accept(recording.id, 'memo.wav', [choice]);
+  let badSelection;
+  try { await accept({...bill, selectedProjectFiles:['../beta/invoice.pdf']}); } catch (e) { badSelection = e; }
+  check('voice: reject project paths outside the reviewed suggestions', badSelection?.status === 400 && !voiceJournal.notes.has(bill.id));
+  fs.renameSync(path.join(dir, 'docs/invoice.pdf'), path.join(dir, 'docs/original'));
+  fs.symlinkSync(path.join(WORK, 'beta/invoice.pdf'), path.join(dir, 'docs/invoice.pdf'));
+  let stale;
+  try { await accept({...bill, selectedProjectFiles:['docs/invoice.pdf']}); } catch (e) { stale = e; }
+  check('voice: a suggested file replaced by a link cannot be copied', stale?.status === 409 && !voiceJournal.notes.has(bill.id));
+  fs.unlinkSync(path.join(dir, 'docs/invoice.pdf'));
+  fs.renameSync(path.join(dir, 'docs/original'), path.join(dir, 'docs/invoice.pdf'));
+  const selected = {...bill, title: 'Edited billing headline', selectedProjectFiles:['docs/invoice.pdf']};
+  await accept(selected);
+  await accept(selected);
+  fs.writeFileSync(path.join(dir, 'docs/invoice.pdf'), 'project version two');
+  const split = voiceJournal.require(bill.id);
+  check('voice: keep the original and the reviewed entry with its exact clip and independent file snapshot',
+    voiceJournal.notes.has(recording.id) && !voiceJournal.notes.has(garden.id) && split.title === selected.title && split.topic === 'Billing' &&
+    split.recording.noteId === recording.id && split.recording.quote === 'Attach the invoice PDF.' && split.projectId === 'alpha' &&
+    fs.readFileSync(voiceJournal.filePath(bill.id, 'excerpt.m4a').file, 'utf8') === 'audio 0 to 4' && fs.readFileSync(voiceJournal.filePath(bill.id, 'invoice.pdf').file, 'utf8') === 'project version one');
+  await accept(garden);
+  check('voice: a later topic gets only its passage and confirmed files', voiceJournal.require(garden.id).attachments.length === 1 && voice().entries.every((e) => e.saved) &&
+    fs.readFileSync(voiceJournal.filePath(garden.id, 'excerpt.m4a').file, 'utf8') === 'audio 5 to 8');
+
+  // A recording in a blank note: its ideas are offered (the note takes the first); one idea fills the note in.
+  const recordInBlank = async (file = 'ideas.wav', extra = {}) => {
+    const n = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha', ...extra });
+    await voiceJournal.addFile(n.id, body(Buffer.from('audio')), file);
+    await engine.queue;
+    return voiceJournal.require(n.id);
+  };
+  const ideasOf = (n) => n.attachments.find((f) => f.voice).voice;
+  const total = voiceJournal.notes.size;
+  const first = await recordInBlank();
+  const offer = ideasOf(first);
+  check('a blank note: two ideas are offered, not split by themselves; the note takes the first', voiceJournal.notes.size === total + 1 && offer.status === 'ready' &&
+    offer.entries.length === 2 && offer.entries[0].id === first.id && !offer.entries.some((e) => e.saved) && !first.title, JSON.stringify(offer.entries.map((e) => e.id === first.id)));
+  check('the file the speaker asked for is found in the project (attached when the idea is saved)', offer.entries[0].spokenFiles.join() === 'docs/invoice.pdf' && !offer.entries[1].spokenFiles.length);
+  await engine.accept(first.id, 'ideas.wav', offer.entries);
+  const filled = voiceJournal.require(first.id);
+  const second = voiceJournal.require(offer.entries[1].id);
+  check('Split: the note becomes the first idea with its file; the second is a new note with its own clip; the offer is answered',
+    filled.title === 'Check invoice' && filled.attachments.some((f) => f.projectPath === 'docs/invoice.pdf') && !filled.attachments.some((f) => f.excerpt) &&
+    second.recording.noteId === first.id && second.attachments.length === 1 && second.attachments[0].excerpt && ideasOf(filled).kept === true &&
+    ideasOf(filled).entries.every((e) => e.saved), JSON.stringify(filled.attachments.map((f) => f.name)));
+  const keepOne = await recordInBlank('keep.wav');
+  const keptOne = await engine.keep(keepOne.id, 'keep.wav');
+  check('Keep One Note: a blank note takes every idea\'s words; no new notes', keptOne.title === 'Invoice and seedlings' && keptOne.text === 'Review the invoice.\n\nWater them tomorrow.' &&
+    !voiceJournal.notes.has(ideasOf(keptOne).entries[1].id) && ideasOf(keptOne).kept === true, `${keptOne.title} | ${keptOne.text}`);
+  const written = await recordInBlank('written.wav', { text: 'My own words' });
+  check('a note with words keeps them: the ideas are only offered as new notes', ideasOf(written).entries.every((e) => e.id !== written.id) && written.text === 'My own words');
+  fs.writeFileSync(path.join(dir, 'invoice.pdf'), 'another invoice');
+  const ambiguous = await recordInBlank('ambiguous.wav');
+  await engine.accept(ambiguous.id, 'ambiguous.wav', ideasOf(ambiguous).entries);
+  const amb = voiceJournal.require(ambiguous.id);
+  check('two files with the asked-for name stay suggestions', amb.suggestedFiles.paths.length === 2 && !amb.attachments.some((f) => f.projectPath));
+  engine.attachSuggested(ambiguous.id, 'invoice.pdf');
+  engine.attachSuggested(ambiguous.id, 'invoice.pdf');
+  check('confirming a suggested file twice attaches one copy', voiceJournal.require(ambiguous.id).attachments.filter((f) => f.projectPath === 'invoice.pdf').length === 1);
+  const { projectIndex, requestedProjectFiles } = await import('../lib/voice-files.js');
+  fs.writeFileSync(path.join(dir, 'Makefile'), 'all:');
+  const index = await projectIndex(amb);
+  const requested = requestedProjectFiles(index, ['Makefile', 'invoice'], 'Attach the Makefile and the invoice.');
+  check('an exact extensionless filename attaches; an incomplete name asks which of the matching files', requested.exact.join() === 'Makefile' &&
+    requested.suggestions.includes('invoice.pdf') && requested.suggestions.includes('docs/invoice.pdf'));
+  const oldDraft = engine.draft;
+  engine.draft = async () => ({ title: 'Billing', entries: [{first: 0, last: 1, title: 'Billing', topic: 'Invoice', text: 'Read the invoice.', files: []}] });
+  const beforeSingle = voiceJournal.notes.size;
+  const single = await recordInBlank('single.wav');
+  check('one idea fills the blank note in, keeps its recording; a mention alone never attaches a project file', voiceJournal.notes.size === beforeSingle + 1 &&
+    single.title === 'Billing' && single.topic === 'Invoice' && single.attachments.length === 1 && single.attachments[0].kind === 'audio' && ideasOf(single).status === 'ready');
+  engine.draft = oldDraft;
+  const excerpt = engine.excerpt;
+  engine.excerpt = async () => { throw Error('Audio encoder unavailable'); };
+  const partial = await recordInBlank('partial.wav');
+  const retryIds = ideasOf(partial).entries.map((e) => e.id);
+  let splitError = null;
+  try { await engine.accept(partial.id, 'partial.wav', ideasOf(partial).entries); } catch (e) { splitError = e; }
+  const beforeRetry = voiceJournal.notes.size;
+  engine.excerpt = excerpt;
+  await engine.accept(partial.id, 'partial.wav', ideasOf(voiceJournal.require(partial.id)).entries);
+  const resumed = ideasOf(voiceJournal.require(partial.id));
+  check('Split again after a failure finishes the rest with the same ideas', splitError && resumed.entries[0].saved && resumed.entries.every((e, i) => e.saved && e.id === retryIds[i]) &&
+    voiceJournal.notes.size === beforeRetry + 1, splitError?.message);
+
+  // Stop: transcribing stops, the recording stays; Transcribe starts again.
+  let heard, release;
+  const listening = new Promise((resolve) => { heard = resolve; });
+  const hold = new Promise((resolve) => { release = resolve; });
+  const recognize = engine.recognize;
+  engine.recognize = async (file, signal) => { heard(signal); await hold; return recognize(file, signal); };
+  const slow = voiceJournal.create({ title: 'Slow memo', spaceId: 'jdemo', projectId: 'alpha' });
+  await voiceJournal.addFile(slow.id, body(Buffer.from('audio')), 'slow.wav');
+  const jobSignal = await listening;
+  const stopped = engine.stop(slow.id, 'slow.wav');
+  release();
+  await engine.queue;
+  check('Stop: the job is aborted, the recording stays, not transcribed', jobSignal.aborted && ideasOf(stopped).status === 'stopped' &&
+    ideasOf(voiceJournal.require(slow.id)).status === 'stopped' && voiceJournal.require(slow.id).attachments.length === 1);
+  engine.recognize = recognize;
+  engine.start(slow.id, 'slow.wav');
+  await engine.queue;
+  check('Transcribe after Stop: heard and its ideas offered', ideasOf(voiceJournal.require(slow.id)).status === 'ready' && ideasOf(voiceJournal.require(slow.id)).entries.length === 2);
+
+  // Ideas recorded with the old Record button: a note like the others; a recording it was cancelling is kept, stopped.
+  const legacy = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha' });
+  await voiceJournal.addFile(legacy.id, body(Buffer.from('audio')), 'old.wav');
+  await engine.queue;
+  const legacyMeta = path.join(JOURNAL_DIR, legacy.id, 'meta.json');
+  const lm = JSON.parse(fs.readFileSync(legacyMeta, 'utf8'));
+  lm.dictation = true;
+  lm.dictationContext = { spaceId: 'jdemo', within: null };
+  lm.attachments[0].voice.status = 'cancelling';
+  fs.writeFileSync(legacyMeta, JSON.stringify(lm));
+  const reloaded = new Journal({ registry, config: { classifyNotes: false } }).load();
+  new JournalVoice(reloaded, { recognize: async () => [], draft: async () => [], excerpt: async () => {} });
+  const migrated = reloaded.require(legacy.id);
+  check('an old dictation loads as a note; its cancelled recording stays, stopped', !('dictation' in migrated) && !('dictationContext' in migrated) &&
+    migrated.placeLater?.spaceId === 'jdemo' && migrated.attachments[0].voice.status === 'stopped', JSON.stringify(migrated).slice(0, 200));
 }
 
 // ---- the server ---------------------------------------------------------------------------------------------------
@@ -202,15 +434,50 @@ async function api(method, p, body, headers = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-async function serverChecks() {
-  fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false } }));
-  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+// The test server, with the features on hold in config.json ("features"), or none.
+async function startServer(features) {
+  fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false }, ...(features && { features }) }));
+  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'a');
   const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: SERVER_HOME, ORBIT_CONTEXTS_FILE: CTX_FILE, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: '/usr/bin/false' },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000, 200))) throw new Error('server did not start');
+}
+
+async function stopServer() {
+  const exited = new Promise((resolve) => server.once('exit', resolve));
+  server.kill('SIGTERM');
+  await exited;
+  server = null;
+}
+
+async function serverChecks() {
+  await startServer();
+  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  // and an entry saved with a quotation while they were on still opens as a note.
+  const health = await api('GET', '/api/health');
+  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+    health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
+  const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
+    source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
+  const off = await Promise.all([
+    api('GET', `/api/notes/${quoted.data.id}/work`), api('POST', `/api/notes/${quoted.data.id}/work`, { agentId: 'some-chat' }),
+    api('PATCH', `/api/notes/${quoted.data.id}`, { remindAt: Date.now() + 3600000 }),
+    api('POST', '/api/notes', { text: 'Later', spaceId: 'jdemo', projectId: 'alpha', remindAt: Date.now() + 3600000 }),
+    api('POST', '/api/agents/search', { topic: 'keep this' }),
+  ]);
+  check('off: Work on This, Remind Me and session search answer 404 feature_off', off.every((r) => r.status === 404 && r.data.error === 'feature_off'),
+    off.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const cleared = await api('PATCH', `/api/notes/${quoted.data.id}`, { remindAt: null });
+  check('off: a reminder set before can still be cleared', cleared.status === 200 && !cleared.data.remindAt, cleared.status);
+  const reopened = await api('GET', `/api/notes/${quoted.data.id}`);
+  check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
+  await api('DELETE', `/api/notes/${quoted.data.id}`);
+  await stopServer();
+  // AJournal captures, Work on This and reminders are on hold in this build: the rest runs with them on.
+  await startServer({ journalActions: true });
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
   const frames = [];
   ws.on('message', (d) => { try { frames.push(JSON.parse(d.toString())); } catch {} });
@@ -235,6 +502,8 @@ async function serverChecks() {
   fs.writeFileSync(src, 'jpeg');
   const imp = await api('POST', `/api/notes/${id}/files/import`, { path: src });
   check('POST …/files/import copies a file by path (from this Mac)', imp.status === 200 && imp.data.attachments.length === 2 && fs.existsSync(path.join(SERVER_HOME, 'journal', id, 'photo.jpg')), imp.status);
+  const fc = await api('POST', `/api/notes/${id}/for-chat`, { text: 'beta build' });
+  check('POST …/for-chat with text → an excerpt file for the chat', fc.status === 200 && fc.data.excerpt === true && fs.readFileSync(fc.data.path, 'utf8').includes('\n\nbeta build\n'), JSON.stringify(fc.data).slice(0, 160));
 
   const mv = await api('PATCH', `/api/notes/${id}`, { text: 'Fix the beta build script (and the docs)', spaceId: 'jdemo', projectId: null });
   check('PATCH text and place → placed by the user', mv.status === 200 && mv.data.projectId === null && mv.data.placedBy === 'user' && mv.data.text.endsWith('(and the docs)'), JSON.stringify(mv.data).slice(0, 120));
@@ -251,6 +520,19 @@ async function serverChecks() {
   check('orbit notes in a project folder → that project\'s notes, attachments by path', here.includes('Ask about the alpha deadline') && !here.includes('beta build'), here.split('\n')[0]);
   const every = cli(['notes', '--all']);
   check('orbit notes --all', every.includes('Fix the beta build script (and the docs)') && every.includes(`image: ${path.join(SERVER_HOME, 'journal', id, 'photo.jpg')}`), '');
+
+  // Remind Me over HTTP: the reminder comes as a 'reminder' event (Real.app and the phone notify from it).
+  const soon = await api('POST', '/api/notes', { title: 'Book the A100', text: 'For the vocoder tests', spaceId: 'jdemo', projectId: 'alpha', remindAt: Date.now() + 400 });
+  const rang = await waitFor(() => frames.find((f) => f.type === 'reminder' && f.note?.id === soon.data.id), 4000, 50);
+  check('POST /api/notes with remindAt → a reminder event when it comes', soon.status === 200 && rang?.note.reminded === soon.data.remindAt, JSON.stringify(rang?.note || soon.data).slice(0, 160));
+  const done = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: null });
+  const badTime = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: 'soon' });
+  check('PATCH remindAt: null → Done; a time that is not one → 400 bad_reminder', done.status === 200 && !('remindAt' in done.data) && badTime.status === 400 && badTime.data.error === 'bad_reminder', badTime.status);
+  const noChat = await api('POST', `/api/notes/${soon.data.id}/work`, { agentId: 'nope' });
+  const noRecording = await api('DELETE', `/api/notes/${soon.data.id}/voice?name=nope.m4a`);
+  check('Work on This with an unknown chat → 400 bad_chat; Stop on no recording → 400 bad_voice_topic', noChat.status === 400 && noChat.data.error === 'bad_chat' &&
+    noRecording.status === 400 && noRecording.data.error === 'bad_voice_topic', `${noChat.status} ${noRecording.status}`);
+  await api('DELETE', `/api/notes/${soon.data.id}`);
 
   const del = await api('DELETE', `/api/notes/${id}`);
   const gone = await waitFor(() => frames.find((f) => f.type === 'note' && f.id === id && f.deleted), 3000);

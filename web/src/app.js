@@ -4,10 +4,11 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
+  errorToast, openNewForm, onOpenSuggestion,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { windowsOpen, windowsNeed, releaseSummary } from './lib.js';
 
 const handler = () => window.webkit?.messageHandlers?.orbit || null;
 
@@ -106,7 +107,53 @@ export function spaceEvent(ev) {
   // A busy phase ends by itself if the final event never comes; a final phase lingers briefly (failed: in red).
   clearTimeout(opTimers.get(spaceId));
   opTimers.set(spaceId, setTimeout(() => clearOp(spaceId), busy ? 120000 : phase === 'failed' ? 9000 : 1500));
-  if (!busy) refreshSpaces();
+  if (!busy) refreshSpaces().then(() => phase === 'closed' && showNeedYou(spaceId));
+}
+
+// After Close: the windows with unsaved changes it left open, in a dialog (nothing when there are none).
+export function showNeedYou(spaceId) {
+  const space = getState().spaces.find((s) => s.id === spaceId);
+  if (!windowsNeed(space).length || getState().dialog) return;
+  setState({ dialog: { kind: 'need', spaceId }, contextMenu: null });
+}
+
+// One window Close left open: bring it forward, or save its files and close it.
+export async function needWindow(spaceId, folder, action) {
+  try {
+    const res = await api.windowOne(spaceId, action === 'show' ? 'show' : 'close', { folder, save: action === 'save' });
+    if (res && res.ok === false) throw new Error(res.output || 'The window did not close.');
+  } catch (e) {
+    toast({ kind: 'error', title: 'Window', body: e.message, timeout: 8000 });
+  }
+  await refreshSpaces();
+}
+
+// A row of the Space's Windows list (Real.app): switch to its desktop and raise it, or only go to the desktop.
+export function showSpaceWindow(spaceId, desktop, wid) {
+  post('showSpaceWindow', { spaceId, desktop, ...(wid ? { wid } : {}) });
+}
+
+// Remove from Space (Real.app): the window stays open where it is; Close and Enter leave it out from now on.
+export function removeFromSpace(spaceId, item) {
+  if (!item?.wid) return;
+  post('removeSpaceWindow', { spaceId, wid: item.wid });
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({ kind: 'info', title: `${item.title} is no longer in ${name}`, body: 'It stays open. To add it again, move it to another desktop and back.', timeout: 5000 });
+}
+
+// orbitApp.spaceWindowAdded: the user moved a window onto a desktop of a Space.
+function spaceWindowAdded(ev) {
+  const { spaceId, wid, title } = ev || {};
+  if (!spaceId || !wid) return;
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({
+    key: `added:${wid}`,
+    kind: 'info',
+    title: `${title || 'The window'} is now in ${name}`,
+    body: 'It is on a desktop of the Space, so Close and Enter include it.',
+    timeout: 8000,
+    actions: [{ label: 'Undo', run: () => post('removeSpaceWindow', { spaceId, wid }) }],
+  });
 }
 
 // ------------------------------------------------------------------ Enter / Close / Save
@@ -151,7 +198,7 @@ export async function closeSpace(spaceId) {
   try {
     const res = await api.windows(spaceId, 'close');
     if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
-    spaceEvent({ spaceId, phase: 'closed', message: (res && res.output) || '' });
+    spaceEvent({ spaceId, phase: 'closed', message: ((res && res.output) || '').split('\n').pop() });
   } catch (e) {
     spaceEvent({ spaceId, phase: 'failed', message: e.message });
   }
@@ -166,8 +213,9 @@ async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
   closePalette(); // an open in-window palette would keep the focus away from the terminal
-  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
-  await jumpToAgent(agentId, draft);
+  if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
+  if (opts?.viewOnly) openAgent(agentId);
+  else await jumpToAgent(agentId, draft);
 }
 
 async function selectSpaceFromApp(spaceId) {
@@ -176,22 +224,67 @@ async function selectSpaceFromApp(spaceId) {
   if (getState().spaces.some((s) => s.id === spaceId)) selectSpace(spaceId);
 }
 
-// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
+// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed. A tapped
+// reminder with Real closed: /?note=<id> opens the note.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
+  const suggestionId = params.get('suggestion');
+  if (suggestionId) {
+    params.delete('suggestion');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+    openSuggestion(suggestionId);
+    return;
+  }
+  const noteId = params.get('note');
+  if (noteId) {
+    params.delete('note');
+    history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
+    openNoteLink(noteId);
+    return;
+  }
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
+  const viewOnly = params.get('viewOnly') === '1';
+  params.delete('viewOnly');
   params.delete('agent');
   params.delete('draft');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  jumpToAgent(agentId, draft);
+  openAgentFromApp(agentId, { draft, viewOnly });
 }
+
+// A suggestion of the proactive brain was clicked (a macOS notification, a push, a browser notification): ask the
+// server what it opens. A chat opens with the draft typed and not sent; an idea opens the New chat form in its project
+// with the draft as the first prompt.
+export async function openSuggestion(id) {
+  let r;
+  try {
+    r = await api.openSuggestion(id);
+  } catch (e) {
+    errorToast(e, 'Could not open the suggestion');
+    return;
+  }
+  if (r.action === 'chat' && r.agentId) return openAgentFromApp(r.agentId, { draft: r.draft });
+  const name = String(r.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  openNewForm({ spaceId: r.spaceId, projectId: r.projectId || null, name, prompt: r.draft });
+}
+
+onOpenSuggestion((id) => whenBooted(() => openSuggestion(id)));
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
   whenBooted(() => jumpToAgent(agentId));
+}
+
+// A note from a notification (Real.app's, the phone's push, ?note=): the notes may not be loaded yet.
+export function openNoteLink(id) {
+  whenBooted(async () => {
+    if (!getState().notes.some((n) => n.id === id)) await loadNotes();
+    if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This note is no longer here.' });
+    openNote(id);
+  });
 }
 
 // Hooks the palette page sets (reset and focus when the panel is shown again).
@@ -280,8 +373,15 @@ export function initBridge({ page = 'main' } = {}) {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
     },
+    openShareLink(link) {
+      whenBooted(() => setState({ shareDialog: { link }, contextMenu: null }));
+    },
     openSettings() {
       whenBooted(() => openSettings());
+    },
+    // A macOS notification of the proactive brain was clicked.
+    openSuggestion(id) {
+      whenBooted(() => openSuggestion(id));
     },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);
@@ -298,12 +398,19 @@ export function initBridge({ page = 'main' } = {}) {
     spaceEvent(ev) {
       spaceEvent(ev);
     },
+    spaceWindowAdded(ev) {
+      whenBooted(() => spaceWindowAdded(ev));
+    },
     // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
     dropFiles(paths, at) {
       whenBooted(() => dropPaths(paths, at));
     },
     updateState(st) {
       whenBooted(() => updateState(st));
+    },
+    // A reminder's notification was clicked: its note, in the AJournal pane.
+    openNote(id) {
+      openNoteLink(id);
     },
     // The answer to pickFolder: { requestId, path } (path null when cancelled).
     folderPicked(result) {

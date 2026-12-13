@@ -238,10 +238,12 @@ export class PtyRuntime extends EventEmitter {
     p.onData((d) => {
       proc.buf = (proc.buf + d).slice(-RING);
       for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
-      proc.text = (proc.text + stripAnsi(d)).slice(-8000);
+      const text = stripAnsi(d);
+      proc.text = (proc.text + text).slice(-8000);
       for (const v of proc.viewers) v.send(d);
       this.onText(proc);
-      // Ready: the input prompt has been drawn and the output has settled.
+      // Cursor updates can continue indefinitely after Codex has drawn the input prompt.
+      if (!text.trim()) return;
       clearTimeout(quietTimer);
       if (this.isReady(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
     });

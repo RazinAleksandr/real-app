@@ -9,7 +9,7 @@ const ERRORS = {
   offer_expired: 'This QR code was already used or is more than 10 minutes old. Show a new one on the Mac and scan it again.',
   bad_secret: 'This QR code is not valid any more. Show a new one on the Mac and scan it again.',
   unknown_device: 'This phone was removed on the Mac. Scan the QR code again to pair it.',
-  too_many_devices: 'The Mac already has 20 paired devices. Remove one in its Remote panel, then scan again.',
+  too_many_devices: 'The Mac already has 20 paired devices. Remove one there (+ → Connect iPhone… lists them), then scan again.',
   auth_required: 'Pairing did not finish. Scan the QR code on the Mac again.',
 };
 
@@ -60,7 +60,7 @@ export function RelayPair() {
         <img className="pair-logo" src="./icon.svg" alt="" width="56" height="56" />
         <h1>Pair with your Mac</h1>
         <p className="muted">
-          On the Mac open <b>Real → Remote</b>, turn on <b>Use from anywhere</b> and scan the QR code with this phone’s camera.
+          On your Mac: <b>+ → Connect iPhone…</b>, then scan the QR code with this phone’s camera.
         </p>
         {error && <p className="pair-error relay-error">{ERRORS[error] || `Could not pair: ${error}`}</p>}
         <p className="pair-hint muted">

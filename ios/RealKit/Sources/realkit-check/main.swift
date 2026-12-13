@@ -190,12 +190,39 @@ func offline() throws {
   check("a Space by chats: the most chats first, empty ones after, General last", byChats == ["a", "b", "z", "api", "docs", nil], "\(byChats)")
   check("project order: Recent activity on the phone by default, three choices",
     ChatOrder.ProjectSort.phoneDefault == .recent && ChatOrder.ProjectSort.allCases.map(\.label) == ["Recent activity", "Name", "Chats"])
+  // a Space on the phone: two weeks of quiet send a project behind "Show N older"; General stays, last
+  let day = 86_400_000.0, t = 100 * day
+  let lively = [inProject("w1", "web", t - day), inProject("o1", "old", t - 20 * day), inProject("g2", nil, t - 30 * day),
+                inProject("m1", "mid", t - 13 * day)]
+  let rows = ChatOrder.spaceRows(["web", "mid", "old", "empty", nil], chats: lively, now: t)
+  check("a Space on the phone: projects quiet for two weeks and empty ones go to Older, General stays, the section says Active",
+    rows.shown == ["web", "mid"] && rows.older == ["old", "empty"] && rows.general && !rows.quiet, "\(rows)")
+  let made = ChatOrder.spaceRows(["web", "fresh"], chats: lively, now: t, keep: ["fresh"])
+  check("a project made on this screen stays out though it has no chats yet", made.shown == ["web", "fresh"] && made.older.isEmpty, "\(made)")
+  let sleepy = (1...5).map { inProject("s\($0)", "p\($0)", t - Double(20 + $0) * day) }
+  let still = ChatOrder.spaceRows(["p5", "p1", "p3", "p2", "p4", "none"], chats: sleepy, now: t)
+  check("a Space where nothing moved lately still shows its newest three projects, in their order, as Recent",
+    still.shown == ["p1", "p3", "p2"] && still.older == ["p5", "p4", "none"] && !still.general && still.quiet, "\(still)")
+  let bare = ChatOrder.spaceRows(["a", "b"], chats: [], now: t)
+  check("a Space without chats: its projects are all Older, nothing is Recent",
+    bare.shown.isEmpty && bare.older == ["a", "b"] && !bare.quiet, "\(bare)")
   check("an empty project starts folded, a new one opens",
     ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
       && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))
   check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
   check("search: the prompt when the names miss, nothing when a word is missing",
     ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)
+  do {
+    let json = #"{"results":[{"agent":{"id":"a1","name":"atlas-пароль","status":"idle"},"nameRanges":[[6,12]],"snippet":{"text":"👋 the пароль reset","ranges":[[7,13]],"role":"user","at":1}}],"indexing":null}"#
+    let hit = try JSONDecoder().decode(ChatSearch.self, from: Data(json.utf8)).results[0]
+    let bold = { (a: AttributedString) in a.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.map { String(a[$0.range].characters) } }
+    check("chat search: a hit decodes; matched words in bold by the Mac's UTF-16 ranges (Cyrillic, emoji)",
+      bold(Matched.text(hit.agent.name ?? "", hit.nameRanges)) == ["пароль"] && bold(Matched.text(hit.snippet!.text, hit.snippet!.ranges)) == ["пароль"]
+        && String(Matched.text("x", [[0, 9]]).characters) == "x",
+      "\(bold(Matched.text(hit.snippet!.text, hit.snippet!.ranges)))")
+  } catch {
+    check("chat search: a hit decodes", false, "\(error)")
+  }
   // New Space from the phone: the folder it suggests, and where chats outside every Space ran
   check("New Space: the folder name from the Space's name", NewSpace.slug("Side Project!") == "side-project" && NewSpace.slug("Ünïcode 2") == "u-ni-code-2")
   check("New Space: in the folder most Spaces sit in", NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]) == "~/work/acme-corp",
@@ -216,9 +243,65 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // 409 untrusted (server codex.js, claude.js): the folder and the agent, so the phone asks and sends POST /api/trust
+  let codexUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","agent":"codex","path":"/home/dev/work/api","message":"Trust this folder before opening it in Codex."}"#.utf8))
+  check("409 untrusted from Codex decodes: its folder, the agent and the message",
+    codexUntrusted.isUntrusted && codexUntrusted.path == "/home/dev/work/api" && codexUntrusted.agent == "codex"
+      && codexUntrusted.errorDescription == "Trust this folder before opening it in Codex.",
+    "\(codexUntrusted.code ?? "") \(codexUntrusted.agent ?? "-") \(codexUntrusted.path ?? "-")")
+  let claudeUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","path":"/Users/dev/work/northwind","message":"Claude Code does not trust /Users/dev/work/northwind yet.","output":"…"}"#.utf8))
+  check("409 untrusted from Claude Code decodes without an agent (Claude's)",
+    claudeUntrusted.isUntrusted && claudeUntrusted.path == "/Users/dev/work/northwind" && claudeUntrusted.agent == nil)
+  let others = [
+    APIError.decode(status: 409, body: Data(#"{"error":"exists","message":"x","spaceId":"acme"}"#.utf8)),
+    APIError.decode(status: 400, body: Data(#"{"error":"untrusted"}"#.utf8)),
+    APIError.decode(status: 502, body: Data("Bad Gateway".utf8)),
+  ]
+  check("other refusals are not untrusted; a body that is not JSON keeps its status",
+    others.allSatisfy { !$0.isUntrusted } && others[0].spaceId == "acme" && others[2].status == 502 && others[2].code == nil)
+  let chat = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"c1","status":"dormant","agentKind":"codex","account":"codex-work"}"#.utf8))
+  check("a chat's account decodes (trusting its folder for it)", chat.account == "codex-work" && chat.isCodex)
+  // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
+  let pushKey = Data(0..<32)
+  let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
+  let opened = try? PushBox.open(sealed, key: pushKey)
+  check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
+    "\(opened?.t ?? "nil")")
+  check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil)?.id == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey)?.id == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  // the same notification from a Real that names itself (h: its hostId): the tap knows which machine's chat it is
+  let fromHost = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkGuRQcL4oZsOgGE/X7AjHB2UW+1jpOwfKBSR97z5QwZYhJlK+b8RMR2fBikDKEQ=="
+  let tap = PushBox.chat(["e": fromHost], key: pushKey)
+  let viaExt = PushBox.chat(["agentId": "a8", "hostId": "HoMeLaB0abcdefghijklmn"], key: nil)
+  check("a notification names the machine it came from", tap?.id == "a8" && tap?.host == "HoMeLaB0abcdefghijklmn" && viaExt?.host == "HoMeLaB0abcdefghijklmn"
+    && PushBox.chat(["e": sealed], key: pushKey)?.host == nil, "\(tap?.host ?? "nil")")
+  check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
+func attachmentChecks() {
+  typealias M = MessageAttachments
+  let home = "/Users/dev/.config/orbit/journal/k3x9/note.md"
+  check("a note in a message: @~/… for Claude Code, the path for Codex; quoted when it has spaces",
+    M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: false) == "@~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: true) == "~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/My Real/journal/k3x9/note.md", path: "/Users/dev/My Real/journal/k3x9/note.md", codex: false)
+        == "@\"/Users/dev/My Real/journal/k3x9/note.md\"")
+  let sent = M.split("@~/.config/orbit/journal/k3x9/note.md /Users/dev/.config/orbit/journal/k3x9/sketch.png [Image #2]"
+    + " '/Users/dev/.config/orbit/uploads/my report.pdf' Compare these")
+  check("a sent message: its note (with its own picture), [Image #2] and an uploaded file as chips, then the words",
+    sent.chips == [.note(id: "k3x9", excerpt: false, images: 1), .image("Image #2"), .file("my report.pdf")]
+      && sent.parts == [.text("Compare these")], "\(sent)")
+  let inline = M.split("Look at ~/.config/orbit/journal/k3x9/excerpts/0a1b2c3d4e5f.md first")
+  check("a note's words later in the message are a chip there; other words stay text",
+    inline.chips.isEmpty && inline.parts == [.text("Look at "), .note(id: "k3x9", excerpt: true), .text(" first")], "\(inline)")
+  check("a path that is no picture or upload ends the chips", M.split("src/app.js is slow").chips.isEmpty
+    && M.split("[Image #1]Why").chips == [.image("Image #1")] && M.split("[Image #1]Why").parts == [.text("Why")])
+}
+
 func fileLinkChecks() {
   let texts = { (s: String) in FileLinks.findPaths(s).map(\.text) }
   check("file links: a path with \"/\", a file name with an extension, :line; no URL, www., glob or punctuation",
@@ -354,7 +437,7 @@ func fileLinksE2E(_ api: RealAPI, _ chat: Agent) async {
 }
 
 @MainActor
-func e2e(_ link: String) async {
+func e2e(_ link: String, second: String? = nil) async {
   guard let offer = Offer.parse(link) else {
     check("the pairing link parses", false, link)
     return
@@ -369,21 +452,56 @@ func e2e(_ link: String) async {
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
+  }
+  // The chat search is on hold and off on this Mac (as above): the phone's search is refused and it keeps its own matches.
+  do {
+    let hits = try await api.searchChats("e2e-te", includeOther: true)
+    check("chat search through the session: on hold, refused while off", false, "\(hits.count) hits")
+  } catch let e as APIError {
+    check("chat search through the session: on hold, refused while off (404 feature_off)", e.status == 404 && e.code == "feature_off",
+      "\(e.status) \(e.code ?? "")")
+  } catch {
+    check("chat search through the session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay keeps one note with its quote; Work on This lists matches, nothing sent",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.matches.allSatisfy { !$0.isEmpty })
+    // Remember This from a terminal selection: a quote with no message id.
+    let selection = try await api.createNote(["source": Note.Source(agentId: "sample-chat", quote: "two lines\nkept").body, "text": ""])
+    let due = Date(timeIntervalSinceNow: 3600).timeIntervalSince1970 * 1000
+    let reminded = try await api.remind(selection.id, at: due)
+    let done = try await api.remind(selection.id, at: nil)
+    var badTime = ""
+    do { _ = try await api.updateNote(selection.id, ["remindAt": "soon"]) } catch let e as APIError { badTime = e.code ?? "" }
+    check("Remember This without a message id; Remind Me sets and Done clears the time; a bad time is refused",
+      selection.source?.messageId == nil && selection.source?.quote == "two lines\nkept" && abs((reminded.remindAt ?? 0) - due) < 1 && done.remindAt == nil
+        && badTime == "bad_reminder", "\(reminded.remindAt ?? 0) \(done.remindAt ?? 0) \(badTime)")
+    var badChat = ""
+    do { _ = try await api.handoff(selection.id, to: "no-such-chat") } catch let e as APIError { badChat = e.code ?? "" }
+    check("Work on This to a chat that is not there is refused", badChat == "bad_chat", badChat)
+    try await api.deleteNote(selection.id)
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
@@ -391,6 +509,14 @@ func e2e(_ link: String) async {
       "Journal through the session: a kept note keeps its time; a photo goes up as bytes and comes back the same",
       abs(note.createdAt - written) < 1 && withFile.images.first?.name == "photo-1.jpg" && back == photo,
       "\(withFile.attachments?.map(\.name) ?? []) \(back.count) bytes")
+    // Into a chat: the note's file, then words of it as a file of their own; Claude Code takes the ~ path.
+    let file = try await api.noteForChat(note.id)
+    let part = try await api.noteForChat(note.id, text: "written")
+    check(
+      "Journal into a chat: the note's file and a part of it, by paths a chat reads",
+      file.path.hasSuffix("/journal/\(note.id)/note.md") && file.chatPath.hasPrefix("~/") && file.excerpt == false
+        && part.path.contains("/journal/\(note.id)/excerpts/") && part.excerpt == true,
+      "\(file.chatPath) \(part.chatPath)")
     try await api.deleteNote(note.id)
   } catch {
     check("Journal through the session", false, "\(error)")
@@ -443,6 +569,24 @@ func e2e(_ link: String) async {
       "\(e.status) \(e.code ?? "")")
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
+  }
+  // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
+  // with that folder, POST /api/trust through the same session, then the same New chat again starts it.
+  do {
+    let body: [String: Any] = ["spaceId": "phone-space", "name": "trust-me", "agentKind": "claude"]
+    var refused: APIError?
+    do { _ = try await api.createAgent(body) } catch let e as APIError { refused = e }
+    check(
+      "New chat in a folder the agent doesn't trust: 409 untrusted with that folder",
+      refused?.isUntrusted == true && (refused?.path ?? "").hasSuffix("/work/phone-space"),
+      "\(refused?.status ?? 0) \(refused?.code ?? "") \(refused?.path ?? "")")
+    if let e = refused, e.isUntrusted, let path = e.path {
+      try await api.trust(path: path, agentKind: e.agent ?? "claude")
+      let chat = try await api.createAgent(body)
+      check("Trust and Start: POST /api/trust through the session, then New chat again starts the chat", chat.name == "trust-me", "\(chat.id) \(chat.name ?? "")")
+    }
+  } catch {
+    check("Trust and Start through the session", false, "\(error)")
   }
   // Branch… from the phone: POST /api/agents/:id/branch through the session; a chat the Mac doesn't know is refused.
   do {
@@ -505,6 +649,16 @@ func e2e(_ link: String) async {
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }
+  // Notifications: register a token and a key, then a test goes out (e2e.mjs: a stand-in Apple behind the relay)
+  do {
+    try await api.registerPush(token: String(repeating: "e2", count: 32), topic: "app.example.real", sandbox: true, key: Data((0..<32).map { _ in UInt8.random(in: 0...255) }))
+    let sent = try await api.testPush()
+    try await api.unregisterPush()
+    let none = try await api.testPush()
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", sent == 1 && none == 0, "sent \(sent), then \(none)")
+  } catch {
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", false, "\(error)")
+  }
   c.stop()
 
   // the stored pairing works again (the app's next start)
@@ -521,16 +675,129 @@ func e2e(_ link: String) async {
     "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
     "\(thief.state.rawValue) \(thief.error ?? "")")
   thief.stop()
+  if let second { await machinesE2E(first: p, link: second) }
+}
+
+/// Wait up to `seconds` for a condition the relay sessions reach by themselves.
+@MainActor
+func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
+  let end = Date(timeIntervalSinceNow: seconds)
+  while !ok() && Date() < end { try? await Task.sleep(for: .milliseconds(200)) }
+  return ok()
+}
+
+/// Two machines on one phone (SPEC.md "iPhone app: several machines"): the scratch Mac and a headless server
+/// (scripts/e2e.mjs), each through the relay with its own pairing. The second one's ids carry its suffix both ways;
+/// when it goes away the Mac still answers, and it comes back by itself. Lines starting with "@@" ask e2e.mjs to stop
+/// and start the server.
+@MainActor
+func machinesE2E(first: Pairing, link: String) async {
+  guard let offer = Offer.parse(link) else { return check("the second machine's link parses", false, link) }
+  let mac = RelayClient(pairing: first)
+  mac.start()
+  let server = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  server.start()
+  await mac.whenSettled(timeout: .seconds(15))
+  await server.whenSettled(timeout: .seconds(15))
+  check("one phone, two machines: the Mac and a headless server, each through the relay", mac.state == .ready && server.state == .ready,
+    "\(mac.state.rawValue), \(server.state.rawValue) \(server.error ?? "")")
+  let suffix = MachineId.suffix(offer.hostId)
+  let a = RealAPI(relay: mac)
+  let b = RealAPI(relay: server, suffix: suffix)
+  do {
+    let (macChats, serverChats) = try await (a.agents(), b.agents())
+    let space = try await b.createSpace(title: "Server work", root: "~/server-work")
+    let spaces = try await b.spaces()
+    let merged = MachineMerge.agents([(nil, macChats.map { $0.offMachine(nil) }), (suffix, serverChats.map { $0.offMachine(suffix) })])
+    check("the server's chats and Spaces carry its suffix; the Mac's don't; one list holds both",
+      !serverChats.isEmpty && serverChats.allSatisfy { $0.id.hasSuffix(suffix) } && macChats.allSatisfy { !$0.id.contains("~") }
+        && space.id.hasSuffix(suffix) && spaces.contains { $0.id == space.id } && merged.count == macChats.count + serverChats.count,
+      "\(merged.map(\.id))")
+    if let chat = serverChats.first {
+      let page = try await b.messages(chat.id)
+      check("a call with the suffixed id reaches the server's own chat", page.agentId == MachineId.strip(chat.id, suffix), page.agentId ?? "-")
+    }
+  } catch {
+    check("the server through its own session", false, "\(error)")
+  }
+  print("@@ stop-server")
+  fflush(stdout)
+  let away = await until(20) { server.state == .waiting && mac.state == .ready }
+  check("the server goes away: its session waits for it, the Mac still answers", away, "\(server.state.rawValue), \(mac.state.rawValue)")
+  print("@@ start-server")
+  fflush(stdout)
+  let back = await until(40) {
+    if server.state != .ready { server.kick() }
+    return server.state == .ready
+  }
+  var count = -1
+  if back { count = (try? await b.spaces().count) ?? -1 }
+  check("the server comes back: the same pairing reconnects and its Spaces load again", back && count > 0, "\(server.state.rawValue), \(count) spaces")
+  mac.stop()
+  server.stop()
+}
+
+// Several machines on one phone (RealKit Machines.swift): ids of the machines after the first get "~" + 8 characters
+// of their hostId, as a Mac hub gives them; a chat a hub passes on is left out when the phone reaches its machine too.
+@MainActor func machineChecks() {
+  func agent(_ json: String) -> Agent { try! JSONDecoder().decode(Agent.self, from: Data(json.utf8)) }
+  func space(_ json: String) -> Space { try! JSONDecoder().decode(Space.self, from: Data(json.utf8)) }
+  let suffix = MachineId.suffix("HoMeLaB0abcdefghijklmn")
+  let a = agent(#"{"id":"0e2e-1","spaceId":"acme","branchOf":"0e2e-0","status":"idle","name":"api"}"#)
+  let b = a.onMachine(suffix)
+  check("a machine's chat: id, Space and branch get its suffix; the rest stays", suffix == "~HoMeLaB0" && b.id == "0e2e-1~HoMeLaB0"
+    && b.spaceId == "acme~HoMeLaB0" && b.branchOf == "0e2e-0~HoMeLaB0" && b.name == "api" && b.status == "idle" && a.onMachine(nil) == a, b.id)
+  check("the first machine's ids stay as they are; a suffix comes off once", MachineId.strip("x~HoMeLaB0", suffix) == "x"
+    && MachineId.strip("x", suffix) == "x" && MachineId.strip("x~HoMeLaB0", nil) == "x~HoMeLaB0"
+    && MachineId.machine(of: "x~HoMeLaB0") == "HoMeLaB0" && MachineId.machine(of: "0e2e-1") == nil)
+  let other = space(#"{"id":"other","title":"Other","virtual":true}"#).onMachine(suffix)
+  check("each machine has its own Other", other.id == "other~HoMeLaB0" && other.isOther)
+  // The Mac (first) is a hub that also passes on the homelab's chats; the phone reaches the homelab itself too.
+  let macChats = [agent(#"{"id":"m1","status":"idle"}"#), agent(#"{"id":"h1~HoMeLaB0","machine":"HoMeLaB0","status":"working"}"#),
+    agent(#"{"id":"c1~CoDeR000","machine":"CoDeR000","status":"idle"}"#)]
+  let labChats = [agent(#"{"id":"h1","status":"working"}"#)]
+  let merged = MachineMerge.agents([(nil, macChats), (suffix, labChats)]).map(\.id)
+  check("one list: a chat the hub passes on shows once, from the machine itself; others through the hub stay",
+    merged == ["m1", "c1~CoDeR000", "h1~HoMeLaB0"], merged.joined(separator: ", "))
+}
+
+/// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func chatTextChecks() {
+  let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
+  let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
+  check("a page says what a working chat does now", page?.live?.detail == "Running npm test" && idle != nil && idle?.live == nil)
+  let text = "Here is the plan: add a passkeys table, then register and verify with the server library."
+  let total = ChatText.revealDuration(text.count)
+  let half = ChatText.revealed(text, elapsed: total / 2)
+  check(
+    "a reply that arrives whole is typed out in whole words, then shown whole",
+    ChatText.revealed(text, elapsed: 0).isEmpty && text.hasPrefix(half) && half.count > 10 && half.count < text.count
+      && (half.last.map { !$0.isWhitespace } ?? false) && text[text.index(text.startIndex, offsetBy: half.count)].isWhitespace
+      && ChatText.revealed(text, elapsed: total) == text,
+    half)
+  check(
+    "a reply comes out at 40 characters a second at least, within half a second however long",
+    ChatText.revealDuration(4) == 0.1 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 0.5)
+  check(
+    "only a lone new reply comes out as it arrives; a burst or a tool step shows whole",
+    ChatText.toReveal([.init(id: "r", revealable: true)]) == "r"
+      && ChatText.toReveal([.init(id: "a", revealable: true), .init(id: "b", revealable: true)]) == nil
+      && ChatText.toReveal([.init(id: "t", revealable: false)]) == nil && ChatText.toReveal([]) == nil)
+  let sel = ChatText.forSelection("Run this:\n\n```sh\nnpm test\n```\n\nThen **ship** it.\n")
+  check("Select Text offers the message without its code fences", sel == "Run this:\n\nnpm test\n\nThen **ship** it.", sel)
 }
 
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
-    await e2e(args[2])
+    await e2e(args[2], second: args.count >= 4 ? args[3] : nil)
   } else {
     try offline()
+    machineChecks()
+    attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    chatTextChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

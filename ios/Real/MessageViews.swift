@@ -1,22 +1,66 @@
 import RealKit
 import SwiftUI
 
-/// What you wrote: a bubble on the right. A dim one until the transcript has it.
+/// What you wrote: a bubble on the right. A dim one until the transcript has it. What it carries (AJournal notes,
+/// pictures, files at its start; a note's reference anywhere) shows as chips, as on the Mac (web Attachments.jsx), not
+/// as the paths the chat was given.
 struct UserBubble: View {
   let text: String
   var pending = false
+  @Environment(AppModel.self) private var model
 
   var body: some View {
+    let (chips, parts) = MessageAttachments.split(text)
     HStack {
       Spacer(minLength: 52)
       // grey, as in chat apps: colour in Real means a status (blue is working)
-      Text(text)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
-        .textSelection(.enabled)
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(Array(chips.enumerated()), id: \.offset) { _, c in chip(c) }
+        if !parts.isEmpty || chips.isEmpty { words(parts) }
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20, style: .continuous))
     }
     .opacity(pending ? 0.55 : 1)
+  }
+
+  private func chip(_ c: MessageAttachments.Chip) -> some View {
+    let (icon, label, images): (String, String, Int) =
+      switch c {
+      case .note(let id, let excerpt, let n): (excerpt ? "text.quote" : "book.closed", title(id), n)
+      case .image(let name): ("photo", name, 0)
+      case .file(let name): ("doc", name, 0)
+      }
+    return HStack(spacing: 5) {
+      Image(systemName: icon).font(.caption)
+      Text(label).font(.subheadline.weight(.medium)).lineLimit(1)
+      if images > 0 {
+        Text("\(Image(systemName: "photo")) \(images)").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    .padding(.horizontal, 8)
+    .padding(.vertical, 4)
+    .background(.fill.secondary, in: .rect(cornerRadius: 8, style: .continuous))
+    .accessibilityElement(children: .combine)
+  }
+
+  /// The words, a note's reference among them as its title.
+  private func words(_ parts: [MessageAttachments.Part]) -> Text {
+    parts.reduce(Text(verbatim: "")) { t, p in
+      switch p {
+      case .text(let s): Text("\(t)\(Text(verbatim: s))")
+      case .note(let id, let excerpt):
+        Text("\(t)\(Image(systemName: excerpt ? "text.quote" : "book.closed")) \(Text(verbatim: title(id)).fontWeight(.semibold))")
+      }
+    }
+  }
+
+  /// A note's title, else its first line.
+  private func title(_ id: String) -> String {
+    guard let n = model.journal.notes.first(where: { $0.id == id }) else { return "Journal note" }
+    let first = (n.title ?? "").isEmpty ? (n.text ?? "").split(separator: "\n").first.map(String.init) ?? "" : n.title ?? ""
+    return first.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled note" : first.trimmingCharacters(in: .whitespaces)
   }
 }
 
@@ -25,6 +69,8 @@ struct UserBubble: View {
 struct MarkdownText: View {
   let text: String
   var agentId: String? = nil
+  /// Text selection on a long press; off in a chat, where the long press opens the message's menu.
+  var selectable = true
   var onFile: (FileLink) -> Void = { _ in }
   @Environment(AppModel.self) private var model
   @State private var links: [String: FileLink] = [:]
@@ -59,7 +105,7 @@ struct MarkdownText: View {
         }
       }
     }
-    .textSelection(.enabled)
+    .modifier(Selectable(on: selectable))
     .frame(maxWidth: .infinity, alignment: .leading)
     .environment(\.openURL, OpenURLAction { url in
       guard let t = FileLinks.text(of: url) else { return .systemAction }
@@ -275,5 +321,134 @@ struct TypingDots: View {
     .padding(.vertical, 12)
     .background(.quaternary.opacity(0.45), in: .capsule)
     .accessibilityLabel("Working")
+  }
+}
+
+private struct Selectable: ViewModifier {
+  let on: Bool
+  func body(content: Content) -> some View {
+    if on { content.textSelection(.enabled) } else { content }
+  }
+}
+
+/// The agent's text in a chat. The newest one, when it arrived alone while you watch (`typed`), comes out in half a
+/// second, as Happy and Telegram show a reply arriving: Claude Code hands the Mac a block of its answer only when the
+/// block is done (ChatText).
+struct AgentText: View {
+  let text: String
+  let agentId: String
+  let typed: Bool
+  let done: () -> Void
+  let onFile: (FileLink) -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var start = Date.now
+
+  var body: some View {
+    if typed && !reduceMotion {
+      // no file links while it types: they would be looked up for every frame's text
+      TimelineView(.animation) { ctx in
+        MarkdownText(text: ChatText.revealed(text, elapsed: ctx.date.timeIntervalSince(start)), selectable: false)
+      }
+      .task {
+        try? await Task.sleep(for: .seconds(ChatText.revealDuration(text.count)))
+        done()
+      }
+    } else {
+      MarkdownText(text: text, agentId: agentId, selectable: false, onFile: onFile)
+    }
+  }
+}
+
+/// A message opened by Select Text.
+struct SelectableMessage: Identifiable {
+  let id = UUID()
+  let text: String
+}
+
+/// A long press on a message: it lifts on a rounded card (a bubble as itself) with Copy, Select Text and Share, as in
+/// chat apps.
+struct MessageMenu: ViewModifier {
+  let text: String
+  let bubble: Bool
+  @Binding var selecting: SelectableMessage?
+  /// Remember This… (an AJournal entry from the message), where the Mac has it on
+  var remember: (() -> Void)? = nil
+
+  func body(content: Content) -> some View {
+    // the agent's text has no bubble: the card around it reaches a little past the text, the layout stays
+    let inset: CGFloat = bubble ? 0 : 10
+    content
+      .padding(inset)
+      .background(bubble ? Color.clear : Color(.systemBackground))
+      .contentShape(.contextMenuPreview, .rect(cornerRadius: bubble ? 20 : 18, style: .continuous))
+      .contextMenu {
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+        Button("Select Text", systemImage: "selection.pin.in.out") { selecting = SelectableMessage(text: text) }
+        ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+        if let remember { Button("Remember This…", systemImage: "bookmark", action: remember) }
+      }
+      .padding(-inset)
+  }
+}
+
+/// Select Text: the message in a sheet where any part of it can be selected and copied.
+struct SelectTextSheet: View {
+  let text: String
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      SelectableTextView(text: ChatText.forSelection(text))
+        .navigationTitle("Select Text")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done", systemImage: "checkmark") { dismiss() }
+          }
+        }
+    }
+    .presentationDetents([.medium, .large])
+  }
+}
+
+/// SwiftUI's Text selects only all of itself; a read-only UITextView selects any part.
+private struct SelectableTextView: UIViewRepresentable {
+  let text: String
+
+  func makeUIView(context: Context) -> UITextView {
+    let v = UITextView()
+    v.isEditable = false
+    v.isSelectable = true
+    v.backgroundColor = .clear
+    v.textContainerInset = UIEdgeInsets(top: 16, left: 14, bottom: 24, right: 14)
+    v.adjustsFontForContentSizeCategory = true
+    v.accessibilityIdentifier = "select-text"
+    return v
+  }
+
+  func updateUIView(_ v: UITextView, context: Context) {
+    v.attributedText = Self.styled(text)
+  }
+
+  /// Inline Markdown as fonts (bold, italic, code), the markers gone; lines and blank lines as written.
+  static func styled(_ text: String) -> NSAttributedString {
+    let body = UIFont.preferredFont(forTextStyle: .body)
+    let parsed = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+      ?? AttributedString(text)
+    let out = NSMutableAttributedString()
+    for run in parsed.runs {
+      let intent = run.inlinePresentationIntent ?? []
+      var font = body
+      if intent.contains(.code) {
+        font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
+      } else {
+        var traits: UIFontDescriptor.SymbolicTraits = []
+        if intent.contains(.stronglyEmphasized) { traits.insert(.traitBold) }
+        if intent.contains(.emphasized) { traits.insert(.traitItalic) }
+        if !traits.isEmpty, let d = body.fontDescriptor.withSymbolicTraits(traits) { font = UIFont(descriptor: d, size: 0) }
+      }
+      out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: [.font: font, .foregroundColor: UIColor.label]))
+    }
+    return out
   }
 }

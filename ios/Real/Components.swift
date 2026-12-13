@@ -4,6 +4,8 @@ import SwiftUI
 /// Where a tap goes inside a tab's navigation stack.
 enum Route: Hashable {
   case space(String)
+  /// A project's chats: the Space and the project (nil: General).
+  case project(String, String?)
   case chat(String)
 }
 
@@ -50,6 +52,7 @@ extension View {
     navigationDestination(for: Route.self) { route in
       switch route {
       case .space(let id): SpaceView(spaceId: id)
+      case .project(let space, let project): ProjectView(spaceId: space, projectId: project)
       case .chat(let id): ChatView(agentId: id)
       }
     }
@@ -59,10 +62,15 @@ extension View {
 /// A chat in a list: status, name, when, the last prompt; where it lives when the list mixes Spaces.
 struct ChatRow: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   let agent: Agent
   var showPlace = false
   /// One line of prompt (the switcher), not two.
   var compact = false
+  /// With `showPlace`: the list is one Space's, so only the project is named, after the chat's name.
+  var inSpace = false
+  /// The passage a search matched (its words in bold), in place of the last prompt.
+  var passage: AttributedString? = nil
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -82,6 +90,13 @@ struct ChatRow: View {
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
+          if showPlace, inSpace, !typeSize.isAccessibilitySize {
+            Text(model.projectTitle(model.space(agent.spaceId), agent.projectId))
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+              .layoutPriority(-1)
+          }
           if agent.isCodex {
             Text("Codex")
               .font(.caption2.weight(.semibold))
@@ -98,13 +113,24 @@ struct ChatRow: View {
               .monospacedDigit()
           }
         }
-        if let prompt = agent.lastPrompt, !prompt.isEmpty {
+        if let passage {
+          Text(passage)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        } else if let prompt = agent.lastPrompt, !prompt.isEmpty {
           Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(compact ? 1 : 2)
         }
-        if showPlace, let space = model.space(agent.spaceId) {
+        if showPlace, inSpace, typeSize.isAccessibilitySize {
+          // the largest text sizes: the project on its own line, so the chat's name keeps the first
+          Text(model.projectTitle(model.space(agent.spaceId), agent.projectId))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        } else if showPlace, !inSpace, let space = model.space(agent.spaceId) {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
             Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
@@ -224,7 +250,8 @@ struct StatusCounts: View {
   }
 }
 
-/// While the session to the Mac is not up, or in the demo: a glass capsule under the title.
+/// While no machine answers, or in the demo: a glass capsule under the title. One machine of several being away
+/// is no banner: its Spaces show dimmed.
 struct ConnectionBanner: View {
   @Environment(AppModel.self) private var model
 
@@ -258,21 +285,23 @@ struct ConnectionBanner: View {
 
   private var text: String? {
     if model.isDemo { return model.demoBadge ? "Demo · sample data, nothing is sent" : nil }
-    guard let relay = model.relay else { return nil }
-    switch relay.state {
-    case .ready, .failed, .stopped: return nil
-    // the relay answers, the Mac doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
-    case .waiting: return "\(model.macName) is offline · open Real on it"
-    case .connecting where relay.retries >= 3: return "No connection · check your network"
-    default: return "Connecting to \(model.macName)…"
+    let relays = model.machines.compactMap(\.relay)
+    guard !relays.isEmpty, !relays.contains(where: { [.ready, .failed, .stopped].contains($0.state) }) else { return nil }
+    // the relay answers, the machine doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
+    if relays.allSatisfy({ $0.state == .waiting }) {
+      return relays.count == 1 ? "\(model.macName) is offline · open Real on it" : "Your computers are offline"
     }
+    if relays.allSatisfy({ $0.state == .connecting && $0.retries >= 3 }) { return "No connection · check your network" }
+    return relays.count == 1 ? "Connecting to \(model.macName)…" : "Connecting…"
   }
 }
 
-/// The paired Mac in the toolbar: its name, pairing with another one, About; in the demo, leaving it.
+/// The computers in the toolbar: each with how it is, Computers… (rename, remove), Add Computer…, About; in the demo,
+/// leaving it.
 struct MacMenu: View {
   @Environment(AppModel.self) private var model
-  @State private var confirm = false
+  @State private var list = false
+  @State private var adding = false
   @State private var about = false
 
   var body: some View {
@@ -282,21 +311,33 @@ struct MacMenu: View {
           Button("Leave the Demo", systemImage: "xmark.circle") { model.leaveDemo() }
         }
       } else {
-        Section(model.macName) {
-          Button("Pair with Another Mac", systemImage: "qrcode.viewfinder", role: .destructive) { confirm = true }
+        Section(model.machines.count == 1 ? model.macName : "Computers") {
+          if model.machines.count > 1 {
+            ForEach(model.machines) { m in
+              Button { list = true } label: {
+                Label(m.name, systemImage: m.isReady ? "circle.fill" : "circle")
+                Text(m.status)
+              }
+            }
+          }
+          Button("Computers…", systemImage: "list.bullet") { list = true }
+          Button("Add Computer…", systemImage: "plus") { adding = true }
         }
       }
       Button("About Real", systemImage: "info.circle") { about = true }
     } label: {
       Image(systemName: model.isDemo && model.demoBadge ? "play.rectangle.on.rectangle" : "laptopcomputer")
-        .accessibilityLabel(model.isDemo ? "Demo" : model.macName)
+        .accessibilityLabel(model.isDemo ? "Demo" : model.machines.count == 1 ? model.macName : "Computers")
     }
     .sheet(isPresented: $about) { AboutView() }
-    .confirmationDialog("Pair with another Mac?", isPresented: $confirm, titleVisibility: .visible) {
-      Button("Forget \(model.macName)", role: .destructive) { model.forget() }
-    } message: {
-      Text("This iPhone stops reaching \(model.macName). Remove it there too, in Real → Remote.")
-    }
+    .sheet(isPresented: $list) { MachinesView() }
+    #if DEBUG
+      .onAppear {
+        if Fixtures.route == "machines" { list = true }
+        if Fixtures.route == "add-computer" { adding = true }
+      }
+    #endif
+    .sheet(isPresented: $adding) { AddMachineView() }
   }
 }
 
@@ -306,4 +347,41 @@ func shortPath(_ path: String?) -> String? {
   let home = NSHomeDirectory()
   if let r = path.range(of: #"^/Users/[^/]+"#, options: .regularExpression), !home.isEmpty { return "~" + path[r.upperBound...] }
   return path
+}
+
+extension View {
+  /// Trust and Start, for a 409 `untrusted`: "Trust <folder>?" with its path and what trusting it allows, as the agent
+  /// asks in its own terminal. Cancel leaves everything as it was; `trust` gets the refusal to answer.
+  func trustDialog(_ refusal: Binding<APIError?>, agentKind: String?, trust: @escaping (APIError) -> Void) -> some View {
+    modifier(TrustDialog(refusal: refusal, agentKind: agentKind, trust: trust))
+  }
+}
+
+private struct TrustDialog: ViewModifier {
+  @Binding var refusal: APIError?
+  let agentKind: String?
+  let trust: (APIError) -> Void
+  /// The one asked last: the title stays while the dialog goes away.
+  @State private var shown: APIError?
+
+  private var folder: String {
+    guard let path = (refusal ?? shown)?.path, !path.isEmpty else { return "this folder" }
+    return (path as NSString).lastPathComponent
+  }
+
+  private func agentName(_ e: APIError) -> String { (e.agent ?? agentKind) == "codex" ? "Codex" : "Claude Code" }
+
+  func body(content: Content) -> some View {
+    content
+      .confirmationDialog(
+        "Trust \(folder)?", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+        titleVisibility: .visible, presenting: refusal
+      ) { e in
+        Button("Trust and Start") { trust(e) }
+        Button("Cancel", role: .cancel) {}
+      } message: { e in
+        Text("\(e.path ?? "")\n\(agentName(e)) will be able to read and run code in this folder.")
+      }
+      .onChange(of: refusal?.path) { _, _ in if let refusal { shown = refusal } }
+  }
 }

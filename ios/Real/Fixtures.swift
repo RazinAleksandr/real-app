@@ -19,6 +19,8 @@ enum Fixtures {
     static var chatPhotos: Int { UserDefaults.standard.integer(forKey: "RealChatPhotos") }
     /// `-RealChatFile <name>`: and a file of that name after them.
     static var chatFile: String? { UserDefaults.standard.string(forKey: "RealChatFile") }
+    /// `-RealChatNotes '(id,id)'`: and these Journal notes, as cards.
+    static var chatNotes: [String] { UserDefaults.standard.stringArray(forKey: "RealChatNotes") ?? [] }
     /// `-RealAuto <seconds>`: then the opened chat answers its open question with option `-RealAutoAnswer N`, or
     /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
     static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }
@@ -30,8 +32,16 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
+    static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
+    /// `-RealShowOlder YES | NO`: a Space opens with its Older section open or folded (and remembers that).
+    static var showOlder: Bool { UserDefaults.standard.bool(forKey: "RealShowOlder") }
+    /// `-RealSearch <text>`: a Space opens with this typed in its Find a project field.
+    static var search: String? { UserDefaults.standard.string(forKey: "RealSearch") }
+    /// `-RealManyProjects YES`: Personal has 34 projects more (36 in all), Cyrillic and long names among them, and General chats, Cyrillic and long names among them.
+    static var manyProjects: Bool { UserDefaults.standard.bool(forKey: "RealManyProjects") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
     /// `-RealBranch YES`: the opened chat starts with Branch… asked (its name field).
@@ -42,6 +52,10 @@ enum Fixtures {
     static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
     /// `-RealOpenFile <text>`: the chat opened with -RealOpen shows that link's file (`docs/streaming.md`).
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
+    /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
+    static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
+    /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
+    static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
   #endif
 
   static let pairing = Pairing(
@@ -61,8 +75,72 @@ enum Fixtures {
           {"path":"/Users/dev/work/northwind/atlas/atlas-passkeys","branch":"feat/passkeys"},
           {"path":"/Users/dev/work/northwind/atlas/atlas-streaming","branch":"fix/stream-flush"}]},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
        {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
-       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}\(manyProjectsJSON)]}]
       """)
+  }
+
+  /// -RealManyProjects: the projects, and their chats (name, status, minutes ago, prompt); some have none.
+  private static let many: [(String, [(String, String, Double, String)])] = [
+    ("дача-ремонт", [("смета-крыши", "working", 0.5, "Посчитай смету на крышу: металлочерепица, 120 м², с доставкой")]),
+    ("рецепты", [("меню-на-неделю", "needs_input", 4, "Составь меню на неделю без глютена, список покупок отдельно")]),
+    ("photo-archive-2019-2024-family-and-travel-full-resolution", [("dedupe-photos", "idle", 95, "Find duplicate photos by content, keep the largest file")]),
+    ("заметки-по-книгам-и-статьям-за-прошлый-год", [("конспект-глав", "dormant", 25000, "Сделай конспект глав 3–7 и выпиши цитаты")]),
+    ("home-lab", [("proxmox-backups", "idle", 400, "Nightly backups of the VMs to the NAS, keep 14 days"), ("dns-ad-block", "dormant", 9000, "Set up ad blocking on the home DNS")]),
+    ("bike-trip-planner", [("route-gpx", "dormant", 26000, "Merge the three GPX tracks and mark the water stops")]),
+    ("learning-swift", [("swiftui-lists", "dormant", 26000, "Explain List vs LazyVStack with an example")]),
+    ("тренировки", [("план-на-май", "dormant", 31000, "План тренировок на май: три раза в неделю, бег и турник")]),
+    ("budget", [("csv-import", "dormant", 52000, "Import the bank CSV and sort spending by category")]),
+    ("garden", []),
+    ("old-blog", [("migrate-posts", "dormant", 160000, "Move the old posts to Markdown with their images")]),
+    ("курсы-английского", [("слова-unit-5", "dormant", 23000, "Сделай карточки для слов из unit 5")]),
+    ("resume", [("resume-update", "dormant", 40000, "Shorten the resume to one page")]),
+    ("wedding-site", []),
+    ("advent-of-code", [("day-12", "dormant", 90000, "Day 12 part two runs too slow, find a better approach")]),
+    ("raspberry-pi-weather-station", [("sensor-logging", "dormant", 70000, "Log the sensor every minute to SQLite")]),
+    ("translations", []),
+    ("music-playlists", [("sort-by-bpm", "dormant", 21500, "Sort the running playlist by BPM")]),
+    ("tax-2025", [("receipts", "dormant", 24000, "Collect the receipts from the mail into one folder")]),
+    ("квартира-переезд-и-ремонт-кухни", [("кухня-замеры", "dormant", 30000, "Сведи замеры кухни в одну таблицу и проверь, влезет ли посудомойка")]),
+    ("newsletter", []),
+    ("chess-engine", [("perft-tests", "dormant", 120000, "Add perft tests for the move generator")]),
+    ("scanner-scripts", []),
+    ("vacation-2026", [("маршрут", "idle", 600, "Маршрут на 10 дней: Тбилиси, Казбеги, Батуми")]),
+    ("ипотека-рефинансирование", [("сравнение-ставок", "dormant", 36000, "Сравни три предложения по рефинансированию, посчитай переплату")]),
+    ("kids-school-schedule", []),
+    ("car-maintenance-log", [("oil-change", "dormant", 48000, "Remind me of the service intervals from the manual")]),
+    ("подарки-на-новый-год", [("список-идей", "dormant", 27000, "Идеи подарков для родителей до 10 000 ₽")]),
+    ("podcast-notes", [("episode-42", "dormant", 64000, "Pull the timestamps and links from episode 42")]),
+    ("keyboard-firmware-qmk-custom-layout-split", [("layer-3", "dormant", 33000, "Move the arrows to layer 3 on the home row")]),
+    ("налоговый-вычет-за-лечение-и-обучение", [("документы", "dormant", 44000, "Какие документы нужны для вычета за лечение зубов")]),
+    ("smart-home", [("zigbee-sensors", "dormant", 29000, "Pair the new Zigbee door sensors")]),
+    ("reading-list", []),
+    ("languages-duolingo-export", [("export-words", "dormant", 100000, "Export the learned words to Anki")]),
+  ]
+
+  /// -RealManyProjects: Personal's chats outside its projects (General).
+  private static let manyGeneral: [(String, String, Double, String)] = [
+    ("быстрые-вопросы", "working", 1, "Переведи письмо арендодателю на английский, вежливо"),
+    ("покупки", "dormant", 3000, "Сравни два пылесоса по шуму и цене"),
+  ]
+
+  private static func json(_ s: String) -> String {
+    String(data: try! JSONSerialization.data(withJSONObject: s, options: .fragmentsAllowed), encoding: .utf8)!
+  }
+
+  private static var manyProjectsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().map { i, p in #",{"id":"m\#(i)","title":\#(json(p.0))}"# }.joined()
+  }
+
+  private static var manyChatsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().flatMap { i, p in
+      p.1.enumerated().map { j, c in
+        #",{"id":"m\#(i)-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":"m\#(i)","status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+      }
+    }.joined() + manyGeneral.enumerated().map { j, c in
+      #",{"id":"mg-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":null,"status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+    }.joined()
   }
 
   /// The first messages of the chats started in the demo, by id.
@@ -108,7 +186,7 @@ enum Fixtures {
        {"id":"o3","name":"scratch-script","spaceId":"other","cwd":"/Users/dev/scratch","status":"dormant","agentKind":"claude",
         "lastActive":\(ago(21000)),"lastPrompt":"A script that renames the photos by date"},
        {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
-        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
+        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}\(manyChatsJSON)]
       """)
   }
 
@@ -344,22 +422,110 @@ enum Fixtures {
 
   private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }
 
+  /// The demo's transcription of a new recording: three ideas, as the Mac finds them; a blank note is offered to split
+  /// it (its first idea would fill it), one with words keeps them.
+  @MainActor static func transcribe(id: String, name: String, store: JournalStore) {
+    setVoice(id: id, name: name, store: store) { v in
+      v = Note.Voice(
+        stage: nil, provider: "Codex Voice", status: "ready",
+        passages: [
+          Note.Passage(start: 0, end: 4, text: "Rerun the evals with the old system prompt before deciding."),
+          Note.Passage(start: 4, end: 9, text: "Ask the lab which node has 24 GB for the streaming vocoder."),
+          Note.Passage(start: 9, end: 13, text: "Attach the latency report to the weekly notes."),
+        ],
+        title: "Evals, the vocoder node and the weekly notes",
+        entries: [
+          Note.VoiceEntry(id: id, title: "Rerun the evals first", topic: "Evals", text: "Rerun the evals with the old system prompt before deciding.", first: 0, last: 0, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Which node has 24 GB", topic: "Vocoder", text: "Ask the lab which node has 24 GB for the streaming vocoder.", first: 1, last: 1, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Latency report for the weekly notes", topic: "Weekly", text: "Attach the latency report to the weekly notes.", first: 2, last: 2, files: [], projectFiles: ["reports/latency-report.pdf"]),
+        ],
+        kept: nil, error: nil)
+    }
+  }
+
+  /// Changes a recording's transcription in the demo.
+  @MainActor static func setVoice(id: String, name: String, store: JournalStore, _ change: (inout Note.Voice) -> Void) {
+    guard var note = store.note(id), var files = note.attachments, let i = files.firstIndex(where: { $0.name == name }) else { return }
+    var v = files[i].voice ?? Note.Voice(status: "queued")
+    change(&v)
+    files[i].voice = v
+    note.attachments = files
+    store.apply(note: note, deletedId: nil)
+  }
+
+  /// Split in the demo: a note for each chosen idea with its part of the recording; the idea with the note's id fills it.
+  @MainActor static func split(_ ideas: [Note.VoiceEntry], file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let passages = file.voice?.passages else { return }
+    for idea in ideas {
+      let part = passages[idea.first...idea.last]
+      if idea.id == note.id {
+        (parent.title, parent.text, parent.topic) = (idea.title, idea.text, idea.topic)
+        continue
+      }
+      var clip = Note.Attachment(name: "excerpt.m4a", kind: "audio")
+      clip.excerpt = true
+      var child = Note(id: idea.id, title: idea.title, text: idea.text, createdAt: Date.now.timeIntervalSince1970 * 1000, spaceId: note.spaceId,
+        projectId: note.projectId, attachments: [clip])
+      child.topic = idea.topic
+      if let paths = idea.projectFiles, !paths.isEmpty { child.suggestedFiles = Note.SuggestedFiles(paths: paths) }
+      child.recording = Note.Recording(noteId: note.id, name: file.name, quote: part.map(\.text).joined(separator: " "), start: passages[idea.first].start, end: passages[idea.last].end)
+      store.apply(note: child, deletedId: nil)
+    }
+    if var files = parent.attachments, let i = files.firstIndex(where: { $0.name == file.name }), var v = files[i].voice {
+      v.kept = true
+      v.entries = v.entries?.map { e in
+        var e = e
+        if ideas.contains(where: { $0.id == e.id }) { e.saved = true }
+        return e
+      }
+      files[i].voice = v
+      parent.attachments = files
+    }
+    store.apply(note: parent, deletedId: nil)
+  }
+
+  /// Keep One Note in the demo: a blank note takes the headline and every idea's words.
+  @MainActor static func keepOne(file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let v = file.voice else { return }
+    if (parent.title ?? "").isEmpty && (parent.text ?? "").isEmpty {
+      parent.title = v.title ?? v.entries?.first?.title
+      parent.text = (v.entries ?? []).map(\.text).joined(separator: "\n\n")
+    }
+    store.apply(note: parent, deletedId: nil)
+    setVoice(id: note.id, name: file.name, store: store) { $0.kept = true }
+  }
+
+  /// Tomorrow at 9 AM, as Remind Me → Tomorrow sets it.
+  private static var tomorrow9: Int {
+    Int((Calendar.current.date(byAdding: DateComponents(day: 1, hour: 9), to: Calendar.current.startOfDay(for: .now)) ?? .now).timeIntervalSince1970 * 1000)
+  }
+
   static var notes: [Note] {
     let page: NotesPage = decode(
       """
       {"notes":[
-       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto"},
+       {"id":"n10","title":"","text":"","createdAt":\(ago(20)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "attachments":[{"name":"voice-memo.m4a","kind":"audio","voice":{"status":"ready","provider":"Codex Voice","title":"Evals, the vocoder node and the weekly notes",
+         "passages":[{"start":0,"end":4,"text":"Rerun the evals with the old system prompt before deciding."},{"start":4,"end":9,"text":"Ask the lab which node has 24 GB for the streaming vocoder."},{"start":9,"end":13,"text":"Attach the latency report to the weekly notes."}],
+         "entries":[{"id":"n10","first":0,"last":0,"title":"Rerun the evals first","topic":"Evals","text":"Rerun the evals with the old system prompt before deciding.","files":[]},
+          {"id":"memo-vocoder","first":1,"last":1,"title":"Which node has 24 GB","topic":"Vocoder","text":"Ask the lab which node has 24 GB for the streaming vocoder.","files":[]},
+          {"id":"memo-weekly","first":2,"last":2,"title":"Latency report for the weekly notes","topic":"Weekly","text":"Attach the latency report to the weekly notes.","files":[],"projectFiles":["reports/latency-report.pdf"]}]}}]},
+       {"id":"n9","title":"Ask about the burst limit","text":"Check with billing whether 50 requests a second is per key or per account.","createdAt":\(ago(180)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
+        "source":{"agentId":"a10","role":"assistant","quote":"The limiter allows 50 requests a second per key; bursts above that get 429 with Retry-After."},
+        "remindAt":\(ago(40)),"reminded":\(ago(40))},
+       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "remindAt":\(tomorrow9),"work":{"agentId":"a1","at":\(ago(5))}},
        {"id":"n2","title":"Whiteboard after the design review","text":"Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.","createdAt":\(day(1)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
         "attachments":[{"name":"board-1.jpg","kind":"image"},{"name":"board-2.jpg","kind":"image"},{"name":"board-3.jpg","kind":"image"}]},
        {"id":"n3","title":"","text":"Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.","createdAt":\(day(2)),"spaceId":"northwind","projectId":"billing","placedBy":"user",
-        "attachments":[{"name":"voice-billing.m4a","kind":"audio"}]},
+        "attachments":[{"name":"voice-billing.m4a","kind":"audio","voice":{"status":"ready","passages":[{"start":0,"end":3,"text":"Check the invoice PDF."},{"start":4,"end":6,"text":"Schedule the team call."}],"entries":[{"id":"topic-invoice","first":0,"last":0,"title":"Check invoice","topic":"Billing","text":"Review the latest invoice.","files":[],"projectFiles":["reports/invoice.pdf"]},{"id":"topic-call","first":1,"last":1,"title":"Arrange a call","topic":"Planning","text":"Schedule the team call.","files":[],"projectFiles":[]}]}}]},
        {"id":"n4","title":"Eval idea","text":"Score answers by whether they cite the passage, not only by the final answer.","createdAt":\(day(3)),"spaceId":"research","projectId":"evals","placedBy":"auto"},
        {"id":"n5","title":"Reading list","text":"1. Long-context evaluation survey\\n2. Retrieval with small models","createdAt":\(day(9)),"spaceId":"research","projectId":null,"placedBy":"user"},
        {"id":"n6","title":"Landing page","text":"Lighter hero, one screenshot, the install command right under it.","createdAt":\(day(16)),"spaceId":"personal","projectId":"site","placedBy":"user",
         "attachments":[{"name":"sketch.jpg","kind":"image"}]},
        {"id":"n7","title":"","text":"Ask about the offsite dates","createdAt":\(day(40)),"spaceId":null,"projectId":null},
        {"id":"n8","title":"Retro notes","text":"What went well: fewer flaky tests. What to change: smaller pull requests.","createdAt":\(day(75)),"spaceId":"northwind","projectId":null,"placedBy":"user"}
-      ],"total":8}
+      ],"total":10}
       """)
     return page.notes
   }
