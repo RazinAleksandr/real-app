@@ -112,7 +112,7 @@ final class JournalOfflineTests: XCTestCase {
     XCTAssertEqual(matches.count, 1)
     XCTAssertEqual(matches.first?.source, source)
     XCTAssertEqual(matches.first?.remindAt, due)
-    // Work on This: the note goes into the chat's message on the phone; the Mac records where, nothing is sent.
+    // Add to Chat: the note goes into the chat's message on the phone; the Mac records where, nothing is sent.
     let sent = try await api.handoff(id, to: targetChat)
     XCTAssertEqual(sent.work?.agentId, targetChat)
     XCTAssertEqual(sent.source, source)

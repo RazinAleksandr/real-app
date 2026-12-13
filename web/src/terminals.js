@@ -304,6 +304,7 @@ class TermSession {
       // Links a program marks in its output (OSC 8, as Claude Code does) open on click. xterm's default asks
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
       linkHandler: { activate: (e, uri) => {
+        if (e.button) return; // a right-click's release over the link (its menu's rounded corner lets it through)
         const path = localHtmlPath(uri);
         if (path) openChatPage(this.agentId, path, e.metaKey);
         else window.open(uri, '_blank', 'noopener');
@@ -352,7 +353,11 @@ class TermSession {
         if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
-          openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => this.remember(quote) }]);
+          openContextMenu(e.clientX, e.clientY, [
+            { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+            { separator: true },
+            { label: 'Remember This…', icon: 'journal', kbd: '⇧⌘J', run: () => this.remember(quote) },
+          ]);
           return;
         }
         if (!this.hoverLink) return;
@@ -386,6 +391,14 @@ class TermSession {
     // Capture phase: ahead of xterm's own paste and drop handling on its textarea.
     this.host.addEventListener('paste', (e) => this.onPaste(e), true);
     this.host.addEventListener('dragover', (e) => {
+      // A note dragged from AJournal: it goes into this chat's message (Journal.jsx adds it).
+      if (e.dataTransfer?.types?.includes('application/x-real-note')) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        this.host.classList.add('file-over');
+        return;
+      }
       if (!hasFiles(e)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -397,6 +410,13 @@ class TermSession {
     });
     this.host.addEventListener('drop', (e) => {
       this.host.classList.remove('file-over');
+      const noteId = e.dataTransfer?.getData('application/x-real-note');
+      if (noteId) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('orbit-note-drop', { detail: { noteId, agentId: this.agentId } }));
+        return;
+      }
       if (!hasFiles(e) || !e.dataTransfer.files.length) return;
       e.preventDefault();
       e.stopPropagation();
@@ -480,7 +500,8 @@ class TermSession {
             range: { start: { x: col[f.start] + 1, y }, end: { x: col[f.end - 1] + 1, y } },
             text: f.text,
             decorations: { pointerCursor: true, underline: true },
-            activate: (e) => openFileLink(link, { meta: e.metaKey }),
+            // The left button only: a right-click opens the menu, and its release must not open the file too.
+            activate: (e) => !e.button && openFileLink(link, { meta: e.metaKey }),
             hover: () => (this.hoverLink = link),
             leave: () => (this.hoverLink = null),
           };

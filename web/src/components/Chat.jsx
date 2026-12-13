@@ -607,7 +607,11 @@ export function ChatView({ agent, chat }) {
     e.preventDefault();
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
-    openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) }]);
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+      { separator: true },
+      { label: 'Remember This…', icon: 'journal', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) },
+    ]);
   };
   let prevTs = 0;
   const rows = [];
@@ -655,7 +659,20 @@ export function ChatView({ agent, chat }) {
   }
 
   return (
-    <div className="c-chat" ref={root} data-path-drop data-chat={id}>
+    <div
+      className="c-chat"
+      ref={root}
+      data-path-drop
+      data-chat={id}
+      // A note dragged from AJournal goes into this chat's message (Journal.jsx adds it).
+      onDragOver={(e) => e.dataTransfer.types.includes('application/x-real-note') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+      onDrop={(e) => {
+        const noteId = e.dataTransfer.getData('application/x-real-note');
+        if (!noteId) return;
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('orbit-note-drop', { detail: { noteId, agentId: id } }));
+      }}
+    >
       <div className="c-list-wrap">
         <div className="c-list" ref={list} onScroll={onScroll}>
           {chat.hasMore && (

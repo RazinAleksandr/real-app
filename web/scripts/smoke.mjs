@@ -123,8 +123,12 @@ try {
       const entries = () => p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/notes'));
       await p.keyboard.press(saveKey);
       expect((await entries()).length === 0 && !(await p.locator('.jn-sheet').count()), 'the shortcut without a selection made a note');
-      await dragSelect(p, 'Make the CSV import', quote);
-      await p.keyboard.press(saveKey);
+      const pos = await dragSelect(p, 'Make the CSV import', quote);
+      // Right-click on the words: Copy and Remember This…, with their keys; Remember This… keeps them.
+      await p.mouse.click((pos.left + pos.right) / 2, pos.y, { button: 'right' });
+      const termMenu = await p.locator('.context-menu .cm-item').evaluateAll((l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+      expect(termMenu.join('|') === 'Copy ⌘C|Remember This… ⇧⌘J', `terminal menu: ${termMenu}`);
+      await p.click('.context-menu .cm-item:has-text("Remember This…")');
       await p.waitForSelector('.journal-panel .jn-sheet[aria-label="New note"] .jn-quote-text');
       expect((await p.locator('.jn-sheet .jn-quote-text').textContent()) === quote, 'the quote is not the selection');
       const where = await p.locator('.jn-sheet .jn-place-btn').getAttribute('aria-label');
@@ -3729,7 +3733,7 @@ try {
     }
   });
 
-  await check('AJournal (Mac): ⌘J opens the notes pane on the chat\'s project (its notes and its Space\'s General); which notes is a menu; search finds every note; a new note: the place menu (keys; Esc closes only the menu), words, a picture and a file, Esc keeps it; Add to chat attaches its file (not sent); a selection attaches alone; move; delete; ⌘J closes it; it stays open after a reload', async () => {
+  await check('AJournal (Mac): ⌘J opens the notes pane on the chat\'s project (its notes and its Space\'s General); which notes: segments (the chat\'s project, its Space, All), the notes by project under heads, a head shows only its project; search finds every note; a new note: the place menu (keys; Esc closes only the menu), words, a picture and a file, Esc keeps it; Add to <the chat in focus> (the menu, the row\'s button, a drag into the terminal, the open note\'s button) attaches its file (not sent); a selection attaches alone; move; delete; ⌘J closes it; it stays open after a reload', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -3744,24 +3748,32 @@ try {
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
 
-      // ⌘J: the chat's project (Atlas) and Northwind's General, newest first, by day; the reminder that came is not here
-      // (it is Research's).
+      // ⌘J: the chat's project (Atlas) and Northwind's General, each under its head; the reminder that came is not here
+      // (it is Research's). Which notes: segments, the chat's project, its Space, all.
       await p.keyboard.press('Meta+KeyJ');
-      await p.waitForSelector('.journal-panel .jn-scope-label:text-is("Atlas")');
-      expect((await p.locator('.journal-panel .jn-scope-sub').textContent()) === 'Northwind', 'the scope says its Space');
+      await p.waitForSelector('.journal-panel .jn-seg-btn.on:has-text("Atlas")');
+      const segs = await p.locator('.journal-panel .jn-seg-btn').allInnerTexts();
+      expect(segs.join('|') === 'Atlas|Northwind|All', `segments: ${segs}`);
+      const heads = () => p.locator('.journal-panel .jn-proj-name').allInnerTexts();
+      expect((await heads()).join('|') === 'Atlas|General', `project heads: ${await heads()}`);
       const atlas = await rows();
       expect(atlas.includes('Eval drop: rerun first') && atlas.includes('Design review sketch') && !atlas.some((t) => t.includes('Vocoder')), `Atlas: ${atlas}`);
       expect((await p.locator('.journal-panel .jn-group.due').count()) === 0, 'Reminders shown for another project');
       expect((await p.locator(`${entry('Eval drop')} .jn-remind-tag:not(.due)`).count()) === 1, 'the coming reminder on its row');
       expect((await p.locator(`${entry('Design review sketch')} .jn-nr-thumb`).count()) === 1, 'the picture as a thumbnail');
 
-      // Which notes: a menu; All Notes shows the reminder that came first, in amber.
-      await p.click('.journal-panel .jn-scope');
-      const picks = await p.locator('.context-menu .cm-item').allTextContents();
-      expect(picks[0].startsWith('All Notes') && picks.some((t) => t.includes('Atlas · This Chat')) && picks.some((t) => t.startsWith('Unsorted')), `scopes: ${picks}`);
-      await p.click('.context-menu .cm-item:has-text("All Notes")');
+      // All: the reminder that came first, in amber; then by project, the chat's first. A project's head shows only it,
+      // with the way back.
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
       await p.waitForSelector('.journal-panel .jn-group.due .jn-entry:has-text("Vocoder needs 24 GB")');
-      expect((await p.locator('.journal-panel .jn-group-head').first().innerText()).startsWith('REMINDERS') || (await p.locator('.journal-panel .jn-group-head').first().innerText()).startsWith('Reminders'), 'Reminders come first');
+      expect((await p.locator('.journal-panel .jn-group-head').first().innerText()).startsWith('Reminders'), 'Reminders come first');
+      const all = await heads();
+      expect(all[0] === 'Atlas' && all.includes('voice-agents') && all.includes('Unsorted'), `project heads: ${all}`);
+      await p.click('.journal-panel .jn-proj-head-btn:has-text("voice-agents")');
+      await p.waitForSelector('.journal-panel .jn-crumb-label:text-is("Research › voice-agents")');
+      expect((await p.locator('.journal-panel .jn-seg-btn.on').count()) === 0, 'a segment is on for another Space');
+      await p.click('.journal-panel .jn-crumb-back');
+      await p.waitForSelector('.journal-panel .jn-seg-btn.on:has-text("All")');
 
       // Search: every note, by its words, its quote or what a recording said.
       await p.click('.journal-panel button[aria-label="Search Notes"]');
@@ -3769,12 +3781,11 @@ try {
       await p.waitForFunction(() => document.querySelectorAll('.journal-panel .jn-entry').length >= 2);
       expect((await rows()).includes('Call with the lab'), 'the search does not find the call');
       await p.keyboard.press('Escape');
-      await p.waitForSelector('.journal-panel .jn-scope');
+      await p.waitForSelector('.journal-panel .jn-seg');
 
       // New Note: the place menu opens on where the list is (All Notes: Auto); Esc closes the menu, not the note; ↓
       // opens it again, → a Space's projects, a click outside closes it.
-      await p.click('.journal-panel .jn-scope');
-      await p.click('.context-menu .cm-item:has-text("Atlas · This Chat")');
+      await p.click('.journal-panel .jn-seg-btn:has-text("Atlas")');
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       expect((await p.locator('.jn-sheet .jn-place-btn').getAttribute('aria-label')) === 'Place: Northwind, Atlas', 'a new note is in the list\'s project');
@@ -3815,16 +3826,33 @@ try {
       const files = (await reqs('POST', '^/api/notes/[^/]+/files')).map((r) => r.path.replace(/^.*\/files/, ''));
       expect(files.length === 2, `uploads: ${files}`);
 
-      // Add to chat (the note's menu): its file goes into the chat's input, as a picture would; nothing is sent.
-      await p.click('.journal-panel .jn-scope');
-      await p.click('.context-menu .cm-item:has-text("All Notes")');
+      // Add to <the chat in focus>: the note's menu, the row's button, a drag into the terminal, the open note's
+      // button. Its file goes into the chat's input, as a picture would; nothing is sent; the note says where it went.
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
       await p.click(entry('Eval drop'), { button: 'right' });
       const items = await p.locator('.context-menu .cm-item').allTextContents();
-      expect(items[0] === 'Open' && items.some((t) => t.startsWith('Work on This')) && items.some((t) => t.startsWith('Change Reminder')) && items.at(-1).startsWith('Delete'), `menu: ${items}`);
+      expect(items[0] === 'Open' && items[1] === 'Add to atlas-evals' && items[2] === 'Add to Another Chat…' && !items.some((t) => t.includes('Work on This')) && items.some((t) => t.startsWith('Change Reminder')) && items.at(-1).startsWith('Delete'), `menu: ${items}`);
+      expect((await p.locator('.context-menu .cm-item.danger').innerText()).startsWith('Delete'), 'Delete is not marked as such');
       await p.keyboard.press('Escape');
+      const pasted = () => p.evaluate(() => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length);
+      const handoffs = async () => (await reqs('POST', '/work$')).map((r) => r.body.agentId);
+      await p.hover(entry('Design review sketch'));
+      await p.click(`${entry('Design review sketch')} .jn-row-add`);
+      await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => /note\.md $/.test(x.text)));
+      expect((await handoffs()).length === 1, `handoffs: ${await handoffs()}`);
+      await p.locator(entry('Atlas launch retro')).dragTo(p.locator('.xterm-screen').first());
+      await p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length > n, 1);
+      expect((await handoffs()).length === 2, `a dropped note: ${await handoffs()}`);
       await p.click(entry('Eval drop'));
       await p.waitForSelector('.jn-sheet .jn-title-input');
-      expect((await p.locator('.jn-sheet .jn-work').innerText()).includes('atlas-evals'), 'where the note went (Work on This)');
+      expect((await p.locator('.jn-sheet .jn-work').innerText()).includes('Added to atlas-evals'), 'where the note went');
+      expect((await p.locator('.jn-sheet .jn-add-main').innerText()).trim() === 'Add to atlas-evals', 'the open note\'s main action');
+      const before = await pasted();
+      await p.click('.jn-sheet .jn-add-main');
+      await p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length > n, before);
+      const all3 = await handoffs();
+      expect(all3.length === 3 && new Set(all3).size === 1, `handoffs: ${all3}`);
+      await p.waitForSelector('.jn-sheet .jn-title-input');
       expect((await p.locator('.jn-sheet .jn-remind-chip').count()) === 1, 'its reminder as a chip');
       // A selection in the note attaches on its own (an excerpt).
       await p.locator('.jn-sheet .jn-text').evaluate((el) => el.setSelectionRange(0, 14));
@@ -3857,7 +3885,7 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel', { state: 'detached' });
       await p.click('.ab-journal');
-      await p.waitForSelector('.journal-panel .jn-scope');
+      await p.waitForSelector('.journal-panel .jn-seg');
       await p.reload();
       await p.waitForSelector('.journal-panel');
       expect(!(await p.evaluate(() => document.activeElement?.matches('.jn-text'))), 'a reload takes the focus');
@@ -4500,6 +4528,7 @@ try {
       await p.waitForSelector('.cm-item:has-text("Preview")');
       const items = (await p.locator('.cm-item').allTextContents()).map((t) => t.replace(/(Click|⌘-click)$/, '').trim());
       expect(items.join('|') === 'Preview|Quick Look|Open|Open in VS Code|Copy Path', `menu: ${items}`);
+      expect((await p.locator('.fv').count()) === 0, 'the right-click opened the file as well');
       await p.keyboard.press('Escape');
       await p.mouse.move(at.x, at.y + 200);
       await p.mouse.move(at.x, at.y);
@@ -5442,7 +5471,7 @@ try {
       await ctx.close();
     }
   }
-  await check('Remind Me: a due note is in Needs you (Inbox, Home) and first in AJournal; Done takes it out; a reminder that comes shows a toast; Remind Me on a note sets a preset; Work on This attaches the note to the chosen chat (not sent) and the note says where it went', async () => {
+  await check('Remind Me: a due note is in Needs you (Inbox, Home) and first in AJournal; Done takes it out; a reminder that comes shows a toast; Remind Me on a note sets a preset; Add to Another Chat… attaches the note to the chosen chat (not sent) and the note says where it went', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
     const p = await ctx.newPage();
     watch(p);
@@ -5488,15 +5517,16 @@ try {
       await p.click('.toast:has-text("Reminder: Eval drop") button:has-text("Done")');
       await p.waitForSelector('.inbox-item.inbox-reminder', { state: 'detached' });
 
-      // Work on This: the chats, the one in focus first; picked: the note in that chat's message, not sent.
+      // Add to Another Chat…: the note's project's chats (not the one in focus), a new chat in it; picked: the note in that
+      // chat's message, not sent.
       await p.click('.ab-space[data-space="northwind"]');
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
       await p.click('.journal-panel .jn-entry:has-text("Design review sketch")', { button: 'right' });
-      await p.click('.context-menu .cm-item:has-text("Work on This…")');
+      await p.click('.context-menu .cm-item:has-text("Add to Another Chat…")');
       await p.waitForSelector('.qp-item');
       const chats = await p.locator('.qp-item').allTextContents();
-      expect(chats[0].startsWith('atlas-evals') && chats.some((t) => t.startsWith('New Chat in Atlas')), `chats: ${chats.slice(0, 4)}`);
+      expect(!chats.some((t) => t.startsWith('atlas-evals')) && chats.some((t) => t.startsWith('New Chat in Atlas')) && chats.findIndex((t) => t.startsWith('New Chat in Atlas')) > 0, `chats: ${chats.slice(0, 4)}`);
       await p.click('.qp-item:has-text("atlas-main")');
       await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => /note\.md $/.test(x.text)));
       const handoff = (await reqs('POST', '/work$')).pop();
@@ -5535,7 +5565,7 @@ try {
       await ctx.close();
     }
   });
-  await check('features on hold are off by default: no ⇧⌘J or Remember This…, no Remind Me or Work on This, no reminders in Needs you, no history search', async () => {
+  await check('features on hold are off by default: no ⇧⌘J or Remember This…, no Remind Me or Add to Chat, no reminders in Needs you, no history search', async () => {
     const requests = (p, path) => p.evaluate((x) => (window.__orbitFixtureRequests || []).filter((r) => r.path.endsWith(x)).length, path);
     const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     p.setDefaultTimeout(5000);
@@ -5560,14 +5590,15 @@ try {
       const row = p.locator('.journal-panel .jn-entry').first();
       await row.click({ button: 'right' });
       await p.waitForSelector('.cm-item:has-text("Delete")');
-      expect(!(await p.locator('.cm-item:has-text("Remind Me"), .cm-item:has-text("Work on This"), .cm-item:has-text("Mark Done")').count()), 'a note offers Remind Me or Work on This');
+      expect(!(await p.locator('.cm-item:has-text("Remind Me"), .cm-item:has-text("Add to"), .cm-item:has-text("Mark Done")').count()), 'a note offers Remind Me or Add to Chat');
+      expect(!(await row.getAttribute('draggable')) && !(await p.locator('.journal-panel .jn-row-add').count()), 'a row offers Add to Chat');
       await p.keyboard.press('Escape');
       await row.click();
       await p.waitForSelector('.jn-sheet .jn-text');
       expect(!(await p.locator('.jn-sheet button[aria-label="Remind Me"], .jn-sheet .jn-due, .jn-sheet .jn-remind-chip').count()), 'the open note offers Remind Me');
       await p.click('.jn-sheet button[aria-label="More"]');
       await p.waitForSelector('.cm-item:has-text("Delete")');
-      expect(!(await p.locator('.cm-item:has-text("Work on This")').count()), 'the open note offers Work on This');
+      expect(!(await p.locator('.cm-item:has-text("Add to"), .jn-sheet .jn-add-bar').count()), 'the open note offers Add to Chat');
       await p.keyboard.press('Escape');
       await p.click('.jn-sheet .jn-back');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
@@ -5599,7 +5630,7 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.home');
       await p.keyboard.press('Meta+KeyJ');
-      await p.waitForSelector('.journal-panel .jn-scope');
+      await p.waitForSelector('.journal-panel .jn-seg');
       expect((await p.locator('.journal-panel').getByText('Record ideas').count()) === 0, 'a Record button outside notes');
       // The mic in a new note: Cancel discards the take (nothing saved); Done saves the note with it.
       await p.click('.journal-panel button[aria-label="New Note"]');
