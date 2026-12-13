@@ -83,6 +83,11 @@ try {
   assert.equal((await ids('скриншот'))[0], 'drop');
   assert.equal((await ids('ссылки на файлы'))[0], 'links');
   assert.equal((await ids('scre', { prefix: true }))[0], 'drop', 'the last word is a prefix while typing');
+  // a name with a hyphen, typed halfway: its last part is a prefix too, in the name and in the conversation
+  const [typed] = await find('shell-be', { prefix: true });
+  assert.equal(typed?.agent.id, 'shell-bench', 'a hyphenated word typed halfway');
+  assert.deepEqual(typed.nameRanges.map((r) => 'shell-bench'.slice(...r)), ['shell-bench']);
+  assert.equal((await ids('validation che', { prefix: true }))[0], 'shell-bench');
 
   // A coordinating chat that mentions everything now and then does not outrank the chat that did the work.
   const topics = ['release notes', 'invoice ledger', 'sprint board', 'design review', 'pricing page', 'onboarding'];
@@ -134,7 +139,9 @@ try {
   const docs = [
     { chat: { id: 'a', name: 'a', label: 'a', lastActive: 1 }, messages: [{ role: 'user', text: 'Fix the empty cart' }, { role: 'assistant', text: 'Fixed the empty cart crash' }] },
     { chat: { id: 'b', name: 'b', label: 'b', lastActive: 2 }, messages: [{ role: 'user', text: 'The cart page header' }] },
+    { chat: { id: 'c', name: 'c', label: 'c', lastActive: 3 }, messages: [{ role: 'user', text: 'Nothing about it here' }] },
   ];
+  // a chat without any of the words is not a result
   assert.deepEqual(searchMessages(queryTerms('empty cart'), docs).map((r) => r.id), ['a', 'b']);
 
   await assert.rejects(searchChats(registry, { q: 'x'.repeat(501) }), (e) => e.status === 400 && e.body.error === 'bad_query');

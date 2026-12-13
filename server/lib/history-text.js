@@ -164,8 +164,9 @@ const STOP = new Set(('a an the and or of in on at for to with from by as is are
   'последний последнюю последнем недавний был была было были').split(' '));
 
 // A query → its terms. Each term is one word of the query (several tokens for "dev.to", "4.1", "tv_get_symbol_columns",
-// matched as a phrase). `prefix`: the user is still typing the last word, so it also matches as the start of a word.
-// → [{text, tokens: [stem…], alts: [stem…]|null (one word), prefix: string|null, cross: {key, script}|null}]
+// matched as a phrase). `prefix`: the user is still typing the last word, so it also matches as the start of a word
+// (of a phrase's last word: `open`).
+// → [{text, tokens: [stem…], alts: [stem…]|null (one word), prefix: string|null, open, cross: {key, script}|null}]
 export function queryTerms(q, { prefix = false } = {}) {
   const parts = String(q || '').trim().split(/\s+/).filter(Boolean);
   const all = [];
@@ -178,6 +179,7 @@ export function queryTerms(q, { prefix = false } = {}) {
       tokens: ws.map(stem),
       alts: ws.length === 1 ? altsOf(ws[0]) : null,
       prefix: last && ws.length === 1 && ws[0].length >= 2 ? ws[0] : null,
+      open: last && ws.length > 1,
       cross: ws.length === 1 ? crossKey(ws[0]) : null,
       stop: ws.length === 1 && STOP.has(ws[0]),
     });
@@ -186,7 +188,7 @@ export function queryTerms(q, { prefix = false } = {}) {
   const terms = kept.length ? kept : all; // a query of only common words still searches for them
   const seen = new Set();
   return terms.filter((t) => {
-    const k = t.tokens.join(' ') + '|' + (t.prefix || '');
+    const k = t.tokens.join(' ') + '|' + (t.prefix || '') + (t.open ? '*' : '');
     return !seen.has(k) && (seen.add(k), true);
   }).slice(0, 12).map(({ stop, ...t }) => t);
 }
@@ -213,7 +215,8 @@ export function matchText(text, terms) {
   terms.forEach((term, ti) => {
     const n = term.tokens.length;
     for (let i = 0; i + n <= ws.length; i++) {
-      const hit = n === 1 ? wordMatches(ws[i], term) : term.tokens.every((t, j) => ws[i + j].s === t);
+      const hit = n === 1 ? wordMatches(ws[i], term)
+        : term.tokens.every((t, j) => ws[i + j].s === t || (term.open && j === n - 1 && (ws[i + j].s.startsWith(t) || ws[i + j].w.startsWith(t))));
       if (!hit) continue;
       mask |= 1 << ti;
       ranges.push([ws[i].start, ws[i + n - 1].end, ti]);

@@ -51,7 +51,6 @@ export function rankChats(terms, chats, { counts, best: bestOf }, { latest = fal
   for (const c of chats) {
     const label = labels.get(c.id);
     const per = counts.get(c.id);
-    if (!label && !per) continue;
     const normUser = 1 - B + B * ((c.user || 0) / avgUser);
     const normAssistant = 1 - B + B * ((c.assistant || 0) / avgAssistant);
     let about = 0, mask = 0;
@@ -63,6 +62,7 @@ export function rankChats(terms, chats, { counts, best: bestOf }, { latest = fal
       const tf = WEIGHT.user * (p?.user || 0) / normUser + WEIGHT.assistant * (p?.assistant || 0) / normAssistant;
       about += idfChat[i] * (inLabel ? 1 : tf / (K1 + tf));
     }
+    if (!mask) continue; // none of the words
     const b = best.get(c.id);
     const one = Math.max(b ? share(b.mask) : 0, share(label));
     out.push({ id: c.id, score: about / sumChat + one, mask, complete: mask === all, at: c.lastActive || 0, name: c.name, best: b?.key ?? null });

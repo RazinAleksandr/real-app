@@ -335,7 +335,7 @@ function parts(text) {
 // A term as an FTS5 query over the stems, with the cross-alphabet key in the other alphabet's column.
 export function matchExpr(t) {
   const q = (s) => `"${s}"`;
-  if (t.tokens.length > 1) return `s : ${q(t.tokens.join(' '))}`;
+  if (t.tokens.length > 1) return `s : ${q(t.tokens.join(' '))}${t.open ? '*' : ''}`; // "a b"*: b is a prefix
   const ors = new Set();
   for (const a of t.alts) ors.add(a.length >= PREFIX_MIN ? q(a) + '*' : q(a));
   if (t.prefix) ors.add(q(t.prefix) + '*');
