@@ -22,6 +22,7 @@ import {
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
 import { HEADLESS, hasCtx } from './host.js';
+import { IS_WINDOWS } from './launch.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
@@ -64,7 +65,7 @@ export const accountEvents = new EventEmitter();
 
 const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
 const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
-const tilde = (p) => (p && p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
+const tilde = (p) => (p && p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
 
 // The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
 // entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
@@ -284,6 +285,20 @@ export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
   return accountForSpace(space.id);
 }
 
+// Link a shared item into an account folder. On Windows a folder becomes a junction (no special rights needed) and a
+// file a symbolic link, which Windows allows only with Developer Mode on or as an administrator; without them the file
+// is copied, so that account starts with the same settings but keeps its own from then on.
+function linkShared(src, dst) {
+  if (!IS_WINDOWS) return fs.symlinkSync(src, dst);
+  if (fs.statSync(src).isDirectory()) return fs.symlinkSync(src, dst, 'junction');
+  try {
+    fs.symlinkSync(src, dst, 'file');
+  } catch (e) {
+    if (e.code !== 'EPERM' && e.code !== 'EACCES') throw e;
+    fs.copyFileSync(src, dst);
+  }
+}
+
 // Link the shared items of ~/.codex into a separate account (items ~/.codex does not have are skipped).
 function linkCodexShared(home) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -294,7 +309,7 @@ function linkCodexShared(home) {
     let exists = false;
     try { fs.lstatSync(dst); exists = true; } catch {}
     if (exists || !fs.existsSync(src)) continue;
-    fs.symlinkSync(src, dst);
+    linkShared(src, dst);
     made.push(name);
   }
   return made;
@@ -308,7 +323,7 @@ function linkClaudeShared(dir) {
     const dst = path.join(dir, name);
     let exists = false;
     try { fs.lstatSync(dst); exists = true; } catch {}
-    if (!exists && fs.existsSync(src)) fs.symlinkSync(src, dst);
+    if (!exists && fs.existsSync(src)) linkShared(src, dst);
   }
   const state = path.join(dir, '.claude.json');
   if (!fs.existsSync(state)) {
@@ -337,7 +352,7 @@ function newAccountDir(kind) {
   return dir;
 }
 
-// The same as `ctx account` where there is no ctx (a server): a Space's own Claude folder is
+// The same as `ctx account` where there is no ctx (a server, Windows): a Space's own Claude folder is
 // ~/.claude-accounts/<space>, set up like an added account; contexts.json gets its claude_config_dir.
 async function setClaudeAccountDirect(space, choice) {
   let dir;

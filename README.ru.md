@@ -47,6 +47,13 @@ brew install --cask razinaleksandr/real/real
 выберите папку, в которой работаете, например `~/work/acme`: она станет пространством, её папки — проектами, а чаты,
 которые в них запускались, появятся внутри.
 
+**Windows** (10 версии 1903 или новее либо 11; x64): скачайте **Real-Setup.exe** из
+[последнего релиза](https://github.com/RazinAleksandr/real-app/releases/latest) и запустите. Real установится для
+вашего пользователя без прав администратора и будет обновляться сам. Установщик пока не подписан, поэтому при первом
+запуске Windows может показать «Система Windows защитила ваш компьютер»: нажмите **Подробнее**, затем **Выполнить в
+любом случае**. Нужен [Claude Code для Windows](https://docs.anthropic.com/en/docs/claude-code) с выполненным входом
+(и Codex, если вы им пользуетесь).
+
 Нет Mac под рукой? Real работает и на Linux-сервере (Docker, домашний сервер, workspace в Coder), а пользуетесь вы им из
 браузера и с телефона: [docs/self-hosting.md](docs/self-hosting.md).
 
@@ -100,8 +107,9 @@ brew install --cask razinaleksandr/real/real
 
 ## Ограничения
 
-- Приложение только для Mac на Apple silicon, macOS 13.3 или новее. На Linux-сервере Real работает без функций окон
-  Mac и VS Code ([docs/self-hosting.md](docs/self-hosting.md)).
+- Mac (Apple silicon, macOS 13.3 или новее) и Windows (10 версии 1903 или новее либо 11; x64). В Windows нет окон
+  пространства («Войти» и «Закрыть»), интеграции с VS Code и глобальной панели ⌘K. На Linux-сервере Real работает без
+  функций окон Mac и VS Code ([docs/self-hosting.md](docs/self-hosting.md)).
 - Проверено с Claude Code и Codex. Чаты Codex пока не открываются в VS Code и останавливаются, когда Real
   закрывается (продолжаются, когда вы их открываете).
 - Сессии, запущенные интерактивно в другом терминале, в Real только для чтения, пока вы не передадите их командой

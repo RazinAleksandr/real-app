@@ -962,7 +962,16 @@ async function termSocket(ws, url) {
   }
   if (closed) return;
   if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
-  p = spawnAttach(agent, { cols, rows });
+  try {
+    p = spawnAttach(agent, { cols, rows });
+  } catch (e) {
+    // `claude` is not there (uninstalled, or not on PATH): say so in the terminal instead of failing the server.
+    if (ws.readyState === 1) {
+      ws.send(`\r\n\x1b[31m[orbit] cannot start claude attach: ${e.message}\x1b[0m\r\n`);
+      ws.close(4500, 'spawn_failed');
+    }
+    return;
+  }
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
   p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
@@ -1061,7 +1070,10 @@ if (config.remote.enabled && !HEADLESS) {
   setRemote(true).catch((e) => console.error('[orbit] remote listener failed:', e.message));
 }
 
+let stopping = false;
 function shutdown() {
+  if (stopping) return;
+  stopping = true;
   stopProjectPolling();
   registry.stop();
   stopSearch();
@@ -1086,3 +1098,9 @@ if (parentPid) {
   }, 5000).unref();
 }
 process.on('SIGTERM', shutdown);
+// Real for Windows keeps the server's stdin open and closes it to stop the server, because Windows has no SIGTERM;
+// the pipe also closes when the app crashes.
+if (process.env.ORBIT_STDIN_LIFELINE) {
+  for (const ev of ['end', 'close', 'error']) process.stdin.on(ev, () => { console.error('[orbit] Real closed the lifeline; stopping'); shutdown(); });
+  process.stdin.resume();
+}

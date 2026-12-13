@@ -234,7 +234,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
-| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code); `lan`: the Mac's local network mode. The page hides what is false |
+| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode. The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
@@ -317,7 +317,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
-| PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account`; Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
+| PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
 | POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, deviceCode, output, account}`. `deviceCode`: the one-time code of `codex login --device-auth` (headless server), to type on `url` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
@@ -690,7 +690,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   and remembers the answers per chat (and, for a bare name, per set of bases). In Real.app a click is Quick Look
   (`previewFile`), ⌘-click opens it in its app (`openFile`), and right-click gives Quick Look, Open, Open in VS Code
   (`code`) and Copy Path; a folder opens in Finder (`openFolder`), and its menu is Open in Finder and Copy Path.
-  Folders are links only in Real.app. A browser or the phone page opens `GET /api/files` in a new tab (the iPhone app
+  In Real for Windows a click opens the file in its app (`openFile`; there is no Quick Look, and Ctrl-click opens a
+  previewable file instead of previewing it), the menu is Open and Copy Path, a folder opens in File Explorer
+  ("Open in File Explorer"), and `C:\…` or `src\…` paths are links too. Folders are links only in Real.app and Real
+  for Windows. Pasted paths are quoted for the agent's terminal: Mac paths in single quotes when needed, Windows paths
+  in double quotes, as Windows Terminal pastes a dropped file. A browser or the phone page opens `GET /api/files` in a new tab (the iPhone app
   in its own viewer: "iPhone app file links"); through the relay
   the page fetches the bytes and shows them as an inert type (text, an image, a PDF). A Markdown file (`.md`,
   `.markdown`, `.mdx`) opens instead in Real's own read-only viewer (`components/FileViewer.jsx`, also *Preview* in

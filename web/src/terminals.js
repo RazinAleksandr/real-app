@@ -5,7 +5,7 @@
 
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { isMac } from './lib.js';
+import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
 import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
@@ -306,7 +306,7 @@ class TermSession {
       linkHandler: { activate: (e, uri) => {
         if (e.button) return; // a right-click's release over the link (its menu's rounded corner lets it through)
         const path = localHtmlPath(uri);
-        if (path) openChatPage(this.agentId, path, e.metaKey);
+        if (path) openChatPage(this.agentId, path, modClick(e));
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
@@ -501,7 +501,7 @@ class TermSession {
             text: f.text,
             decorations: { pointerCursor: true, underline: true },
             // The left button only: a right-click opens the menu, and its release must not open the file too.
-            activate: (e) => !e.button && openFileLink(link, { meta: e.metaKey }),
+            activate: (e) => !e.button && openFileLink(link, { meta: modClick(e) }),
             hover: () => (this.hoverLink = link),
             leave: () => (this.hoverLink = null),
           };

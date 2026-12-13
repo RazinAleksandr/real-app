@@ -4593,6 +4593,88 @@ try {
     }
   });
 
+  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
+      window.chrome = { ...(window.chrome || {}), webview: { postMessage: (m) => window.__posted.push(JSON.parse(JSON.stringify(m))) } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=windows`);
+      await p.waitForSelector('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
+      const first = await p.evaluate(() => window.__posted.map((m) => m.type));
+      expect(first.indexOf('theme') >= 0 && first.indexOf('theme') < first.indexOf('ready'), `posted: ${first}`);
+      expect(await p.evaluate(() => window.__posted.find((m) => m.type === 'theme').dark === true), 'the theme is not dark');
+      expect((await p.locator('.space-windows, .sw-enter').count()) === 0, 'Space windows (a Mac feature) are offered');
+      // The chat menu: no Open in VS Code.
+      await p.locator('.row-agent:has(.row-label:text-is("atlas-main"))').first().click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Branch…")');
+      expect((await p.locator('.cm-item:has-text("Open in VS Code")').count()) === 0, 'Open in VS Code is offered');
+      await p.keyboard.press('Escape');
+      // A file link: click opens it in its app (no Quick Look on Windows); the menu says so.
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Read(src/index.ts)'));
+      const at = await p.evaluate(() => {
+        const walker = document.createTreeWalker(document.querySelector('.xterm-rows'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const i = n.nodeValue.indexOf('src/index.ts');
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 2);
+          r.setEnd(n, i + 6);
+          const b = r.getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        }
+        return null;
+      });
+      expect(at, 'src/index.ts on screen');
+      await p.mouse.move(at.x, at.y);
+      await p.waitForSelector('.xterm-screen.xterm-cursor-pointer, .xterm .xterm-cursor-pointer', { timeout: 4000 });
+      await p.mouse.click(at.x, at.y);
+      const sent = await p.evaluate(() => window.__posted.filter((m) => /File$/.test(m.type)));
+      expect(sent.length === 1 && sent[0].type === 'openFile' && /src\/index\.ts$/.test(sent[0].path), `posted: ${JSON.stringify(sent)}`);
+      await p.mouse.click(at.x, at.y, { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Path")');
+      const items = (await p.locator('.cm-item').allTextContents()).map((t) => t.replace(/(Click|Ctrl\+click)$/, '').trim());
+      expect(items.join('|') === 'Open|Copy Path', `menu: ${items}`);
+      await p.keyboard.press('Escape');
+      // Updates: Real for Windows checks the installer (its SHA-256 and version), not a code signature.
+      await p.evaluate(() => window.orbitApp.updateState({ phase: 'available', current: '0.3.0', version: '9.9.0', canInstall: true, announce: true }));
+      await p.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("Real downloads it, checks it, then asks to restart.")');
+      // The theme follows the page: light → the app is told.
+      await p.emulateMedia({ colorScheme: 'light' });
+      await p.waitForFunction(() => window.__posted.some((m) => m.type === 'theme' && m.dark === false));
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Windows paths: ~ for the home folder, folder names, New Space suggestions and default folders; pasted paths in double quotes', async () => {
+    const L = await import('../src/lib.js');
+    expect(L.shortPath('C:\\Users\\dev\\work\\acme') === '~\\work\\acme' && L.shortPath('/Users/dev/x') === '~/x', 'shortPath');
+    expect(L.isWindowsPath('C:\\x') && L.isWindowsPath('\\\\server\\share') && !L.isWindowsPath('/Users/dev'), 'isWindowsPath');
+    expect(L.folderTitle('C:\\Users\\dev\\work\\side-project') === 'Side project', 'folderTitle');
+    const other = (cwd) => ({ spaceId: 'other', cwd });
+    const got = L.suggestSpaceFolders([
+      other('C:\\Users\\dev\\work\\acme\\api'), other('C:\\Users\\dev\\work\\acme\\web'), other('C:\\Users\\dev\\notes'),
+      other('C:\\Users\\dev'), other('C:\\Users\\dev\\AppData\\Local\\Temp\\x'), other('D:\\'), other('C:\\Windows\\System32'),
+    ], [{ root: 'C:\\Users\\dev\\notes\\' }]);
+    expect(JSON.stringify(got) === JSON.stringify([{ path: 'C:\\Users\\dev\\work\\acme', title: 'Acme', chats: 2, projects: 2 }]), `suggestions: ${JSON.stringify(got)}`);
+    expect(L.defaultSpaceFolder([{ root: 'C:\\Users\\dev\\work\\acme' }, { root: 'C:\\Users\\dev\\work\\beta' }], 'My App') === '~\\work\\my-app', 'defaultSpaceFolder (Windows)');
+    expect(L.defaultSpaceFolder([], 'My App') === '~/work/my-app' && L.defaultSpaceFolder([{ root: '/Users/dev/code/a' }], 'X') === '~/code/x', 'defaultSpaceFolder (Mac)');
+    // quotePath lives in attachments.js, which imports the store: its function is read and checked here in node.
+    const src = readFileSync(path.join(root, 'src/attachments.js'), 'utf8');
+    const body = src.slice(src.indexOf('export const quotePath'), src.indexOf("// A note's file"));
+    const quotePath = new Function(`${body.replace('export const quotePath', 'const quotePath')}; return quotePath;`)();
+    expect(quotePath('C:\\Users\\dev\\.config\\orbit\\uploads\\a.png') === 'C:\\Users\\dev\\.config\\orbit\\uploads\\a.png', 'bare Windows path');
+    expect(quotePath('C:\\Users\\Jo Smith\\a.png') === '"C:\\Users\\Jo Smith\\a.png"', 'Windows path with a space');
+    expect(quotePath('/Users/dev/a b.png') === `'/Users/dev/a b.png'` && quotePath('/Users/dev/a.png') === '/Users/dev/a.png', 'Mac paths unchanged');
+  });
+
   await check('Markdown viewer: a .md link opens rendered (Preview), ⇧⌘V shows the raw text with line numbers and is remembered, links inside work, Esc closes', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {

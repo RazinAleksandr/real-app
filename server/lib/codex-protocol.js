@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import WebSocket, { WebSocketServer } from 'ws';
 import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, run, sleep } from './util.js';
+import { commandFor } from './launch.js';
 
 // Only the root turn can finish a chat. Idle/error snapshots may precede its terminal event.
 export class CodexActivity {
@@ -67,7 +68,8 @@ class Backend {
     await supported();
     this.dir = await fs.mkdtemp(path.join(os.tmpdir(), 'real-cx-'));
     this.socket = path.join(this.dir, 'rpc');
-    this.proc = spawn(CODEX_BIN, ['app-server', '--listen', `unix://${this.socket}`], { cwd: this.cwd, env: codexEnv(this.home), stdio: 'ignore' });
+    const c = commandFor(CODEX_BIN, ['app-server', '--listen', `unix://${this.socket}`]);
+    this.proc = spawn(c.file, c.args, { cwd: this.cwd, env: codexEnv(this.home), stdio: 'ignore', windowsHide: true });
     let error;
     this.proc.on('error', e => { error = e; });
     this.proc.once('exit', () => this.close());

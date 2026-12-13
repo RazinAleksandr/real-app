@@ -15,6 +15,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [CLI](#cli)
+- [Real for Windows](#real-for-windows)
 - [Limits](#limits)
 
 ## Getting started
@@ -611,12 +612,35 @@ each is used and when it resets, and what the chats used today and in the last 7
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is
   open; Refresh asks the agents again now.
 
+## Real for Windows
+
+Real runs on Windows 10 (version 1903 or later) and Windows 11, x64. Download **Real-Setup.exe** from the
+[latest release](https://github.com/RazinAleksandr/real-app/releases/latest) and run it: it installs Real for your
+user, with no administrator rights, and adds it to the Start menu. If Windows says "Windows protected your PC" (the
+installer is not code-signed yet), choose **More info**, then **Run anyway**. Real needs Claude Code for Windows
+installed and signed in, and Codex if you use it.
+
+It is the same app with a few differences:
+
+- **Notification area.** Closing the window keeps Real running, with an icon in the notification area. Its menu has
+  Open Real, the chats that need input or just finished, Launch at Login, Check for Updates… and Quit Real. A chat
+  that needs input, or finishes after a while, shows a Windows notification; click it to open the chat.
+- **Keys.** Ctrl takes the place of ⌘ (Ctrl+K, Ctrl+,). Ctrl+= and Ctrl+- zoom the interface, Ctrl+0 resets it.
+- **Files.** A click on a file in a chat opens it in its app (a program or script is only shown in File Explorer,
+  never started); a folder opens in File Explorer. Files dropped on a chat are copied into Real first.
+- **Not on Windows:** Space windows (Enter and Close), Open in VS Code and the global ⌘K panel.
+
+Uninstall Real from Settings → Apps. Your settings and chats stay (`%USERPROFILE%\.config\orbit` and Claude's own
+`~\.claude`).
+
 ## Updates
 
 Real checks for a new release every few hours. When there is one, a toast offers **Update** and **What's new**, the
 list of what the new version adds, improves and fixes. Update downloads it, checks that it is signed like the copy you
 run, and then offers **Restart to update**. Real → Check for Updates… and
-Settings → About check now. Real only updates a copy in an Applications folder.
+Settings → About check now. Real only updates a copy in an Applications folder. On Windows, Update downloads the
+new installer and checks it against the release, and Restart to update installs it and opens Real again; Check for
+Updates… is in the notification-area menu.
 
 ## Limits
 

@@ -306,6 +306,7 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
+const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
 const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
@@ -335,8 +336,9 @@ export async function boot({ palette = false } = {}) {
       setHostCaps(probe.capabilities);
     }
   }
-  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
+  if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
   if (fixtures) features = (await api.health().catch(() => null))?.features;
   setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });

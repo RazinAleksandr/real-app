@@ -8,8 +8,13 @@
 import { api, noteFileUrl } from './api.js';
 import { getState } from './state.js';
 
-// A path as a terminal takes it: as it is when it has no spaces or quotes, else in single quotes.
-export const quotePath = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
+// A path as a terminal takes it: as it is when it has no spaces or quotes, else in single quotes. A Windows path (Real
+// for Windows) is quoted the way Windows Terminal pastes a dropped file: in double quotes when it has a space or a
+// character a shell would read.
+export const quotePath = (p) => {
+  if (/^([A-Za-z]:[\\/]|\\\\)/.test(p)) return /^[^\s"'&|<>^%!;,()]+$/.test(p) ? p : `"${p}"`;
+  return /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+};
 
 // A note's file in a message: <ORBIT_HOME>/journal/<id>/note.md or …/excerpts/<hash>.md, with Claude Code's "@".
 export const NOTE_REF = /@?(?:~|\/)[^\s'"`]*\/journal\/([A-Za-z0-9-]{1,40})\/(note|excerpts\/([0-9a-f]{6,16}))\.md/g;
