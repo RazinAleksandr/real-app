@@ -137,9 +137,16 @@ Dashed arrows show work one chat delegated to another.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 
-## ⌘K: send a request to the right chat
+## ⌘K: find a chat, or send a request to the right chat
 
-Type a request. The router suggests the chat that already has the context.
+Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
+chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
+to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
+technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+history once ("Indexing older chats…"); after that results come as you type.
+
+Type a request of three words or more, and the router also suggests the chat that already has the context, above
+the chats found.
 
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
@@ -148,14 +155,10 @@ The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про оплату*: the newest chats that mention it in their name,
-  project or last messages.
-- Session search is off by default while on hold (`"features": {"sessionSearch": true}` in
-  `~/.config/orbit/config.json` turns it on, then restart Real). With it on, *session where I fixed the empty cart* /
-  *найди сессию, где я исправил корзину* searches earlier prompts and replies in local Claude and Codex chats,
-  including older sessions outside the recent list. The palette shows a matching passage. Enter opens the selected
-  session. Use *open the last chat about billing* to order matches by date. For a release number such as 4.1, results
-  for an unconfirmed version are labelled separately.
+- *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
+- Chat search is on hold and off by default: `"features": {"sessionSearch": true}` in `~/.config/orbit/config.json`
+  turns it on (then restart Real). While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
+  only at names, projects and last messages.
 
 The same palette opens over any app with ⌥Space.
 
@@ -466,7 +469,8 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   Space's folder, and the project shows open in the list with **New chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
-  names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.
+  names together ("northwind atlas pass") and what was said in every chat, older ones too. **Next** beside
+  Terminal | Chat opens the chat waiting longest for you.
   Back (or a swipe from the left edge) returns to the chat before; touch and hold Back for the list. The Search tab
   works the same way.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
@@ -529,8 +533,9 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
-  opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
-  Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
+  opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
+  every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
+  longest for you. Back returns to the chat before; touch and hold Back for the
   list.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in

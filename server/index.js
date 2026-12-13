@@ -12,7 +12,7 @@ import {
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, branchFlags, trustFolder } from './lib/agents.js';
-import { searchSessions } from './lib/history-search.js';
+import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
   OTHER_SPACE, createProject, createSpace, ctxAction, ctxWindowAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
@@ -403,7 +403,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && p === '/api/agents/search') {
     requireFeature(config, 'sessionSearch');
-    return searchSessions(registry, await readBody(req));
+    return searchChats(registry, await readBody(req));
   }
   if (m === 'GET' && p === '/api/agents') {
     const all = q.get('all') === '1' || q.get('all') === 'true';
@@ -1064,6 +1064,7 @@ if (config.remote.enabled && !HEADLESS) {
 function shutdown() {
   stopProjectPolling();
   registry.stop();
+  stopSearch();
   flushCache();
   flushTopics();
   closeAllSenders();

@@ -1,14 +1,17 @@
 // Go to Chat on the phone page and in the narrow window (SPEC.md "Phone navigation"): from a chat's title, Home's
 // search or ⌘K. Before typing: back to the chat before, the chat's project's other chats, the ones that need you, the
-// ones opened last on this device. Typing searches Space, project and chat names together, then prompts and replies.
-// Picking one opens it on top of the current chat, so Back leads through the chats before.
+// ones opened last on this device. Typing searches Space, project and chat names and each chat's last prompt and reply
+// at once, then the chat search (POST /api/agents/search, as the desktop palette) adds the conversations, older chats
+// included, each with the passage that matched. Picking one opens it on top of the current chat, so Back leads through
+// the chats before.
 import { useEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
-import { useApp, getState, setState, openAgent, agentById, findTab } from '../state.js';
+import { api } from '../api.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
-import { StatusDot, useNow } from './common.jsx';
+import { StatusDot, Marked, useNow } from './common.jsx';
 
 const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
@@ -70,15 +73,18 @@ function neighbours(agents, current, now) {
   return splitOlder(sortChats(same), now).shown.filter((a) => a.id !== current.id);
 }
 
-function Row({ a, now, spaces, onPick, where = true }) {
+function Row({ a, hit, now, spaces, onPick, where = true }) {
   const event = a.lastReply || a.lastPrompt;
   const space = spaces.find((s) => s.id === a.spaceId);
+  const snip = hit?.snippet;
   return (
     <button type="button" className="m-row m-row-home" onClick={() => onPick(a.id)}>
       <StatusDot agent={a} />
       <div className="m-row-main">
         <div className="m-row-line">
-          <span className="m-row-name">{a.name}</span>
+          <span className="m-row-name">
+            <Marked text={a.name} ranges={hit?.nameRanges} />
+          </span>
           <span className="m-row-time">{relTime(a.lastActive, now)}</span>
         </div>
         {where && (
@@ -87,7 +93,18 @@ function Row({ a, now, spaces, onPick, where = true }) {
             {a.projectId ? ` › ${projectTitle(space, a.projectId)}` : ''}
           </div>
         )}
-        <div className="m-row-sub">{event ? <MessagePreview text={event} /> : STATUS_LABEL[a.status]}</div>
+        <div className="m-row-sub">
+          {snip ? (
+            <>
+              {snip.role === 'user' && <span className="pal-who">You: </span>}
+              <Marked text={snip.text} ranges={snip.ranges} />
+            </>
+          ) : event ? (
+            <MessagePreview text={event} />
+          ) : (
+            STATUS_LABEL[a.status]
+          )}
+        </div>
       </div>
     </button>
   );
@@ -100,8 +117,26 @@ export function Switcher() {
   const spaces = useApp((s) => s.spaces);
   const trail = useApp((s) => s.mobile.trail) || [];
   const now = useNow();
+  const showOther = useApp((s) => s.settings.showOther);
+  const searchOn = useApp((s) => featureOn('sessionSearch', s)); // on hold: names and last messages only while off
   const [q, setQ] = useState('');
+  const [found, setFound] = useState(null); // the chat search's answer for { q }
   const input = useRef(null);
+  const text = q.trim();
+  useEffect(() => {
+    if (!sw || !text || !searchOn) return undefined;
+    let current = true;
+    const t = setTimeout(() => {
+      api
+        .searchChats({ q: text, includeOther: showOther, prefix: !/\s$/.test(q) })
+        .then((r) => current && setFound({ q: text, results: r.results || [] }))
+        .catch(() => {}); // the names above still answer
+    }, 120);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
+  }, [q, sw?.nonce, showOther, searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     setQ('');
     if (sw?.focus) setTimeout(() => input.current?.focus(), 30);
@@ -115,15 +150,19 @@ export function Switcher() {
   if (!sw) return null;
 
   const current = currentId ? agentById(currentId) : null;
+  const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
     if (id === currentId) closeSwitcher();
-    else switchTo(id);
+    else {
+      if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list
+      switchTo(id);
+    }
   };
   const live = agents.filter((a) => !a.archived);
   const sections = [];
   let back = null;
-  if (q.trim()) {
-    const found = live
+  if (text) {
+    const named = live
       .map((a) => {
         const space = spaces.find((s) => s.id === a.spaceId);
         const names = [space?.title || '', a.projectId ? projectTitle(space, a.projectId) : '', a.name];
@@ -131,9 +170,12 @@ export function Switcher() {
       })
       .filter((x) => x.score)
       .sort((x, y) => y.score - x.score || (y.a.lastActive || 0) - (x.a.lastActive || 0))
-      .slice(0, RESULTS)
       .map((x) => x.a);
-    sections.push({ key: 'found', title: null, items: found });
+    // The search's chats first (names and conversations), then the names it did not find.
+    const searched = [...hits.values()].map((r) => agentById(r.agent.id) || r.agent);
+    const seen = new Set();
+    const items = [...searched, ...named].filter((a) => !seen.has(a.id) && seen.add(a.id)).slice(0, RESULTS);
+    sections.push({ key: 'found', title: null, items });
   } else {
     const prevId = trail.length ? trail[trail.length - 1] : recentChats().find((id) => id !== currentId);
     back = current && prevId ? agentById(prevId) : null;
@@ -162,9 +204,9 @@ export function Switcher() {
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               const first = sections[0]?.items[0];
-              if (e.key === 'Enter' && q.trim() && first) pick(first.id);
+              if (e.key === 'Enter' && text && first) pick(first.id);
             }}
-            placeholder="Space, project or chat"
+            placeholder="Search chats"
             aria-label="Search chats"
             autoCapitalize="off"
             autoComplete="off"
@@ -193,11 +235,11 @@ export function Switcher() {
           <section key={s.key} className={cx('m-group', `m-sw-${s.key}`)}>
             {s.title && <div className="m-section">{s.title}</div>}
             {s.items.map((a) => (
-              <Row key={a.id} a={a} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
+              <Row key={a.id} a={a} hit={s.key === 'found' ? hits.get(a.id) : null} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
             ))}
           </section>
         ))}
-        {q.trim() && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{q.trim()}”.</div>}
+        {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
       </div>
     </div>
   );

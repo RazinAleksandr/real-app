@@ -1,6 +1,47 @@
 // The Mac's API (SPEC.md) as the phone uses it: chats, Spaces, a chat's messages, typing into a chat.
 import Foundation
 
+/// A chat the chat search found: the words that matched in its name, and the passage of its conversation that
+/// matched (`ranges` are [start, end) in UTF-16 units, as the Mac counts them).
+public struct ChatHit: Decodable, Sendable, Identifiable {
+  public struct Passage: Decodable, Sendable {
+    public let text: String
+    public let ranges: [[Int]]
+    /// user · assistant
+    public let role: String
+  }
+  public private(set) var agent: Agent
+  public let nameRanges: [[Int]]?
+  public let snippet: Passage?
+  public var id: String { agent.id }
+  /// The hit as the phone names a second Mac's chats.
+  func onMachine(_ suffix: String?) -> ChatHit {
+    var hit = self
+    hit.agent = agent.onMachine(suffix)
+    return hit
+  }
+}
+
+public struct ChatSearch: Decodable, Sendable { public let results: [ChatHit] }
+
+/// Text with the words a search matched made bold (the iPhone's Go to Chat and Search).
+public enum Matched {
+  public static func text(_ s: String, _ ranges: [[Int]]?) -> AttributedString {
+    let u = Array(s.utf16)
+    var out = AttributedString()
+    var at = 0
+    for r in ranges ?? [] where r.count == 2 && r[0] >= at && r[0] < r[1] && r[1] <= u.count {
+      out += AttributedString(String(decoding: u[at..<r[0]], as: UTF16.self))
+      var m = AttributedString(String(decoding: u[r[0]..<r[1]], as: UTF16.self))
+      m.inlinePresentationIntent = .stronglyEmphasized
+      out += m
+      at = r[1]
+    }
+    out += AttributedString(String(decoding: u[at...], as: UTF16.self))
+    return out
+  }
+}
+
 public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let id: String
   public let short: String?
@@ -381,6 +422,14 @@ public struct RealAPI {
   public func health() async throws -> Health { try await get("/api/health") }
 
   public func agents() async throws -> [Agent] { try await get("/api/agents", as: [Agent].self).map { $0.onMachine(suffix) } }
+
+  /// The chat search (`POST /api/agents/search`): names and conversations of every chat on the Mac, older ones too,
+  /// best first. `prefix`: the last word may be the start of a word, while typing.
+  public func searchChats(_ q: String, includeOther: Bool = false, prefix: Bool = true) async throws -> [ChatHit] {
+    let body: [String: Any] = ["q": q, "includeOther": includeOther, "prefix": prefix]
+    return try JSONDecoder().decode(ChatSearch.self, from: try await call("POST", "/api/agents/search", json: body)).results
+      .map { $0.onMachine(suffix) }
+  }
 
   /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
   public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {

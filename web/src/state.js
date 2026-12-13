@@ -200,7 +200,7 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
-// A feature on hold (journalActions, sessionSearch): only when the server has it on.
+// A feature on hold (journalActions, sessionSearch, proactive): only when the server has it on.
 export function featureOn(name, s = state) {
   return s.features?.[name] === true;
 }

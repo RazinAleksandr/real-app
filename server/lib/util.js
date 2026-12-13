@@ -97,7 +97,7 @@ const CONFIG_DEFAULTS = {
   remote: { enabled: false, token: null },
   // Features on hold: built and in the code, off until the owner lifts the hold ("features": {"journalActions": true}).
   // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
-  // sessionSearch: the palette's history search and the router's history matches.
+  // sessionSearch: the chat search (⌘K, Go to Chat, the iPhone) and the router's history matches.
   // proactive: the proactive brain (lib/brain.js) and its Proactive levels in the Space and project menus.
   features: { journalActions: false, sessionSearch: false, proactive: false },
 };

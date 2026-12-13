@@ -151,7 +151,23 @@ final class AppModel {
     return MachineId.add(id, m.suffix) ?? id
   }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] ?? found[id] }
+
+  /// Chats the search found that are older than the chat list: kept so they open like the others.
+  private(set) var found: [String: Agent] = [:]
+  func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
+
+  /// The chat search of every Mac that is connected, one after the other (none in the demo: its names and last
+  /// messages are searched on the phone). A Mac with it on hold and off answers nothing. The phone lists the chats
+  /// outside every Space too, so the search has them.
+  func searchChats(_ q: String) async -> [ChatHit] {
+    guard !isDemo else { return [] }
+    var hits: [ChatHit] = []
+    for m in machines where m.isReady {
+      if let api = m.api, let found = try? await api.searchChats(q, includeOther: true) { hits += found }
+    }
+    return hits
+  }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
