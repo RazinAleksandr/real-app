@@ -13,6 +13,8 @@ enum Links {
 /// About Real: the version, the privacy policy, support, the source code, and the open-source code inside the app.
 struct AboutView: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(AppModel.self) private var model
+  @Environment(GettingStarted.self) private var tour
 
   private var version: String {
     let info = Bundle.main.infoDictionary
@@ -44,6 +46,19 @@ struct AboutView: View {
           }
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
+        }
+        if model.hasMachines {  // the steps are about a paired Mac (or the demo)
+          Section("Getting Started") {
+            Button("Take the Tour", systemImage: "scope") {
+              model.tab = .spaces
+              tour.take()
+              dismiss()
+            }
+            Button("Show Checklist", systemImage: "checklist") {
+              tour.showList()
+              dismiss()
+            }
+          }
         }
         Section {
           Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }

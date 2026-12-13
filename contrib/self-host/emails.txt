@@ -1,0 +1,2 @@
+# The e-mail addresses allowed through oauth2-proxy, one per line (compose.caddy.yaml). Replace the example.
+you@example.com

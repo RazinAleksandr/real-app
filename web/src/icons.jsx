@@ -83,6 +83,7 @@ const P = {
   ),
   pin: <path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6 6 2ZM8 8.5V14" />,
   refresh: <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5" />,
+  code: <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13" />,
   windowOpen: (
     <>
       <rect x="2" y="3" width="12" height="10" rx="1" />
@@ -171,6 +172,8 @@ const P = {
       <path d="M8 5.1v3.3M6.35 6.75h3.3" />
     </>
   ),
+  // a part of a note: an opening quote
+  quote: <path d="M3 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M3 9.5h3.5v3H3ZM9.5 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M9.5 9.5H13v3H9.5Z" />,
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>
