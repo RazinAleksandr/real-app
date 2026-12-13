@@ -69,6 +69,8 @@ struct ChatRow: View {
   var compact = false
   /// With `showPlace`: the list is one Space's, so only the project is named, after the chat's name.
   var inSpace = false
+  /// The passage a search matched (its words in bold), in place of the last prompt.
+  var passage: AttributedString? = nil
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -111,7 +113,12 @@ struct ChatRow: View {
               .monospacedDigit()
           }
         }
-        if let prompt = agent.lastPrompt, !prompt.isEmpty {
+        if let passage {
+          Text(passage)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        } else if let prompt = agent.lastPrompt, !prompt.isEmpty {
           Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)

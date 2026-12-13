@@ -1,7 +1,8 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { passages, rankHistory } from '../../server/lib/history-rank.js';
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
 import { hostCaps, slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -1478,11 +1479,20 @@ export async function fixtureRequest(method, rawPath, body) {
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
   if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
     requireFeature('sessionSearch');
-    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
-      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
-    }));
-    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');

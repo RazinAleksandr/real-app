@@ -1103,6 +1103,35 @@ try {
     } finally {
       await p.close();
     }
+  await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
+    const p = await browser.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&features=sessionSearch`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('empty cart');
+      await p.waitForFunction(() => document.querySelector('.pal-section-title')?.textContent.startsWith('Chats') && !document.querySelector('.pal-section-title .spinner'));
+      const first = p.locator('.pal-item').first();
+      expect((await first.locator('.pal-label').innerText()) === 'write-tests', `first: ${await first.locator('.pal-label').innerText()}`);
+      const marks = (await first.locator('.pal-snippet mark.match').allTextContents()).map((t) => t.toLowerCase());
+      expect(marks.includes('empty') && marks.includes('cart'), `marked: ${marks}`);
+      expect(!(await p.locator('.pal-item.route').count()), 'two words were routed');
+      // a name: the matched part in bold, found while it is typed (a hyphenated name too); Enter opens it
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.type('dark-mo');
+      await p.waitForFunction(() => document.querySelector('.pal-item .pal-label mark.match'));
+      expect((await p.locator('.pal-item').first().locator('.pal-label').innerText()) === 'dark-mode', 'name prefix');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("dark-mode")');
+      // Cmd+Enter: beside the chat that is open
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('write-te');
+      await p.waitForFunction(() => document.querySelector('.pal-item .pal-label mark.match'));
+      expect((await p.locator('.pal-item').first().locator('.pal-label').innerText()) === 'write-tests', 'name prefix');
+      await p.keyboard.press('Meta+Enter');
+      await p.waitForFunction(() => document.querySelectorAll('.group').length === 2);
+      await p.waitForSelector('.group:nth-of-type(2) .tab.active:has-text("write-tests")');
+    } finally { await p.close(); }
   });
 
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
