@@ -2,7 +2,7 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, renameMachine, removeMachine, machineStatus } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import { isApp, zoomApp, updateApp } from '../app.js';
@@ -16,7 +16,7 @@ const SECTIONS = [
   ['appearance', 'Appearance', 'sun'],
   ['terminal', 'Terminal', 'terminal'],
   ['chats', 'Chats', 'chat'],
-  ['machines', 'Machines', 'globe'],
+  ['machines', 'Computers', 'globe'],
   ['notifications', 'Notifications', 'bell'],
   ['keys', 'Keyboard Shortcuts', 'keyboard'],
   ['about', 'About', 'info'],
@@ -27,7 +27,7 @@ const CUSTOM = '\u0000custom';
 
 // ---------------------------------------------------------------- controls
 
-// Another machine in this Real: its name (Rename… edits it in place) and Remove (a second click confirms).
+// Another computer in this Real: its name (Rename… edits it in place) and Remove (a second click confirms).
 function MachineControls({ mc }) {
   const [name, setName] = useState(null);
   const [confirm, setConfirm] = useState(false);
@@ -68,7 +68,6 @@ function MachineControls({ mc }) {
   );
 }
 
-// Add Machine…: the button opens a field for the link `orbit pair` printed on the other machine.
 function Segmented({ value, options, onChange, label }) {
   return (
     <div className="sp-seg" role="radiogroup" aria-label={label}>
@@ -433,7 +432,7 @@ function useRows() {
         keywords: 'other space',
         control: <Toggle label='Show the "Other" Space' checked={s.showOther} onChange={(v) => updateSettings({ showOther: v })} />,
       }),
-      // machines: not on a phone that reaches this Real through the relay (it cannot add any)
+      // Computers: not on a phone that reaches this Real through the relay (it cannot add any)
       ...(RELAY_MODE
         ? []
         : [
@@ -448,18 +447,30 @@ function useRows() {
                   {mc.version ? ` · Real ${mc.version}` : ''}
                 </>
               ),
-              keywords: 'machine server remote computer',
+              keywords: 'computer machine server remote',
               control: <MachineControls mc={mc} />,
             })),
             {
               section: 'machines',
               id: 'addMachine',
-              label: machines.length ? 'Another machine' : 'Other machines',
+              label: machines.length ? 'Another computer' : 'Other computers',
               desc: 'Spaces and chats of Real on another computer, here next to these. Real connects over SSH with your keys, or takes the link orbit pair prints there.',
-              keywords: 'machine server remote computer pair link orbit pair add connect ssh',
+              keywords: 'computer machine server remote pair link orbit pair add connect ssh',
               control: (
                 <button type="button" className="btn small mc-add" onClick={() => openConnectServer()}>
-                  Connect a Server…
+                  Add Computer…
+                </button>
+              ),
+            },
+            {
+              section: 'machines',
+              id: 'connectPhone',
+              label: 'iPhone',
+              desc: 'Real for iPhone reaches this computer through the relay, end-to-end encrypted: scan the QR code with it.',
+              keywords: 'iphone phone pair qr code relay mobile connect',
+              control: (
+                <button type="button" className="btn small mc-phone" onClick={() => openConnectPhone()}>
+                  Connect iPhone…
                 </button>
               ),
             },

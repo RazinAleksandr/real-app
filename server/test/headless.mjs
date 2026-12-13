@@ -104,6 +104,9 @@ async function main() {
   const caps = health.capabilities || {};
   check('health: public, host server, no windows / VS Code / LAN mode', health.ok && health.authed === false && caps.host === 'server' && !caps.windows && !caps.vscode && !caps.lan,
     JSON.stringify(caps));
+  const firstLog = (await waitFor(async () => { const t = fs.readFileSync(path.join(TMP, 'server.log'), 'utf8'); return /Add Computer → Scan/.test(t) && t; }, 5000)) || '';
+  check('first start, nothing paired: the relay goes on and the log shows the pairing QR, its link and where to scan it', /[█▀▄]/.test(firstLog)
+    && /Link: https:\/\/relay\.invalid\/#pair=v1\./.test(firstLog) && /Scan with Real on your iPhone: Add Computer → Scan\./.test(firstLog) && /Paste Link/.test(firstLog), firstLog.split('\n').slice(-6).join(' | '));
   const cfg = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'config.json'), 'utf8'));
   check('first start: remote on with a new 64-hex token saved in config.json', cfg.remote?.enabled === true && /^[0-9a-f]{64}$/.test(cfg.remote?.token || ''));
 
@@ -156,12 +159,12 @@ async function main() {
   const relay = await api('GET', '/api/relay');
   check('relay: a signed-in page gets the pairing QR', relayOn.status === 200 && !!relay.data.pair?.qrSvg && /^https:\/\/relay\.invalid/.test(relay.data.pair.link || ''), relay.data.pair?.link?.slice(0, 40));
   await api('POST', '/api/relay', { enabled: false });
-  // orbit pair: the same, from the server's shell (Add Machine… on the iPhone): the relay goes on, a QR code and a fresh link
+  // orbit pair: the same, from the server's shell (Add Computer… on the iPhone): the relay goes on, a QR code and a fresh link
   const pairOut = execFileSync('node', [path.join(SERVER_DIR, 'bin', 'orbit.js'), 'pair'], { env: { ...serverEnv, ORBIT_URL: BASE }, encoding: 'utf8' });
   const pairLink = /Link: (\S+)/.exec(pairOut)?.[1] || '';
   const after = await api('GET', '/api/relay');
   check('orbit pair turns the relay on and prints a QR code and a fresh link', after.data.enabled === true && /^https:\/\/relay\.invalid\/#pair=v1\./.test(pairLink)
-    && pairLink !== relay.data.pair?.link && /[█▀▄]/.test(pairOut), pairLink.slice(0, 40));
+    && pairLink !== relay.data.pair?.link && /[█▀▄]/.test(pairOut) && /Add Computer → Scan/.test(pairOut) && pairOut.indexOf('Link: ') > pairOut.search(/[█▀▄]/), pairLink.slice(0, 40));
   await api('POST', '/api/relay', { enabled: false });
 
   // Space accounts without ctx

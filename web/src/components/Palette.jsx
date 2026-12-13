@@ -8,6 +8,7 @@ import {
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
   openConnectServer,
+  openConnectPhone,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -165,7 +166,7 @@ function buildCommands(s) {
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
   ];
-  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Spaces: Connect a Server…', run: () => openConnectServer() });
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));

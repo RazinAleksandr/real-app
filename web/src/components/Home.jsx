@@ -46,7 +46,7 @@ function StartKeys({ className, noSpaces }) {
   const keys = [
     [['Mod', 'K'], 'Command palette', () => openPalette()],
     noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
-    noSpaces && !RELAY_MODE && [null, 'Connect a Server…', () => openConnectServer()],
+    noSpaces && !RELAY_MODE && [null, 'Add Computer…', () => openConnectServer()],
     [['Mod', 'G'], 'Map', () => openMapAt()],
     [['Mod', 'I'], 'Inbox', openInbox],
   ].filter(Boolean);
@@ -184,7 +184,7 @@ function SpaceCards() {
           </button>
           {!RELAY_MODE && (
             <button type="button" className="hs-new-btn hs-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
-              <Icon name="globe" size={14} /> Connect a Server…
+              <Icon name="globe" size={14} /> Add Computer…
             </button>
           )}
         </div>

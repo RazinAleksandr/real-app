@@ -8008,7 +8008,7 @@ button.jn-place-btn:hover,
 .input.mc-name { width: 180px; }
 .acct-chip:disabled { cursor: default; opacity: 1; }
 
-/* Connect a Server… (ServerDialog.jsx), and a Space of another machine in the left bar */
+/* Add Computer… (ServerDialog.jsx), and a Space of another computer in the left bar */
 .cs-host:disabled { cursor: default; opacity: 1; }
 .cs-host:disabled:not(.on) .ns-sugg-path { color: var(--fg-muted); }
 .cs-host .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; }
@@ -8050,3 +8050,12 @@ button.jn-place-btn:hover,
 .hs-connect { font-size: 12px; }
 /* A missing activity source is neutral, never a successful completion. */
 .dot-unknown { background: var(--fg-faint); }
+
+/* New Space's Where (SpaceDialog.jsx): this computer or another one; an offline one is greyed and cannot be picked */
+.ns-where-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.ns-where { flex-wrap: wrap; max-width: 100%; }
+.ns-where button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-where button.off, .ns-where button:disabled { color: var(--fg-faint); cursor: default; }
+.ns-where button:disabled:hover { color: var(--fg-faint); }
+.ns-where-state { color: var(--fg-faint); }
+.ns-where-add { font-size: 12px; }

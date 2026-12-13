@@ -282,14 +282,14 @@ struct ConnectionBanner: View {
     guard !relays.isEmpty, !relays.contains(where: { [.ready, .failed, .stopped].contains($0.state) }) else { return nil }
     // the relay answers, the machine doesn't: asleep, off, offline, or Real quit or "Use from anywhere" turned off
     if relays.allSatisfy({ $0.state == .waiting }) {
-      return relays.count == 1 ? "\(model.macName) is offline · open Real on it" : "Your machines are offline"
+      return relays.count == 1 ? "\(model.macName) is offline · open Real on it" : "Your computers are offline"
     }
     if relays.allSatisfy({ $0.state == .connecting && $0.retries >= 3 }) { return "No connection · check your network" }
     return relays.count == 1 ? "Connecting to \(model.macName)…" : "Connecting…"
   }
 }
 
-/// The machines in the toolbar: each with how it is, Machines… (rename, remove), Add Machine…, About; in the demo,
+/// The computers in the toolbar: each with how it is, Computers… (rename, remove), Add Computer…, About; in the demo,
 /// leaving it.
 struct MacMenu: View {
   @Environment(AppModel.self) private var model
@@ -304,7 +304,7 @@ struct MacMenu: View {
           Button("Leave the Demo", systemImage: "xmark.circle") { model.leaveDemo() }
         }
       } else {
-        Section(model.machines.count == 1 ? model.macName : "Machines") {
+        Section(model.machines.count == 1 ? model.macName : "Computers") {
           if model.machines.count > 1 {
             ForEach(model.machines) { m in
               Button { list = true } label: {
@@ -313,19 +313,22 @@ struct MacMenu: View {
               }
             }
           }
-          Button("Machines…", systemImage: "list.bullet") { list = true }
-          Button("Add Machine…", systemImage: "plus") { adding = true }
+          Button("Computers…", systemImage: "list.bullet") { list = true }
+          Button("Add Computer…", systemImage: "plus") { adding = true }
         }
       }
       Button("About Real", systemImage: "info.circle") { about = true }
     } label: {
       Image(systemName: model.isDemo && model.demoBadge ? "play.rectangle.on.rectangle" : "laptopcomputer")
-        .accessibilityLabel(model.isDemo ? "Demo" : model.machines.count == 1 ? model.macName : "Machines")
+        .accessibilityLabel(model.isDemo ? "Demo" : model.machines.count == 1 ? model.macName : "Computers")
     }
     .sheet(isPresented: $about) { AboutView() }
     .sheet(isPresented: $list) { MachinesView() }
     #if DEBUG
-      .onAppear { if Fixtures.route == "machines" { list = true } }
+      .onAppear {
+        if Fixtures.route == "machines" { list = true }
+        if Fixtures.route == "add-computer" { adding = true }
+      }
     #endif
     .sheet(isPresented: $adding) { AddMachineView() }
   }

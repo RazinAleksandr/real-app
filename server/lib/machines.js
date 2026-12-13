@@ -58,7 +58,7 @@ function localBody(b, m) {
     if (typeof x !== 'string') continue;
     const s = splitId(x);
     if (s && s.m === m) out[k] = s.id;
-    else if (k === 'spaceId') throw new HttpError(400, { error: 'other_machine', message: 'A chat stays on its machine: pick a Space on the same machine.' });
+    else if (k === 'spaceId') throw new HttpError(400, { error: 'other_machine', message: 'A chat stays on its computer: pick a Space on the same computer.' });
   }
   return out;
 }
@@ -81,9 +81,9 @@ export function parseLink(link) {
 }
 
 const PAIR_ERRORS = {
-  offer_expired: 'This link has expired or was already used. Run orbit pair on that machine again and paste the new link.',
-  bad_secret: 'This link has expired or was already used. Run orbit pair on that machine again and paste the new link.',
-  too_many_devices: 'That machine already has 20 paired devices. Remove one in its Remote settings, then try again.',
+  offer_expired: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
+  bad_secret: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
+  too_many_devices: 'That computer already has 20 paired devices. Remove one there (+ → Connect iPhone… lists them), then try again.',
 };
 
 class Machine {
@@ -178,6 +178,20 @@ class Machine {
     this.openEvents();
   }
 
+  async loadSpaces() {
+    const s = await this.call('GET', '/api/spaces');
+    if (Array.isArray(s)) this.spaces = s.filter((x) => !x.virtual);
+    this.hub.emit('spaces');
+  }
+
+  // New Space with Where set to this machine: made there; its list here has it before the answer goes back, so the
+  // page that asked can open it at once.
+  async createSpace(body) {
+    const out = await this.call('POST', '/api/spaces', body);
+    await this.loadSpaces().catch(() => {});
+    return out;
+  }
+
   // The machine's /ws/events, kept open while it is online: its chats' changes and notifications come here.
   openEvents() {
     if (this.stopped || this.status !== 'online' || (this.events && this.events.readyState <= 1)) return;
@@ -205,10 +219,7 @@ class Machine {
       this.agents = rewrite(msg.agents, m);
       this.hub.emit('agents');
     } else if (msg.type === 'spaces') {
-      this.call('GET', '/api/spaces').then((s) => {
-        this.spaces = Array.isArray(s) ? s.filter((x) => !x.virtual) : this.spaces;
-        this.hub.emit('spaces');
-      }, () => {});
+      this.loadSpaces().catch(() => {});
     } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
       this.hub.emit('event', { type: 'agent_renamed', from: `${msg.from}~${m}`, to: `${msg.to}~${m}`, reuse: msg.reuse });
     } else if (msg.type === 'notify' && msg.agentId) {
@@ -272,7 +283,7 @@ class Machines extends EventEmitter {
 
   require(id) {
     const mc = this.list.find((x) => x.rec.id === id || x.m === id);
-    if (!mc) throw new HttpError(404, { error: 'unknown_machine', message: 'No such machine. It may have been removed.' });
+    if (!mc) throw new HttpError(404, { error: 'unknown_machine', message: 'No such computer. It may have been removed.' });
     return mc;
   }
 
@@ -280,9 +291,9 @@ class Machines extends EventEmitter {
   // its token (after "Removed there", say).
   async add({ link, name, ssh }, { ownHostId, label }) {
     const parsed = parseLink(link);
-    if (!parsed) throw new HttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that machine.' });
+    if (!parsed) throw new HttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that computer.' });
     const { base, offer } = parsed;
-    if (offer.hostId === ownHostId) throw new HttpError(400, { error: 'own_machine', message: 'This is the link of this Real. Paste the link from the other machine.' });
+    if (offer.hostId === ownHostId) throw new HttpError(400, { error: 'own_machine', message: 'This is the link of this Real. Paste the link from the other computer.' });
     const pairing = new RelayClient({ base, hostId: offer.hostId, key: offer.key, auth: { pair: offer.secret, label }, noise, WebSocketImpl: WebSocket });
     pairing.start();
     const state = await pairing.whenSettled(PAIR_TIMEOUT);
@@ -291,7 +302,7 @@ class Machines extends EventEmitter {
     if (state !== 'ready' || !auth.token) {
       throw new HttpError(state === 'failed' ? 400 : 504, {
         error: state === 'failed' ? error || 'pair_failed' : 'machine_unreachable',
-        message: PAIR_ERRORS[error] || (state === 'failed' ? `Pairing failed (${error}).` : 'That machine did not answer. Check that its Real is running with the relay on, then try again.'),
+        message: PAIR_ERRORS[error] || (state === 'failed' ? `Pairing failed (${error}).` : 'That computer did not answer. Check that its Real is running with the relay on, then try again.'),
       });
     }
     const old = this.list.find((x) => x.rec.id === offer.hostId);
@@ -299,7 +310,7 @@ class Machines extends EventEmitter {
       old.stop();
       this.list = this.list.filter((x) => x !== old);
     }
-    const rec = { id: offer.hostId, name: String(name || '').trim().slice(0, 60) || old?.rec.name || mac || 'Machine', relay: base, key: offer.key, token: auth.token, device: device?.id || null, ssh: ssh || old?.rec.ssh || null, addedAt: Date.now() };
+    const rec = { id: offer.hostId, name: String(name || '').trim().slice(0, 60) || old?.rec.name || mac || 'Computer', relay: base, key: offer.key, token: auth.token, device: device?.id || null, ssh: ssh || old?.rec.ssh || null, addedAt: Date.now() };
     const mc = new Machine(rec, this);
     this.list.push(mc);
     this.save();
@@ -314,7 +325,7 @@ class Machines extends EventEmitter {
   rename(id, name) {
     const mc = this.require(id);
     const t = String(name || '').trim().slice(0, 60);
-    if (!t) throw new HttpError(400, { error: 'bad_name', message: 'Give the machine a name.' });
+    if (!t) throw new HttpError(400, { error: 'bad_name', message: 'Give the computer a name.' });
     mc.rec.name = t;
     this.save();
     this.emit('machines');

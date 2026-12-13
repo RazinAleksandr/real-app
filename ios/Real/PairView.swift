@@ -3,8 +3,8 @@ import RealKit
 import SwiftUI
 import VisionKit
 
-/// First start (or after the Mac removed this phone): scan the QR code from the Mac's Remote panel. `adding`: Add
-/// Machine…, one more machine (a Mac, or Real on a server, whose `orbit pair` prints the code).
+/// First start (or after the Mac removed this phone): scan the QR code of + → Connect iPhone… on the Mac. `adding`: Add
+/// Computer…, one more computer (a Mac, or Real on a server, whose `orbit pair` prints the code and its link).
 struct PairView: View {
   var adding = false
   @Environment(AppModel.self) private var model
@@ -45,7 +45,7 @@ struct PairView: View {
       Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Allow the camera in Settings → Real to scan the code. Or, on your Mac, copy the pairing link in Real → Remote and tap Paste.")
+      Text("Allow the camera in Settings → Real to scan the code. Or copy the pairing link (on your Mac: + → Connect iPhone…, the copy button) and tap Paste Link.")
     }
     .sensoryFeedback(.error, trigger: model.pairError)
     .animation(.smooth, value: model.isPairing)
@@ -60,12 +60,12 @@ struct PairView: View {
         .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .shadow(color: Theme.accent.opacity(0.35), radius: 28, y: 10)
         .padding(.bottom, 28)
-      Text(adding ? "Add a Machine" : "Pair with your Mac")
+      Text(adding ? "Add a Computer" : "Pair with your Mac")
         .font(.largeTitle.weight(.bold))
         .multilineTextAlignment(.center)
       Text(adding
-        ? "On a Mac, open **Real → Remote** and turn on **Use from anywhere**. On a server, run **orbit pair**. Then scan the code."
-        : "On your Mac, open **Real → Remote**, turn on **Use from anywhere**, and scan the code.")
+        ? "On a Mac: **+ → Connect iPhone…** On a server: run **orbit pair** there. Scan the code, or copy the link under it and tap Paste Link."
+        : "On your Mac: **+ → Connect iPhone…**, then scan the code.")
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
@@ -107,10 +107,15 @@ struct PairView: View {
           }
           .buttonStyle(.glassProminent)
           .controlSize(.large)
-          PasteButton(payloadType: String.self) { strings in
-            Task { @MainActor in use(strings.first ?? "") }
+          // The link `orbit pair` prints, for a phone that is itself the terminal (an SSH app) and cannot scan its
+          // own screen. iOS asks once before an app reads what was copied.
+          Button {
+            use(UIPasteboard.general.string ?? "")
+          } label: {
+            Label("Paste Link", systemImage: "doc.on.clipboard")
+              .frame(minHeight: 30)
           }
-          .labelStyle(.titleAndIcon)
+          .buttonStyle(.glass)
           .buttonBorderShape(.capsule)
           .tint(.secondary)
           if !adding {
@@ -171,7 +176,7 @@ private struct ScannerSheet: View {
       } else {
         ContentUnavailableView(
           "Camera unavailable", systemImage: "camera.fill",
-          description: Text("Allow camera access in Settings → Real, or copy the pairing link on your Mac and paste it here."))
+          description: Text("Allow camera access in Settings → Real, or copy the pairing link and tap Paste Link."))
       }
       VStack {
         HStack {
@@ -183,7 +188,7 @@ private struct ScannerSheet: View {
             .glassEffect(.regular.interactive(), in: .circle)
         }
         Spacer()
-        Text("Point at the code in Real → Remote on your Mac")
+        Text("Point at the code: + → Connect iPhone… on your Mac, or orbit pair")
           .font(.subheadline.weight(.medium))
           .padding(.horizontal, 18)
           .padding(.vertical, 12)
