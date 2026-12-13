@@ -30,12 +30,14 @@ const TODAY_WORD = /(^|\s)(today|today's|todays|сегодня|за сегодн
 const TODAY_START = /^(what|what's|whats|done|today|today's|todays|show|summary|recap|что|итоги|сегодня|покажи|сводка|чем)(\s|$)/;
 const NOT_A_QUESTION = /(^|\s)(should|need|needs|must|will|plan|to do|gonna|нужно|надо|должен|должны|план|сделай|сделать|будем)(\s|$)/;
 
-// The topic after "about": the chat is the newest one that mentions it.
-const ABOUT = [
+// The topic after "about": the chat is the newest one that mentions it. The first ones only with the chat search on.
+const HISTORY_ABOUT = [
   /^(?:(?:please )?(?:open|show|find|search for|look for|take me to|pull up|where is|where's|i'm looking for|i am looking for|i want to find|i need to find)(?: me)? )?(?:(?:a|the|that|my|our|which|what|last|latest|recent) )*(?:chats?|sessions?|conversations?|threads?) (?:where|in which|when|that mentioned|about|regarding|on) (.+)$/,
   /^(?:in )?which (?:chat|session|thread|conversation) did (?:we|i) (.+)$/,
   /^where did (?:we|i) (.+)$/,
   /^(?:(?:найди|покажи|открой|ищу)(?: мне)? )?(?:(?:мой|наш|тот|ту) )?(?:чат|сесси[юя]|разговор|диалог) (?:где|в котор(?:ом|ой)|про|об?) (.+)$/,
+];
+const ABOUT = [
   /^(?:(?:please )?(?:open|show|find|go to|jump to|take me to|where is|where's)(?: me)? )?(?:the |my )?(?:last|latest|recent|newest|most recent) (?:chat|conversation|session|thread) (?:about|on|regarding|re|with|for) (.+)$/,
   /^(?:please )?(?:open|show|find|go to|jump to|take me to|where is|where's)(?: me)? (?:the |my )?(?:chat|conversation|session|thread) (?:about|on|regarding|re) (.+)$/,
   /^where (?:did|do) (?:we|i) (?:talk|discuss|work on|chat)(?: about)? (.+)$/,
@@ -44,13 +46,13 @@ const ABOUT = [
   /^где (?:мы |я )?(?:обсуждали|говорили|работали над|делали)(?: про| о| об| над)? (.+)$/,
 ];
 
-// → { kind: 'needs' } | { kind: 'today' } | { kind: 'about', topic } | null
-export function parseQuestion(text) {
+// → { kind: 'needs' } | { kind: 'today' } | { kind: 'about', topic, latest } | null. history: the chat search is on.
+export function parseQuestion(text, { history = false } = {}) {
   const q = norm(text);
-  if (!q || q.length > 2000) return null;
+  if (!q || q.length > (history ? 2000 : 120)) return null;
   if (NEEDS.some((re) => re.test(q))) return { kind: 'needs' };
   if (TODAY_WORD.test(q) && TODAY_START.test(q) && !NOT_A_QUESTION.test(q) && q.split(' ').length <= 7) return { kind: 'today' };
-  for (const re of ABOUT) {
+  for (const re of history ? [...HISTORY_ABOUT, ...ABOUT] : ABOUT) {
     const m = q.match(re);
     if (m && m[1].trim()) return { kind: 'about', topic: m[1].trim(), latest: /(?:last|latest|recent|newest|последн|недавн|свеж|прошл)/.test(q.slice(0, -m[1].length)) };
   }

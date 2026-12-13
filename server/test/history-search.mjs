@@ -42,6 +42,9 @@ try {
   const q = parseQuestion('open the last chat about first-token latency');
   assert(q && q.kind === 'about' && q.latest && q.topic === 'first-token latency');
   assert.equal(parseQuestion('implement a history command'), null);
+  // on hold and off, only the plain "last chat about X" is a question; "the session where …" goes to the router
+  assert.equal(parseQuestion('session where I fixed the empty cart'), null);
+  assert.equal(parseQuestion('session where I fixed the empty cart', { history: true })?.topic, 'i fixed the empty cart');
 
   // Words: Russian endings, English plurals, one key for a loanword in either alphabet.
   assert.equal(stem('приложения'), stem('приложение'));

@@ -243,7 +243,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
+  const question = useMemo(() => (isCommand ? null : parseQuestion(query, { history: searchOn })), [isCommand, query, searchOn]);
   const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
