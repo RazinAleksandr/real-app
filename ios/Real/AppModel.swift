@@ -25,7 +25,10 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  var journalDraft: Note?
+  /// Work on This: the note whose chat is being picked.
+  var workOn: Note?
+  /// Notes waiting to go into a chat's message (Work on This): the chat adds them when it opens.
+  var pendingNotes: [String: Note] = [:]
   private var linkedChats: [String: Agent] = [:]
   func showJournalChat(_ agent: Agent) {
     linkedChats[agent.id] = agent
@@ -33,10 +36,18 @@ final class AppModel {
     opening = agent.id
   }
 
+  /// Opens the chat with the note attached to its message (nothing is sent).
+  func attach(_ note: Note, to agent: Agent) {
+    pendingNotes[agent.id] = note
+    showJournalChat(agent)
+  }
+
   struct NewChat: Identifiable {
     let id = UUID()
     var spaceId: String?
     var projectId: String?
+    /// Work on This in a new chat: the note goes into its first message.
+    var note: Note?
   }
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
@@ -337,7 +348,6 @@ final class AppModel {
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
     linkedChats = [:]
-    Fixtures.journalTurns = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     tab = .spaces
@@ -414,6 +424,8 @@ final class AppModel {
         Task {
           await self.refresh()
           await self.journal.flush(self.api)
+          await self.journal.flushReminders(self.api)
+          if let api = self.api { await JournalReminders.migrate(MacReminders(api: api)) }
         }
       case .failed:
         // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
@@ -442,6 +454,7 @@ final class AppModel {
       Task {
         await refresh()
         await journal.flush(api)
+        await journal.flushReminders(api)
       }
     }
   }
@@ -485,6 +498,8 @@ final class AppModel {
       case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
       case "agent_renamed": if let from = e.from, let to = e.to { self.rename(from: from, to: to) }
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
+      case "reminder": if let n = e.note { self.journal.apply(note: n, deletedId: nil) }
       // a Space or project made on the Mac or on another phone
       case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
       default: break

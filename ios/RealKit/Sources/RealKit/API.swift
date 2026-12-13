@@ -128,40 +128,72 @@ public struct MessagesPage: Decodable, Sendable {
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
+  /// Words kept from a chat (Remember This): the chat, its message when known (a terminal selection has none).
   public struct Source: Codable, Hashable, Sendable {
-    public let agentId, messageId, role, quote: String
-    public init(agentId: String, messageId: String, role: String, quote: String) {
+    public let agentId, quote: String
+    public let messageId, role: String?
+    public init(agentId: String, messageId: String? = nil, role: String? = nil, quote: String) {
       (self.agentId, self.messageId, self.role, self.quote) = (agentId, messageId, role, quote)
     }
-    public var body: [String: String] { ["agentId": agentId, "messageId": messageId, "role": role, "quote": quote] }
+    public var body: [String: String] {
+      var b = ["agentId": agentId, "quote": quote]
+      b["messageId"] = messageId
+      b["role"] = role
+      return b
+    }
   }
-  public struct Link: Codable, Hashable, Sendable {
+  /// Work on This: the chat the note was attached to, and when.
+  public struct Work: Codable, Hashable, Sendable {
     public let agentId: String
-    public let messageId: String?
-    public init(agentId: String, messageId: String?) { (self.agentId, self.messageId) = (agentId, messageId) }
+    public let at: Double?
+    public init(agentId: String, at: Double?) { (self.agentId, self.at) = (agentId, at) }
   }
   public var source: Source?
-  public var work: Link?
+  public var work: Work?
+  /// Remind Me (ms); `reminded` is set to it when the reminder has come.
+  public var remindAt: Double?
+  public var reminded: Double?
   public struct Passage: Codable, Sendable, Hashable {
     public let start, end: Double
     public let text: String
+    public init(start: Double, end: Double, text: String) { (self.start, self.end, self.text) = (start, end, text) }
   }
+  /// One idea of a recording: its words, its passages (`first`…`last`), the files the speaker asked for and the
+  /// project files it mentions. `saved`: it is a note of its own (or this one).
   public struct VoiceEntry: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var title, topic, text: String
     public let first, last: Int
     public var files: [String]
-    public var projectFiles, selectedProjectFiles: [String]?
+    public var spokenFiles, projectFiles, selectedProjectFiles: [String]?
     public var saved: Bool?
+    public init(
+      id: String, title: String, topic: String, text: String, first: Int, last: Int, files: [String], spokenFiles: [String]? = nil,
+      projectFiles: [String]? = nil, saved: Bool? = nil
+    ) {
+      (self.id, self.title, self.topic, self.text, self.first, self.last, self.files) = (id, title, topic, text, first, last, files)
+      (self.spokenFiles, self.projectFiles, self.saved) = (spokenFiles, projectFiles, saved)
+    }
   }
+  /// A recording's transcription: queued · processing · publishing · ready · stopped · error.
   public struct Voice: Codable, Sendable, Hashable {
-    public var automatic: Bool?
     public var stage: String?
     public var provider: String?
-    public let status: String
-    public let passages: [Passage]?
+    public var status: String
+    public var passages: [Passage]?
+    /// The recording's headline, for a note that has only the recording.
+    public var title: String?
     public var entries: [VoiceEntry]?
-    public let error: String?
+    /// The offer to split it was answered (Split or Keep One Note).
+    public var kept: Bool?
+    public var error: String?
+    public init(
+      stage: String? = nil, provider: String? = nil, status: String, passages: [Passage]? = nil, title: String? = nil,
+      entries: [VoiceEntry]? = nil, kept: Bool? = nil, error: String? = nil
+    ) {
+      (self.stage, self.provider, self.status, self.passages, self.title) = (stage, provider, status, passages, title)
+      (self.entries, self.kept, self.error) = (entries, kept, error)
+    }
   }
   public struct Recording: Codable, Sendable, Hashable {
     public let noteId, name, quote: String
@@ -170,7 +202,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
       (self.noteId, self.name, self.quote, self.start, self.end) = (noteId, name, quote, start, end)
     }
   }
-  public struct SuggestedFiles: Codable, Hashable, Sendable { public let paths: [String] }
+  public struct SuggestedFiles: Codable, Hashable, Sendable {
+    public let paths: [String]
+    public init(paths: [String]) { self.paths = paths }
+  }
   public var suggestedFiles: SuggestedFiles?
   public var recording: Recording?
   public var topic: String?
@@ -213,6 +248,8 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
   }
 
   public var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
+  /// Its reminder has come: it waits in Needs you until Done or Later.
+  public func isDue(_ now: Date = .now) -> Bool { remindAt.map { $0 <= now.timeIntervalSince1970 * 1000 } ?? false }
   public var images: [Attachment] { (attachments ?? []).filter { $0.kind == "image" } }
   public var voices: [Attachment] { (attachments ?? []).filter { $0.kind == "audio" } }
 }
@@ -342,21 +379,34 @@ public struct RealAPI {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
   }
 
-  public struct WorkPlan: Decodable, Sendable { public let matches: [String]; public let draft: String }
+  /// Work on This: the chats of the note's project that fit it best.
+  public struct WorkPlan: Decodable, Sendable { public let matches: [String] }
   public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
-  public func workLink(_ id: String) async throws -> Note.Link { try await get("/api/notes/\(Self.escape(id))/work?link=1") }
-  public func sendEntry(_ id: String, to: String?, kind: String, text: String) async throws -> Note {
-    var body = ["agentKind": kind, "text": text]
-    body["agentId"] = to
-    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: body))
-  public func cancelDictation(_ id: String) async throws {
-    _ = try await call("DELETE", "/api/notes/\(Self.escape(id))/dictation")
+  /// The note went into that chat's message (nothing is sent): the note records where.
+  public func handoff(_ id: String, to agentId: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: ["agentId": agentId]))
+  }
+
+  /// Remind Me at a time (ms), or nil: Done, Remove Reminder.
+  public func remind(_ id: String, at ms: Double?) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: ["remindAt": ms.map { $0 as Any } ?? NSNull()]))
+  }
+
+  /// Keep One Note: the recording's ideas stay one note (a blank one takes a headline and their words).
+  public func keepRecording(_ id: String, name: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/voice", json: ["name": name, "keep": true]))
+  }
+
+  /// Stop transcribing a recording (Transcribe starts it again).
+  public func stopTranscribing(_ id: String, name: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: try await call("DELETE", "/api/notes/\(Self.escape(id))/voice?name=\(Self.escape(name))"))
   }
 
   public func attachSuggested(_ id: String, path: String) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: await call("POST", "/api/notes/\(Self.escape(id))/suggested-files", json: ["path": path]))
   }
 
+  /// Transcribe a recording (again); with `entries`, Split: each a note with its part of the audio.
   public func voiceTopics(_ id: String, name: String, entries: [Note.VoiceEntry]? = nil) async throws -> Note {
     var body: [String: Any] = ["name": name]
     if let entries {

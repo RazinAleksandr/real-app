@@ -1,11 +1,12 @@
-// A note's reminder as a Mac notification. The server keeps reminders (lib/journal.js) and sends a `reminder` frame
-// over /ws/events when one comes; Real.app posts it here. Later (in 1 hour) and Done change the note on the server,
-// so every window and the phone see it. Reminders set by earlier builds lived only on this Mac (pending `journal.*`
-// notifications): `migrate` moves them to the server once.
+// A note's reminder as a notification, on the Mac and the iPhone (ios/project.yml builds this file too). The server
+// keeps reminders (lib/journal.js `remindAt`). Real.app posts one when the server's `reminder` frame comes; the iPhone,
+// which may be away from the Mac then, schedules each coming reminder on the phone (`sync`). Later (in 1 hour) and
+// Done change the note on the server, so every window and the phone agree. Reminders set by earlier builds lived only
+// on the device (pending `journal.*` notifications without the `server` mark): `migrate` moves them to the server.
 import Foundation
 import UserNotifications
 
-/// What the server's `reminder` frame says about a note whose reminder came.
+/// What a reminder says about its note.
 struct NoteReminder: Decodable, Equatable, Sendable {
     let noteId: String
     let title: String
@@ -19,6 +20,7 @@ struct NoteReminder: Decodable, Equatable, Sendable {
         self.due = due
     }
 
+    /// From the server's note (`{id, title, text, remindAt}`).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         noteId = try c.decode(String.self, forKey: .id)
@@ -32,15 +34,17 @@ struct NoteReminder: Decodable, Equatable, Sendable {
     /// The notification's title: the note's title, or its first line.
     var headline: String {
         if !title.isEmpty { return title }
-        let first = text.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
-        return first.isEmpty ? "Note" : first.clipped(80)
+        let first = text.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return first.isEmpty ? "Note" : Self.clip(first, 80)
     }
 
-    /// The body: the note's words under its title (none when the first line is the title).
-    var body: String { title.isEmpty ? "" : text.replacingOccurrences(of: "\n", with: " ").clipped(180) }
+    /// The body: the note's words under its title (none when its first line is the title).
+    var body: String { title.isEmpty ? "" : Self.clip(text.replacingOccurrences(of: "\n", with: " "), 180) }
+
+    private static func clip(_ s: String, _ n: Int) -> String { s.count > n ? String(s.prefix(n - 1)) + "…" : s }
 }
 
-/// Changes a note's reminder on the server; a protocol so the self-test can substitute a fake.
+/// Changes a note's reminder on the server; a protocol so tests (and the iPhone's queue) can stand in.
 protocol NoteRemindersAPI: Sendable {
     func remind(note id: String, at ms: Double?) async throws
 }
@@ -58,6 +62,11 @@ enum JournalReminders {
         UNUserNotificationCenter.current().setNotificationCategories([c])
     }
 
+    /// Asks once to show notifications (the iPhone, when the first reminder is set).
+    static func askToNotify() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
     static func content(_ r: NoteReminder) -> UNMutableNotificationContent {
         let c = UNMutableNotificationContent()
         c.title = r.headline
@@ -65,7 +74,7 @@ enum JournalReminders {
         c.body = r.body
         c.sound = .default
         c.categoryIdentifier = category
-        c.userInfo = ["noteId": r.noteId, "due": r.due]
+        c.userInfo = ["noteId": r.noteId, "due": r.due, "server": true]
         return c
     }
 
@@ -85,21 +94,41 @@ enum JournalReminders {
         return nil
     }
 
-    /// Reminders an earlier build scheduled on this Mac only: each still to come goes to the server, then the local
-    /// one is removed (the server's `reminder` frame posts it when it comes). → how many moved.
+    /// The reminders to come, scheduled on this device (the iPhone, which may be away from the Mac when one comes):
+    /// new and moved ones added, the ones done, moved or gone removed.
+    static func sync(_ coming: [NoteReminder], now: Date = .now) async {
+        let center = UNUserNotificationCenter.current()
+        let ms = now.timeIntervalSince1970 * 1000
+        let wanted = Dictionary(coming.filter { $0.due > ms }.map { (identifier($0.noteId), $0) }) { a, _ in a }
+        var have: [String: Double] = [:]
+        for request in await center.pendingNotificationRequests() where request.content.userInfo["server"] as? Bool == true {
+            have[request.identifier] = request.content.userInfo["due"] as? Double
+        }
+        let stale = have.filter { wanted[$0.key]?.due != $0.value }.map(\.key)
+        center.removePendingNotificationRequests(withIdentifiers: stale)
+        for (id, r) in wanted where have[id] != r.due {
+            let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date(timeIntervalSince1970: r.due / 1000))
+            let request = UNNotificationRequest(identifier: id, content: content(r), trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+            try? await center.add(request)
+        }
+    }
+
+    /// Reminders an earlier build scheduled on this device only: each still to come goes to the server, then the local
+    /// one is removed. One that fails stays for the next time. → how many moved.
     @discardableResult
     static func migrate(_ api: NoteRemindersAPI) async -> Int {
         let center = UNUserNotificationCenter.current()
         let now = Date().timeIntervalSince1970 * 1000
         var moved = 0
-        for request in await center.pendingNotificationRequests() where request.identifier.hasPrefix("journal.") {
+        for request in await center.pendingNotificationRequests()
+        where request.identifier.hasPrefix("journal.") && request.content.userInfo["server"] as? Bool != true {
             guard let id = request.content.userInfo["noteId"] as? String, let due = request.content.userInfo["due"] as? Double else { continue }
             do {
                 if due > now { try await api.remind(note: id, at: due) }
                 center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
                 moved += 1
             } catch {
-                Log.app.error("journal reminder \(id) not moved: \(error.localizedDescription)")
+                continue
             }
         }
         return moved

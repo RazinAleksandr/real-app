@@ -1,8 +1,9 @@
-// Exercise the native entry actions using the app's fixture world and the simulator's notification center.
+// Remember This, Remind Me, Needs you and Work on This in the app's fixture world.
 import XCTest
 
 final class JournalActionsTests: XCTestCase {
-  @MainActor func testRememberAndSchedule() {
+  /// Remember This keeps the message's words as a quote in a new note; Remind Me sets a time; Done keeps it.
+  @MainActor func testRememberThisKeepsTheQuoteInANote() {
     let app = XCUIApplication()
     app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
     app.launch()
@@ -11,36 +12,52 @@ final class JournalActionsTests: XCTestCase {
     if !message.isHittable { app.swipeDown() }
     message.press(forDuration: 1.0)
     app.buttons["Remember This…"].tap()
-    let title = app.textFields["Title"]
+    let title = app.descendants(matching: .any)["Title"]
     XCTAssertTrue(title.waitForExistence(timeout: 5))
-    title.tap()
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).count >= 1, "the quote is not in the note")
+    XCTAssertTrue(app.buttons["Open Chat"].exists)
     title.typeText("Check the follow-up")
-    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reminder'")).firstMatch.tap()
-    app.buttons["In 1 hour"].tap()
-    let save = app.buttons["Save entry"]
-    save.tap()
+    app.buttons["Remind Me"].tap()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow'")).firstMatch.tap()
     let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
     if allow.waitForExistence(timeout: 3) { allow.tap() }
-    XCTAssertTrue(save.waitForNonExistence(timeout: 12))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow, '")).firstMatch.waitForExistence(timeout: 4), "no reminder chip")
+    app.buttons["Done"].tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 8))
+    // back from the chat to the tabs, then the note is in AJournal
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    let tab = app.tabBars.buttons["AJournal"]
+    XCTAssertTrue(tab.waitForExistence(timeout: 5))
+    tab.tap()
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the follow-up")).firstMatch.waitForExistence(timeout: 6))
   }
 
-  @MainActor func testWorkFromEntryOpensDraftAndRequiresSend() {
+  /// A note whose reminder came is in Needs you on the home; Mark Done takes it out.
+  @MainActor func testDueReminderInNeedsYou() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n1", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES"]
     app.launch()
-    let work = app.buttons["Work on this"]
-    XCTAssertTrue(work.waitForExistence(timeout: 10))
-    if !work.isHittable { app.swipeUp() }
-    work.tap()
-    let send = app.buttons["Send"]
-    XCTAssertTrue(send.waitForExistence(timeout: 8))
-    XCTAssertTrue(app.textViews.firstMatch.exists)
-    app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Change'")).firstMatch.tap()
-    let destination = app.buttons["atlas-passkeys · atlas"]
-    XCTAssertTrue(destination.waitForExistence(timeout: 5))
-    destination.tap()
-    XCTAssertTrue(send.isEnabled)
-    send.tap()
-    XCTAssertTrue(app.navigationBars["Work on this"].waitForNonExistence(timeout: 8))
+    let row = app.buttons["reminder-n9"]
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    XCTAssertTrue(row.label.contains("Ask about the burst limit"), row.label)
+    row.press(forDuration: 1.0)
+    app.buttons["Mark Done"].tap()
+    XCTAssertTrue(row.waitForNonExistence(timeout: 6))
+  }
+
+  /// Work on This: pick a chat; the note is attached to its message there, nothing is sent; the note says where it went.
+  @MainActor func testWorkOnThisAttachesTheNoteToAChat() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n4", "-chatMode", "chat"]
+    app.launch()
+    let more = app.buttons["More"]
+    XCTAssertTrue(more.waitForExistence(timeout: 10))
+    more.tap()
+    app.buttons["Work on This…"].tap()
+    let chat = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "eval-harness")).firstMatch
+    XCTAssertTrue(chat.waitForExistence(timeout: 6))
+    chat.tap()
+    XCTAssertTrue(app.staticTexts["Eval idea"].waitForExistence(timeout: 8), "the note is not attached in the chat")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Note'")).firstMatch.exists)
   }
 }

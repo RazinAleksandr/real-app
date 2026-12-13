@@ -116,8 +116,18 @@ struct ChatView: View {
         .presentationDetents([.medium, .large])
     }
     .sheet(item: $viewing) { FileViewer(link: $0) }
+    // Remember This: a new note in the chat's project keeping the message's words
     .sheet(item: $remember) { m in
-      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
+      NoteEditor(compose: Compose(
+        place: NotePlace(spaceId: agent?.spaceId == "other" ? nil : agent?.spaceId, projectId: agent?.projectId),
+        source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? "")))
+    }
+    // Work on This: the note goes into this chat's message
+    .task(id: model.pendingNotes[agentId]?.id) {
+      if let n = model.pendingNotes.removeValue(forKey: agentId) {
+        addNotes([n])
+        focused = true
+      }
     }
     .sheet(isPresented: $showNotes) {
       if let agent {

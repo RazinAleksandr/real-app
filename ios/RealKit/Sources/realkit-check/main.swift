@@ -410,8 +410,22 @@ func e2e(_ link: String) async {
     let again = try await api.createNote(capture)
     let saved = try await api.notes().filter { $0.id == id }
     let plan = try await api.workPlan(id)
-    check("offline replay through the relay preserves the same entry, source and unsent draft",
-      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.draft.contains(source.quote))
+    check("offline replay through the relay keeps one note with its quote; Work on This lists matches, nothing sent",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.matches.allSatisfy { !$0.isEmpty })
+    // Remember This from a terminal selection: a quote with no message id.
+    let selection = try await api.createNote(["source": Note.Source(agentId: "sample-chat", quote: "two lines\nkept").body, "text": ""])
+    let due = Date(timeIntervalSinceNow: 3600).timeIntervalSince1970 * 1000
+    let reminded = try await api.remind(selection.id, at: due)
+    let done = try await api.remind(selection.id, at: nil)
+    var badTime = ""
+    do { _ = try await api.updateNote(selection.id, ["remindAt": "soon"]) } catch let e as APIError { badTime = e.code ?? "" }
+    check("Remember This without a message id; Remind Me sets and Done clears the time; a bad time is refused",
+      selection.source?.messageId == nil && selection.source?.quote == "two lines\nkept" && abs((reminded.remindAt ?? 0) - due) < 1 && done.remindAt == nil
+        && badTime == "bad_reminder", "\(reminded.remindAt ?? 0) \(done.remindAt ?? 0) \(badTime)")
+    var badChat = ""
+    do { _ = try await api.handoff(selection.id, to: "no-such-chat") } catch let e as APIError { badChat = e.code ?? "" }
+    check("Work on This to a chat that is not there is refused", badChat == "bad_chat", badChat)
+    try await api.deleteNote(selection.id)
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
