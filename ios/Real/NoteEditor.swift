@@ -2,6 +2,7 @@ import AVFoundation
 import PhotosUI
 import RealKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The note sheet (web Journal.jsx NoteSheet): title, words, photos, a voice memo, and where the note goes.
 struct NoteEditor: View {
@@ -14,6 +15,9 @@ struct NoteEditor: View {
   @State private var place: NotePlace = .auto
   @State private var added: [NewFile] = []
   @State private var removed: Set<String> = []
+  @State private var savedRecordingId: String?
+  @State private var choosingFiles = false
+  @State private var originalRecording: Compose?
   @State private var picked: [PhotosPickerItem] = []
   @State private var recorder = VoiceRecorder()
   @State private var saving = false
@@ -23,39 +27,12 @@ struct NoteEditor: View {
 
   private enum Field { case title, text }
 
-  private var note: Note? { compose.note.flatMap { model.journal.note($0.id) } ?? compose.note }
-  private var isNew: Bool { compose.note == nil }
+  private var note: Note? { (savedRecordingId ?? compose.note?.id).flatMap { model.journal.note($0) } ?? compose.note }
+  private var isNew: Bool { note == nil }
 
   var body: some View {
     NavigationStack {
-      // The words first, the photos and voice memos at the foot of the page (over the bar that adds them), however
-      // short the note: as an e-mail's attachments, not in the middle of what is being written.
-      GeometryReader { page in
-        ScrollViewReader { scroll in
-          ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-              TextField("Title", text: $title, axis: .vertical)
-                .font(.title2.weight(.bold))
-                .focused($focus, equals: .title)
-              TextField("Start writing…", text: $text, axis: .vertical)
-                .font(.body)
-                .lineSpacing(3)
-                .focused($focus, equals: .text)
-                .frame(minHeight: 120, alignment: .top)
-              Spacer(minLength: 0)
-              VStack(alignment: .leading, spacing: 14) { attachments }.id("attachments")
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .frame(minHeight: page.size.height, alignment: .top)
-          }
-          // a new photo or memo comes into view where it lands
-          .onChange(of: added.count) { old, new in
-            if new > old { withAnimation(.snappy) { scroll.scrollTo("attachments", anchor: .bottom) } }
-          }
-        }
-      }
+      editorContent
       .scrollDismissesKeyboard(.interactively)
       .safeAreaInset(edge: .bottom, spacing: 0) { bar }
       .navigationTitle(heading)
@@ -113,12 +90,81 @@ struct NoteEditor: View {
         focus = .text
       }
     }
+    .sheet(item: $originalRecording) { NoteEditor(compose: $0) }
+    .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: importFiles)
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
     // Deleted on another device while open.
     .onChange(of: model.journal.notes.map(\.id)) { _, ids in
       if let id = compose.note?.id, !ids.contains(id) { dismiss() }
     }
     .interactiveDismissDisabled(!title.isEmpty || !text.isEmpty || !added.isEmpty)
+  }
+
+  private var editorContent: some View {
+      // The words first, the photos and voice memos at the foot of the page (over the bar that adds them), however
+      // short the note: as an e-mail's attachments, not in the middle of what is being written.
+      GeometryReader { page in
+        ScrollViewReader { scroll in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+              TextField("Title", text: $title, axis: .vertical)
+                .font(.title2.weight(.bold))
+                .focused($focus, equals: .title)
+              TextField("Start writing…", text: $text, axis: .vertical)
+                .font(.body)
+                .lineSpacing(3)
+                .focused($focus, equals: .text)
+                .frame(minHeight: 120, alignment: .top)
+              Spacer(minLength: 0)
+              VStack(alignment: .leading, spacing: 14) { attachments }.id("attachments")
+              if let note {
+                if note.suggestedFiles?.paths.isEmpty == false { Text("Suggested project files").font(.headline) }
+                ForEach(note.suggestedFiles?.paths ?? [], id: \.self) { path in
+                  Button("Attach " + path) {
+                    Task {
+                      guard let api = model.api else { error = "Connect to the Mac to attach this file."; return }
+                      do { model.journal.apply(note: try await api.attachSuggested(note.id, path: path), deletedId: nil) }
+                      catch { self.error = error.localizedDescription }
+                    }
+                  }
+                }
+                if let topic = note.topic, note.recording == nil { Text(topic).font(.subheadline.weight(.semibold)) }
+                if let recording = note.recording {
+                  Text(note.topic ?? "").font(.subheadline.weight(.semibold))
+                  Text(recording.quote).foregroundStyle(.secondary)
+                  if let original = model.journal.note(recording.noteId) {
+                    Button("Original recording · " + recordingRange(recording.start, recording.end)) { originalRecording = Compose(note: original, recording: recording) }
+                  }
+                }
+              }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(minHeight: page.size.height, alignment: .top)
+          }
+          // a new photo or memo comes into view where it lands
+          .onChange(of: added.count) { old, new in
+            if new > old { withAnimation(.snappy) { scroll.scrollTo("attachments", anchor: .bottom) } }
+          }
+        }
+      }
+  }
+
+  private func importFiles(_ result: Result<[URL], Error>) {
+      do {
+        for url in try result.get() {
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          let info = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey, .isRegularFileKey])
+          guard info.isRegularFile == true, (info.fileSize ?? 0) <= 30 * 1024 * 1024 else {
+            error = "Choose a file up to 30 MB."
+            continue
+          }
+          added.append(NewFile(name: url.lastPathComponent, data: try Data(contentsOf: url), mime: info.contentType?.preferredMIMEType ?? "application/octet-stream"))
+        }
+      } catch let e as CocoaError where e.code == .userCancelled { }
+      catch { self.error = error.localizedDescription }
   }
 
   private var heading: String {
@@ -149,9 +195,19 @@ struct NoteEditor: View {
     }
     ForEach(voices, id: \.name) { a in
       HStack {
-        VoiceTile(noteId: note?.id ?? "", name: a.name)
+        VoiceTile(noteId: note?.id ?? "", name: a.name, start: compose.recording?.name == a.name ? compose.recording?.start : nil)
         removeButton { removed.insert(a.name) }
       }
+      if let note, a.excerpt != true { RecordingTopics(note: note, file: a) }
+    }
+    ForEach((note?.attachments ?? []).filter { $0.kind == "file" && !removed.contains($0.name) }, id: \.name) { file in
+      HStack { Label(file.name, systemImage: "doc"); Spacer(); removeButton { removed.insert(file.name) } }
+    }
+    ForEach(added.filter { $0.kind == "file" }) { file in
+      HStack { Label(file.name, systemImage: "doc"); Spacer(); removeButton { added.removeAll { $0.id == file.id } } }
+    }
+    if recorder.isRecording || !newVoices.isEmpty {
+      Text("Your signed-in Codex account transcribes recordings through Codex Voice or an audio-capable model. Real can also use a configured OpenAI transcription API. Whisper is the local fallback.").font(.footnote).foregroundStyle(.secondary)
     }
     ForEach(newVoices) { f in
       HStack {
@@ -194,13 +250,15 @@ struct NoteEditor: View {
             Spacer()
             Button("Discard") { recorder.discard() }
               .foregroundStyle(.secondary)
-            Button("Save") { keepRecording() }
+            Button("Save") { Task { await save() } }.disabled(saving)
               .fontWeight(.semibold)
           }
           .padding(.horizontal, 16)
           .frame(height: 48)
           .glassEffect(.regular, in: .capsule)
         } else {
+          Button { choosingFiles = true } label: { Image(systemName: "paperclip").frame(width: 36, height: 48) }
+            .accessibilityLabel("Add files")
           PhotosPicker(selection: $picked, maxSelectionCount: 10, matching: .images) {
             Image(systemName: "photo.on.rectangle.angled").font(.title3).frame(width: 48, height: 48)
           }
@@ -242,7 +300,9 @@ struct NoteEditor: View {
   // MARK: saving
 
   private func save() async {
-    if recorder.isRecording { keepRecording() }
+    guard !saving else { return }
+    let recorded = recorder.isRecording
+    if recorded { keepRecording() }
     let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
     saving = true
@@ -258,9 +318,23 @@ struct NoteEditor: View {
           return
         }
       }
+      if recorded {
+        added.removeAll()
+        removed.removeAll()
+        focus = nil
+        return
+      }
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty {
-      if let e = await model.journal.create(title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady) {
+      let id = UUID().uuidString
+      if let e = await model.journal.create(id: id, title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady) {
         error = e
+        return
+      }
+      if added.contains(where: { $0.kind == "audio" }), let saved = model.journal.notes.first(where: { $0.id == id }) {
+        savedRecordingId = id
+        place = NotePlace(spaceId: saved.spaceId, projectId: saved.projectId)
+        added.removeAll()
+        focus = nil
         return
       }
     }
@@ -384,7 +458,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
   private(set) var playing: String?
   @ObservationIgnored private var player: AVAudioPlayer?
 
-  func toggle(_ key: String, data: Data) {
+  func toggle(_ key: String, data: Data, start: Double? = nil) {
     if playing == key {
       player?.stop()
       playing = nil
@@ -394,6 +468,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     try? AVAudioSession.sharedInstance().setActive(true)
     player = try? AVAudioPlayer(data: data)
     player?.delegate = self
+    if let start { player?.currentTime = start }
     if player?.play() == true { playing = key }
   }
 
@@ -408,6 +483,7 @@ struct VoiceTile: View {
   let noteId: String
   let name: String
   var local: Data?
+  var start: Double?
   @State private var data: Data?
   @State private var length: Double?
 
@@ -416,7 +492,7 @@ struct VoiceTile: View {
     let playing = VoicePlayer.shared.playing == key
     HStack(spacing: 12) {
       Button {
-        if let data { VoicePlayer.shared.toggle(key, data: data) }
+        if let data { VoicePlayer.shared.toggle(key, data: data, start: start) }
       } label: {
         Image(systemName: playing ? "pause.fill" : "play.fill")
           .font(.body.weight(.semibold))

@@ -28,6 +28,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
   hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
   time it was written, when the Mac is back.
+  Tap **Record ideas** in AJournal, dictate, and tap **Finish**. The iPhone keeps the audio until it reaches the paired Mac. The Mac transcribes it and creates an entry per topic. A unique project file you ask for is attached to its entry. Open the entry to choose among ambiguous matches.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the

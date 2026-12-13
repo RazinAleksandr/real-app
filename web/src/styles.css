@@ -5600,6 +5600,34 @@ button.jn-place:hover {
   font-size: 12.5px;
 }
 
+.jn-dictate {
+  position: absolute;
+  right: 80px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  gap: 5px;
+}
+.jn-dictate button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.jn-dictate.listening button:first-child { color: var(--status-working); }
+.jn-dictate .jn-cancel-dictation { width: 44px; padding: 0; }
+.jn-cancel-dictation svg { fill: currentColor; }
+.jn-dictate.floating { position: fixed; right: 24px; z-index: 201; }
+.m-journal .jn-dictate { right: 90px; }
+
 .jn-fab {
   position: absolute;
   right: 16px;
@@ -6243,6 +6271,20 @@ button.jn-place:hover {
 .jn-attach .jn-files {
   padding: 0;
 }
+
+/* The recording stays in view while its proposed entries are edited. */
+.jn-voice-topics { display: grid; gap: 8px; margin-block: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.jn-voice-topics > button { justify-self: start; }
+.jn-voice-topics summary { cursor: pointer; }
+.jn-voice-topics p, .jn-voice-topics blockquote { margin: 4px 0; white-space: pre-wrap; }
+.jn-voice-topics blockquote { border-inline-start: 2px solid var(--border); padding-inline-start: 9px; color: var(--fg-muted); }
+.jn-topic-review { display: grid; gap: 12px; }
+.jn-topic-review fieldset { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--border); padding: 8px 10px 12px; }
+.jn-topic-review label:has(input:not([type=checkbox])), .jn-topic-review label:has(textarea) { display: grid; gap: 3px; }
+.jn-topic-review input:not([type=checkbox]), .jn-topic-review textarea { color: var(--fg); background: var(--bg-input); border: 1px solid var(--border); font: inherit; padding: 5px; min-width: 0; }
+.jn-topic-label { color: var(--fg-muted); }
+
+.jn-project-files { display: grid; gap: 5px; }
 
 /* Record, then while recording: the time, Discard (red: it throws the take away) and Save (the accent: keeps it) */
 .jn-rec-btn {

@@ -28,6 +28,7 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalVoice } from './lib/journal-voice.js';
 import { Journal } from './lib/journal.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
@@ -39,6 +40,7 @@ const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalVoice = new JournalVoice(journal);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -368,14 +370,22 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, dictation: b.dictation === true, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
     }
+  }
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/dictation$/))) return journalVoice.cancel(decodeURIComponent(mm[1]));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
+    const { name, entries } = await readBody(req);
+    return entries === undefined ? journalVoice.start(decodeURIComponent(mm[1]), name) : journalVoice.accept(decodeURIComponent(mm[1]), name, entries);
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (m === 'GET') return journal.view(journal.require(id));
     if (m === 'PATCH') return journal.update(id, await readBody(req));
     if (m === 'DELETE') return journal.remove(id);
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/suggested-files$/))) {
+    return journalVoice.attachSuggested(decodeURIComponent(mm[1]), (await readBody(req)).path);
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));

@@ -24,7 +24,8 @@ const TIMEOUT_MS = 25000;
 const MAX_TEXT = 100000;
 const MAX_TITLE = 500;
 // What Real reads to place a note, and what a search looks in: its title and its text.
-const noteWords = (n) => [n.title, n.text].filter((x) => x && x.trim()).join('\n');
+const noteWords = (n) => [n.title, n.topic, n.text, n.recording?.quote, ...n.attachments.flatMap((f) => (f.voice?.passages || []).map((p) => p.text))].filter((x) => x && x.trim()).join('\n');
+const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 
@@ -54,7 +55,7 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
-const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,24}$/.test(id);
+const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 
 export class Journal extends EventEmitter {
@@ -145,11 +146,12 @@ export class Journal extends EventEmitter {
     return { spaceId: sp.id, projectId: projectId || null };
   }
 
-  save(n) {
-    const dir = this.dir(n.id);
+  save(n, stage) {
+    const dir = stage || this.dir(n.id);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeJsonAtomic(path.join(dir, 'meta.json'), n);
     fs.writeFileSync(path.join(dir, 'note.md'), this.markdown(n), { mode: 0o600 });
+    if (stage) fs.renameSync(stage, this.dir(n.id));
     this.notes.set(n.id, n);
     this.emit('note', this.view(n));
   }
@@ -158,6 +160,9 @@ export class Journal extends EventEmitter {
     const v = this.view(n);
     const when = new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const lines = [`# Journal note · ${when}`, '', `Place: ${this.placeLabel(v)}`, '', ...(n.title ? [`## ${n.title}`, ''] : []), n.text.trim() || '(no text)'];
+    if (n.topic) lines.push('', 'Topic: ' + n.topic);
+    if (n.recording) lines.push('', 'Original recording: ' + n.recording.name + ' (' + n.recording.start + '–' + n.recording.end + ' s)', n.recording.quote);
+    for (const f of n.attachments) if (f.voice?.passages) lines.push('', 'Transcript · ' + f.name, ...f.voice.passages.map((s) => s.text));
     if (v.attachments.length) {
       lines.push('', 'Attachments:');
       for (const f of v.attachments) lines.push(`- ${f.kind}: ${f.path}`);
@@ -176,7 +181,9 @@ export class Journal extends EventEmitter {
   // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
-  create({ title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
+  create({ id, dictation, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
+    if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
+    if (id && this.notes.has(id)) return this.view(this.require(id));
     text = String(text || '');
     title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
@@ -186,9 +193,9 @@ export class Journal extends EventEmitter {
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
-    const auto = !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
+    const auto = !dictation && !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
     const n = {
-      id: newId(), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: id ?? newId(), ...(dictation === true && { dictation: true, ...(!place.spaceId && { dictationContext: { spaceId: context?.spaceId, within: inSpace?.id } }) }), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
@@ -252,8 +259,12 @@ export class Journal extends EventEmitter {
 
   attach(id, file, size) {
     const n = this.require(id); // re-read: the note may have changed while the body arrived
-    const next = { ...n, attachments: [...n.attachments, { name: file, kind: kindOf(file), mime: mimeOf(file), size, addedAt: Date.now() }], updatedAt: Date.now() };
+    const kind = kindOf(file);
+    const automatic = n.dictation && !n.attachments.some((f) => f.voice?.automatic);
+    const voice = kind === 'audio' ? { key: crypto.randomUUID(), status: 'queued', ...(automatic && { automatic: true }) } : null;
+    const next = { ...n, attachments: [...n.attachments, { name: file, kind, mime: mimeOf(file), size, addedAt: Date.now(), ...(voice && { voice }) }], updatedAt: Date.now() };
     this.save(next);
+    if (voice) this.emit('voice', id, file, voice.key);
     return this.view(next);
   }
 
@@ -285,23 +296,24 @@ export class Journal extends EventEmitter {
   // ---- placing ---------------------------------------------------------------------------------------------------
 
   // Places a note again (the page's "Place automatically"), or for the first time.
-  async reclassify(id, context) {
+  async reclassify(id, context, signal) {
     const n = this.require(id);
     if (!noteWords(n)) throw new HttpError(400, { error: 'empty', message: 'A note without text cannot be placed automatically.' });
     this.save({ ...n, placing: true });
-    await this.autoPlace(n.id, context);
+    await this.autoPlace(n.id, context, signal);
     return this.view(this.require(id));
   }
 
-  async autoPlace(id, context = {}) {
+  async autoPlace(id, context = {}, signal) {
     let n = this.notes.get(id);
     if (!n) return;
     let out = null;
     try {
-      out = await this.classify(noteWords(n), context, n.attachments);
+      out = await this.classify(noteWords(n), context, n.attachments, signal);
     } catch (e) {
       console.error('[orbit] journal: classify:', e.message);
     }
+    if (signal?.aborted) return;
     if (!out) out = this.guess(noteWords(n), context);
     if (context.within && out.spaceId !== context.within) {
       out = { spaceId: context.within, projectId: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project in it fits better' };
@@ -313,7 +325,7 @@ export class Journal extends EventEmitter {
 
   // haiku picks the place. → { spaceId, projectId, confidence, reason } or null when it fails. The recent chats tell it
   // what each project is about. context.within: only that Space's projects are offered.
-  async classify(text, context = {}, attachments = []) {
+  async classify(text, context = {}, attachments = [], signal) {
     const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within));
     if (!spaces.length) return null;
     const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within)).slice(0, MAX_CHATS);
@@ -323,7 +335,7 @@ export class Journal extends EventEmitter {
       CLAUDE_BIN,
       ['-p', '--model', 'haiku', '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA),
         '--no-session-persistence', '--strict-mcp-config', '--tools', ''],
-      { cwd: CLASSIFY_DIR, timeout: TIMEOUT_MS, input: prompt },
+      { cwd: CLASSIFY_DIR, signal, timeout: TIMEOUT_MS, input: prompt },
     );
     if (r.timedOut || r.code !== 0) return null;
     let out;

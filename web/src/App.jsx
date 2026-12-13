@@ -7,7 +7,7 @@ import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
-import { JournalPanel } from './components/Journal.jsx';
+import { JournalDictation, JournalPanel } from './components/Journal.jsx';
 import Palette from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
@@ -102,7 +102,7 @@ export default function App() {
   }
 
   return (
-    <div className={isMobile ? 'app mobile' : 'app'}>
+    <JournalDictation><div className={isMobile ? 'app mobile' : 'app'}>
       {isMobile ? (
         <Mobile />
       ) : (
@@ -130,6 +130,6 @@ export default function App() {
       <HelpLayer />
       <WhatsNew />
       <ZoomHud />
-    </div>
+    </div></JournalDictation>
   );
 }

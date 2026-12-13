@@ -128,12 +128,46 @@ public struct MessagesPage: Decodable, Sendable {
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
+  public struct Passage: Codable, Sendable, Hashable {
+    public let start, end: Double
+    public let text: String
+  }
+  public struct VoiceEntry: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var title, topic, text: String
+    public let first, last: Int
+    public var files: [String]
+    public var projectFiles, selectedProjectFiles: [String]?
+    public var saved: Bool?
+  }
+  public struct Voice: Codable, Sendable, Hashable {
+    public var automatic: Bool?
+    public var stage: String?
+    public var provider: String?
+    public let status: String
+    public let passages: [Passage]?
+    public var entries: [VoiceEntry]?
+    public let error: String?
+  }
+  public struct Recording: Codable, Sendable, Hashable {
+    public let noteId, name, quote: String
+    public let start, end: Double
+    public init(noteId: String, name: String, quote: String, start: Double, end: Double) {
+      (self.noteId, self.name, self.quote, self.start, self.end) = (noteId, name, quote, start, end)
+    }
+  }
+  public struct SuggestedFiles: Codable, Hashable, Sendable { public let paths: [String] }
+  public var suggestedFiles: SuggestedFiles?
+  public var recording: Recording?
+  public var topic: String?
   public struct Attachment: Codable, Sendable, Hashable {
     public let name: String
     /// image · audio · file
     public let kind: String
     public let mime: String?
     public let size: Int?
+    public var voice: Voice?
+    public var excerpt: Bool?
     public init(name: String, kind: String, mime: String? = nil, size: Int? = nil) {
       (self.name, self.kind, self.mime, self.size) = (name, kind, mime, size)
     }
@@ -279,6 +313,22 @@ public struct RealAPI {
 
   public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
+  }
+
+  public func cancelDictation(_ id: String) async throws {
+    _ = try await call("DELETE", "/api/notes/\(Self.escape(id))/dictation")
+  }
+
+  public func attachSuggested(_ id: String, path: String) async throws -> Note {
+    try JSONDecoder().decode(Note.self, from: await call("POST", "/api/notes/\(Self.escape(id))/suggested-files", json: ["path": path]))
+  }
+
+  public func voiceTopics(_ id: String, name: String, entries: [Note.VoiceEntry]? = nil) async throws -> Note {
+    var body: [String: Any] = ["name": name]
+    if let entries {
+      body["entries"] = entries.map { ["id": $0.id, "title": $0.title, "topic": $0.topic, "text": $0.text, "files": $0.files, "selectedProjectFiles": $0.selectedProjectFiles ?? []] as [String: Any] }
+    }
+    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/voice", json: body))
   }
 
   public func deleteNote(_ id: String) async throws { try await call("DELETE", "/api/notes/\(Self.escape(id))") }
