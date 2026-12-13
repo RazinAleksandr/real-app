@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed,
 } from '../state.js';
 import { api, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -1681,13 +1681,17 @@ function byProject(notes, s, hereKeyOf) {
   return list.sort((x, y) => (y.key === hereKeyOf) - (x.key === hereKeyOf) || newest(y) - newest(x));
 }
 
-function ProjectHead({ group, showSpace }) {
+// A project's head: a band of its own that stays on top while its notes scroll. The chevron (or the band) folds the
+// group, remembered on this device like the sidebar's projects; the name shows only that project.
+function ProjectHead({ group, showSpace, folded, onFold }) {
   const spaces = useApp((s) => s.spaces);
-  const theme = useApp((s) => s.resolvedTheme);
   const sp = group.spaceId ? spaces.find((x) => x.id === group.spaceId) : null;
   const name = sp ? (group.projectId ? projectTitle(sp, group.projectId) : 'General') : 'Unsorted';
   return (
-    <h3 className="jn-proj-head" style={sp ? { '--space': spaceAccent(spaces, sp.id, theme) } : undefined}>
+    <h3 className="jn-proj-head" onClick={(e) => !e.target.closest('.jn-proj-head-btn') && onFold()}>
+      <button type="button" className="jn-proj-chev" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${name}`}>
+        <Icon name={folded ? 'chevronRight' : 'chevronDown'} size={12} />
+      </button>
       <button
         type="button"
         className="jn-proj-head-btn"
@@ -1906,6 +1910,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   useApp((s) => featureOn('journalActions', s)); // reminders on hold: the list regroups when the features arrive
   const theme = useApp((s) => s.resolvedTheme);
   const loaded = useApp((s) => s.notesLoaded);
+  const folded = useApp((s) => s.collapsed); // folded project groups, as in the sidebar
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const now = useNow(30000);
@@ -1921,6 +1926,8 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   const rest = q ? list : list.filter((n) => !isDue(n, now));
   const projects = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byProject(rest, s, hereKey(s)) : null;
   const manySpaces = new Set(list.map((n) => n.spaceId || '')).size > 1;
+  // In the IDE a group's notes sit inside a line, so it is plain which notes belong to which head.
+  const inGroup = (rows) => (ide ? <div className="jn-group-notes">{rows}</div> : rows);
   const newNote = () => openNoteSheet({ place: scope.place });
   const search = () => {
     setSearching((x) => !x);
@@ -1996,22 +2003,26 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
         {due.length > 0 && (
           <section className="jn-group due" aria-label="Reminders">
             <h3 className="jn-group-head">
-              Reminders <span className="jn-group-count">{due.length}</span>
+              {ide && <Icon name="clock" size={12} />}
+              Reminders {ide && <span className="jn-grow" />}
+              <span className="jn-group-count">{due.length}</span>
             </h3>
-            {due.map((n) => (
-              <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />
-            ))}
+            {inGroup(
+              due.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />),
+            )}
           </section>
         )}
         {projects
-          ? projects.map((g) => (
-              <section key={g.key} className="jn-group jn-proj-group" aria-label="Project">
-                <ProjectHead group={g} showSpace={manySpaces} />
-                {g.notes.map((n) => (
-                  <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />
-                ))}
-              </section>
-            ))
+          ? projects.map((g) => {
+              const key = `jn:${g.spaceId || ''}/${g.projectId || ''}`;
+              const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
+              return (
+                <section key={g.key} className={cx('jn-group jn-proj-group', folded[key] && 'folded')} aria-label="Project" style={accent ? { '--space': accent } : undefined}>
+                  <ProjectHead group={g} showSpace={manySpaces} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} />
+                  {!folded[key] && inGroup(g.notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />))}
+                </section>
+              );
+            })
           : days.map((g) => (
               <section key={g.key} className="jn-group" aria-label={g.label}>
                 <h3 className="jn-group-head">{g.label}</h3>
