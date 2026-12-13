@@ -84,8 +84,10 @@ struct JournalTab: View {
     let scope = JScope(key: scopeKey)
     let now = Date.now
     let notes = store.notes.filter { scope.contains($0) && matches($0) }
-    let due = notes.filter { $0.isDue(now) }.sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }
-    let rest = notes.filter { !$0.isDue(now) }
+    // reminders are on hold (journalActions): without them every note is in its day
+    let isDue = { (n: Note) in model.journalActions && n.isDue(now) }
+    let due = notes.filter(isDue).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }
+    let rest = notes.filter { !isDue($0) }
     let kept = query.isEmpty ? store.outbox.filter { scope == .all || scope.contains($0.note) } : []
     NavigationStack {
       List {
@@ -143,7 +145,7 @@ struct JournalTab: View {
     }
     .sheet(item: $compose) { c in NoteEditor(compose: c) }
     .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
-      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.pairing?.hostId) else { return }
+      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.machines.first?.id) else { return }
       model.tab = .journal
       compose = Compose(note: note)
       JournalNotificationInbox.shared.entry = nil
@@ -243,7 +245,7 @@ struct NoteRow: View {
 
   var body: some View {
     let now = Date.now
-    let due = note.isDue(now)
+    let due = model.journalActions && note.isDue(now)
     Button(action: open) {
       HStack(alignment: .top, spacing: 12) {
         if due {
@@ -311,7 +313,7 @@ struct NoteRow: View {
         Text("Reminder · \(whenLabel(at, now: now))").foregroundStyle(Theme.needs)
       } else {
         Text(note.date.formatted(date: .omitted, time: .shortened))
-        if let at = note.remindAt { Label(whenLabel(at, now: now), systemImage: "clock") }
+        if model.journalActions, let at = note.remindAt { Label(whenLabel(at, now: now), systemImage: "clock") }
       }
       if note.source != nil { Image(systemName: "quote.opening").accessibilityLabel("Quote from a chat") }
       if let ideas { Label("\(ideas) ideas", systemImage: "waveform").foregroundStyle(.tint) }
@@ -335,12 +337,14 @@ struct NoteRow: View {
 
   @ViewBuilder private func menu(due: Bool) -> some View {
     Button("Open", systemImage: "doc.text", action: open)
-    Button("Work on This…", systemImage: "arrow.up.forward.app") { model.workOn = note }
-    if due {
-      Button("Mark Done", systemImage: "checkmark") { remind(nil) }
-      Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
-    } else {
-      Menu("Remind Me", systemImage: "clock") { RemindPresets(current: note.remindAt) { remind($0) } }
+    if model.journalActions {
+      Button("Work on This…", systemImage: "arrow.up.forward.app") { model.workOn = note }
+      if due {
+        Button("Mark Done", systemImage: "checkmark") { remind(nil) }
+        Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
+      } else {
+        Menu("Remind Me", systemImage: "clock") { RemindPresets(current: note.remindAt) { remind($0) } }
+      }
     }
     Button("Copy Text", systemImage: "doc.on.doc") {
       UIPasteboard.general.string = [note.title, note.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -444,7 +448,7 @@ struct MoveMenu: View {
 
   var body: some View {
     Menu("Move to", systemImage: "folder") {
-      ForEach(model.spaces.filter { !$0.isOther }) { sp in
+      ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
         Menu(sp.title) {
           Button("General") { move(.general(sp.id)) }
           ForEach(sp.projects ?? []) { p in Button(p.title) { move(.project(sp.id, p.id)) } }

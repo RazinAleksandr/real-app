@@ -31,7 +31,6 @@ const noteWords = (n) => [n.title, n.topic, n.text, n.source?.quote, n.recording
 const EXCERPTS = 'excerpts';
 // A path as a chat shows it: ~/… under the home folder, so the reference stays short in the message.
 const tilde = (p) => (p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
-const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 // A reminder is a time in ms; one far ahead waits in steps, so a sleeping Mac or a changed clock is caught up.
@@ -68,6 +67,7 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 

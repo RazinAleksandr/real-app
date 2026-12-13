@@ -14,6 +14,8 @@ struct NewChatSheet: View {
   @State private var projectId: String?
   @State private var busy = false
   @State private var error: String?
+  /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
+  @State private var untrusted: APIError?
   @FocusState private var promptFocused: Bool
   /// The last choices, as the Mac remembers them per Space: where a project's chat runs, and the agent.
   @AppStorage("newChatRunIn") private var runIn = "root"
@@ -27,7 +29,7 @@ struct NewChatSheet: View {
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
-  private var canStart: Bool { space != nil && !busy }
+  private var canStart: Bool { space != nil && !busy && model.isReady(for: spaceId) }
   private var project: Project? { space?.projects?.first { $0.id == projectId } }
   private var copies: [Project.Checkout] { project?.checkouts ?? [] }
   private var copyKey: String { "newChatRunIn.\(spaceId ?? "")/\(projectId ?? "")" }
@@ -87,7 +89,7 @@ struct NewChatSheet: View {
 
         Section {
           Picker("Space", selection: $spaceId) {
-            ForEach(spaces) { sp in Text(sp.title).tag(Optional(sp.id)) }
+            ForEach(spaces) { sp in Text(model.spaceLabel(sp)).tag(Optional(sp.id)) }
           }
           Picker("Project", selection: $projectId) {
             Text("General").tag(String?.none)
@@ -125,6 +127,8 @@ struct NewChatSheet: View {
             Button("Start", systemImage: "arrow.up") { Task { await create() } }
               .buttonStyle(.glassProminent)
               .disabled(!canStart)
+              // from Start, as the system's own confirmations come from the button that asked
+              .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
           }
         }
       }
@@ -157,8 +161,9 @@ struct NewChatSheet: View {
     .interactiveDismissDisabled(busy || !prompt.isEmpty)
   }
 
-  private func create() async {
-    guard canStart, let spaceId else { return }
+  /// `trusted`: again after Trust and Start, so a second refusal shows as it is.
+  private func create(trusted: Bool = false) async {
+    guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
     var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
@@ -183,10 +188,26 @@ struct NewChatSheet: View {
       dismiss()
       model.opening = id
       return
+    } catch let e as APIError where e.isUntrusted && !trusted {
+      untrusted = e
     } catch {
       self.error = error.localizedDescription
     }
     busy = false
+  }
+
+  /// Trust and Start: the folder trusted on the machine of this Space, then Start once more.
+  private func trustAndStart(_ refusal: APIError) async {
+    busy = true
+    error = nil
+    do {
+      try await model.trustFolder(refusal, agentKind: kind, for: spaceId)
+    } catch {
+      self.error = error.localizedDescription
+      busy = false
+      return
+    }
+    await create(trusted: true)
   }
 }
 

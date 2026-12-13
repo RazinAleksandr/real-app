@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in chat commands registry topics usage journal voice-providers files term-size branch noise relay spaces; do
+          for t in brain chat commands codex-events history-search registry topics usage journal voice-providers dirs files term-size branch noise relay spaces headless machines shares; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -75,6 +75,11 @@ jobs:
       # The Codex runtime and the remote listener need a Mac PTY and network binding, so they run here, not on Linux.
       - run: npm ci --no-audit --no-fund
         working-directory: server
+      - name: Install the Codex CLI used by the native history test
+        run: npm install --prefix "$RUNNER_TEMP/real-codex" @openai/codex@0.175.0 --no-audit --no-fund
+      - name: Restore shared Codex history on two scratch profiles
+        working-directory: server
+        run: ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex" node test/share-codex.mjs
       - name: node test/codex.mjs, test/remote.mjs (macOS)
         working-directory: server
         run: node test/codex.mjs && node test/remote.mjs
@@ -107,9 +112,26 @@ jobs:
       - run: npm run relay-smoke
         working-directory: web
 
+  ios:
+    name: iOS (build, client checks)
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: swift run realkit-check && node scripts/e2e.mjs
+        working-directory: ios/RealKit
+      - run: brew install xcodegen
+      - run: xcodegen && xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios
+
   checks:
     if: always()
-    needs: [server, web, relay]
+    needs: [server, web, relay, ios]
     runs-on: ubuntu-latest
     steps:
       # A failed, timed-out or skipped job fails the pull request. Every portable job must run on Linux; Mac-only

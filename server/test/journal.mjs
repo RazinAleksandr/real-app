@@ -434,15 +434,50 @@ async function api(method, p, body, headers = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-async function serverChecks() {
-  fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false } }));
-  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
+// The test server, with the features on hold in config.json ("features"), or none.
+async function startServer(features) {
+  fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false }, ...(features && { features }) }));
+  const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'a');
   const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: SERVER_HOME, ORBIT_CONTEXTS_FILE: CTX_FILE, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: '/usr/bin/false' },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000, 200))) throw new Error('server did not start');
+}
+
+async function stopServer() {
+  const exited = new Promise((resolve) => server.once('exit', resolve));
+  server.kill('SIGTERM');
+  await exited;
+  server = null;
+}
+
+async function serverChecks() {
+  await startServer();
+  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  // and an entry saved with a quotation while they were on still opens as a note.
+  const health = await api('GET', '/api/health');
+  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+    health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
+  const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
+    source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
+  const off = await Promise.all([
+    api('GET', `/api/notes/${quoted.data.id}/work`), api('POST', `/api/notes/${quoted.data.id}/work`, { agentId: 'some-chat' }),
+    api('PATCH', `/api/notes/${quoted.data.id}`, { remindAt: Date.now() + 3600000 }),
+    api('POST', '/api/notes', { text: 'Later', spaceId: 'jdemo', projectId: 'alpha', remindAt: Date.now() + 3600000 }),
+    api('POST', '/api/agents/search', { topic: 'keep this' }),
+  ]);
+  check('off: Work on This, Remind Me and session search answer 404 feature_off', off.every((r) => r.status === 404 && r.data.error === 'feature_off'),
+    off.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const cleared = await api('PATCH', `/api/notes/${quoted.data.id}`, { remindAt: null });
+  check('off: a reminder set before can still be cleared', cleared.status === 200 && !cleared.data.remindAt, cleared.status);
+  const reopened = await api('GET', `/api/notes/${quoted.data.id}`);
+  check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
+  await api('DELETE', `/api/notes/${quoted.data.id}`);
+  await stopServer();
+  // AJournal captures, Work on This and reminders are on hold in this build: the rest runs with them on.
+  await startServer({ journalActions: true });
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
   const frames = [];
   ws.on('message', (d) => { try { frames.push(JSON.parse(d.toString())); } catch {} });

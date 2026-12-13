@@ -7,7 +7,7 @@ import { listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -76,7 +76,7 @@ export class Registry extends EventEmitter {
       const t0 = Date.now();
       const dirs = accountDirs();
       const [lists, transcripts, codex] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')),
+        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(dirs), scanCodex(accountDirs('codex')),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
@@ -89,6 +89,10 @@ export class Registry extends EventEmitter {
   }
 
   build(live, sessions, transcripts, codex = new Map()) {
+    this.inputs = [live, sessions, transcripts, codex];
+    codex = new Map(codex);
+    // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
+    for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
     const now = Date.now();
     const flags = this.state.agents;
     const agents = new Map();
@@ -121,12 +125,12 @@ export class Registry extends EventEmitter {
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
@@ -135,13 +139,14 @@ export class Registry extends EventEmitter {
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
       let projectSource = loc.projectId ? 'folder' : null;
-      if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
-        // A copy's old project id (before the copies of one repository were grouped) means their project now.
-        projectId = f.projectSet === GENERAL ? null : projectIdIn(getSpace(loc.spaceId), f.projectSet);
+      // Only a project in this Space can override the folder. Keep the saved choice if a drive is offline.
+      const space = loc.spaceId !== 'other' && (!projectId || typeof f.projectSet === 'string') && getSpace(loc.spaceId);
+      const choice = space && typeof f.projectSet === 'string' && projectIdIn(space, f.projectSet);
+      if (choice === GENERAL || (choice && discoverProjects(space).some(p => p.id === choice))) {
+        projectId = choice === GENERAL ? null : choice;
         projectSource = 'manual';
-      } else if (!projectId && loc.spaceId !== 'other') {
-        const space = getSpace(loc.spaceId);
-        const g = space && guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
+      } else if (!projectId && space) {
+        const g = guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
         if (g) { projectId = g.projectId; projectSource = 'inferred'; }
       }
       agents.set(id, {
@@ -231,7 +236,7 @@ export class Registry extends EventEmitter {
       if (agents.has(t.sessionId)) continue;
       const proc = codexRuntime.get(t.sessionId);
       if (!proc && t.userCount < 1 && !flags[t.sessionId]) continue;
-      const st = codexStatus(t, proc, now);
+      const st = codexStatus(t, proc || (codexRuntime.stopped.has(t.sessionId) ? { stopped: true } : null));
       const first = (t.firstPrompt || (t.forkedFrom && codex.get(t.forkedFrom)?.firstPrompt) || '').replace(/\s+/g, ' ').trim();
       const name = flags[t.sessionId]?.name || t.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `codex-${codexShort(t.sessionId)}`);
       add(t.sessionId, {
@@ -239,14 +244,6 @@ export class Registry extends EventEmitter {
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom, branchedAt: t.forkedFrom ? t.startedAt || null : null },
       });
     }
-    // Codex chats started with no first message: running, under their stand-in id until Codex writes the rollout.
-    for (const proc of codexRuntime.pending()) {
-      add(proc.id, {
-        cwd: proc.cwd, name: flags[proc.id]?.name || 'codex', status: 'idle', attachable: true, pid: proc.pid, startedAt: proc.startedAt, kind: 'codex', configDir: proc.home,
-        t: { file: null, lastActive: proc.startedAt, lastPrompt: null, lastReply: null, userCount: 0 },
-      });
-    }
-
     this.agents = agents;
     this.meta = meta;
     this.detectTransitions(now);
@@ -258,6 +255,34 @@ export class Registry extends EventEmitter {
     }
   }
 
+  updateCodex(proc, switched = false) {
+    const a = proc && this.agents.get(proc.id);
+    // A resumed terminal has no turn events yet. Keep only the destination chat's own preview.
+    if (a && !proc.info.userCount && a.userCount) {
+      proc.info.lastPrompt ??= a.lastPrompt;
+      proc.info.lastReply ??= a.lastReply;
+      proc.info.userCount = a.userCount;
+    }
+    if (!a || switched) { if (this.inputs) this.build(...this.inputs); return; }
+    Object.assign(a, codexStatus(null, proc), {
+      lastActive: proc.info.lastActive || a.lastActive,
+      lastPrompt: proc.info.lastPrompt || a.lastPrompt,
+      lastReply: proc.info.lastReply?.slice(0, 300) || a.lastReply,
+      userCount: proc.info.userCount ?? a.userCount,
+    });
+    const meta = this.meta.get(proc.id);
+    if (meta && proc.file) meta.transcript = proc.file;
+    const list = this.list();
+    const snapshot = JSON.stringify(list);
+    if (snapshot !== this.snapshot) { this.snapshot = snapshot; this.emit('agents', list); }
+  }
+
+  notifyCodex(ev) {
+    const a = this.agents.get(ev.agentId);
+    if (!a || (ev.kind === 'done' && a.status !== 'idle')) return;
+    this.emit('notify', { type: 'notify', ...ev, name: a.name, reply: ev.reply?.slice(0, 400) || null });
+  }
+
   detectTransitions(now) {
     const first = this.prev.size === 0;
     const next = new Map();
@@ -265,7 +290,7 @@ export class Registry extends EventEmitter {
       const p = this.prev.get(a.id);
       const workingSince = a.status === 'working' ? (p?.status === 'working' ? p.workingSince : now) : null;
       next.set(a.id, { status: a.status, workingSince });
-      if (first || !p || p.status !== 'working') continue;
+      if (a.agentKind === 'codex' || first || !p || p.status !== 'working') continue;
       if (a.status === 'needs_input') this.notify(a, 'needs_input', now - p.workingSince);
       else if (a.status === 'idle' || a.status === 'dormant') this.notify(a, 'done', now - p.workingSince);
     }
@@ -361,13 +386,10 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
-  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
-  // with it (to = null).
-  moveFlags(from, to) {
-    const cur = this.state.agents[from];
-    if (!cur) return;
-    delete this.state.agents[from];
-    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+  // An unsent Codex draft has no saved thread to keep its name or project for.
+  dropFlags(id) {
+    if (!this.state.agents[id]) return;
+    delete this.state.agents[id];
     saveState(this.state);
   }
 

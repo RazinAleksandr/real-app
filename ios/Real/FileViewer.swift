@@ -7,6 +7,8 @@ import SwiftUI
 
 struct FileViewer: View {
   let link: FileLink
+  /// The chat whose message names it: the file is read from that chat's machine.
+  let chat: String?
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @AppStorage("fileRaw") private var rawChoice = false
@@ -20,8 +22,9 @@ struct FileViewer: View {
     case failed(String, String)
   }
 
-  init(link: FileLink) {
+  init(link: FileLink, chat: String? = nil) {
     self.link = link
+    self.chat = chat
     // a `:line` link starts at that line, so in the text
     _raw = State(initialValue: link.line != nil || UserDefaults.standard.bool(forKey: "fileRaw"))
   }
@@ -79,7 +82,7 @@ struct FileViewer: View {
       return
     }
     do {
-      let (type, data) = try await model.file(link)
+      let (type, data) = try await model.file(link, chat: chat)
       if type.hasPrefix("text/") {
         phase = .text(String(decoding: data, as: UTF8.self))
         return

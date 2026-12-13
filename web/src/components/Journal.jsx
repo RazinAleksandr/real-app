@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn,
 } from '../state.js';
 import { api, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime } from '../lib.js';
@@ -323,13 +323,15 @@ async function openSourceChat(note) {
 export function noteMenuItems(note, part = null, { open = true } = {}) {
   const a = getState().isMobile ? null : activeAgent();
   const due = isDue(note);
+  // On hold (features.journalActions): Work on This and reminders.
+  const held = featureOn('journalActions');
   return [
     open && { label: 'Open', run: () => openNoteSheet({ id: note.id }) },
     a && part && { label: `Add Selection to ${a.name}`, run: () => addNotesToChat([note], part) },
-    { label: 'Work on This…', run: () => workOnThis(note) },
+    held && { label: 'Work on This…', run: () => workOnThis(note) },
     { separator: true },
     due && { label: 'Mark Done', run: () => remindNote(note.id, null) },
-    {
+    held && {
       label: due ? 'Remind Me Later…' : note.remindAt ? 'Change Reminder…' : 'Remind Me…',
       run: () => {
         const r = document.querySelector(`[data-note="${note.id}"]`)?.getBoundingClientRect();
@@ -1041,6 +1043,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const [removed, setRemoved] = useState([]);
   const [remindAt, setRemindAt] = useState(null); // a new note's reminder, set when it is saved
   const [picking, setPicking] = useState(!!sheet.remind);
+  const held = useApp((s) => featureOn('journalActions', s)); // Remind Me is on hold
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [openImage, viewer] = useImageViewer();
@@ -1252,18 +1255,20 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         <PlaceMenu place={place} note={note} onPick={setPlace} />
         <span className="jn-grow" />
         {busy && <Spinner size={11} />}
-        <button
-          type="button"
-          className={cx('icon-btn', reminder && 'on', due && 'due')}
-          aria-label="Remind Me"
-          title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
-          onClick={(e) => {
-            const [x, y] = at(e);
-            remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
-          }}
-        >
-          <Icon name="clock" size={mobile ? 18 : 15} />
-        </button>
+        {held && (
+          <button
+            type="button"
+            className={cx('icon-btn', reminder && 'on', due && 'due')}
+            aria-label="Remind Me"
+            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
+            onClick={(e) => {
+              const [x, y] = at(e);
+              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+            }}
+          >
+            <Icon name="clock" size={mobile ? 18 : 15} />
+          </button>
+        )}
         <button type="button" className="icon-btn" aria-label="Attach" title="Attach a picture, a file or a recording" onMouseDown={keep} onClick={attachMenu}>
           <Icon name="paperclip" size={mobile ? 18 : 15} />
         </button>
@@ -1286,7 +1291,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         <div className="jn-ed-meta">
           <span className="jn-ed-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New note'}</span>
           <span className="jn-grow" />
-          {reminder && !due && (
+          {held && reminder && !due && (
             <span className="jn-remind-chip">
               <button
                 type="button"
@@ -1592,7 +1597,7 @@ function NoteMeta({ note, now, showPlace, time = true }) {
   return (
     <div className="jn-nr-meta">
       {time && <span className="jn-nr-time">{timeOf(note.createdAt)}</span>}
-      {note.remindAt && <ReminderTag note={note} now={now} />}
+      {note.remindAt && featureOn('journalActions') && <ReminderTag note={note} now={now} />}
       {working && (
         <span className="jn-nr-mark">
           <Spinner size={9} /> Transcribing

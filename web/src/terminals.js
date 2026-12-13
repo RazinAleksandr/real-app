@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -182,6 +182,11 @@ export function queueInput(agentId, text) {
 // directly: attaching resumes it on the server.
 export async function jumpToAgent(id, text = '', items = null) {
   let a = agentById(id);
+  if (a && !a.attachable && a.status === 'unknown') {
+    openAgent(a.id);
+    if (text) toast({ kind: 'warn', title: 'Activity unknown', body: 'Resume this chat before sending text.', actions: [{ label: 'Resume', run: async () => { const resumed = await resumeAgent(a.id); if (resumed) queueInput(resumed.id, text); } }], timeout: 10000 });
+    return;
+  }
   if (a && !a.attachable && a.status === 'live_elsewhere') {
     openAgent(a.id);
     if (text || items?.length) {
@@ -203,6 +208,14 @@ export async function jumpToAgent(id, text = '', items = null) {
   if (text || items?.length) getSession(target).queueInput(text, items);
   openAgent(target);
 }
+
+setOnAgentRenamed((from, to, reuse) => {
+  const session = sessions.get(from);
+  if (!session) return;
+  sessions.delete(from);
+  if (reuse || sessions.has(to)) session.dispose();
+  else { session.agentId = to; sessions.set(to, session); }
+});
 
 setOnTabClosed((key) => {
   if (key.startsWith('agent:')) {
@@ -292,7 +305,7 @@ class TermSession {
       // "could be dangerous" and opens a blank window first, which Real.app cannot hand to the browser.
       linkHandler: { activate: (e, uri) => {
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, e.metaKey);
+        if (path) openChatPage(this.agentId, path, e.metaKey);
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
@@ -313,9 +326,11 @@ class TermSession {
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => this.send(d));
+    this.term.onRender(() => this.scheduleChips());
+    this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -326,8 +341,6 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
-    this.term.onRender(() => this.scheduleChips());
-    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -336,7 +349,7 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) {
+        if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [{ label: 'Remember This…', run: () => this.remember(quote) }]);
