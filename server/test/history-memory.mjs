@@ -87,7 +87,7 @@ if (process.argv[2] === '--write') {
   process.exit(0);
 }
 if (process.argv[2] === '--probe') {
-  process.stdout.write(JSON.stringify(await probe(process.argv[3])));
+  process.stdout.write('\n' + JSON.stringify(await probe(process.argv[3])) + '\n');
   process.exit(0);
 }
 
@@ -95,7 +95,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-history-mem-'));
 const node = (...args) => {
   const r = spawnSync(process.execPath, ['--expose-gc', self, ...args], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout ? JSON.parse(r.stdout) : null;
+  // the answer is the last line: a slow first pass logs "[orbit] chat search indexed …" before it
+  const last = r.stdout.trim().split('\n').at(-1);
+  return last ? JSON.parse(last) : null;
 };
 const fmt = (b) => `${(b / MB).toFixed(0)} MB`;
 const show = (what, m) => console.log(`${what}: ${fmt(m.before)} → ${fmt(m.after)} (+${fmt(m.after - m.before)}); ` +
