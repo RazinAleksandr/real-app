@@ -88,8 +88,8 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 
 ## Pages
 
-- [Real (English)](https://real-agents.dev/): Real is a free, open-source macOS app for running many coding agents at once: Claude Code and Codex. Group them by Space and project, see who is working or needs you, and jump in with ⌥Space.
-- [Real (Русский)](https://real-agents.dev/ru/): Real — бесплатное приложение для macOS с открытым кодом, где одновременно работают много coding-агентов: Claude Code и Codex. Пространства и проекты, видно, кто работает и кто ждёт вас, переход в нужный чат по ⌥Space.
+- [Real (English)](https://real-agents.dev/): Run Claude Code and Codex agents side by side. A live Map shows who is working and who needs you; answer from your Mac or iPhone. Free and open source.
+- [Real (Русский)](https://real-agents.dev/ru/): Агенты Claude Code и Codex бок о бок: на живой карте Map видно, кто работает, а кто ждёт вас, и ответить можно с Mac или iPhone. Бесплатно, открытый код.
 - [Real for iPhone](https://real-agents.dev/iphone/): The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.
 - [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Real for iPhone, the Real relay and this website do with your data.
 - [Support](https://real-agents.dev/support/): Help with Real for Mac and Real for iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
