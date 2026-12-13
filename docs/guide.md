@@ -457,8 +457,10 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   glide; the Map springs back so it never leaves the screen, and pinching all the way out shows the whole Map.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
-  note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
-  its project and its Space's General; a tap adds one to the message.
+  note, over the buttons that add them. In a chat, the book icon lists the notes of its project and its Space's
+  General; a tap attaches one to the message as a card above the field (its title and first photo; × takes it off),
+  as **Add to chat** does on the Mac: the chat gets the note's file, not its text, and its photos as photos. In the
+  chat it shows as a chip with the note's title.
 - **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
   Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
   while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
