@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { CLAUDE_BIN, HOME, HttpError, claudeEnv, sleep, stripAnsi } from './util.js';
+import { commandFor } from './launch.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -25,9 +26,12 @@ try {
   }
 } catch {}
 
+// On Windows node-pty starts the program through ConPTY and does not look it up on PATH: launch.js finds it first
+// (claude.exe, the script behind codex.cmd), and a missing one throws ENOENT as spawn() would.
 export function spawnPty(cmd, args, { cwd, cols = 120, rows = 36, env = process.env } = {}) {
   const dir = cwd && fs.existsSync(cwd) ? cwd : HOME;
-  return pty.spawn(cmd, args, {
+  const c = commandFor(cmd, args);
+  return pty.spawn(c.file, c.args, {
     name: 'xterm-256color',
     cols: Math.max(10, Math.min(1000, cols | 0 || 120)),
     rows: Math.max(5, Math.min(200, rows | 0 || 36)),

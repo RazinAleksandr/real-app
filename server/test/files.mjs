@@ -39,7 +39,14 @@ fs.symlinkSync(path.join(OUTSIDE, 'secret.txt'), path.join(WORK, 'alpha', 'escap
 fs.writeFileSync(CTX_FILE, JSON.stringify({ contexts: { fdemo: { title: 'Files demo (sandbox)', folders: [WORK] } } }, null, 2));
 process.env.ORBIT_HOME = HOME_DIR;
 process.env.ORBIT_CONTEXTS_FILE = CTX_FILE;
-process.env.ORBIT_CODE_BIN = '/usr/bin/true';
+// A stand-in for VS Code's `code` that succeeds: /usr/bin/true, or on Windows a script Real runs with Node.
+let codeStandIn = '/usr/bin/true';
+if (process.platform === 'win32') {
+  codeStandIn = path.join(HOME_DIR, 'code.mjs');
+  fs.mkdirSync(HOME_DIR, { recursive: true });
+  fs.writeFileSync(codeStandIn, 'process.exit(0);\n');
+}
+process.env.ORBIT_CODE_BIN = codeStandIn;
 
 const { checkPaths, spaceFile } = await import('../lib/files.js');
 const cwd = path.join(WORK, 'alpha');

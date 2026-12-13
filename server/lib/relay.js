@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import WebSocket from 'ws';
 import QRCode from 'qrcode';
-import { ORBIT_HOME, HttpError } from './util.js';
+import { ORBIT_HOME, HttpError, renameReplacing } from './util.js';
 import { noise, nodePrims } from './noise-node.js';
 import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './relay-wire.js';
 
@@ -72,7 +72,7 @@ function save() {
   fs.mkdirSync(ORBIT_HOME, { recursive: true });
   const tmp = `${FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  renameReplacing(tmp, FILE);
 }
 
 const b64urlToBytes = (s) => new Uint8Array(Buffer.from(s, 'base64url'));
@@ -91,9 +91,11 @@ function keys() {
 }
 
 let macName = os.hostname().replace(/\.local$/, '');
-execFile('scutil', ['--get', 'ComputerName'], { timeout: 2000 }, (err, out) => {
-  if (!err && out.trim()) macName = out.trim();
-});
+if (process.platform === 'darwin') {
+  execFile('scutil', ['--get', 'ComputerName'], { timeout: 2000 }, (err, out) => {
+    if (!err && out.trim()) macName = out.trim();
+  });
+}
 
 // ---- pairing offers (the QR code) -----------------------------------------------------------
 

@@ -36,7 +36,7 @@ const first = await readMessages(file, { limit: 50 });
 const roles = first.messages.map((m) => m.role).join(',');
 check('roles in order; meta, thinking and sidechain left out', roles === 'user,assistant,tool,tool,question', roles);
 const [, , bash, edit, q] = first.messages;
-check('tool titles + results (ok / error, output)', bash.tool.title === 'Run the tests' && bash.tool.status === 'ok' && bash.tool.output === 'all 9 pass' && edit.tool.title === '~/w/site/Header.tsx' && edit.tool.status === 'error',
+check('tool titles + results (ok / error, output)', bash.tool.title === 'Run the tests' && bash.tool.status === 'ok' && bash.tool.output === 'all 9 pass' && edit.tool.title === path.join('~', 'w', 'site', 'Header.tsx') && edit.tool.status === 'error',
   `${bash.tool.title}/${bash.tool.status} ${edit.tool.title}/${edit.tool.status}`);
 check('question card: header, text, options; not answered yet', q.question.header === 'Theme' && q.question.options.length === 2 && q.question.options[0].description === 'system' && !q.question.answered,
   JSON.stringify(q.question));

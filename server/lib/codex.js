@@ -16,8 +16,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, sleep } from './util.js';
+import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, realPath, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
+import { commandFor } from './launch.js';
 
 const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
 const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
@@ -275,7 +276,8 @@ function promptArgs(prompt) {
 
 // `codex app-server` for a few requests: fn(request) runs with it open, then it is closed.
 async function withAppServer(cwd, home, fn) {
-  const server = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
+  const c = commandFor(CODEX_BIN, ['app-server']);
+  const server = spawn(c.file, c.args, { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000, windowsHide: true });
   const lines = createInterface({ input: server.stdout });
   const replies = lines[Symbol.asyncIterator]();
   let failure;
@@ -441,7 +443,7 @@ class CodexRuntime extends PtyRuntime {
 
   // Until the chat's first message: the new rollout in its folder is this chat's; it takes that id.
   async watchRollout(proc, known) {
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    const real = (p) => { try { return realPath(p); } catch { return p; } };
     const want = real(proc.cwd);
     while (proc.alive && proc.pending) {
       await sleep(500);
@@ -470,7 +472,7 @@ class CodexRuntime extends PtyRuntime {
     const t0 = Date.now();
     const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd, ...promptArgs(String(prompt))], { cwd, home });
     this.starting.add(proc);
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+    const real = (p) => { try { return realPath(p); } catch { return p; } };
     const want = real(cwd);
     try {
       while (Date.now() - t0 < 30000) {

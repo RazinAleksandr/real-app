@@ -137,7 +137,7 @@ async function unitChecks() {
   fs.writeFileSync(src, 'audio-bytes');
   const withAudio = j.importFile(a.id, src);
   const names = withAudio.attachments.map((x) => `${x.name}:${x.kind}`).join(',');
-  check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(`${a.id}/shot-2.png`), names);
+  check('attachments: image, the same name again, a file by path (audio)', names === 'shot.png:image,shot-2.png:image,memo.m4a:audio' && twice.attachments[1].path.endsWith(path.join(a.id, 'shot-2.png')), names);
   const md2 = fs.readFileSync(withAudio.mdPath, 'utf8');
   check('note.md lists the attachments by path', md2.includes(`- image: ${path.join(JOURNAL_DIR, a.id, 'shot.png')}`) && md2.includes(`- audio: ${path.join(JOURNAL_DIR, a.id, 'memo.m4a')}`), '');
   const without = j.removeFile(a.id, 'shot-2.png');

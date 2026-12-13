@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'real-space-names-'));
+// On Windows the temp folder may come as an 8.3 name (C:\\Users\\RUNNER~1), which Git spells out in full.
+const tmp = (process.platform === 'win32' ? fs.realpathSync.native : (p) => p)(fs.mkdtempSync(path.join(os.tmpdir(), 'real-space-names-')));
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 const { createSpace, renameSpace, loadSpaces, locate, discoverProjects, findProject, projectIdIn, inspectFolder } = await import('../lib/spaces.js');
