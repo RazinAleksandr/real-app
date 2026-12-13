@@ -486,6 +486,8 @@ async function api(req, res, url, auth = {}) {
     if (m === 'PATCH') return journal.update(id, await readBody(req));
     if (m === 'DELETE') return journal.remove(id);
   }
+  // The note (or, with text, a part of it) as a file to attach to a chat's message.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/for-chat$/))) return journal.forChat(decodeURIComponent(mm[1]), await readBody(req));
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
