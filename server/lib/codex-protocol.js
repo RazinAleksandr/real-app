@@ -126,7 +126,7 @@ export function closeCodexBackends() { for (const b of [...pools.values()]) b.cl
 // Each launch has its own socket, so simultaneous new chats in the same cwd cannot steal each other's IDs.
 // `developerInstructions` (the Space brief) goes into the TUI's thread/start, thread/resume and thread/fork unless the
 // request sets its own; Codex records them in the thread once and again only when they change.
-export async function terminalGateway(backend, { developerInstructions = null } = {}, observe, disconnected) {
+export async function terminalGateway(backend, { developerInstructions = null, shared = null } = {}, observe, disconnected) {
   const socket = path.join(backend.dir, `t${++backend.seq}`);
   const http = createServer();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
@@ -148,6 +148,16 @@ export async function terminalGateway(backend, { developerInstructions = null } 
           if (thread && developerInstructions && m.params && !m.params.ephemeral && !m.params.developerInstructions &&
               (!initialThread || m.params.threadId === initialThread)) {
             m.params.developerInstructions = developerInstructions;
+            data = JSON.stringify(m);
+            binary = false;
+          }
+          // A remote TUI can omit its local CLI overrides; enforce the handoff's policy at the native backend too.
+          if (shared && outgoing && m.params && (thread || m.method === 'turn/start')) {
+            if (thread) Object.assign(m.params, shared);
+            else {
+              m.params.approvalPolicy = shared.approvalPolicy;
+              delete m.params.sandboxPolicy; // Keep the thread's workspace sandbox for this turn.
+            }
             data = JSON.stringify(m);
             binary = false;
           }

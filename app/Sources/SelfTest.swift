@@ -215,6 +215,13 @@ final class SelfTest {
         check("opening a session from search preserves view-only mode",
               BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
               && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
+        let handoff = "realhandoff://open/id/commit#" + String(repeating: "a", count: 43)
+        check("handoff links route to the share dialog", isShareLink(URL(string: handoff)!)
+              && !isShareLink(URL(string: "https://example.com")!)
+              && BridgeCall.openShareLink(handoff).method == "openShareLink")
+        check("only handoff links can be copied by the share bridge",
+              BridgeMessage(body: ["type": "copyShareLink", "link": handoff]) == .copyShareLink(handoff)
+              && BridgeMessage(body: ["type": "copyShareLink", "link": "other"]) == nil)
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))

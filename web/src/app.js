@@ -376,6 +376,9 @@ export function initBridge({ page = 'main' } = {}) {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
     },
+    openShareLink(link) {
+      whenBooted(() => setState({ shareDialog: { link }, contextMenu: null }));
+    },
     openSettings() {
       whenBooted(() => openSettings());
     },

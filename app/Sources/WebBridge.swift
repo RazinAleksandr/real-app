@@ -4,6 +4,12 @@
 // - native → web: calls into `window.orbitApp`, queued until the page posts {type:'ready'}.
 import WebKit
 
+/// A handoff is an opaque link. Only the server interprets its repository and encrypted snapshot.
+func isShareLink(_ url: URL) -> Bool {
+    url.scheme == "realhandoff" && url.host == "open" && url.user == nil && url.password == nil
+        && url.port == nil && url.absoluteString.utf8.count <= 2500 && url.pathComponents.count == 3 && url.fragment?.count == 43
+}
+
 /// What the page may ask of the updater.
 enum UpdateAction: String, Sendable {
     case check, download, install, notes
@@ -16,6 +22,7 @@ enum BridgeMessage: Equatable, Sendable {
     case closeSpace(spaceId: String)
     case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
+    case copyShareLink(String)
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
     /// Updates (Updater.swift): check, download, install (restart) or open the release notes.
@@ -59,6 +66,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "openAgent":
             guard let id = text("agentId") else { return nil }
             self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
+        case "copyShareLink":
+            guard let link = text("link"), let url = URL(string: link), isShareLink(url) else { return nil }
+            self = .copyShareLink(link)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -125,6 +135,10 @@ struct BridgeCall: Equatable, Sendable {
 
     static func reminderResult(_ request: String, due: Double?, error: String?) -> BridgeCall {
         BridgeCall("reminderResult", [json(request), json(due), json(error)])
+    }
+
+    static func openShareLink(_ link: String) -> BridgeCall {
+        BridgeCall("openShareLink", [json(link)])
     }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
