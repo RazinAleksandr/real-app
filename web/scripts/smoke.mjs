@@ -1103,6 +1103,8 @@ try {
     } finally {
       await p.close();
     }
+  });
+
   await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
     const p = await browser.newPage();
     try {
