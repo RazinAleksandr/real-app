@@ -80,6 +80,8 @@ try {
       await p.mouse.click((pos.left + pos.right) / 2, pos.y, { button: 'right' });
       const termMenu = await p.locator('.context-menu .cm-item').evaluateAll((l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
       expect(termMenu.join('|') === 'Copy ⌘C|Remember This… ⇧⌘J', `terminal menu: ${termMenu}`);
+      const menuBg = await p.locator('.context-menu').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(!/\/\s*0?\.\d|rgba\(/.test(menuBg), `the terminal's words show through the menu: ${menuBg}`);
       await p.click('.context-menu .cm-item:has-text("Remember This…")');
       await p.waitForSelector('.journal-panel .jn-sheet[aria-label="New note"] .jn-quote-text');
       expect((await p.locator('.jn-sheet .jn-quote-text').textContent()) === quote, 'the quote is not the selection');
@@ -1344,6 +1346,12 @@ try {
     const tip = await page.locator('.map-tip').innerText();
     expect(await page.locator('.tip-v strong:text-is("eval suite")').count() === 1, 'tooltip formats the prompt');
     expect(tip.includes('northwind/') && tip.includes('Atlas (automatic)'), `tooltip: ${tip}`);
+    // a right-click: the chat's menu, and the tooltip steps aside while it is open
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.waitForSelector('.context-menu .cm-item:has-text("Show Details")');
+    expect(!(await page.locator('.map-tip').count()), 'the tooltip covers the chat\'s menu');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.context-menu', { state: 'detached' });
     await page.mouse.click(p.x, p.y);
     await page.waitForSelector('.map-card:has-text("atlas-evals")');
     expect(await page.locator('.map-card .mc-block strong:text-is("eval suite")').count() === 1, 'last prompt renders bold');

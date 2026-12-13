@@ -7712,9 +7712,8 @@ a.jn-file-name:hover {
   padding: 5px;
   border-radius: 9px;
   border: 0.5px solid var(--border-widget);
-  background: color-mix(in srgb, var(--bg-menu) 88%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
+  /* opaque: the words of a terminal or a message under the menu must not show through its own */
+  background: var(--bg-menu);
   box-shadow: 0 10px 32px var(--shadow), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 .cm-item {

@@ -412,10 +412,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);
   a new chat gets the note in its first message. On the iPhone a note opened from a chat (Remember This, or touch and
   hold in the chat's Notes) has **Add to This Chat** first.
-- **Menus** (every context menu): rounded, a grey rounded highlight inset in the menu, an icon column when any item
-  has one, keys on the right, a destructive item last in red. A selection in the terminal or the Chat view: Copy (⌘C)
-  and Remember This… (⇧⌘J). A link in the terminal opens on the left button only, so a right-click's release over it
-  does not open it under its menu.
+- **Menus** (every context menu): rounded and opaque (no words under it show through), a grey rounded highlight inset
+  in the menu, an icon column when any item has one, keys on the right, a destructive item last in red. A selection in
+  the terminal or the Chat view: Copy (⌘C) and Remember This… (⇧⌘J). A link in the terminal opens on the left button
+  only, so a right-click's release over it does not open it under its menu. On the Map a chat's tooltip hides while
+  its menu is open.
 - Voice attachments carry `voice.status` (queued, processing, publishing, ready, stopped, error), timed `passages`, the
   recording's `title` and its ideas (`entries`, each with `spokenFiles` and `projectFiles`). FFmpeg normalizes the
   recording on the Mac. Real first tries Codex Voice over WebRTC with an ephemeral thread and the signed-in ChatGPT
