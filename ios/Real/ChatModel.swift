@@ -43,6 +43,9 @@ final class ChatModel {
   private(set) var pending: [Pending] = []
   private(set) var chosen: [String: Int] = [:]
   var error: String?
+  /// The last send was refused because the chat isn't running and its agent hasn't trusted the folder yet: the view
+  /// asks Trust and Start, then sends again.
+  var untrusted: APIError?
   /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
   @ObservationIgnored var watching = true
   @ObservationIgnored private var cursor: String?
@@ -136,7 +139,8 @@ final class ChatModel {
   /// `files`: photos and files on the Mac (`/api/uploads`), each path pasted on its own before the text, as a file
   /// dropped on the Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's
   /// is typed.
-  func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
+  /// `trusted`: sent again after Trust and Start, so a second refusal shows as an error.
+  func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, trusted: Bool = false, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
@@ -154,6 +158,10 @@ final class ChatModel {
       }
       try await api.send(agentId, text: t, submit: true)
       return true
+    } catch let e as APIError where e.isUntrusted && !trusted {
+      pending.removeAll { $0.id == p.id }
+      untrusted = e
+      return false
     } catch {
       pending.removeAll { $0.id == p.id }
       self.error = Self.describe(error)

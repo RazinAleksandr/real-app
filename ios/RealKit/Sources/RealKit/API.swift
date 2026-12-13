@@ -21,6 +21,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let archived: Bool?
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
+  /// The agent account it runs on (Accounts), when Real knows it: a folder is trusted for that account.
+  public let account: String?
   public let lastReply: String?
   /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
   /// up to then are that chat's.
@@ -204,10 +206,32 @@ public struct APIError: Error, LocalizedError, Sendable {
   public let message: String?
   /// `exists` on New Space: the Space that already has the folder.
   public var spaceId: String? = nil
+  /// `untrusted` (409, starting or resuming a chat): the folder the agent has not trusted yet, and the agent
+  /// ("codex"; nil from Claude Code). `POST /api/trust` (`RealAPI.trust`) answers it.
+  public var path: String? = nil
+  public var agent: String? = nil
   public var errorDescription: String? { message ?? code ?? "The Mac answered \(status)" }
 
-  public init(status: Int, code: String?, message: String?, spaceId: String? = nil) {
+  /// The agent has to trust the chat's folder first (`path`): ask, trust it, and try again.
+  public var isUntrusted: Bool { status == 409 && code == "untrusted" }
+
+  public init(status: Int, code: String?, message: String?, spaceId: String? = nil, path: String? = nil, agent: String? = nil) {
     (self.status, self.code, self.message, self.spaceId) = (status, code, message, spaceId)
+    (self.path, self.agent) = (path, agent)
+  }
+
+  private struct Body: Decodable {
+    let error: String?
+    let message: String?
+    let spaceId: String?
+    let path: String?
+    let agent: String?
+  }
+
+  /// A refusal as the Mac answers it: `{ error, message, … }`; a body that is not JSON keeps only the status.
+  public static func decode(status: Int, body: Data) -> APIError {
+    let e = try? JSONDecoder().decode(Body.self, from: body)
+    return APIError(status: status, code: e?.error, message: e?.message, spaceId: e?.spaceId, path: e?.path, agent: e?.agent)
   }
 }
 
@@ -218,20 +242,11 @@ public struct RealAPI {
 
   public init(relay: RelayClient) { self.relay = relay }
 
-  private struct ErrorBody: Decodable {
-    let error: String?
-    let message: String?
-    let spaceId: String?
-  }
-
   @discardableResult
   public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
     let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
     let r = try await relay.request(method, path, body: body)
-    guard (200..<300).contains(r.status) else {
-      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
-      throw APIError(status: r.status, code: e?.error, message: e?.message, spaceId: e?.spaceId)
-    }
+    guard (200..<300).contains(r.status) else { throw APIError.decode(status: r.status, body: r.body) }
     return r.body
   }
 
@@ -323,6 +338,26 @@ public struct RealAPI {
     try await call("PATCH", "/api/agents/\(Self.escape(agentId))", json: body)
   }
 
+  /// Starts a chat that is not running (`POST /api/agents/:id/resume`), as its terminal does when it opens; the Mac's
+  /// refusal (`untrusted`, …) comes back as `APIError`.
+  public func resume(_ agentId: String) async throws {
+    try await call("POST", "/api/agents/\(Self.escape(agentId))/resume", json: [:])
+  }
+
+  /// Trusts a folder for an agent (`POST /api/trust`), as answering yes to its own "Do you trust this folder?": the
+  /// answer to a 409 `untrusted`. `agentKind`: "claude" · "codex"; `account`: the chat's, when it has one. A folder
+  /// the agent still doesn't trust after it comes back as `APIError` (`not_trusted`).
+  public func trust(path: String, agentKind: String, account: String? = nil) async throws {
+    var body: [String: Any] = ["path": path, "agentKind": agentKind]
+    if let account { body["account"] = account }
+    struct Out: Decodable { let ok: Bool? }
+    let out = try? JSONDecoder().decode(Out.self, from: try await call("POST", "/api/trust", json: body))
+    if out?.ok == false {
+      let name = agentKind == "codex" ? "Codex" : "Claude Code"
+      throw APIError(status: 200, code: "not_trusted", message: "\(name) still doesn’t trust \(path). Open it once in a terminal there and answer its question.")
+    }
+  }
+
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
   public func send(_ agentId: String, text: String, submit: Bool = true) async throws {
     try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
@@ -350,10 +385,7 @@ public struct RealAPI {
   /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
   public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
     let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
-    guard (200..<300).contains(r.status) else {
-      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
-      throw APIError(status: r.status, code: e?.error, message: e?.message)
-    }
+    guard (200..<300).contains(r.status) else { throw APIError.decode(status: r.status, body: r.body) }
     return (r.contentType, r.body)
   }
 
