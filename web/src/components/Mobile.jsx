@@ -89,7 +89,9 @@ function MobileJournal() {
 }
 
 // A note whose reminder has come, in Needs you: what it is, where, when it was due; a tap opens it (Done, Later).
-function ReminderRow({ note, now, spaces }) {
+// With one Space's chip on (`inSpace`) the row names only the project, like the chats there.
+function ReminderRow({ note, now, spaces, inSpace }) {
+  const place = placeParts(note, spaces);
   return (
     <button
       type="button"
@@ -109,7 +111,7 @@ function ReminderRow({ note, now, spaces }) {
           <span className="m-row-name">{summaryOf(note).title}</span>
           <span className="m-row-time">{relTime(note.remindAt, now)}</span>
         </div>
-        <div className="m-row-where">{placeParts(note, spaces).full}</div>
+        <div className="m-row-where">{inSpace && place.sp ? place.parts[1] : place.full}</div>
         <div className="m-row-sub">Reminder · {whenLabel(note.remindAt, now)}</div>
       </div>
     </button>
@@ -231,7 +233,7 @@ function MobileHome() {
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
   // AJournal notes whose reminder has come wait in Needs you too, before the chats.
   const due = useApp((s) => s.notes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
-  const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} />);
+  const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
       const list = live.filter((a) => liveGroup(a) === key).sort(order);
