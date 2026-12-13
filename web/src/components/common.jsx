@@ -29,6 +29,25 @@ export function useNow(ms = 30000) {
   return now;
 }
 
+// Text with the words a search matched in bold: ranges are [start, end) pairs, in order (the palette, Go to Chat).
+export function Marked({ text, ranges }) {
+  if (!ranges?.length) return text;
+  const out = [];
+  let at = 0;
+  ranges.forEach(([start, end], i) => {
+    if (start < at) return;
+    if (start > at) out.push(text.slice(at, start));
+    out.push(
+      <mark key={i} className="match">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    at = end;
+  });
+  out.push(text.slice(at));
+  return out;
+}
+
 export function Spinner({ size = 12 }) {
   return <span className="spinner" style={{ width: size, height: size }} aria-label="Loading" />;
 }

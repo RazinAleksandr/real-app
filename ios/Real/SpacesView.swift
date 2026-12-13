@@ -709,7 +709,7 @@ struct SearchTab: View {
     NavigationStack(path: $path) {
       SwitcherList(current: nil, query: query) { path.open($0) }
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Space, project or chat")
+        .searchable(text: $query, prompt: "Search chats")
         .routes()
     }
     .environment(\.openChat, OpenChat { path.open($0) })
@@ -733,7 +733,7 @@ struct ChatSwitcher: View {
       }
       .navigationTitle("Go to Chat")
       .navigationBarTitleDisplayMode(.inline)
-      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Space, project or chat")
+      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search chats")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
       }
@@ -742,12 +742,14 @@ struct ChatSwitcher: View {
 }
 
 /// The switcher's lists. Before typing: Back to the chat before, this chat's project, Needs you, Recent (opened here).
-/// Typing: every word in the Space, project or chat name first, then in a prompt or reply.
+/// Typing: every word in the Space, project or chat name first, then in a prompt or reply, at once; then the Mac's chat
+/// search puts its chats first (conversations and older chats too), each with the passage that matched.
 struct SwitcherList: View {
   @Environment(AppModel.self) private var model
   let current: String?
   let query: String
   let pick: (String) -> Void
+  @State private var found: (q: String, hits: [ChatHit]) = ("", [])
 
   var body: some View {
     let q = query.trimmingCharacters(in: .whitespaces)
@@ -756,7 +758,14 @@ struct SwitcherList: View {
     }
     .listStyle(.insetGrouped)
     .overlay {
-      if !q.isEmpty && matches(q).isEmpty { ContentUnavailableView.search(text: q) }
+      if !q.isEmpty && results(q).isEmpty { ContentUnavailableView.search(text: q) }
+    }
+    .task(id: q) {
+      guard !q.isEmpty else { return }
+      try? await Task.sleep(for: .milliseconds(150))
+      if Task.isCancelled { return }
+      let hits = await model.searchChats(q)
+      if !Task.isCancelled { found = (q, hits) }
     }
   }
 
@@ -796,7 +805,16 @@ struct SwitcherList: View {
   }
 
   @ViewBuilder private func hits(_ q: String) -> some View {
-    ForEach(matches(q)) { row($0) }
+    ForEach(results(q), id: \.agent.id) { r in row(r.agent, hit: r.hit) }
+  }
+
+  /// The search's chats first, then the names and last messages it did not find.
+  private func results(_ q: String) -> [(agent: Agent, hit: ChatHit?)] {
+    var seen = Set<String>()
+    var out: [(agent: Agent, hit: ChatHit?)] = []
+    for h in found.q == q ? found.hits : [] where seen.insert(h.agent.id).inserted { out.append((model.agent(h.agent.id) ?? h.agent, h)) }
+    for a in matches(q) where seen.insert(a.id).inserted { out.append((a, nil)) }
+    return Array(out.prefix(50))
   }
 
   private func matches(_ q: String) -> [Agent] {
@@ -809,10 +827,20 @@ struct SwitcherList: View {
     return scored.sorted { ($0.1, $0.0.lastActive ?? 0) > ($1.1, $1.0.lastActive ?? 0) }.prefix(50).map(\.0)
   }
 
-  private func row(_ a: Agent, place: Bool = true) -> some View {
-    Button { pick(a.id) } label: { ChatRow(agent: a, showPlace: place, compact: true) }
-      .buttonStyle(.plain)
-      .disabled(a.id == current)
+  private func row(_ a: Agent, place: Bool = true, hit: ChatHit? = nil) -> some View {
+    Button {
+      if let hit { model.remember(hit.agent) }
+      pick(a.id)
+    } label: {
+      ChatRow(agent: a, showPlace: place, compact: true, passage: hit?.snippet.map(passage))
+    }
+    .buttonStyle(.plain)
+    .disabled(a.id == current)
+  }
+
+  /// The passage that matched, the words in bold; "You:" before a prompt of yours.
+  private func passage(_ s: ChatHit.Passage) -> AttributedString {
+    AttributedString(s.role == "user" ? "You: " : "") + Matched.text(s.text, s.ranges)
   }
 }
 

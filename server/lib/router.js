@@ -1,7 +1,7 @@
 // /api/route: pick the agent a free-text message should go to, using a one-shot haiku call.
 import fs from 'node:fs';
 import path from 'node:path';
-import { searchSessions } from './history-search.js';
+import { searchChats } from './history-search.js';
 import { discoverProjects, getSpace, loadSpaces } from './spaces.js';
 import { CLAUDE_BIN, HttpError, ORBIT_HOME, relTime, run, saveState } from './util.js';
 
@@ -45,20 +45,16 @@ export class Router {
       .filter((a) => !a.archived && (a.spaceId !== 'other' || a.attachable || a.pinned || a.status === 'live_elsewhere'));
   }
 
-  // Chats whose conversation history matches the message, strongest first; none while session search is off.
-  async historyMatches(text, eligible) {
-    if (!this.config?.features?.sessionSearch) return [];
-    const hits = await searchSessions(this.registry, { topic: text.slice(0, 2000), includeOther: true }, eligible).catch(() => []);
-    return hits.filter((hit) => !hit.related).map((hit) => hit.agent);
-  }
-
   async route({ text, spaceId, agentId }) {
     text = String(text || '').trim();
     if (!text) throw new HttpError(400, { error: 'bad_text', message: 'text is required' });
     const space = spaceId ? getSpace(spaceId) : null;
 
     const eligible = this.candidates();
-    const matched = await this.historyMatches(text, eligible);
+    // On hold: the history only with config.json "features": {"sessionSearch": true}.
+    const { results } = !this.config?.features?.sessionSearch ? { results: [] } : await searchChats(this.registry, { q: text.slice(0, 500), includeOther: true, limit: 8 }, { ids: eligible.map((a) => a.id), wait: 800 })
+      .catch(() => ({ results: [] }));
+    const matched = results.map((r) => r.agent);
     const matchedIds = new Set(matched.map(a => a.id));
     const cards = [...matched, ...eligible.filter(a => !matchedIds.has(a.id))].slice(0, MAX_CARDS);
     const byShort = new Map(cards.map((a) => [a.short, a]));
