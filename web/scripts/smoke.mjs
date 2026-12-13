@@ -3790,15 +3790,16 @@ try {
       expect((await p.locator(`${entry('Eval drop')} .jn-remind-tag:not(.due)`).count()) === 1, 'the coming reminder on its row');
       expect((await p.locator(`${entry('Design review sketch')} .jn-nr-thumb`).count()) === 1, 'the picture as a thumbnail');
 
-      // All: the reminder that came first, in amber; then by project, the chat's first. A project's head shows only it,
-      // with the way back.
+      // All: the reminder that came first, in amber; then by Space in the activity bar's order, each Space's projects
+      // by name with General last, Unsorted at the end; never the chat in focus first. A head's name shows only it.
       await p.click('.journal-panel .jn-seg-btn:has-text("All")');
       await p.waitForSelector('.journal-panel .jn-group.due .jn-entry:has-text("Vocoder needs 24 GB")');
       expect((await p.locator('.journal-panel .jn-group-head').first().innerText()).startsWith('Reminders'), 'Reminders come first');
-      const all = await heads();
-      expect(all[0] === 'Atlas' && all.includes('voice-agents') && all.includes('Unsorted'), `project heads: ${all}`);
+      const layout = () => p.locator('.journal-panel .jn-scroll').evaluate((el) => [...el.querySelectorAll('.jn-space-name, .jn-proj-name')].map((x) => (x.matches('.jn-space-name') ? `[${x.textContent}]` : x.textContent)).join(' '));
+      const allOrder = await layout();
+      expect(allOrder === '[Northwind] Atlas General [Research] voice-agents General [Personal] home-lab General [Unsorted]', `All: ${allOrder}`);
       // Each group stands apart: its head a band of its own (not the pane's colour), its notes inside a line, a gap
-      // before the next head.
+      // before the next Space.
       const look = await p.locator('.journal-panel .jn-proj-group').evaluateAll((gs) => gs.slice(0, 2).map((g) => {
         const head = g.querySelector('.jn-proj-head');
         const notes = g.querySelector('.jn-group-notes');
@@ -3806,23 +3807,52 @@ try {
           band: getComputedStyle(head).backgroundColor !== getComputedStyle(document.querySelector('.journal-panel')).backgroundColor,
           sticky: getComputedStyle(head).position === 'sticky',
           line: !!notes && parseFloat(getComputedStyle(notes).borderLeftWidth) >= 1 && notes.querySelectorAll('.jn-note-row').length > 0,
-          gap: parseFloat(getComputedStyle(g).marginTop),
         };
       }));
-      expect(look.every((x) => x.band && x.sticky && x.line) && look[1].gap >= 10, `groups: ${JSON.stringify(look)}`);
-      // The chevron folds a group (the head and its count stay) and the fold is remembered.
+      const spaceGap = await p.locator('.journal-panel .jn-space-group').nth(1).evaluate((g) => parseFloat(getComputedStyle(g).marginTop));
+      const spaceBand = await p.locator('.journal-panel .jn-space-head').first().evaluate((h) => getComputedStyle(h).backgroundColor !== getComputedStyle(h.closest('.jn-space-group').querySelector('.jn-proj-group .jn-proj-head')).backgroundColor);
+      expect(look.every((x) => x.band && x.sticky && x.line) && spaceGap >= 12 && spaceBand, `groups: ${JSON.stringify({ look, spaceGap, spaceBand })}`);
+      // Another chat in focus, in another Space: the same order.
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('voice-latency');
+      await p.waitForSelector('.pal-item:has-text("voice-latency")');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.journal-panel .jn-seg-btn:has-text("voice-agents")');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      expect((await layout()) === allOrder, `All moved with the chat in focus: ${await layout()}`);
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('atlas-evals');
+      await p.waitForSelector('.pal-item:has-text("atlas-evals")');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.journal-panel .jn-seg-btn:has-text("Atlas")');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      expect((await layout()) === allOrder, `All moved with the chat in focus: ${await layout()}`);
+      // The chevron folds one group (the head and its count stay; the others stay open); a click on the band does not.
       const atlasGroup = p.locator('.journal-panel .jn-proj-group:has(.jn-proj-name:text-is("Atlas"))');
+      const voiceGroup = p.locator('.journal-panel .jn-proj-group:has(.jn-proj-name:text-is("voice-agents"))');
+      await atlasGroup.locator('.jn-proj-head').click({ position: { x: 220, y: 12 } });
+      expect((await atlasGroup.locator('.jn-note-row').count()) === 3, 'a click on the band folded Atlas');
       await atlasGroup.locator('.jn-proj-chev').click();
       await atlasGroup.locator('.jn-note-row').first().waitFor({ state: 'detached' });
-      expect(!(await atlasGroup.locator('.jn-note-row').count()) && (await atlasGroup.locator('.jn-proj-chev').getAttribute('aria-expanded')) === 'false' && (await atlasGroup.locator('.jn-group-count').innerText()) === '3', 'Atlas did not fold');
+      expect((await atlasGroup.locator('.jn-proj-chev').getAttribute('aria-expanded')) === 'false' && (await atlasGroup.locator('.jn-group-count').innerText()) === '3', 'Atlas did not fold');
+      expect((await voiceGroup.locator('.jn-note-row').count()) === 3 && (await p.locator('.journal-panel .jn-proj-chev[aria-expanded="false"]').count()) === 1, 'folding Atlas folded other groups');
+      // A Space folds too, with its projects.
+      const research = p.locator('.journal-panel .jn-space-group:has(.jn-space-name:text-is("Research"))');
+      await research.locator('.jn-space-head .jn-proj-chev').click();
+      await voiceGroup.waitFor({ state: 'detached' });
+      expect((await research.locator('.jn-space-head .jn-group-count').innerText()) === '4', 'the folded Space lost its count');
+      // Both folds are kept on this device.
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel', { state: 'detached' });
       await p.keyboard.press('Meta+KeyJ');
       await p.click('.journal-panel .jn-seg-btn:has-text("All")');
       await p.waitForSelector('.journal-panel .jn-proj-group:has(.jn-proj-name:text-is("Atlas")) .jn-proj-chev[aria-expanded="false"]');
-      expect((await p.evaluate(() => JSON.stringify(localStorage))).includes('jn:northwind/atlas'), 'the fold is not kept on this device');
+      const kept = await p.evaluate(() => JSON.stringify(localStorage));
+      expect(kept.includes('notes:p:northwind/atlas') && kept.includes('notes:s:research'), 'the folds are not kept on this device');
+      await research.locator('.jn-space-head .jn-proj-chev').click();
       await atlasGroup.locator('.jn-proj-chev').click();
       await p.waitForSelector(`.journal-panel .jn-proj-group:has(.jn-proj-name:text-is("Atlas")) .jn-note-row`);
+      await voiceGroup.waitFor();
       await p.click('.journal-panel .jn-proj-head-btn:has-text("voice-agents")');
       await p.waitForSelector('.journal-panel .jn-crumb-label:text-is("Research › voice-agents")');
       expect((await p.locator('.journal-panel .jn-seg-btn.on').count()) === 0, 'a segment is on for another Space');
