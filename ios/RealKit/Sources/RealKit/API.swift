@@ -21,11 +21,15 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public let archived: Bool?
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
+  /// The agent account it runs on (Accounts), when Real knows it: a folder is trusted for that account.
+  public let account: String?
   public let lastReply: String?
   /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
   /// up to then are that chat's.
   public let branchOf: String?
   public let branchedAt: Double?
+  /// A chat a Mac hub passes on from another machine: that machine (the first 8 characters of its hostId).
+  public let machine: String?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -64,9 +68,12 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   public let virtual: Bool?
   /// The Space's accounts per agent: Codex is offered for a new chat when it has one.
   public let accounts: Accounts?
+  /// A Space a Mac hub passes on from another machine (as `Agent.machine`).
+  public let machine: String?
 
-  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?) {
+  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?, machine: String? = nil) {
     (self.id, self.title, self.root, self.projects, self.virtual, self.accounts) = (id, title, root, projects, virtual, accounts)
+    self.machine = machine
   }
 
   public struct Accounts: Codable, Sendable, Hashable {
@@ -124,10 +131,31 @@ public struct MessagesPage: Decodable, Sendable {
   public let cursor: String?
   public let hasMore: Bool?
   public let reset: Bool?
+  /// What a working chat does now, between the blocks its transcript has ("Running npm test"); nil when it does not
+  /// say (idle, Codex).
+  public let live: Live?
+
+  public struct Live: Decodable, Sendable, Hashable {
+    public let detail: String?
+  }
 }
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
 public struct Note: Codable, Identifiable, Sendable, Hashable {
+  public struct Source: Codable, Hashable, Sendable {
+    public let agentId, messageId, role, quote: String
+    public init(agentId: String, messageId: String, role: String, quote: String) {
+      (self.agentId, self.messageId, self.role, self.quote) = (agentId, messageId, role, quote)
+    }
+    public var body: [String: String] { ["agentId": agentId, "messageId": messageId, "role": role, "quote": quote] }
+  }
+  public struct Link: Codable, Hashable, Sendable {
+    public let agentId: String
+    public let messageId: String?
+    public init(agentId: String, messageId: String?) { (self.agentId, self.messageId) = (agentId, messageId) }
+  }
+  public var source: Source?
+  public var work: Link?
   public struct Passage: Codable, Sendable, Hashable {
     public let start, end: Double
     public let text: String
@@ -168,8 +196,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
     public let size: Int?
     public var voice: Voice?
     public var excerpt: Bool?
-    public init(name: String, kind: String, mime: String? = nil, size: Int? = nil) {
-      (self.name, self.kind, self.mime, self.size) = (name, kind, mime, size)
+    /// Where it is on the Mac (what a chat's message names).
+    public let path: String?
+    public init(name: String, kind: String, mime: String? = nil, size: Int? = nil, path: String? = nil) {
+      (self.name, self.kind, self.mime, self.size, self.path) = (name, kind, mime, size, path)
     }
   }
 
@@ -189,15 +219,25 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
 
   public init(
     id: String, title: String?, text: String?, createdAt: Double, spaceId: String?, projectId: String?, placedBy: String? = nil,
-    attachments: [Attachment]? = nil
+    attachments: [Attachment]? = nil, source: Source? = nil
   ) {
     (self.id, self.title, self.text, self.createdAt, self.spaceId, self.projectId) = (id, title, text, createdAt, spaceId, projectId)
+    self.source = source
     (self.placedBy, self.attachments) = (placedBy, attachments)
   }
 
   public var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
   public var images: [Attachment] { (attachments ?? []).filter { $0.kind == "image" } }
   public var voices: [Attachment] { (attachments ?? []).filter { $0.kind == "audio" } }
+}
+
+/// A note as a file for a chat's message (`POST /api/notes/:id/for-chat`): its `note.md`, or `excerpts/<hash>.md` for
+/// words of it. `chatPath` has `~` for the home folder.
+public struct NoteForChat: Decodable, Sendable, Hashable {
+  public let noteId: String
+  public let path: String
+  public let chatPath: String
+  public let excerpt: Bool?
 }
 
 public struct NotesPage: Decodable, Sendable {
@@ -238,34 +278,55 @@ public struct APIError: Error, LocalizedError, Sendable {
   public let message: String?
   /// `exists` on New Space: the Space that already has the folder.
   public var spaceId: String? = nil
+  /// `untrusted` (409, starting or resuming a chat): the folder the agent has not trusted yet, and the agent
+  /// ("codex"; nil from Claude Code). `POST /api/trust` (`RealAPI.trust`) answers it.
+  public var path: String? = nil
+  public var agent: String? = nil
   public var errorDescription: String? { message ?? code ?? "The Mac answered \(status)" }
 
-  public init(status: Int, code: String?, message: String?, spaceId: String? = nil) {
+  /// The agent has to trust the chat's folder first (`path`): ask, trust it, and try again.
+  public var isUntrusted: Bool { status == 409 && code == "untrusted" }
+
+  public init(status: Int, code: String?, message: String?, spaceId: String? = nil, path: String? = nil, agent: String? = nil) {
     (self.status, self.code, self.message, self.spaceId) = (status, code, message, spaceId)
+    (self.path, self.agent) = (path, agent)
   }
-}
 
-/// Typed calls over a relay session.
-@MainActor
-public struct RealAPI {
-  public let relay: RelayClient
-
-  public init(relay: RelayClient) { self.relay = relay }
-
-  private struct ErrorBody: Decodable {
+  private struct Body: Decodable {
     let error: String?
     let message: String?
     let spaceId: String?
+    let path: String?
+    let agent: String?
   }
+
+  /// A refusal as the Mac answers it: `{ error, message, … }`; a body that is not JSON keeps only the status.
+  public static func decode(status: Int, body: Data) -> APIError {
+    let e = try? JSONDecoder().decode(Body.self, from: body)
+    return APIError(status: status, code: e?.error, message: e?.message, spaceId: e?.spaceId, path: e?.path, agent: e?.agent)
+  }
+}
+
+/// Typed calls over a relay session. `suffix`: the machine's part of the ids the phone lists ("~" + 8 characters of
+/// its hostId; nil for the first machine), taken off the ids sent to it and put on the chats and Spaces it answers.
+@MainActor
+public struct RealAPI {
+  public let relay: RelayClient
+  public let suffix: String?
+
+  public init(relay: RelayClient, suffix: String? = nil) {
+    self.relay = relay
+    self.suffix = suffix
+  }
+
+  /// An id as this machine knows it.
+  private func local(_ id: String) -> String { MachineId.strip(id, suffix) }
 
   @discardableResult
   public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
     let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
     let r = try await relay.request(method, path, body: body)
-    guard (200..<300).contains(r.status) else {
-      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
-      throw APIError(status: r.status, code: e?.error, message: e?.message, spaceId: e?.spaceId)
-    }
+    guard (200..<300).contains(r.status) else { throw APIError.decode(status: r.status, body: r.body) }
     return r.body
   }
 
@@ -273,31 +334,52 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
-  public func agents() async throws -> [Agent] { try await get("/api/agents") }
-  public func spaces() async throws -> [Space] { try await get("/api/spaces") }
+  /// The Mac's server: its version, and the features on hold it has on (config.json "features" on the Mac).
+  public struct Health: Decodable, Sendable {
+    public struct Features: Decodable, Sendable { public let journalActions: Bool; public let sessionSearch: Bool }
+    public let ok: Bool
+    public let version: String?
+    public let features: Features?
+  }
+  public func health() async throws -> Health { try await get("/api/health") }
+
+  public func agents() async throws -> [Agent] { try await get("/api/agents", as: [Agent].self).map { $0.onMachine(suffix) } }
+
+  /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
+  public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {
+    try await call("POST", "/api/push/apns", json: ["token": token, "topic": topic, "sandbox": sandbox, "key": key.base64EncodedString()])
+  }
+  public func unregisterPush() async throws { try await call("DELETE", "/api/push/apns") }
+  /// A test notification to this phone; how many were sent.
+  public func testPush() async throws -> Int {
+    struct Sent: Decodable { let sent: Int }
+    return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
+  }
+  public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
   /// (title_required, bad_root, too_broad, exists, not_a_folder) come back as `APIError` with its message.
   public func createSpace(title: String, root: String) async throws -> Space {
     struct Out: Decodable { let space: Space }
-    return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space.onMachine(suffix)
   }
 
   /// New project: a folder in the Space's folder (name_required, bad_name, exists, no_root).
   public func createProject(spaceId: String, name: String) async throws -> Project {
     struct Out: Decodable { let project: Project }
-    let path = "/api/spaces/\(Self.escape(spaceId))/projects"
+    let path = "/api/spaces/\(Self.escape(local(spaceId)))/projects"
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["name": name])).project
   }
 
-  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, limit: Int = 60) async throws
+  public func messages(_ agentId: String, after cursor: String? = nil, before: String? = nil, at: String? = nil, limit: Int = 60) async throws
     -> MessagesPage
   {
     var q = [URLQueryItem(name: "limit", value: String(limit))]
     if let cursor { q.append(URLQueryItem(name: "after", value: cursor)) }
+    if let at { q.append(URLQueryItem(name: "at", value: at)) }
     if let before { q.append(URLQueryItem(name: "before", value: before)) }
     var c = URLComponents()
-    c.path = "/api/agents/\(Self.escape(agentId))/messages"
+    c.path = "/api/agents/\(Self.escape(local(agentId)))/messages"
     c.queryItems = q
     return try await get(c.string!)
   }
@@ -313,6 +395,15 @@ public struct RealAPI {
 
   public func updateNote(_ id: String, _ body: [String: Any]) async throws -> Note {
     try JSONDecoder().decode(Note.self, from: try await call("PATCH", "/api/notes/\(Self.escape(id))", json: body))
+  }
+
+  public struct WorkPlan: Decodable, Sendable { public let matches: [String]; public let draft: String }
+  public func workPlan(_ id: String) async throws -> WorkPlan { try await get("/api/notes/\(Self.escape(id))/work") }
+  public func workLink(_ id: String) async throws -> Note.Link { try await get("/api/notes/\(Self.escape(id))/work?link=1") }
+  public func sendEntry(_ id: String, to: String?, kind: String, text: String) async throws -> Note {
+    var body = ["agentKind": kind, "text": text]
+    body["agentId"] = to
+    return try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/work", json: body))
   }
 
   public func cancelDictation(_ id: String) async throws {
@@ -337,6 +428,12 @@ public struct RealAPI {
     try JSONDecoder().decode(Note.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/place", json: [:]))
   }
 
+  /// The note's file for a chat's message (written again, so it is current); with `text`, a file of those words only.
+  public func noteForChat(_ id: String, text: String? = nil) async throws -> NoteForChat {
+    let body: [String: Any] = text.map { ["text": $0] } ?? [:]
+    return try JSONDecoder().decode(NoteForChat.self, from: try await call("POST", "/api/notes/\(Self.escape(id))/for-chat", json: body))
+  }
+
   /// One attachment per request, the bytes as they are.
   public func addFile(_ id: String, name: String, data: Data, mime: String) async throws -> Note {
     let path = "/api/notes/\(Self.escape(id))/files?name=\(Self.escape(name))"
@@ -357,7 +454,9 @@ public struct RealAPI {
   /// ("root" · "project"), the agent ("claude" · "codex"), its first prompt and a name (both optional: without a name
   /// the agent names it).
   public func createAgent(_ body: [String: Any]) async throws -> Agent {
-    try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body))
+    var body = body
+    if let s = body["spaceId"] as? String { body["spaceId"] = local(s) }
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body)).onMachine(suffix)
   }
 
   /// Branch…: a new chat with this one's conversation so far (`POST /api/agents/:id/branch`); this one goes on. No name:
@@ -365,17 +464,37 @@ public struct RealAPI {
   public func branchAgent(_ agentId: String, name: String? = nil) async throws -> Agent {
     var body: [String: Any] = [:]
     if let name, !name.isEmpty { body["name"] = name }
-    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(agentId))/branch", json: body))
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/branch", json: body)).onMachine(suffix)
   }
 
   /// Pin, archive, rename: `PATCH /api/agents/:id`.
   public func patch(_ agentId: String, _ body: [String: Any]) async throws {
-    try await call("PATCH", "/api/agents/\(Self.escape(agentId))", json: body)
+    try await call("PATCH", "/api/agents/\(Self.escape(local(agentId)))", json: body)
+  }
+
+  /// Starts a chat that is not running (`POST /api/agents/:id/resume`), as its terminal does when it opens; the Mac's
+  /// refusal (`untrusted`, …) comes back as `APIError`.
+  public func resume(_ agentId: String) async throws {
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/resume", json: [:])
+  }
+
+  /// Trusts a folder for an agent (`POST /api/trust`), as answering yes to its own "Do you trust this folder?": the
+  /// answer to a 409 `untrusted`. `agentKind`: "claude" · "codex"; `account`: the chat's, when it has one. A folder
+  /// the agent still doesn't trust after it comes back as `APIError` (`not_trusted`).
+  public func trust(path: String, agentKind: String, account: String? = nil) async throws {
+    var body: [String: Any] = ["path": path, "agentKind": agentKind]
+    if let account { body["account"] = account }
+    struct Out: Decodable { let ok: Bool? }
+    let out = try? JSONDecoder().decode(Out.self, from: try await call("POST", "/api/trust", json: body))
+    if out?.ok == false {
+      let name = agentKind == "codex" ? "Codex" : "Claude Code"
+      throw APIError(status: 200, code: "not_trusted", message: "\(name) still doesn’t trust \(path). Open it once in a terminal there and answer its question.")
+    }
   }
 
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
   public func send(_ agentId: String, text: String, submit: Bool = true) async throws {
-    try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/send", json: ["text": text, "submit": submit])
   }
 
   /// A file for a chat (a photo from the phone): the Mac keeps it under `~/.config/orbit/uploads` for a week → its
@@ -392,7 +511,7 @@ public struct RealAPI {
   /// folders named in the same message.
   public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
     struct Out: Decodable { let links: [FileLink] }
-    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    let path = "/api/agents/\(Self.escape(local(agentId)))/paths"
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
   }
 
@@ -400,22 +519,19 @@ public struct RealAPI {
   /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
   public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
     let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
-    guard (200..<300).contains(r.status) else {
-      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
-      throw APIError(status: r.status, code: e?.error, message: e?.message)
-    }
+    guard (200..<300).contains(r.status) else { throw APIError.decode(status: r.status, body: r.body) }
     return (r.contentType, r.body)
   }
 
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and
   /// `{"type":"resize","cols":…,"rows":…}` fits it. A chat that isn't running is resumed on the Mac first.
   public func terminal(_ agentId: String, cols: Int, rows: Int) -> RelaySocket {
-    relay.socket("/ws/term?agent=\(Self.escape(agentId))&cols=\(cols)&rows=\(rows)")
+    relay.socket("/ws/term?agent=\(Self.escape(local(agentId)))&cols=\(cols)&rows=\(rows)")
   }
 
   /// What "/" offers in this chat: the agent's own commands, the account's and project's custom commands and skills.
   public func commands(_ agentId: String) async throws -> [SlashCommand] {
-    try await get("/api/agents/\(Self.escape(agentId))/commands", as: CommandsPage.self).commands
+    try await get("/api/agents/\(Self.escape(local(agentId)))/commands", as: CommandsPage.self).commands
   }
 
   static func escape(_ s: String) -> String {

@@ -22,6 +22,12 @@ struct NoteEditor: View {
   @State private var recorder = VoiceRecorder()
   @State private var saving = false
   @State private var error: String?
+  @State private var action: EntryAction?
+  @State private var due: Double?
+  private enum EntryAction: String, Identifiable {
+    case work, conversation, source, reminder
+    var id: String { rawValue }
+  }
   @State private var confirmDelete = false
   @FocusState private var focus: Field?
 
@@ -50,6 +56,7 @@ struct NoteEditor: View {
               Button("Copy Text", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = [title, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
               }
+              if model.journalActions { Button("Set Reminder…", systemImage: "bell") { action = .reminder } }
               Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
           }
@@ -92,10 +99,27 @@ struct NoteEditor: View {
     }
     .sheet(item: $originalRecording) { NoteEditor(compose: $0) }
     .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: importFiles)
+    .sheet(item: $action) { selected in
+      if let note {
+        switch selected {
+        case .reminder: JournalReminderSheet(source: nil, note: note)
+        case .work: EmptyView()
+        case .conversation, .source: JournalTurnSheet(note: note, original: selected == .source) { id in
+          action = nil
+          dismiss()
+          model.tab = .spaces
+          model.opening = id
+        }
+        }
+      }
+    }
+    .task(id: action) {
+      if let note, action == nil { due = await JournalReminders.scheduled(note.id) }
+    }
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
     // Deleted on another device while open.
-    .onChange(of: model.journal.notes.map(\.id)) { _, ids in
-      if let id = compose.note?.id, !ids.contains(id) { dismiss() }
+    .onChange(of: model.journal.notes.map(\.id)) { old, ids in
+      if let id = compose.note?.id, old.contains(id), !ids.contains(id), model.journal.note(id) == nil { dismiss() }
     }
     .interactiveDismissDisabled(!title.isEmpty || !text.isEmpty || !added.isEmpty)
   }
@@ -136,6 +160,17 @@ struct NoteEditor: View {
                     Button("Original recording · " + recordingRange(recording.start, recording.end)) { originalRecording = Compose(note: original, recording: recording) }
                   }
                 }
+                if let source = note.source {
+                  Button(source.role == "user" ? "Original message · You" : "Original message · Assistant") { action = .source }
+                }
+                if let due {
+                  Button { action = .reminder } label: { Label(Date(timeIntervalSince1970: due / 1000).formatted() + " · iPhone", systemImage: "bell") }
+                }
+                Button(note.work == nil ? "Work on this" : "Open conversation") {
+                  Task { await save(then: note.work == nil ? .work : .conversation) }
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(saving)
               }
             }
             .padding(.horizontal, 22)
@@ -299,7 +334,7 @@ struct NoteEditor: View {
 
   // MARK: saving
 
-  private func save() async {
+  private func save(then next: EntryAction? = nil) async {
     guard !saving else { return }
     let recorded = recorder.isRecording
     if recorded { keepRecording() }
@@ -318,7 +353,7 @@ struct NoteEditor: View {
           return
         }
       }
-      if recorded {
+      if recorded && next == nil {
         added.removeAll()
         removed.removeAll()
         focus = nil
@@ -326,7 +361,7 @@ struct NoteEditor: View {
       }
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty {
       let id = UUID().uuidString
-      if let e = await model.journal.create(id: id, title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady) {
+      if let e = await model.journal.create(id: id, title: t, text: body, place: place, files: added, api: model.api, ready: model.isReady(for: nil)) {
         error = e
         return
       }
@@ -338,7 +373,10 @@ struct NoteEditor: View {
         return
       }
     }
-    dismiss()
+    if next == .work, let entry = self.note {
+      dismiss()
+      model.journalDraft = entry
+    } else if let next { action = next } else { dismiss() }
   }
 }
 
@@ -355,7 +393,7 @@ struct PlaceMenu: View {
       } else {
         Button { place = .auto } label: { Label("Auto", systemImage: "sparkles") }
         Text("Real picks the Space and project")
-        ForEach(model.spaces.filter { !$0.isOther }) { sp in
+        ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
           Menu(sp.title) { spaceItems(sp) }
         }
       }

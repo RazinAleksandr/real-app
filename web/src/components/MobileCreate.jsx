@@ -92,7 +92,7 @@ function NewSpaceInner() {
         }
       />
       <div className="m-create-body">
-        <p className="m-create-hint">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
+        <p className="m-create-hint">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
         <label className="m-field">
           <span className="m-field-label">Name</span>
           <input
@@ -134,7 +134,7 @@ function NewSpaceInner() {
           </div>
         )}
         {note && <p className={`m-create-hint m-folder-note${note.warn ? ' warn' : ''}`} role="status">{note.text}</p>}
-        <p className="m-create-hint">The folder that holds your projects, not a repository itself. A folder that does not exist yet is created.</p>
+        <p className="m-create-hint">The folder that holds your projects. A folder that does not exist yet is created.</p>
         {suggestions.length > 0 && (
           <>
             <div className="m-section">Folders of chats outside your Spaces</div>

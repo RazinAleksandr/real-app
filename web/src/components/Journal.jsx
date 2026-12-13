@@ -6,15 +6,18 @@
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VoiceTopics, recordingProgress, voiceRange } from './VoiceTopics.jsx';
+import { EntryActions, journalAction } from './JournalActions.jsx';
+import { isApp } from '../app.js';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
-  openContextMenu, noteContext, upsertNote, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces,
+  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
+  openContextMenu, noteContext, upsertNote, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces, featureOn,
 } from '../state.js';
 import { api, uploadNoteFile, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, initials } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
+import { noteItems, excerptItem } from '../attachments.js';
 
 // ------------------------------------------------------------------ helpers
 
@@ -72,27 +75,105 @@ async function copyText(text) {
   toast({ title: 'Copied', timeout: 1500 });
 }
 
-// Notes into a chat's input, never sent: the text (with a short header), then each picture by its path, which Claude
-// Code and Codex turn into an attachment. A chat that is not on screen opens and gets the text once it is ready.
-export function addNotesToChat(notes) {
+// Notes into a chat's message as attachments, never sent (attachments.js), the way a picture goes in: each note's
+// file and its pictures; with `part`, only those words of the one note (a selection), as a file of their own. The
+// chat's Chat view on screen shows them as cards above its message; its terminal gets the references, shown as chips;
+// a chat that is not on screen opens and gets them once it is ready.
+export async function addNotesToChat(notes, part = null) {
   const a = activeAgent();
   if (!a) {
-    toast({ kind: 'warn', title: 'Open a chat first', body: 'A note goes into the input of the chat you are in; nothing is sent until you press Enter.' });
+    toast({ kind: 'warn', title: 'Open a chat first', body: 'A note is attached to the message of the chat you are in; nothing is sent until you press Enter.' });
     return false;
   }
-  const s = peekSession(a.id);
-  const live = !!(s && s.container && s.status === 'open');
-  const text = notes.map((n) => noteForChat(n, { withImages: !live })).join('\n\n');
-  if (live) {
-    const images = notes.flatMap((n) => n.attachments.filter((f) => f.kind === 'image').map((f) => f.path));
-    s.term.paste(images.length ? `${text}\n` : text);
-    if (images.length) setTimeout(() => s.pastePaths(images), 250);
-    else s.term.focus();
-  } else {
-    jumpToAgent(a.id, text);
+  let items;
+  try {
+    items = part ? [await excerptItem(notes[0], part)] : await noteItems(notes);
+  } catch (e) {
+    errorToast(e, part ? 'Could not attach the selection' : 'Could not attach the note');
+    return false;
   }
-  toast({ title: `${notes.length === 1 ? 'Note' : `${notes.length} notes`} added to ${a.name}`, body: 'It is in the input, not sent: edit it or press Enter.', timeout: 3500 });
+  const composer = [...document.querySelectorAll('.c-chat[data-chat]')].find((el) => el.dataset.chat === a.id);
+  const s = peekSession(a.id);
+  if (composer) composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: items }));
+  else if (s && s.container && s.status === 'open') s.pasteAttachments(items);
+  else jumpToAgent(a.id, '', items);
+  const what = part ? 'Selection' : notes.length === 1 ? 'Note' : `${notes.length} notes`;
+  toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
   return true;
+}
+
+// The words selected in one entry on screen, or in the text of the entry open in the sheet, with its note and where
+// they are (null when the selection is elsewhere). In the sheet's text field, "where" is the pointer that made the
+// selection, else the top of the field.
+let pointerUp = null;
+function selectionIn(root = document) {
+  const ta = document.activeElement;
+  const sheetNote = getState().noteSheet?.id;
+  if (ta?.matches?.('.jn-sheet .jn-text') && sheetNote && root.contains(ta) && ta.selectionEnd > ta.selectionStart) {
+    const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+    const note = getState().notes.find((n) => n.id === sheetNote);
+    const r = ta.getBoundingClientRect();
+    const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
+    return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const node = sel.getRangeAt(0).commonAncestorContainer;
+  const card = (node.nodeType === 1 ? node : node.parentElement)?.closest('.jn-entry[data-note]');
+  const text = sel.toString().trim();
+  if (!card || !text || !root.contains(card)) return null;
+  const note = getState().notes.find((n) => n.id === card.dataset.note);
+  return note ? { note, text, card, rect: sel.getRangeAt(0).getBoundingClientRect() } : null;
+}
+
+// Words selected in an entry: a small button over them attaches just those words to the chat in focus.
+function SelectionAttach() {
+  const chat = useApp((s) => activeAgent(s)?.name || null);
+  const [sel, setSel] = useState(null);
+  useEffect(() => {
+    let raf = 0;
+    const read = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setSel(selectionIn()));
+    };
+    const up = (e) => {
+      pointerUp = { el: e.target, x: e.clientX, y: e.clientY };
+      read();
+    };
+    document.addEventListener('selectionchange', read);
+    document.addEventListener('select', read, true);
+    document.addEventListener('pointerup', up, true);
+    window.addEventListener('scroll', read, true);
+    window.addEventListener('resize', read);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('selectionchange', read);
+      document.removeEventListener('select', read, true);
+      document.removeEventListener('pointerup', up, true);
+      window.removeEventListener('scroll', read, true);
+      window.removeEventListener('resize', read);
+    };
+  }, []);
+  if (!sel || !chat || !sel.rect.width) return null;
+  const top = Math.max(8, sel.rect.top - 34);
+  const left = Math.min(Math.max(sel.rect.left + sel.rect.width / 2, 90), window.innerWidth - 90);
+  return (
+    <button
+      type="button"
+      className="jn-sel-attach"
+      style={{ top, left }}
+      title={`Attach the selected words to ${chat}'s message, not sent`}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={async () => {
+        if (!(await addNotesToChat([sel.note], sel.text))) return;
+        window.getSelection()?.removeAllRanges();
+        setSel(null);
+      }}
+    >
+      <Icon name="chatAdd" size={13} />
+      <span>Add to {chat}</span>
+    </button>
+  );
 }
 
 // ------------------------------------------------------------------ voice
@@ -627,7 +708,7 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
     if (rec.recording) rec.stop(true);
     onCancel?.();
   };
-  if (actionsRef) actionsRef.current = { save: () => (rec.recording ? rec.stop() : save()), cancel, busy };
+  if (actionsRef) actionsRef.current = { save: (after) => (rec.recording ? rec.stop() : save(after)), cancel, busy };
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
       e.preventDefault();
@@ -1091,11 +1172,14 @@ function EntryText({ title = '', text, clamp = true }) {
 
 // ------------------------------------------------------------------ entries
 
-export function noteMenuItems(note) {
+// part: words selected in the entry, attached on their own.
+export function noteMenuItems(note, part = null) {
   const a = activeAgent();
   return [
+    a && part && { label: `Add Selection to ${a.name}`, run: () => addNotesToChat([note], part) },
     a && { label: `Add to ${a.name}`, run: () => addNotesToChat([note]) },
     a && { separator: true },
+    isApp() && featureOn('journalActions') && { label: 'Set Reminder…', run: () => journalAction('reminder', { note }) },
     { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
     { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
@@ -1123,9 +1207,11 @@ export function EntryCard({ note, onOpenImage, chatName = null, hideSpace = fals
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.type === 'contextmenu' ? e.clientX : r.right - 200;
     const y = e.type === 'contextmenu' ? e.clientY : r.bottom + 4;
-    openContextMenu(x, y, noteMenuItems(note));
+    const sel = e.type === 'contextmenu' ? selectionIn(cardRef.current) : null;
+    openContextMenu(x, y, noteMenuItems(note, sel?.note.id === note.id ? sel.text : null));
   };
-  const open = () => (onTap ? onTap(note) : openNoteSheet({ id: note.id }));
+  // A click that ends a selection of its words keeps the selection (to attach it) instead of opening the entry.
+  const open = () => (onTap ? onTap(note) : !selectionIn(cardRef.current) && openNoteSheet({ id: note.id }));
   return (
     <article
       ref={cardRef}
@@ -1419,6 +1505,7 @@ export function JournalPanel() {
       {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onClose={() => toggleJournal(false)} />}
       <DictationDock />
       <NoteSheet inPanel />
+      <SelectionAttach />
     </aside>
   );
 }
@@ -1440,6 +1527,7 @@ export function NoteSheet({ inPanel = false }) {
   const sheet = useApp((s) => s.noteSheet);
   const note = useApp((s) => (s.noteSheet?.id ? s.notes.find((n) => n.id === s.noteSheet.id) || null : null));
   const actions = useRef(null);
+  const entryActions = useApp((s) => featureOn('journalActions', s));
   const gone = !!sheet?.id && !note;
   useEffect(() => {
     if (gone) closeNoteSheet(); // deleted on another device
@@ -1447,7 +1535,9 @@ export function NoteSheet({ inPanel = false }) {
   if (!sheet || gone) return null;
   const more = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    openContextMenu(r.right - 200, r.bottom + 6, noteMenuItems(note).filter((i) => !['Edit', 'Move to…'].includes(i.label)));
+    const ta = e.currentTarget.closest('.jn-sheet')?.querySelector('.jn-text');
+    const part = ta && ta.selectionEnd > ta.selectionStart ? ta.value.slice(ta.selectionStart, ta.selectionEnd).trim() : null;
+    openContextMenu(r.right - 200, r.bottom + 6, noteMenuItems(note, part || null).filter((i) => !['Edit', 'Move to…'].includes(i.label)));
   };
   return (
     <div className={cx('jn-sheet', inPanel && 'in-panel')} role="dialog" aria-label={note ? 'Entry' : 'New entry'}>
@@ -1483,6 +1573,7 @@ export function NoteSheet({ inPanel = false }) {
         }}
         onCancel={closeNoteSheet}
       />
+      {note && entryActions && <EntryActions note={note} save={(after) => actions.current?.save(after)} />}
     </div>
   );
 }

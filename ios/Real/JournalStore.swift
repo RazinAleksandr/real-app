@@ -68,6 +68,10 @@ final class JournalStore {
     var transferStarted: Bool?
     let createdAt: Double
     var files: [Note.Attachment]
+    var source: Note.Source?
+    var note: Note {
+      Note(id: id, title: title, text: text, createdAt: createdAt, spaceId: spaceId ?? within, projectId: projectId, attachments: files, source: source)
+    }
   }
 
   private static let dir = URL.applicationSupportDirectory.appending(path: "outbox", directoryHint: .isDirectory)
@@ -97,20 +101,26 @@ final class JournalStore {
   func apply(note: Note?, deletedId: String?) {
     withAnimation(.snappy) {
       if let id = deletedId {
+        JournalReminders.remove(id)
+        JournalNotificationInbox.clear(id, host: demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId)
         notes.removeAll { $0.id == id }
       } else if let note {
+        let host = demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId
+        if JournalNotificationInbox.cached(note.id, host: host) != nil { JournalNotificationInbox.cache(note, host: host) }
         if let i = notes.firstIndex(where: { $0.id == note.id }) { notes[i] = note } else { notes.insert(note, at: 0) }
         notes.sort { $0.createdAt > $1.createdAt }
       }
     }
   }
 
-  func note(_ id: String) -> Note? { notes.first { $0.id == id } }
+  func note(_ id: String) -> Note? {
+    notes.first { $0.id == id } ?? outbox.first { $0.id == id }?.note
+  }
 
   // MARK: saving
 
   /// A new note: to the Mac now, or kept here until it is reachable. Returns an error to show, or nil.
-  func create(id: String = UUID().uuidString, title: String, text: String, place: NotePlace, files: [NewFile], api: RealAPI?, ready: Bool) async -> String? {
+  func create(id: String = UUID().uuidString, source: Note.Source? = nil, title: String, text: String, place: NotePlace, files: [NewFile], api: RealAPI?, ready: Bool) async -> String? {
     let createdAt = Date().timeIntervalSince1970 * 1000
     if demo {
       for f in files { NoteFiles.shared.demoFiles["\(id)/\(f.name)"] = f.data }
@@ -121,7 +131,7 @@ final class JournalStore {
       apply(
         note: Note(
           id: id, title: title, text: text, createdAt: createdAt, spaceId: space, projectId: project,
-          placedBy: place == .auto ? "auto" : "user", attachments: files.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime) }),
+          placedBy: place == .auto ? "auto" : "user", attachments: files.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime) }, source: source),
         deletedId: nil)
       return nil
     }
@@ -130,6 +140,8 @@ final class JournalStore {
       do {
         var body = place.createBody
         body["id"] = id
+        body["source"] = source?.body
+        body["createdAt"] = createdAt
         body["title"] = title
         body["text"] = text
         let n = try await api.createNote(body)
@@ -137,16 +149,17 @@ final class JournalStore {
         apply(note: n, deletedId: nil)
         for f in files { apply(note: try await api.addFile(n.id, name: f.name, data: f.data, mime: f.mime), deletedId: nil) }
         return nil
-      } catch let e as APIError {
+      } catch let e as APIError where e.status < 500 {
         return e.message ?? e.code ?? "The Mac could not save the note."
       } catch {
         // The session dropped on the way: keep the note here, unless the Mac has it already.
         if created != nil { return "The note is saved, but a file did not reach your Mac. Add it again." }
       }
     }
-    do { try keep(id: id, title: title, text: text, place: place, files: files, createdAt: createdAt) }
-    catch { return error.localizedDescription }
-    return nil
+    do {
+      try keep(id: id, source: source, title: title, text: text, place: place, files: files, createdAt: createdAt)
+      return nil
+    } catch { return error.localizedDescription }
   }
 
   /// Keep the audio before attempting a network transfer. The same note id is used after a reconnect.
@@ -156,7 +169,7 @@ final class JournalStore {
       Fixtures.dictatedTopics(id: id, store: self)
       return
     }
-    try keep(id: id, title: "Voice recording", text: "", place: place, files: [file],
+    try keep(id: id, source: nil, title: "Voice recording", text: "", place: place, files: [file],
              createdAt: Date().timeIntervalSince1970 * 1000, dictation: true)
     if ready { await flush(api) }
   }
@@ -178,6 +191,36 @@ final class JournalStore {
   func update(_ note: Note, title: String, text: String, place: NotePlace?, add: [NewFile], remove: [String], api: RealAPI?) async
     -> String?
   {
+    if let index = outbox.firstIndex(where: { $0.id == note.id }) {
+      if sending { return "Your entry is syncing. Try saving again shortly." }
+      do {
+        var kept = outbox[index]
+        (kept.title, kept.text) = (title, text)
+        if let place {
+          kept.spaceId = place.spaceId
+          kept.projectId = Self.project(of: place)
+          if case .within(let space) = place { kept.within = space; kept.spaceId = nil } else { kept.within = nil }
+        }
+        kept.files.removeAll { remove.contains($0.name) }
+        for f in add {
+          var name = f.name
+          let url = URL(fileURLWithPath: f.name)
+          var suffix = 2
+          while FileManager.default.fileExists(atPath: fileURL(kept, name).path) {
+            name = url.deletingPathExtension().lastPathComponent + "-\(suffix)" + (url.pathExtension.isEmpty ? "" : "." + url.pathExtension)
+            suffix += 1
+          }
+          try f.data.write(to: fileURL(kept, name), options: .atomic)
+          kept.files.append(Note.Attachment(name: name, kind: f.kind, mime: f.mime, size: f.data.count))
+        }
+        var list = outbox
+        list[index] = kept
+        try JSONEncoder().encode(list).write(to: Self.index, options: .atomic)
+        outbox = list
+        for name in remove { try? FileManager.default.removeItem(at: fileURL(kept, name)) }
+        return nil
+      } catch { return error.localizedDescription }
+    }
     if demo {
       var n = note
       (n.title, n.text) = (title, text)
@@ -214,6 +257,7 @@ final class JournalStore {
   }
 
   func delete(_ note: Note, api: RealAPI?) async {
+    if let k = outbox.first(where: { $0.id == note.id }) { discard(k); return }
     if demo { return apply(note: nil, deletedId: note.id) }
     guard let api else { return }
     if (try? await api.deleteNote(note.id)) != nil { apply(note: nil, deletedId: note.id) }
@@ -226,11 +270,11 @@ final class JournalStore {
 
   // MARK: outbox
 
-  private func keep(id: String, title: String, text: String, place: NotePlace, files: [NewFile], createdAt: Double, dictation: Bool = false) throws {
+  private func keep(id: String, source: Note.Source?, title: String, text: String, place: NotePlace, files: [NewFile], createdAt: Double, dictation: Bool = false) throws {
     if outbox.contains(where: { $0.id == id }) { return }
     let folder = Self.dir.appending(path: id, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    for f in files { try f.data.write(to: folder.appending(path: f.name)) }
+    for f in files { try f.data.write(to: folder.appending(path: f.name), options: .atomic) }
     var k = Kept(
       id: id, title: title, text: text, createdAt: createdAt,
       files: files.map { Note.Attachment(name: $0.name, kind: $0.kind, mime: $0.mime, size: $0.data.count) })
@@ -240,6 +284,7 @@ final class JournalStore {
     case .general(let s): k.spaceId = s
     case .project(let s, let p): (k.spaceId, k.projectId) = (s, p)
     }
+    k.source = source
     k.dictation = dictation ? true : nil
     let list = [k] + outbox
     try JSONEncoder().encode(list).write(to: Self.index, options: .atomic)
@@ -248,7 +293,11 @@ final class JournalStore {
 
   func fileURL(_ kept: Kept, _ name: String) -> URL { Self.dir.appending(path: kept.id).appending(path: name) }
 
-  func discard(_ kept: Kept) {
+  func discard(_ kept: Kept, synced: Bool = false) {
+    if !synced {
+      JournalReminders.remove(kept.id)
+      JournalNotificationInbox.clear(kept.id, host: MachineStore.load().first?.pairing.hostId)
+    }
     try? FileManager.default.removeItem(at: Self.dir.appending(path: kept.id))
     outbox.removeAll { $0.id == kept.id }
     saveOutbox()
@@ -264,7 +313,7 @@ final class JournalStore {
         if k.cancelRequested == true {
           do { try await api.cancelDictation(k.id) }
           catch let error as APIError where error.status == 409 { /* Already published before cancellation reached the Mac. */ }
-          discard(k)
+          discard(k, synced: true)
           continue
         }
         if k.dictation == true, k.transferStarted != true, let i = outbox.firstIndex(where: { $0.id == k.id }) {
@@ -272,6 +321,7 @@ final class JournalStore {
           saveOutbox()
         }
         var body: [String: Any] = ["id": k.id, "title": k.title, "text": k.text, "createdAt": k.createdAt]
+        body["source"] = k.source?.body
         body["dictation"] = k.dictation
         if let s = k.spaceId { body["spaceId"] = s; body["projectId"] = k.projectId ?? NSNull() } else if let w = k.within { body["within"] = w }
         let n = try await api.createNote(body)
@@ -284,7 +334,7 @@ final class JournalStore {
           }
         }
         if outbox.first(where: { $0.id == k.id })?.cancelRequested == true { continue }
-        withAnimation(.snappy) { discard(k) }
+        withAnimation(.snappy) { discard(k, synced: true) }
       } catch {
         return
       }
@@ -293,7 +343,7 @@ final class JournalStore {
 
   private func saveOutbox() {
     try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
-    try? JSONEncoder().encode(outbox).write(to: Self.index)
+    try? JSONEncoder().encode(outbox).write(to: Self.index, options: .atomic)
   }
 
   // MARK: insights (web Journal.jsx)
