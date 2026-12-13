@@ -1072,12 +1072,14 @@ function placeLater(d, n, context) {
 }
 
 // The note's reminder comes: the pages hear of it, as from the server's timer.
+// A reminder, as lib/journal.js keeps it: announced once when it comes (at once when its time has passed).
 function remindLater(d, n) {
   const due = n.remindAt;
-  const wait = due ? due - Date.now() : -1;
-  if (wait < 0 || wait > 2 ** 31 - 1) return;
+  if (!due || n.reminded === due) return;
+  const wait = Math.max(0, due - Date.now());
+  if (wait > 2 ** 31 - 1) return;
   setTimeout(() => {
-    if (!d.notes.includes(n) || n.remindAt !== due) return;
+    if (!d.notes.includes(n) || n.remindAt !== due || n.reminded === due) return;
     n.reminded = due;
     emit({ type: 'reminder', note: noteView(d, n) });
   }, wait + 50);

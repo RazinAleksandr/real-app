@@ -1061,14 +1061,16 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // The server changes a note too (a recording's words fill an empty one): take what changed unless you changed it.
   useEffect(() => {
     if (!note) return;
+    // The old values are kept apart: React may run an updater later, after base has moved on.
     const b = base.current;
     const nt = note.title || '';
-    if (nt !== b.title) {
-      setTitle((cur) => (cur === b.title ? nt : cur));
+    const was = { ...b };
+    if (nt !== was.title) {
+      setTitle((cur) => (cur === was.title ? nt : cur));
       b.title = nt;
     }
-    if (note.text !== b.text) {
-      setText((cur) => (cur === b.text ? note.text : cur));
+    if (note.text !== was.text) {
+      setText((cur) => (cur === was.text ? note.text : cur));
       b.text = note.text;
     }
   }, [note?.title, note?.text]);
@@ -1445,6 +1447,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         onChange={(e) => {
           addFiles(e.target.files);
           e.target.value = '';
+          ta.current?.focus(); // back to the words after the file dialog (Esc closes the note again)
         }}
       />
       <input
@@ -1455,6 +1458,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         onChange={(e) => {
           addFiles(e.target.files);
           e.target.value = '';
+          ta.current?.focus(); // back to the words after the file dialog (Esc closes the note again)
         }}
       />
       {over && <div className="jn-drop-hint">Drop to attach to this note</div>}

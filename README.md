@@ -30,7 +30,7 @@ and which one waits for you, and one click takes you into the real session. Each
 and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
 session that you can also open from a terminal.
 
-Press **Record ideas** in AJournal, dictate, and press **Finish**. Real creates one entry per topic and attaches a uniquely named project file when you ask for it. In an open note, you can also record for manual review.
+AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Work on This** hands a note to a chat.
 
 ## Install
 

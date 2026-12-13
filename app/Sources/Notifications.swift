@@ -1,5 +1,6 @@
-// macOS notifications for agents ("X needs input", "X finished") from /ws/events `notify` frames. The server is
-// started with ORBIT_NO_OSNOTIFY=1, so these are the only ones. Clicking one opens the agent in the main window.
+// macOS notifications for agents ("X needs input", "X finished") from /ws/events `notify` frames, and for notes whose
+// reminder came (`reminder` frames, JournalReminders.swift). The server is started with ORBIT_NO_OSNOTIFY=1, so these
+// are the only ones. Clicking one opens the agent (or the note) in the main window.
 import AppKit
 import UserNotifications
 
@@ -7,6 +8,8 @@ import UserNotifications
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     var onOpenNote: ((String) -> Void)?
     var onOpenAgent: ((String) -> Void)?
+    /// Later and Done on a reminder change the note on the server.
+    var reminders: NoteRemindersAPI?
     /// False while the main window is key: the page shows its own toast then.
     var shouldPresentWhileActive: () -> Bool = { true }
 
@@ -45,6 +48,22 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A note's reminder came: one notification per note, with Later and Done.
+    func post(_ reminder: NoteReminder) {
+        guard isSupported else { return }
+        let request = UNNotificationRequest(identifier: JournalReminders.identifier(reminder.noteId),
+                                            content: JournalReminders.content(reminder), trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { Log.app.error("reminder notification failed: \(error.localizedDescription)") }
+        }
+    }
+
+    /// Withdraws a note's reminder (Done or Later elsewhere: on the phone, in a window).
+    func withdraw(noteId: String) {
+        guard isSupported else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [JournalReminders.identifier(noteId)])
+    }
+
     /// Withdraws notifications of agents that no longer need input.
     func withdraw(agentIds: [String]) {
         guard isSupported, !agentIds.isEmpty else { return }
@@ -58,7 +77,10 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         if response.notification.request.content.categoryIdentifier == JournalReminders.category {
-            if let id = await JournalReminders.respond(response) { await MainActor.run { onOpenNote?(id) } }
+            guard let api = await MainActor.run(body: { reminders }) else { return }
+            if let id = await JournalReminders.respond(action: response.actionIdentifier, content: response.notification.request.content, api: api) {
+                await MainActor.run { onOpenNote?(id) }
+            }
             return
         }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
