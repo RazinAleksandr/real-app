@@ -54,7 +54,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 |---|---|
 | `{type:'enterSpace', spaceId}` | Native "enter Space" flow (see below). Progress comes back via `orbitApp.spaceEvent`. |
 | `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
-| `{type:'openAgent', agentId, draft?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
+| `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
 | `{type:'pickFolder', requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
@@ -69,7 +69,7 @@ Detect the app with `window.webkit?.messageHandlers?.orbit`.
 
 | method | Effect |
 |---|---|
-| `openAgent(agentId, {draft})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). |
+| `openAgent(agentId, {draft?, viewOnly?})` | Open the agent's tab; if `draft`, type it once the terminal is quiet (same as palette "jump"). A history result sets `viewOnly` to open even a dormant session for inspection. |
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |

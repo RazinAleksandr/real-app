@@ -4,14 +4,14 @@ import { api } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
-  agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
-import { StatusDot, Spinner } from './common.jsx';
+import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
 import { notePaletteShown } from '../tour.js';
@@ -85,8 +85,11 @@ export function PalettePage() {
 }
 
 // The main window takes over: Orbit.app gets openAgent; a browser opens the main page with the agent.
-function openInMain(agentId, draft, done) {
-  if (post('openAgent', draft ? { agentId, draft } : { agentId })) {
+function openInMain(agentId, draft, done, viewOnly = false) {
+  const payload = { agentId };
+  if (draft) payload.draft = draft;
+  if (viewOnly) payload.viewOnly = true;
+  if (post('openAgent', payload)) {
     done();
     return;
   }
@@ -94,6 +97,7 @@ function openInMain(agentId, draft, done) {
   if (getState().fixtures) q.set('fixtures', '1');
   q.set('agent', agentId);
   if (draft) q.set('draft', draft);
+  if (viewOnly) q.set('viewOnly', '1');
   location.assign(`${location.pathname}?${q}`);
 }
 
@@ -215,6 +219,7 @@ let routeCache = new Map();
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
   const [sel, setSel] = useState(0);
+  const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }
   const [route, setRoute] = useState({ status: 'idle' });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState(null); // panel: { kind: busy|ok|error, text }
@@ -236,12 +241,45 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
   const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
+  // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
+  // word counts as a prefix until a space follows it.
+  const about = question?.kind === 'about';
+  const searchText = isCommand || (question && !about) ? '' : about ? question.topic : query;
+  const searchLatest = !!(about && question.latest);
+  const searchPrefix = !about && !/\s$/.test(text);
+  const searchKey = searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
 
   useEffect(() => {
     inputRef.current?.focus();
     const len = inputRef.current?.value.length || 0;
     inputRef.current?.setSelectionRange(len, len);
   }, []);
+
+  // Opening the palette brings the search index up to date, so the first search finds it ready.
+  useEffect(() => {
+    api.searchChats({ q: '' }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!searchKey) return undefined;
+    let current = true;
+    let timer;
+    const ask = async () => {
+      try {
+        const r = await api.searchChats({ q: searchText, latest: searchLatest, includeOther: showOther, prefix: searchPrefix });
+        if (!current) return;
+        setFound({ key: searchKey, text: searchText, results: r.results || [], indexing: r.indexing || null });
+        if (r.indexing) timer = setTimeout(ask, 700); // the first pass still reads older chats: ask again
+      } catch (e) {
+        if (current) setFound({ key: searchKey, text: searchText, results: [], indexing: null, error: e.message });
+      }
+    };
+    timer = setTimeout(ask, 60);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [searchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Debounced routing for free text.
   useEffect(() => {
@@ -275,14 +313,32 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
     const visibleIds = new Set(visibleSpaces({ spaces, settings: { showOther } }).map((s) => s.id));
     const live = agents.filter((a) => visibleIds.has(a.spaceId));
+    // The search's answer for what is typed; while the next one comes, the last one if this text goes on from it.
+    const hits = found?.key === searchKey ? found : null;
+    const shown = hits || (found && searchText.startsWith(found.text) && !found.error ? found : null);
+    const indexing = hits?.indexing;
+    const searchHint = indexing ? `Indexing older chats… ${indexing.total ? Math.floor((100 * indexing.done) / indexing.total) : 0}%` : null;
+    const foundItems = (src) =>
+      (src?.results || []).map((r) => {
+        const a = agentById(r.agent.id, st) || r.agent; // the live record has the current status
+        return { type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId), nameRanges: r.nameRanges, snippet: r.snippet, found: true };
+      });
 
     if (question) {
-      const ans = answerQuestion(question, live, { spaceTitle });
+      const ans = about
+        ? {
+            title: question.latest ? `Last chat about “${question.topic}”` : `Chats about “${question.topic}”`,
+            items: foundItems(shown),
+            empty: hits ? hits.error || `No chat mentions “${question.topic}”.` : 'Searching chats…',
+          }
+        : answerQuestion(question, live);
       out.push({
         title: ans.title,
         empty: ans.empty,
         answer: true,
-        items: ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+        loading: about && !hits,
+        hint: about ? searchHint : null,
+        items: about ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
       });
       return out;
     }
@@ -351,13 +407,18 @@ function PaletteInner({ initial, panel = false, onDone }) {
       return out;
     }
 
-    const ag = live
+    // One list of chats: the search's (names and conversations, each with the passage that matched), then names that
+    // only match loosely (letters in order). Before the first answer, the names alone: instant.
+    const byName = live
       .map((a) => ({ a, s: bestScore(query, [a.name, `${a.projectId || ''} ${a.name}`, spaceTitle(a.spaceId)]) }))
       .filter((x) => x.s >= 0)
       .sort((x, y) => y.s - x.s || (y.a.lastActive || 0) - (x.a.lastActive || 0))
-      .slice(0, routeEligible ? 4 : 8)
       .map(({ a }) => ({ type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId) }));
-    if (ag.length) out.push({ title: 'Chats', items: ag });
+    const seen = new Set();
+    const ag = [...(shown ? foundItems(shown) : []), ...byName]
+      .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
+      .slice(0, routeEligible ? 5 : 8);
+    if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
     for (const sp of spaces) {
@@ -389,7 +450,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out.push({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, found, searchKey]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
@@ -447,7 +508,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         panelCreate(item.target, query, how === 'send');
         return;
       case 'agent':
-        openInMain(item.agent.id, '', onDone);
+        openInMain(item.agent.id, '', onDone, !!item.found); // a found chat opens to be read, not typed into
         return;
       case 'space':
         enterSpace(item.space.id);
@@ -485,6 +546,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         setRetry((r) => r + 1);
         return;
       case 'agent':
+        if (!agentById(item.agent.id)) rememberHistoryAgent(item.agent); // an older chat, outside the chat list
         close({ refocus: false });
         openAgent(item.agent.id, { side: how === 'send' });
         return;
@@ -550,8 +612,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
           value={text}
           placeholder={
             panel
-              ? 'Type a request to route it, search chats, or ask “who needs me?”'
-              : 'Search, type a request to route it, or ask “who needs me?” ( > for commands)'
+              ? 'Search chats, type a request to route it, or ask “who needs me?”'
+              : 'Search chats, type a request to route it, or ask “who needs me?” ( > for commands)'
           }
           onChange={(e) => {
             setText(e.target.value);
@@ -721,18 +783,28 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
     );
   if (item.type === 'agent') {
     const a = item.agent;
+    const snip = item.snippet;
     return (
       <div {...common}>
         <div className="pal-line">
           <StatusDot agent={a} />
-          <span className="pal-label">{a.name}</span>
+          <span className="pal-label">
+            <Marked text={a.name} ranges={item.nameRanges} />
+          </span>
           <span className="pal-sub muted">
             {item.sub}
             {a.projectId ? ` / ${a.projectId}` : ''}
           </span>
           <span className="pal-right muted small">{relTime(a.lastActive)}</span>
         </div>
-        {item.detail && <div className="pal-reason muted">{item.detail}</div>}
+        {snip ? (
+          <div className="pal-reason pal-snippet muted" title={snip.text}>
+            {snip.role === 'user' && <span className="pal-who">You: </span>}
+            <Marked text={snip.text} ranges={snip.ranges} />
+          </div>
+        ) : (
+          item.detail && <div className="pal-reason muted">{item.detail}</div>
+        )}
       </div>
     );
   }
