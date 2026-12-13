@@ -3,6 +3,7 @@
 Everything the app does, screen by screen. For a short tour, see the [README](../README.md) or the
 [40-second demo](../web/public/demo/real-guide-en.mp4).
 
+- [Getting started](#getting-started): the first-run tour and the checklist
 - [Main screen and settings](#main-screen-and-settings)
 - [Map](#map)
 - [Sidebar and chats](#sidebar-and-chats)
@@ -15,6 +16,21 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [CLI](#cli)
 - [Limits](#limits)
+
+## Getting started
+
+- The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
+  folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
+  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
+- The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
+  list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
+  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
+  is optional). Click its title to fold it; × closes it.
+- **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
+  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
+  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
+- The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see
+  [Real for iPhone](#real-for-iphone)).
 
 ## Main screen and settings
 
@@ -297,6 +313,11 @@ the right, laid out like Apple's Journal.
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
   project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+- **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
+  one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
+  or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
+  title folds it, × closes it. **About Real** (in the Mac menu) has **Take the Tour** and **Show Checklist**. An
+  iPhone paired before this version never starts it on its own.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the

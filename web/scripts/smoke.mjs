@@ -2301,8 +2301,8 @@ try {
       // New Space: the hint, and the folder check
       await p.click('.ab-add');
       await p.waitForSelector('.ns-dialog');
-      expect(/One folder per product/.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro does not say one folder per product');
-      expect((await p.locator('.ns-dialog .ns-hint:has-text("not a repository itself")').count()) === 1, 'no "not a repository" hint');
+      expect(!/worktree|repositor/i.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro talks about Git');
+      expect((await p.locator('.ns-dialog .ns-hint:has-text("The folder that holds your projects.")').count()) === 1, 'no folder hint');
       const folderNote = async (path) => {
         await p.click('#ns-root');
         await p.keyboard.press('Meta+a');
@@ -4480,6 +4480,238 @@ try {
         await n.click('.row-add.add-space');
         await n.waitForSelector('.ns-dialog');
         await n.keyboard.press('Escape');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // ---------------------------------------------------------------- getting started: the tour, then the checklist
+  // One record (tour.js): the spotlight on a first start, the "Get started" list when it is cut short, steps checked off
+  // by doing them. Each context is a new browser profile, so a first start each time.
+  {
+    const open = async (viewport = { width: 1440, height: 900 }) => {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'dark', ...(viewport.width < 768 ? { isMobile: true, hasTouch: true } : {}) });
+      const g = await ctx.newPage();
+      g.on('pageerror', (e) => errors.push(e.message));
+      g.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+      return { ctx, g };
+    };
+    const record = (g) => g.evaluate(() => JSON.parse(localStorage.getItem('orbit.gettingStartedFixtures') || 'null'));
+    const card = (g, text) => g.waitForSelector(`.tour-card:has-text("${text}")`);
+
+    let { ctx, g } = await open();
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour: a first start spotlights the Space step; each step goes on by doing it, no Next buttons', async () => {
+        await card(g, 'Pick the folder you work in');
+        expect(/^1 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 5');
+        expect((await g.locator('.tour-segs i').count()) === 5, 'not 5 segments');
+        expect((await g.locator('.tour-spot').count()) === 1, 'no spotlight');
+        expect((await g.locator('.tour-card button:text-matches("next", "i")').count()) === 0, 'a Next button');
+        expect(!/worktree|repositor|git\b/i.test(await g.locator('.tour-card').innerText()), 'the tour talks about Git');
+        await g.click('.start-panel .ns-sugg:has-text("~/work/acme")');
+        await card(g, 'Create the Space');
+        await g.keyboard.press('Enter');
+        await card(g, 'Start a chat in a project');
+        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
+        await g.keyboard.press('Meta+n');
+        await card(g, 'Give an agent its first task');
+        await g.click('.new-form textarea');
+        await g.keyboard.type('Add rate limits to POST /login.');
+        await g.keyboard.press('Meta+Enter');
+        await card(g, 'See every chat and its state');
+        await g.keyboard.press('Meta+g');
+        await card(g, '⌘K from anywhere'); // ⌥Space in Real.app
+        expect(/^5 of 5 · optional$/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not 5 of 5, optional');
+        await g.keyboard.press('Meta+k');
+        await g.waitForSelector('.palette');
+        await g.keyboard.press('Escape');
+        await g.waitForSelector('.tour-card', { state: 'detached' });
+        expect((await g.locator('.gs').count()) === 0, 'the checklist stays after every step is done');
+        const r = await record(g);
+        expect(r.view === 'done' && ['space', 'project', 'chat', 'map', 'palette'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
+      });
+      await check('tour: not shown a second time; the palette has no tour command (How Real works and Help have it)', async () => {
+        await g.reload(); // the fixture world starts again without a Space; the record stays
+        await g.waitForSelector('.activity-bar');
+        await wait(400);
+        expect((await g.locator('.tour-card, .gs').count()) === 0, 'the tour or the list came back');
+        await g.keyboard.press('Meta+k');
+        await g.keyboard.type('tour');
+        await wait(200);
+        expect(!/Take the Tour/i.test(await g.locator('.palette').innerText()), 'the palette offers the tour');
+        await g.keyboard.press('Escape');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour: a click outside hands over to the "Get started" list (0 of 5); the click still goes through', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.mouse.click(1000, 140); // the empty top of the start screen
+        await g.waitForSelector('.gs');
+        expect((await g.locator('.tour-card, .tour-spot').count()) === 0, 'the spotlight stays');
+        expect(/0 of 5/.test(await g.locator('.gs-count').innerText()), 'not 0 of 5');
+        await g.waitForSelector('.gs li.cur[data-step="space"] .gs-do:has-text("New Space…")');
+      });
+      await check('checklist: its button does the step, which checks itself off; Show Me brings the spotlight back; Esc hands over again', async () => {
+        await g.click('.gs-do');
+        await g.waitForSelector('.ns-dialog');
+        expect((await g.locator('.gs').count()) === 0, 'the list sits over the dialog');
+        await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await g.waitForSelector('.gs li.done[data-step="space"]');
+        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'not 1 of 5');
+        await g.click('.gs-show');
+        await card(g, 'Start a chat in a project');
+        await g.click('.tour-card');
+        await g.keyboard.press('Escape');
+        await g.waitForSelector('.gs');
+        expect((await g.locator('.tour-card').count()) === 0, 'Esc left the tour on');
+      });
+      await check('checklist: kept after a reload; × closes it for good; How Real works has Show Checklist and Take the Tour', async () => {
+        await g.reload(); // the fixture world starts again without a Space; the record stays
+        await g.waitForSelector('.gs li.cur[data-step="project"]');
+        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'progress lost');
+        await g.click('.gs-close');
+        await g.waitForSelector('.gs', { state: 'detached' });
+        await g.reload();
+        await g.waitForSelector('.activity-bar');
+        await wait(400);
+        expect((await g.locator('.gs, .tour-card').count()) === 0, 'the closed list came back');
+        await g.click('.help-btn');
+        await g.click('.guide-modal .guide-list');
+        await g.waitForSelector('.gs li.done[data-step="space"]');
+        await g.click('.welcome-guide .guide-tour'); // How Real works on the start screen
+        await card(g, 'Pick the folder you work in'); // from the start: no Space in this world now
+        expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
+      });
+      await check('tour: Skip Tour shows the list; the steps check off without the tour (the Map)', async () => {
+        await g.click('.tour-skip');
+        await g.waitForSelector('.gs');
+        await g.keyboard.press('Meta+g');
+        await g.waitForSelector('.gs li.done[data-step="map"]');
+        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'not 1 of 5');
+      });
+      await check('checklist: done once the steps that are not optional are, ⌥Space left (4 of 5 counts it)', async () => {
+        await g.click('.gs-do'); // New Space…
+        await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await g.waitForSelector('.gs li.cur[data-step="project"]');
+        expect(/2 of 5/.test(await g.locator('.gs-count').innerText()), 'not 2 of 5');
+        await g.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
+        await g.click('.gs-do'); // New Chat
+        await g.waitForSelector('.new-form');
+        expect((await g.locator('.gs').count()) === 0, 'the list sits over the New chat form');
+        await g.click('.new-form textarea');
+        await g.keyboard.type('Write the tests.');
+        await g.keyboard.press('Meta+Enter');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        await wait(300);
+        expect((await g.locator('.gs, .tour-card').count()) === 0, 'the list stays with only ⌥Space left');
+        const r = await record(g);
+        expect(r.view === 'done' && !r.done.includes('palette') && r.done.length === 4, `record: ${JSON.stringify(r)}`);
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open({ width: 390, height: 844 }));
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour, narrow window: three steps from + next to Spaces; Skip Tour leaves the list (0 of 3)', async () => {
+        await card(g, 'Pick the folder you work in');
+        expect(/1 of 3/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 3');
+        await g.click('.tour-skip');
+        await g.waitForSelector('.gs.mobile');
+        expect(/0 of 3/.test(await g.locator('.gs-count').innerText()), 'not 0 of 3');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await check('tour: a Real that has Spaces already does not start it', async () => {
+        await g.waitForSelector('.ab-space');
+        await wait(500);
+        expect((await g.locator('.tour-card, .gs').count()) === 0, 'the tour starts with Spaces');
+      });
+      await check('getting started, an old user: after the steps were done without the list, Help → Show checklist shows it (4 of 5) and Take the tour starts', async () => {
+        await g.keyboard.press('Meta+g'); // what an old user does anyway: the Map, a new chat
+        await g.click('.ab-space[title^="Research"]'); // signed in (Northwind's account is not)
+        await g.keyboard.press('Meta+n');
+        await g.click('.new-form textarea');
+        await g.keyboard.type('Write the tests.');
+        await g.keyboard.press('Meta+Enter');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        const r = await record(g);
+        expect(r.view === 'off' && ['space', 'project', 'chat', 'map'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-list');
+        await g.waitForSelector('.gs li.cur[data-step="palette"]');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
+        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-tour');
+        await card(g, 'Start a chat in a project'); // the Space stays checked off
+        expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    // The record as it is left after × or after every step: How Real works and Help bring the list back each time.
+    const seeded = async (rec) => {
+      const o = await open();
+      await o.g.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await o.g.evaluate((r) => localStorage.setItem('orbit.gettingStartedFixtures', JSON.stringify(r)), rec);
+      await o.g.reload();
+      await o.g.waitForSelector('.home-guide .guide-list');
+      await wait(400);
+      expect((await o.g.locator('.gs, .tour-card').count()) === 0, 'the list or the tour shows by itself');
+      return o;
+    };
+    ({ ctx, g } = await seeded({ view: 'closed', done: ['space', 'project', 'chat', 'map'], collapsed: true }));
+    try {
+      await check('checklist closed with × after its main steps: Show checklist on Home shows it unfolded (4 of 5), and again after × once more', async () => {
+        await g.click('.home-guide .guide-list');
+        await g.waitForSelector('.gs li.cur[data-step="palette"]');
+        await wait(400);
+        expect((await g.locator('.gs:not(.collapsed)').count()) === 1, 'the list went away or stays folded');
+        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        await g.click('.gs-close');
+        await g.waitForSelector('.gs', { state: 'detached' });
+        await g.click('.home-guide .guide-list');
+        await g.waitForSelector('.gs');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away the second time');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await seeded({ view: 'done', done: ['space', 'project', 'chat', 'map', 'palette'], collapsed: false }));
+    try {
+      await check('checklist with every step done: Help → Show checklist shows 5 of 5, kept until ×; Take the tour starts from the project step', async () => {
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-list');
+        await g.waitForSelector('.gs');
+        await wait(400);
+        expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
+        expect(/5 of 5/.test(await g.locator('.gs-count').innerText()), 'not 5 of 5');
+        expect((await g.locator('.gs li.done').count()) === 5 && (await g.locator('.gs li.cur').count()) === 0, 'not every step checked off');
+        await g.reload();
+        await g.waitForSelector('.gs');
+        await g.click('.home-guide .guide-tour');
+        await card(g, 'Start a chat in a project');
+        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
+        expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
       });
     } finally {
       await ctx.close();
