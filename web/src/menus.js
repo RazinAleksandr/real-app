@@ -1,8 +1,9 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
+import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, featureOn, proactiveLevel, setProactiveLevel,
 } from './state.js';
 import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
@@ -74,7 +75,8 @@ export function pickProject(a) {
 // Any chat can move, whatever folder it runs in: it keeps running there, on the account it has.
 export function pickSpace(a) {
   const st = getState();
-  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId);
+  // a chat stays on its machine: only that machine's Spaces
+  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId && (s.machine || null) === (a.machine || null));
   const home = a.spaceSource === 'manual' ? st.spaces.find((s) => s.id === (a.folderSpaceId || 'other')) : null;
   const items = spaces.map((s) => ({ id: s.id, label: s.title, detail: s.root ? shortPath(s.root) : '', icon: 'folder' }));
   if (home) items.push({ id: 'auto', label: `Back to ${home.title}`, detail: `the Space of its folder, ${shortPath(a.cwd)}`, icon: 'refresh' });
@@ -98,7 +100,7 @@ export function agentMenuItems(a, extra = []) {
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode,
+      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode || !!a.machine,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
@@ -125,6 +127,7 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
+    { label: 'Share from Here…', run: () => showShare(a.id), hidden: !canShareHere() },
     { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
     {
       label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',
@@ -139,6 +142,27 @@ export function agentMenuItems(a, extra = []) {
   ].filter((i) => !i.hidden);
 }
 
+// "Proactive: Off / Light / Medium" for a Space (its chats and every project without a level of its own) or for one
+// project. Only with the proactive brain on (features.proactive). The current level carries a check; a project that
+// follows its Space says so in the tooltip.
+export function proactiveMenuItems(spaceId, projectId = null) {
+  if (!featureOn('proactive') || !spaceId || spaceId === 'other') return [];
+  const { level, own } = proactiveLevel(spaceId, projectId);
+  const hint = (lv) =>
+    lv === 'off' ? 'The proactive brain stays silent here.'
+      : lv === 'light' ? 'At most 2 suggestions a day: a chat that waits for you, or work an agent left unfinished.'
+        : 'At most 3 suggestions a day, also next steps and ideas.';
+  return [
+    { separator: true },
+    ...['off', 'light', 'medium'].map((lv) => ({
+      label: `Proactive: ${lv[0].toUpperCase()}${lv.slice(1)}`,
+      kbd: level === lv ? (own ? '✓' : '✓ Space') : undefined,
+      hint: hint(lv),
+      run: () => setProactiveLevel(spaceId, projectId, lv),
+    })),
+  ];
+}
+
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
     { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id }) },
@@ -146,5 +170,6 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
+    ...proactiveMenuItems(space.id, project.id),
   ];
 }

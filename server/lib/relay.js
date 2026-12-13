@@ -21,6 +21,7 @@ import QRCode from 'qrcode';
 import { ORBIT_HOME, HttpError, renameReplacing } from './util.js';
 import { noise, nodePrims } from './noise-node.js';
 import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './relay-wire.js';
+import { pairingText } from './pair-text.js';
 
 // The relay Real uses unless relay.json or ORBIT_RELAY_URL names another (a self-hosted copy of relay/).
 export const DEFAULT_RELAY_URL = 'https://real-relay.real-agents.workers.dev';
@@ -96,6 +97,9 @@ if (process.platform === 'darwin') {
     if (!err && out.trim()) macName = out.trim();
   });
 }
+
+// This Real as the relay knows it: its hostId, and the name other machines and phones see.
+export const hostIdentity = () => ({ hostId: keys().hostId, name: macName });
 
 // ---- pairing offers (the QR code) -----------------------------------------------------------
 
@@ -254,7 +258,8 @@ class Session {
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return reply(405, { error: 'method_not_allowed' });
     if (this.requests.size >= MAX_REQUESTS) return reply(429, { error: 'too_many_requests' });
     const body = msg.b64 != null ? Buffer.from(String(msg.b64), 'base64') : msg.b != null ? Buffer.from(String(msg.b)) : null;
-    const headers = { host: 'relay.real', 'x-real-relay': INTERNAL, accept: 'application/json' };
+    // x-real-device: which paired phone asks (trusted only together with INTERNAL), for its push registration.
+    const headers = { host: 'relay.real', 'x-real-relay': INTERNAL, 'x-real-device': this.device.id, accept: 'application/json' };
     if (body) {
       headers['content-type'] = String(msg.ct || 'application/json');
       headers['content-length'] = body.length;
@@ -510,6 +515,17 @@ export function setRelayEnabled(enabled) {
   return relayInfo({ local: true });
 }
 
+// A server's first start (headless, no phone or computer paired yet): the relay goes on and the log shows the
+// pairing QR, so the install ends with something to scan (docker compose logs, journalctl, orbit serve). Later starts
+// print nothing; `orbit pair` makes a new code.
+export async function firstStartPairing(print = console.log) {
+  const d = load();
+  if (d.devices.length || !relayUrl()) return false;
+  if (!d.enabled) setRelayEnabled(true);
+  print(await pairingText(pairLink()));
+  return true;
+}
+
 let qrCache = { link: null, svg: null };
 
 // local: the caller is a page on this Mac (only it gets the pairing link: a paired phone does not need it).
@@ -522,7 +538,7 @@ export async function relayInfo({ local = false } = {}) {
     url,
     status: d.enabled ? link.status : 'off',
     error: d.enabled && link.status !== 'online' ? link.error : null,
-    devices: d.devices.map((dv) => ({ id: dv.id, label: dv.label, created: dv.created, lastSeen: dv.lastSeen, online: online.has(dv.id) })),
+    devices: d.devices.map((dv) => ({ id: dv.id, label: dv.label, created: dv.created, lastSeen: dv.lastSeen, online: online.has(dv.id), push: !!dv.push })),
     pair: null,
   };
   if (local && d.enabled && url) {
@@ -543,4 +559,92 @@ export function revokeDevice(id) {
   console.log(`[orbit] relay: removed "${gone.label}"`);
   link.emit('change');
   return { ok: true };
+}
+
+// ---- notifications to the Real iPhone app ---------------------------------------------------
+// The app registers its APNs device token and a key of its own (32 random bytes, kept in its Keychain). A notification
+// is sealed with that key (ChaCha20-Poly1305; nonce ‖ ciphertext ‖ tag, as CryptoKit's ChaChaPoly combined form) and
+// sent to the relay, which holds the APNs key and passes it to Apple. Neither sees the chat's name or text: the
+// phone's Notification Service Extension opens it.
+
+const APNS_TOKEN = /^[0-9a-f]{64,200}$/i;
+const TOPIC = /^[A-Za-z0-9.-]{1,155}$/;
+let pushWarned = false;
+
+export function setDevicePush(deviceId, b) {
+  const d = load();
+  const dv = d.devices.find((x) => x.id === deviceId);
+  if (!dv) throw new HttpError(403, { error: 'relay_only', message: 'Only the Real iPhone app, paired through the relay, can turn on its notifications.' });
+  const key = Buffer.from(String(b?.key || ''), 'base64');
+  if (!APNS_TOKEN.test(String(b?.token || '')) || !TOPIC.test(String(b?.topic || '')) || key.length !== 32) {
+    throw new HttpError(400, { error: 'bad_push_registration', message: 'Expected an APNs device token, the app id and a 32-byte key.' });
+  }
+  dv.push = { token: b.token.toLowerCase(), topic: b.topic, sandbox: !!b.sandbox, key: key.toString('base64') };
+  // The same iPhone paired again (its old entry still listed): one notification, not two.
+  for (const o of d.devices) if (o !== dv && o.push?.token === dv.push.token) delete o.push;
+  save();
+  link.emit('change');
+  return { ok: true };
+}
+
+export function clearDevicePush(deviceId) {
+  const d = load();
+  const dv = d.devices.find((x) => x.id === deviceId);
+  if (dv?.push) {
+    delete dv.push;
+    save();
+    link.emit('change');
+  }
+  return { ok: true };
+}
+
+export function hasPushDevices() {
+  return load().devices.some((dv) => dv.push);
+}
+
+export function sealPush(keyB64, obj, nonce = crypto.randomBytes(12)) {
+  const c = crypto.createCipheriv('chacha20-poly1305', Buffer.from(keyB64, 'base64'), nonce, { authTagLength: 16 });
+  const ct = Buffer.concat([c.update(JSON.stringify(obj)), c.final()]);
+  return Buffer.concat([nonce, ct, c.getAuthTag()]).toString('base64');
+}
+
+// payload: { title, body, agentId, kind } (push.js notifyPayload). To every iPhone with notifications, or one device.
+export async function pushToDevices(payload, { deviceId } = {}) {
+  const d = load();
+  const url = relayUrl();
+  const targets = d.devices.filter((dv) => dv.push && (!deviceId || dv.id === deviceId));
+  if (!url || !targets.length) return { sent: 0, failed: 0, removed: 0, errors: [] };
+  const msg = { t: String(payload.title || 'Real').slice(0, 120), b: String(payload.body || '').slice(0, 180) };
+  if (payload.agentId) msg.a = String(payload.agentId);
+  if (payload.kind) msg.k = String(payload.kind);
+  // which machine: a phone paired with several opens the chat on the one that sent it
+  msg.h = keys().hostId;
+  let sent = 0;
+  const gone = new Set();
+  const errors = [];
+  await Promise.all(targets.map(async (dv) => {
+    try {
+      const res = await fetch(`${url}/relay/push?id=${keys().hostId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-host-secret': d.secret },
+        body: JSON.stringify({ token: dv.push.token, topic: dv.push.topic, sandbox: dv.push.sandbox, e: sealPush(dv.push.key, msg) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) return void (sent += 1);
+      const err = await res.json().catch(() => ({}));
+      if (res.status === 410) gone.add(dv.id);
+      if (res.status === 501 && !pushWarned) console.error('[orbit] relay: this relay has no APNs key; iPhone notifications are off');
+      if (res.status === 501) pushWarned = true;
+      errors.push(`${res.status} ${err.error || ''} ${err.reason || ''}`.trim());
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }));
+  if (gone.size) {
+    for (const dv of d.devices) if (gone.has(dv.id)) delete dv.push;
+    save();
+    link.emit('change');
+  }
+  if (errors.length && !errors.every((e) => e.startsWith('501'))) console.error('[orbit] iPhone push failed:', errors.join('; '));
+  return { sent, failed: targets.length - sent, removed: gone.size, errors };
 }

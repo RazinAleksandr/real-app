@@ -3,6 +3,7 @@
 Everything the app does, screen by screen. For a short tour, see the [README](../README.md) or the
 [40-second demo](../web/public/demo/real-guide-en.mp4).
 
+- [Getting started](#getting-started): the first-run tour and the checklist
 - [Main screen and settings](#main-screen-and-settings)
 - [Map](#map)
 - [Sidebar and chats](#sidebar-and-chats)
@@ -16,6 +17,21 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [CLI](#cli)
 - [Real for Windows](#real-for-windows)
 - [Limits](#limits)
+
+## Getting started
+
+- The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
+  folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
+  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
+- The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
+  list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
+  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
+  is optional). Click its title to fold it; × closes it.
+- **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
+  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
+  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
+- The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see
+  [Real for iPhone](#real-for-iphone)).
 
 ## Main screen and settings
 
@@ -48,6 +64,10 @@ A house on a chip means the chat runs in the Space root. Click a region to zoom,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
 The card shows the last prompt and reply with Markdown formatting.
 
+A solid arrow points from a chat to its branch when both are on the Map. Hover over either chat to highlight
+the link. In the branch's card, click the name next to **Branched from** to open the original chat.
+Dashed arrows show work one chat delegated to another.
+
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
@@ -70,6 +90,9 @@ The card shows the last prompt and reply with Markdown formatting.
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Switch chats in Codex**. With `/fork`, the terminal tab follows the branch. It starts in the same project.
+  The original chat stays in the sidebar with its name and pin. With `/resume` or `/new`, each chat keeps its
+  own settings. After a rewind, Chat shows the conversation you kept and the messages that followed.
 - **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
   hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
   *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch
@@ -109,34 +132,46 @@ The card shows the last prompt and reply with Markdown formatting.
   a screenshot or a copied file with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path;
   so does the thumbnail, whose own file macOS removes once it is dropped). Claude Code
   and Codex turn an image path into an attachment (`[Image #1]`); Ctrl+V still reads the clipboard in Claude Code.
-  In the Chat view the paths go into the message instead, after what you typed. A message you have not sent yet stays
+  In the Chat view each one is a card above the message instead (× takes it off); it is sent before your words. A message you have not sent yet stays
   in its chat when you go elsewhere.
   A link in the chat opens in your browser on click.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 
-## ⌘K: send a request to the right chat
+## ⌘K: find a chat, or send a request to the right chat
 
-Type a request. The router suggests the chat that already has the context.
+Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
+chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
+to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
+technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+history once ("Indexing older chats…"); after that results come as you type.
+
+Type a request of three words or more, and the router also suggests the chat that already has the context, above
+the chats found.
 
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
-  messages mention it; Enter opens the first.
+- *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
+- Chat search is on hold and off by default: `"features": {"sessionSearch": true}` in `~/.config/orbit/config.json`
+  turns it on (then restart Real). While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
+  only at names, projects and last messages.
 
 The same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
-A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
+A Space has a root folder, a browser profile and its windows. Projects are the folders under the root.
 
-- **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
+- **New Space**: **+** under the Spaces in the left bar → *New Space…* (also ⌘K → *Spaces: New Space…*, and at first
+  launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, or another computer you added (an
+  offline one is greyed and cannot be picked; *Add Computer…* adds one and comes back here with it picked). On
+  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
+  folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks it) or one of the
   folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
@@ -145,6 +180,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+  A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
+  within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
+  are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
 - **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
   are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
@@ -154,17 +192,36 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
   its files and its chats stay (the chats go back to Other).
 
-- **Enter** brings back the Space's windows exactly as saved: the Chrome profile with its tabs and window bounds,
-  the VS Code window at its saved frame and its terminals.
-- With the Accessibility permission, Enter first creates a new macOS desktop and switches to it. If the Space is
-  already open, Enter brings its windows forward, and macOS switches to their desktop.
-- **Close** saves, closes the windows and removes the desktop Real created for the Space.
-- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+In Real.app a Space is a set of macOS desktops with its windows on them: Chrome windows, VS Code and Cursor
+windows, Finder windows.
 
-While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
-`~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
-A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30). The Space header shows
-when it was last saved.
+- **What is in the Space**: every such window on one of its desktops. To add a window, move it to a desktop of the
+  Space (in Mission Control or with a keyboard shortcut). Real shows "*X is now in Northwind*" with **Undo**. To take
+  one out, right-click it under *Windows* → **Remove from Space**: it stays open where it is, and Close and Enter
+  leave it out.
+- **Windows** in the sidebar lists the Space's windows by desktop, as last saved: *Desktop 2 · here* is the one you
+  are on. Click a window to go to its desktop and bring it forward; right-click for *Go to Desktop n*. The line at the
+  top says how many desktops and windows the Space has and when it was saved.
+- **Enter** brings the Space back desktop by desktop: a new macOS desktop for each saved one, with its windows on it
+  (Chrome with its tabs and tab groups and window bounds, VS Code or Cursor with its files and Claude terminals,
+  Finder at its folder). The line shows the progress (*Desktop 2 of 3: atlas…*). At the end you are on the desktop
+  you used last. If the Space is already open, Enter switches to its desktop.
+- **Close** saves the Space, closes its windows and removes its desktops. A VS Code or Cursor window with unsaved
+  files stays open: Real lists it in *N windows need you*, with **Show** and **Save All and Close**. Its desktop stays
+  until that window closes. Unsaved files in a new, never saved file stay open after Save All too.
+- Real saves the Space by itself when its windows change (opened, closed, moved, resized), and every 15 s while the
+  server runs (`autosaveSeconds` in `~/.config/orbit/config.json`, 0 = off), only when something changed and never
+  during Enter or Close. A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30).
+- Real needs the Accessibility permission to make and switch desktops (menu-bar menu → *Grant Accessibility…*).
+  Without it, or if macOS refuses a new desktop, Enter opens everything on the current desktop and says so; then the
+  Space's windows are found by what they show (the Chrome profile's tabs, the folders).
+- Closing a VS Code or Cursor window only when nothing is unsaved needs the Contexts extension 0.1.7 or later in that
+  editor. With an older one, Close closes the window as before, and VS Code asks about unsaved files itself.
+- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops; *Windows* still shows what was
+  saved.
+- A Space of another computer (one you added) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the computer's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 ## Lay out your folders
 
@@ -217,6 +274,32 @@ Space header → account chip, or "…" → *Claude account…*.
   gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
+## Share a chat
+
+Right-click a Codex or Claude Code chat on your Mac and choose **Share from Here…**. **All completed turns**
+includes the conversation through the latest finished reply. Choose an earlier turn to leave later messages out.
+The recipient can continue with the original messages, tool calls, results and portable settings.
+
+**Include project files** lets you add the current working copy. For a chat opened in a parent folder, choose the repository.
+**Review share** captures the files at that moment and shows the revision and changes. The selected turn sets the
+conversation cutoff. Select any new files you want to send,
+then choose either **Copy Git link** or **Save to Downloads**.
+
+For Git links, create a separate private handoff repository on your Git host with a default branch and README.
+Give senders write access and recipients read access. Enter its HTTPS or SSH clone URL under **Private handoff repository**
+on first use. Real remembers it on each Mac. A link points to encrypted chat data on a temporary branch there.
+The publishing Mac removes its handoff branches after seven days when Real is running and the remote is reachable.
+People opening a link need the complete link and access to that repository.
+
+Open the link on the receiving Mac, or paste it into **Home → Open shared chat…**. On first use, confirm the handoff
+repository. Choose the **Space** and **Project** where the new chat should appear. **General** puts it directly in
+the Space. Choose **Open as new chat** to open the saved conversation in your own agent. A Git share can clone the original code
+using your own Git credentials or use a local clone you choose. A conversation-only share opens in a new empty folder.
+Opening your own link also creates a new chat tab. New Codex shares include any earlier history inherited by the selected turn.
+When an older link refers to history stored on the sender’s Mac, open it there or ask the sender to copy a fresh link.
+The imported chat uses your selected account and asks for permissions. Personal instruction files and the sender’s approval settings are excluded.
+For offline transfer, open the exported `.realshare` in the same dialog.
+
 ## Files in a chat
 
 A file or folder path in a chat, in the terminal or in the Chat view, is a link when it exists (absolute paths, `~/…`,
@@ -248,36 +331,93 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 ## AJournal
 
-Short notes with pictures and voice, each in a Space and one of its projects (or its General). A note belongs to the
-project, not to one chat: every chat of the project can use it. ⌘J or the book icon above the Map opens the panel on
-the right, laid out like Apple's Journal.
+Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
+General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
+the activity bar opens AJournal on the right, beside the chat.
 
-- The home, the same as in the iPhone app: **Insights** (three numbers side by side: weeks in a row with a note,
-  entries and days this year) and **Journals**: All Entries, each Space, and Unsorted. AJournal always opens on its home.
-- A Space lists All Entries, General and the projects that have entries (an empty Space says so); a project shows its
-  entries by month, tinted in the Space's colour. An entry shows its title and text (lines starting with `-` or `1.`
-  as lists), then its pictures as a mosaic, then its voice notes. Click an entry to edit it; ⋯
-  moves, re-files, copies or deletes it. Back goes from a project to its Space, from a Space to the home.
-- **+** opens a blank page like Apple's Journal: a title, then the text; ⌘↵ or ✓ saves it. At the bottom of the page
-  are its **Images** (**+** adds, or ⌘V, or a drop) and its **Audio** (**Record**; while recording, **Discard** throws
-  the take away and **Save** keeps it; macOS asks for the microphone once), and **Files** when there are any.
-- Under it all, one button says where the note goes, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto
-  (Real picks the Space and project) and the Spaces; a Space opens its projects, with Auto (Real picks one of its
-  projects), General first and *‹ Spaces* to go back. A pick, a click outside or Esc closes it; ↑↓ move, → opens a
-  Space, ← goes back. In a Space's journal the menu is only its projects; in a project's the place is settled. On the
-  home it starts on the one Space on screen (with the project of the chat in focus there), or Auto when two Spaces are
-  side by side. Auto uses Claude haiku on your default account, like ⌥Space; until it is done the entry says
-  *Placing…*. Your choices teach Auto.
-- Files from Finder dropped on the panel start a new entry with them, or go into the entry under the pointer.
-- **Add to chat** (the speech bubble with a plus on an entry, or *Add to …* in its ⋯) types the note into the chat's
-  input with its date and place; pictures go in as attachments. Nothing is sent: edit it or press Enter. Agents can also read notes
+- **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
+  segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
+  rest are under their project's name with the Space's colour dot, the chat's project first. Click a project's name to
+  see only it (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
+  searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
+  Notes, each Space and its projects, Unsorted.
+- **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
+  Note** throws a new one away.
+- **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
+  picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
+  go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
+  ⌥Space; until it is done the note says *Placing…*. Your moves teach Auto.
+- **Attach** (the paperclip): a picture, a file or a voice recording. You can also drop files on the note or paste
+  them. Attachments are listed under the text: pictures as thumbnails (a click shows them full size), recordings as
+  players, files as chips.
+- **Record your voice** with the mic in a note. A bar at the bottom shows the time and the level: **Done** keeps the
+  recording, **Cancel** (or Esc) throws it away; a take over 30 seconds asks first. macOS asks for the microphone once.
+  Real transcribes it right away (**Stop** stops it, **Transcribe** starts again). **Transcript** shows the words with
+  their times (a click plays from there); **Add Transcript to Note** copies them into the text.
+- **Several ideas in one recording**: Real offers them in the recording's card, e.g. *3 ideas in this recording*, with
+  a headline and the time of each. Edit a headline, uncheck an idea you don't want, then **Split into N Notes**: each
+  becomes its own note with its part of the audio (**Open It** goes back to the whole recording). **Keep One Note**
+  leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
+  with one idea it is filled in at once.
+- Saying "attach invoice.pdf" in a recording attaches that file from the note's project to the idea you said it in.
+  When several files have that name, or a file is only mentioned, it shows as a dashed **+ name** chip: click it to
+  attach it.
+- For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is
+  unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the
+  Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI's file transcription API. Local Whisper handles
+  recordings when neither route succeeds. The progress line names the active transcriber. FFmpeg prepares the audio
+  on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then
+  reads the transcript to find the ideas. Project filename matching happens on the Mac.
+- **Remind Me** (the clock in a note, or a note's menu): In 1 Hour, Tonight, Tomorrow, Next Week, or Pick a Date &
+  Time…. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
+  on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
+  **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
+  note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
+- **Remember This**, **Remind Me** and **Add to <chat>** are off by default while on hold: `"features":
+  {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
+  follows the Mac). Notes saved with them stay ordinary notes when they are off.
+- **Remember This**: select words in a terminal and press **⇧⌘J**, or right-click a message in the Chat view (hold it on
+  the iPhone) and choose **Remember This…**. A new note opens in the chat's project with the words as a quote and the
+  chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
+- **Add to <chat>**: with a chat open, the blue button at the foot of a note (or the button on a note's row when you
+  point at it, or its menu) puts the note into that chat's message as an attachment. You can also drag a note from the
+  list into the chat. Nothing is sent: add your words and press Enter. The note then says where it went (**Open
+  Chat**). **Add to Another Chat…** (the ▾ by the button, or the menu) picks another chat: the ones of the note's
+  project come first, then **New Chat in <project>…**. On the iPhone a note opened from a chat has **Add to This Chat**
+  first in its menu.
+- **Add to chat** (a note's menu, or the book button by a chat's input on the phone) attaches the note to the chat's
+  message the way a picture is attached: as its file, not its text. In the terminal it shows as a chip with the note's
+  title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
+  as pictures (`[Image #1]`); its recordings and files are listed in the file.
+- **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
+  Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
   themselves: `orbit notes`.
-- On the phone: the book icon (on the home screen or in a Space) opens the AJournal home; **+** to write, a tap to
-  open an entry. In a chat, the book button next to the input lists the notes of its project and of its Space's
-  General; a tap puts one into your message.
-  Recording needs https (Tailscale); keyboard dictation works anywhere.
+- Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
+- On the phone: the book icon (on the home screen or in a Space) opens AJournal on that Space's notes; the pencil
+  writes one, a tap opens one full screen. In a chat, the book button next to the input lists the notes of its project
+  and of its Space's General; a tap attaches one to your message, as a card above it (× takes it off). Recording needs
+  https (Tailscale); keyboard dictation works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
+
+## Proactive (on hold)
+
+Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
+coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
+for a project. It is off by default while on hold: `"features": {"proactive": true}` in
+`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+
+- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
+  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
+  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
+  next steps and ideas.
+- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
+  opens in its project with the draft. Nothing is sent until you send it.
+- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
+  5-hour window. What you ignore or close it suggests less of.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
+  every 20 minutes per Space. It only reads.
+- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 
@@ -285,8 +425,8 @@ the right, laid out like Apple's Journal.
 
 - A native app for iOS 26 (`ios/`): free, no account. It comes from the App Store (once it is there), the TestFlight
   beta, or a build from source ([ios/README.md](../ios/README.md)).
-- **Pair**: on the Mac, Real → Remote → turn on **Use from anywhere**, and a QR code appears. On the iPhone,
-  **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
+- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (it turns on **Use from anywhere** by itself, so
+  the QR code is there at once). On the iPhone, **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (waiting for an answer, the longest waiting
@@ -294,34 +434,60 @@ the right, laid out like Apple's Journal.
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  project); the iPhone remembers the chip. The computer menu at the top right lists the computers, with
+  **Computers…**, **Add Computer…** and About Real.
+- **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
+  workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
+  code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Add Computer…** has **Scan QR
+  Code** and **Paste Link**: when you are in the server's terminal on the iPhone itself (an SSH app), copy the link and
+  tap Paste Link. Their Spaces show in one list; with more than one computer each Space and chat names its computer in
+  grey, and the Spaces of a computer that is offline are dimmed (open them to see what was there). **Computers…**
+  shows each one's state; swipe to rename or remove it. Notifications come from every computer, and a tap opens the
+  chat on the one that sent it. New Space asks where the folder is. AJournal is the first computer's.
+- **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
+  one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
+  or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
+  title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
+  iPhone paired before this version never starts it on its own.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
-- **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
-  work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
-  by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
-  folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
-  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
-  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+- **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
+  none do, there is no Now. Under it the projects, one row each, like folders in Files: its name, its newest chat and
+  when, then how many chats wait for you (amber) and work (blue), and how many it has. **Active** has the projects
+  with a chat in the last two weeks (when nothing moved lately, **Recent** has the three newest), **Older** the rest
+  and the empty ones (dimmed), and General is last. Tap a section's name to fold or open it; Older starts folded, and
+  the iPhone remembers what you fold in each Space. The project with the newest chat comes first; **↑↓** next to
+  *Active* orders them by Name or Chats instead. **Find a project** above the list finds a project by name in every
+  section, folded ones too. Tap a project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
+  days wait behind **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
   one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
   no (the folder is too broad, or already a Space), the sheet says why.
+- **A folder the agent hasn't trusted yet**: Claude Code and Codex ask once per folder before they run there. When
+  New chat's **Start**, **Resume** or a message to a chat that isn't running meets such a folder, the iPhone asks
+  *Trust <folder>?* with its path. **Trust and Start** trusts it for that agent (and the chat's account) on the
+  computer the chat runs on, then starts, resumes or sends again; **Cancel** leaves everything as it was.
 - **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
   Space's folder, and the project shows open in the list with **New chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
-  names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.
+  names together ("northwind atlas pass") and what was said in every chat, older ones too. **Next** beside
+  Terminal | Chat opens the chat waiting longest for you.
   Back (or a swipe from the left edge) returns to the chat before; touch and hold Back for the list. The Search tab
   works the same way.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
-  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
+  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode.
+  In **Chat**, while the agent works, the dots under the last message say what it does now ("Running npm test"). Its
+  steps and replies appear as it writes them, a new reply coming out in half a second. Claude Code hands over a reply
+  a block at a time, not word by word, so a long answer arrives whole at the end of its block. Touch and hold a message for
+  **Copy**, **Select Text** (pick any part of it) and **Share**. A chat that isn't running
   shows **Resume**. Type **/** in the message field, or **+** → **Skills and commands**, for the chat's skills
   and commands, under Skills, Commands and Built-in: yours and the project's, your enabled plugins', the agent's own
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
@@ -340,7 +506,7 @@ the right, laid out like Apple's Journal.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
-- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+- When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
   link copied on the Mac; with the microphone off, notes still take text and photos.
@@ -349,15 +515,22 @@ the right, laid out like Apple's Journal.
   glide; the Map springs back so it never leaves the screen, and pinching all the way out shows the whole Map.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
-  note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
-  its project and its Space's General; a tap adds one to the message.
-- The iPhone app has no push notifications yet. The phone web app (below) does.
+  note, over the buttons that add them. In a chat, the book icon lists the notes of its project and its Space's
+  General; a tap attaches one to the message as a card above the field (its title and first photo; × takes it off),
+  as **Add to chat** does on the Mac: the chat gets the note's file, not its text, and its photos as photos. In the
+  chat it shows as a chip with the note's title.
+- **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
+  Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
+  while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
+  for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
+  Notifications → Real; **Forget** the Mac turns them off on the Mac too.
 
 ### In a phone's browser
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). While a chat works, the dots in
+  Chat say what it does now ("Running npm test"). The same page shows in a Real
   window narrower than 768 px.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
@@ -367,8 +540,9 @@ the right, laid out like Apple's Journal.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
-  opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
-  Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
+  opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
+  every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
+  longest for you. Back returns to the chat before; touch and hold Back for the
   list.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
@@ -381,6 +555,9 @@ the right, laid out like Apple's Journal.
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
   opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**
   row. Projects without chats come after the others, folded; tap one to open it.
+- **New chat in a project**: tap **+** at the end of the project's row, or **New chat** at the top of an open project,
+  or touch and hold the project (right-click in a narrow window) and choose **New Chat in <project>**. The New chat
+  screen opens with that project chosen. General works the same, also in a Space with no chats yet.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same
@@ -398,6 +575,7 @@ the right, laid out like Apple's Journal.
 | ⌘G | map |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
+| ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
@@ -475,3 +653,48 @@ Updates… is in the notification-area menu.
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+### Codex activity
+
+Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
+finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
+show Finished. Activity unknown means the connection was lost or Real only has imported history from another
+terminal; it does not mean the answer finished. Resume checks whether another process owns the chat first.
+Stopping one chat leaves the others running. A shared backend outside Real cannot be stopped through Move here;
+close that chat in its original terminal before opening it in Real.
+
+A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.
+
+### That server in Real on your Mac
+
+Real on the Mac can show the server's Spaces and chats next to its own, and make new Spaces there. Click **+** at the
+bottom of the Spaces in the activity bar and choose **Add Computer…**. Pick the server from the list (the hosts of your `~/.ssh/config`)
+or type `user@host`. Real signs in over SSH with your keys, asks Real there for a one-time invitation and connects:
+nothing to copy. If `ssh <server>` asks for a password or a new host key in Terminal, sort that out there first: Real
+uses your keys only and never asks for a password. Signed in as root, Real finds the account that runs Real there.
+No SSH to it (Docker, Coder)? Choose **Paste a link instead**: run `orbit pair` on the server (in Docker:
+`docker compose exec real orbit pair`) and paste the link it prints. If the server has no Spaces yet, New Space opens
+with **Where** set to it: Choose… browses the server's folders. Otherwise its first Space opens. The server's Spaces appear in the activity bar and on the home
+screen, with the computer's name in grey after the title and a small globe on its tile (green online, grey offline); its chats open, run and type as the Mac's own, and the
+Inbox shows those that need you. The Mac reaches the server through the relay, encrypted end to end, like the phone;
+the server lists it as "Real on <your Mac>" and can remove it.
+
+- When the server is off or out of reach its Spaces stay listed and dim; the name says "Offline, last seen 5m ago".
+  They come back by themselves.
+- A file link in a server's chat opens read-only from the server (inside its Spaces); Quick Look, Finder and VS Code
+  are only for the Mac's own files.
+- A server's chat moves only between that server's Spaces, and its accounts are changed on the server.
+- More Spaces there: New Space → **Where** → the server.
+- Rename…, Remove and Add Computer… are in Settings → Computers too. Remove also takes the Mac off the server's devices when it answers.
+- The phone paired with the Mac sees the server's chats too. Notifications for them come from the server: pair the
+  phone with the server as well (`orbit pair` there, then Add Computer… in the iPhone app).
+- Journal, Usage and the Map show the Mac's own for now.

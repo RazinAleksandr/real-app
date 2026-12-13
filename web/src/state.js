@@ -5,8 +5,9 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
+import { markStep } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
@@ -94,9 +95,14 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
+  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
+  proactive: { spaces: {}, projects: {} },
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -123,7 +129,9 @@ let state = {
   chatDrafts: wls.get('chatDrafts', {}),
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
+  spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
+  phoneDialog: null, // Connect iPhone…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -138,6 +146,7 @@ let state = {
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
+  machines: [], // other machines in this Real: GET /api/machines (their Spaces and chats carry `machine`: the short id)
   relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
@@ -191,6 +200,10 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A feature on hold (journalActions, sessionSearch, proactive): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
+}
 // A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
 export function branchSource(a, s = state) {
   return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
@@ -198,7 +211,12 @@ export function branchSource(a, s = state) {
 export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
 
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -208,18 +226,27 @@ export function activeAgent(s = state) {
   const k = activeTabKey(s);
   return k && k.startsWith('agent:') ? agentById(k.slice(6), s) : null;
 }
-export function inboxItems(s = state) {
+// What needs you: chats that wait for an answer or finished a turn, and AJournal notes whose reminder has come (they
+// stay until Done or a snooze). `s` may be a part of the state ({ agents, done, notes }).
+export function inboxItems(s = state, now = Date.now()) {
   const items = [];
   for (const a of s.agents) {
     if (a.archived) continue;
     if (a.status === 'needs_input') items.push({ agent: a, kind: 'needs_input', ts: a.lastActive || 0 });
     else if (s.done[a.id]) items.push({ agent: a, kind: 'done', ts: s.done[a.id] });
   }
+  for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
+// A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions).
+export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && n.remindAt <= now;
+// The notes whose reminders can count, for a component's selector: none while reminders are on hold (journalActions),
+// so the Inbox counts and Needs you redraw when the server's features arrive after the notes.
+const NO_NOTES = [];
+export const reminderNotes = (s) => (featureOn('journalActions', s) ? s.notes : NO_NOTES);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
-  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, open: 0, total: 0 };
+  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
   for (const a of list) {
     if (a.archived) continue;
     c[a.status] = (c[a.status] || 0) + 1;
@@ -280,6 +307,7 @@ export function syncTheme() {
 
 let stopEvents = null;
 const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
@@ -296,6 +324,7 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? 'requested with ?fixtures=1' : '';
   let version = '';
+  let features;
   if (!fixtures) {
     const probe = await probeServer();
     if (!probe.ok) {
@@ -303,13 +332,16 @@ export async function boot({ palette = false } = {}) {
       reason = `server unreachable (${probe.reason})`;
     } else {
       version = probe.version || '';
+      features = probe.features;
       setHostCaps(probe.capabilities);
     }
   }
-  // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
+  if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -362,7 +394,7 @@ function onRelayState(st, error) {
       relayLoaded = true;
       api.health().then((h) => {
         setHostCaps(h?.capabilities);
-        setState({ version: h?.version || '' });
+        setState({ version: h?.version || '', features: h?.features || {} });
       }, () => {});
       loadAll(false);
     }
@@ -385,6 +417,98 @@ export function forgetRelayMac() {
 }
 
 // The Mac's Remote panel: GET /api/relay (refreshed on the events stream's {type:'relay'}).
+export async function loadMachines() {
+  try {
+    setState({ machines: await api.machines() });
+  } catch {
+    setState({ machines: [] }); // an older server
+  }
+}
+// → the machine an item (a Space or chat with `machine`) is on, or null for this one
+// (one object per unknown machine, so a component that selects it does not render again and again)
+const unknownMachines = new Map();
+export function machineFor(item, s = state) {
+  const m = item?.machine;
+  if (!m) return null;
+  const mc = s.machines.find((x) => x.short === m);
+  if (mc) return mc;
+  if (!unknownMachines.has(m)) unknownMachines.set(m, { short: m, name: m, status: 'connecting' });
+  return unknownMachines.get(m);
+}
+// "Offline, last seen 5m ago"
+export function machineStatus(mc) {
+  if (!mc) return '';
+  if (mc.status === 'online') return 'Online';
+  if (mc.status === 'connecting') return 'Connecting…';
+  if (mc.status === 'failed') return 'Removed there: pair it again';
+  const ago = mc.lastSeen ? relTime(mc.lastSeen) : '';
+  return ago ? `Offline, last seen ${ago === 'now' ? 'just now' : `${ago} ago`}` : 'Offline';
+}
+// "Lab box" or "Lab box · Offline, last seen 5m ago": what a Space of another machine shows
+export const machineLine = (mc) => (!mc ? '' : mc.status === 'online' ? mc.name : `${mc.name} · ${machineStatus(mc)}`);
+export async function addMachine(link) {
+  const mc = await api.addMachine(link.trim());
+  await machineAdded(mc);
+  return mc;
+}
+// The dialog closes. A computer with Spaces opens its first one; one without (or Add Computer… from New Space's Where)
+// opens New Space with Where set to it, so the next step is right there.
+async function machineAdded(mc) {
+  await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  const back = state.serverDialog?.back;
+  setState({ serverDialog: null });
+  const first = state.spaces.find((sp) => sp.machine === mc.short && !sp.virtual);
+  if (back || (!first && mc.status === 'online')) return openNewSpace({ ...back, machine: mc.short });
+  if (first) selectSpace(first.id);
+  const body = mc.status !== 'online' ? 'It is offline now: its Spaces show when it is back.' : 'Its Spaces and chats are in the list now.';
+  toast({ title: `${mc.name} connected`, body, timeout: 4000 });
+}
+// Add Computer…: Real signs in to the host over SSH with the user's keys, takes a one-time pairing link from Real
+// there and pairs through the relay (server lib/ssh.js). Errors come back to the dialog. `back`: the New Space dialog
+// it was opened from (Where → Add Computer…), opened again when this one closes.
+export function openConnectServer(back = null) {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ serverDialog: { nonce: Date.now(), back }, spaceDialog: null, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeConnectServer() {
+  const back = state.serverDialog?.back;
+  if (state.serverDialog) setState({ serverDialog: null });
+  if (back) openNewSpace(back);
+}
+// Connect iPhone…: the pairing QR of Real for iPhone in one dialog. It needs the relay, so opening it turns the relay
+// on (Remote access → Use from anywhere, the same switch).
+export async function openConnectPhone() {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ phoneDialog: { nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  await loadRelay();
+  if (state.phoneDialog && state.relay && !state.relay.enabled) await setRelayOn(true);
+}
+export function closeConnectPhone() {
+  if (state.phoneDialog) setState({ phoneDialog: null });
+}
+export const sshHosts = () => api.machineHosts();
+export async function connectServer(host) {
+  const mc = await api.connectMachine(host.trim());
+  await machineAdded(mc);
+  return mc;
+}
+export async function renameMachine(id, name) {
+  try {
+    await api.renameMachine(id, name);
+    await loadMachines();
+  } catch (e) {
+    errorToast(e, 'Could not rename the computer');
+  }
+}
+export async function removeMachine(id) {
+  try {
+    await api.removeMachine(id);
+    await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  } catch (e) {
+    errorToast(e, 'Could not remove the computer');
+  }
+}
+
 export async function loadRelay() {
   try {
     setState({ relay: await api.relay() });
@@ -415,7 +539,9 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
+  loadProactive();
   loadRemote();
+  loadMachines();
   if (!RELAY_MODE) loadRelay();
   startEvents();
 }
@@ -501,7 +627,7 @@ function startEvents() {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
         updateAgentList(msg.agents);
       } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
-        renameAgent(msg.from, msg.to);
+        renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -514,6 +640,15 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'reminder' && msg.note) {
+        upsertNote(msg.note);
+        onReminder(msg.note);
+      } else if (msg.type === 'machines') {
+        loadMachines(); // another machine came online, went offline, was added or removed
+      } else if (msg.type === 'proactive' && msg.levels) {
+        setState({ proactive: msg.levels });
+      } else if (msg.type === 'suggestion' && msg.suggestion) {
+        onSuggestion(msg.suggestion);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -521,25 +656,84 @@ function startEvents() {
   });
 }
 
-// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
-// on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
-export function renameAgent(from, to) {
-  const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
-  const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
-  const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
+// The native terminal switched threads. Follow it in the open view, keeping both chats in the list and history.
+let onAgentRenamed = () => {};
+export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
+export function renameAgent(from, to, reuse) {
+  if (from === to) return;
+  onAgentRenamed(from, to, reuse);
+  const old = `agent:${from}`, next = `agent:${to}`;
+  const fix = ({ groups, activeGroup }) => {
+    const target = groups.findIndex(g => g.tabs.includes(next));
+    const focus = groups[activeGroup]?.active === old;
+    const updated = groups.map((g, i) => {
+      const tabs = target < 0 ? g.tabs.map(t => t === old ? next : t) : g.tabs.filter(t => t !== old);
+      let active = g.active === old ? (tabs.includes(next) ? next : tabs.at(-1) || null) : g.active;
+      if (focus && i === target) active = next;
+      return { ...g, tabs, active };
+    });
+    return normalizeGroups(updated, focus && target >= 0 ? target : activeGroup);
+  };
+  const screens = Object.fromEntries(Object.entries(state.screens).map(([sid, sc]) => [sid, fix(sc)]));
   const m = state.mobile;
-  const id = (x) => (x === from ? to : x);
-  const recent = ls.get('recentChats', []);
-  if (recent.includes(from)) ls.set('recentChats', recent.map(id));
-  setState({
-    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
-    groups: fix(state.groups),
-    screens,
-    mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
-  });
+  const focused = state.groups[state.activeGroup]?.active === old;
+  setState({ ...fix(state), screens, mobile: m.agentId === from ? { ...m, agentId: to } : m });
+  chatsToTheirScreens();
+  if (focused && !state.isMobile && agentById(to)?.spaceId && agentById(to).spaceId !== state.selectedSpaceId) openAgent(to);
+}
+
+const notifiedTurns = new Set();
+
+// ------------------------------------------------------------------ the proactive brain (on hold)
+
+// Where the brain is on, when the server has the feature.
+export function loadProactive() {
+  if (!featureOn('proactive')) return;
+  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
+}
+
+// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
+export function proactiveLevel(spaceId, projectId = null, s = state) {
+  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
+  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
+}
+
+export async function setProactiveLevel(spaceId, projectId, level) {
+  try {
+    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
+    setState({ proactive: r.levels });
+  } catch (e) {
+    errorToast(e, 'Could not change the proactive level');
+  }
+}
+
+// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
+// only with desktop notifications on, like the chats' own.
+let openSuggestionHandler = () => {};
+export function onOpenSuggestion(fn) {
+  openSuggestionHandler = fn;
+}
+function onSuggestion(sug) {
+  if (window.webkit?.messageHandlers?.orbit) return;
+  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
+    n.onclick = () => {
+      window.focus();
+      openSuggestionHandler(sug.id);
+    };
+  } catch {
+    /* ignore */
+  }
 }
 
 function onNotify(msg) {
+  if (msg.turnId) {
+    const key = `${msg.agentId}:${msg.turnId}:${msg.kind}`;
+    if (notifiedTurns.has(key)) return;
+    notifiedTurns.add(key);
+    if (notifiedTurns.size > 256) notifiedTurns.delete(notifiedTurns.values().next().value);
+  }
   const a = agentById(msg.agentId);
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
@@ -574,6 +768,23 @@ function onNotify(msg) {
 
 // ------------------------------------------------------------------ journal
 
+// A note's reminder came (server 'reminder'): it is in Needs you now; a toast says so (Real.app and the phone also
+// get a notification), with the note one click away.
+function onReminder(note) {
+  const title = note.title || note.text.trim().split('\n')[0].slice(0, 80) || 'Note';
+  toast({
+    key: `reminder:${note.id}`,
+    kind: 'warn',
+    title: `Reminder: ${title}`,
+    body: note.title ? note.text : '',
+    timeout: 12000,
+    actions: [
+      { label: 'Open', run: () => openNote(note.id) },
+      { label: 'Done', run: () => remindNote(note.id, null) },
+    ],
+  });
+}
+
 // Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
 // them in step across the Mac and the phone.
 export async function loadNotes() {
@@ -585,25 +796,54 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
-// AJournal always opens on its home.
+// AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
 export function toggleJournal(open = !state.journalOpen) {
-  setState({ journalOpen: open, journalAt: null, ...(open ? {} : { noteSheet: null }) });
+  setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
 }
+// Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
+// { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }
 // A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
-// that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
-// from Finder to attach (Real.app).
-export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
-  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+// that Space) or a place; fixed: 'space' or 'project' when the list it is written from settles that; paths: files
+// from Finder to attach (Real.app); source: the words of a chat it quotes ({ agentId, quote, messageId?, role? });
+// remind: show the date field of Remind Me; recording: the passage of an original recording to play.
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [], recording = null, source = null, remind = false } = {}) {
+  setState({ noteSheet: { id, place, fixed, paths, recording, source, remind, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+// A note from anywhere (Inbox, Home, a notification): in the AJournal panel on the Mac, its screen on the phone.
+export function openNote(id) {
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ id });
+}
+// Words of a chat to keep (⇧⌘J in the terminal, Remember This… in the Chat view): a new note in the chat's project
+// with the words as its quote; you add a title or your own words, Remind Me, then close it to save it.
+export function captureQuote({ agentId, quote, messageId = null, role = null }) {
+  const a = agentById(agentId);
+  const place = a && a.spaceId !== 'other' ? { spaceId: a.spaceId, projectId: a.projectId || null } : 'auto';
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ place, source: { agentId, quote, ...(messageId ? { messageId, role } : {}) } });
+}
+// Remind Me: the time the note comes back in Needs you (ms), or null to take the reminder off (Done).
+export async function remindNote(id, remindAt) {
+  try {
+    const n = await api.updateNote(id, { remindAt });
+    upsertNote(n);
+    return n;
+  } catch (e) {
+    errorToast(e, remindAt ? 'Could not set the reminder' : 'Could not clear the reminder');
+    return null;
+  }
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
@@ -630,14 +870,14 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }) {
   let note;
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, context: noteContext() });
+      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), context: noteContext() });
     } else {
-      const patch = { title, text };
+      const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
@@ -705,15 +945,6 @@ export function defaultNotePlace(s = state) {
   }
   if (!spaceId) return 'auto';
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
-}
-
-// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
-export function noteForChat(n, { withImages = false, s = state } = {}) {
-  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
-  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
-  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
-  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -931,12 +1162,19 @@ export function openTab(key, { group, focus = true } = {}) {
 
 // Open (or focus) the Map, optionally zoomed to a Space or a project region.
 export function openMapAt(spaceId = null, projectId = null) {
+  markStep('map');
   if (state.isMobile) {
     setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
     return;
   }
   setState({ mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
   openTab('map');
+}
+
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
 }
 
 export function openAgent(id, opts = {}) {
@@ -986,7 +1224,15 @@ function onTabClosed(key) {
   onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
-  onSessionTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
@@ -1173,6 +1419,7 @@ export function openUsage() {
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
+  markStep('palette');
   setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closePalette() {
@@ -1196,6 +1443,7 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
+  markStep('project');
   const spaceId = form.spaceId || state.selectedSpaceId;
   // the narrow window shows the form as a screen of its own (Mobile.jsx NewChatScreen)
   if (state.isMobile) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
@@ -1237,8 +1485,9 @@ export async function renameSpace(id, title) {
 
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
 // The chats that ran in it leave Other for it. Errors are thrown to the dialog.
-export async function createSpace({ title, root }) {
-  const { space } = await api.createSpace(title, root);
+// machine: Where, another computer's short id; its server makes the Space there.
+export async function createSpace({ title, root, machine = null }) {
+  const { space } = await api.createSpace(title, root, machine);
   setState({ spaceDialog: null });
   await refresh();
   selectSpace(space.id);
@@ -1323,7 +1572,7 @@ export function defaultRunInCopy(space, project) {
   return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
 }
 // New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
-export const inspectFolder = (path) => api.inspectFolder(path);
+export const inspectFolder = (path, machine = null) => api.inspectFolder(path, machine);
 export function rememberRunInCopy(space, project, value) {
   ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
 }
@@ -1379,7 +1628,7 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account);
+        await api.trust(e.body.path, account, e.body.agent);
       } else if (isNotSignedIn(e)) {
         const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -1462,12 +1711,14 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
+  markStep('project');
+  markStep('chat');
   return agent;
 }
 
 export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId, agentById(id)?.account);
     upsertAgent(agent);
     return agent;
   } catch (e) {
@@ -1513,7 +1764,7 @@ export async function takeOverAgent(id, { open = true } = {}) {
   if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
-    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId, a?.account);
     upsertAgent(agent);
     if (open) openAgent(agent.id);
     toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
@@ -1572,7 +1823,7 @@ export function openBranchChat(agent) {
 }
 
 export async function branchChat(id, name) {
-  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId, agentById(id)?.account);
   upsertAgent(agent);
   openAgent(agent.id);
   return agent;
@@ -1658,7 +1909,7 @@ export async function assignProject(id, projectId) {
 
 // Type text into an agent through the server (resumes it when dormant); throws on failure.
 export function deliverText(id, text, submit = true) {
-  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId, agentById(id)?.account);
 }
 
 export async function sendToAgent(id, text, { submit = true } = {}) {

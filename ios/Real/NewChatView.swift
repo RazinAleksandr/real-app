@@ -14,6 +14,8 @@ struct NewChatSheet: View {
   @State private var projectId: String?
   @State private var busy = false
   @State private var error: String?
+  /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
+  @State private var untrusted: APIError?
   @FocusState private var promptFocused: Bool
   /// The last choices, as the Mac remembers them per Space: where a project's chat runs, and the agent.
   @AppStorage("newChatRunIn") private var runIn = "root"
@@ -27,7 +29,7 @@ struct NewChatSheet: View {
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
-  private var canStart: Bool { space != nil && !busy }
+  private var canStart: Bool { space != nil && !busy && model.isReady(for: spaceId) }
   private var project: Project? { space?.projects?.first { $0.id == projectId } }
   private var copies: [Project.Checkout] { project?.checkouts ?? [] }
   private var copyKey: String { "newChatRunIn.\(spaceId ?? "")/\(projectId ?? "")" }
@@ -50,7 +52,13 @@ struct NewChatSheet: View {
     NavigationStack {
       Form {
         Section {
-          TextField("What should it do? (optional)", text: $prompt, axis: .vertical)
+          // Add to Chat… in a new chat: the note goes into the first message, as its file
+          if let note = start.note {
+            Label(note.title?.isEmpty == false ? note.title! : (note.text ?? "").split(separator: "\n").first.map(String.init) ?? "Note", systemImage: "book.pages")
+              .lineLimit(1)
+              .foregroundStyle(.secondary)
+          }
+          TextField(start.note == nil ? "What should it do? (optional)" : "What should it do with the note?", text: $prompt, axis: .vertical)
             .lineLimit(3...10)
             .focused($promptFocused)
         } footer: {
@@ -81,7 +89,7 @@ struct NewChatSheet: View {
 
         Section {
           Picker("Space", selection: $spaceId) {
-            ForEach(spaces) { sp in Text(sp.title).tag(Optional(sp.id)) }
+            ForEach(spaces) { sp in Text(model.spaceLabel(sp)).tag(Optional(sp.id)) }
           }
           Picker("Project", selection: $projectId) {
             Text("General").tag(String?.none)
@@ -119,6 +127,8 @@ struct NewChatSheet: View {
             Button("Start", systemImage: "arrow.up") { Task { await create() } }
               .buttonStyle(.glassProminent)
               .disabled(!canStart)
+              // from Start, as the system's own confirmations come from the button that asked
+              .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
           }
         }
       }
@@ -151,25 +161,67 @@ struct NewChatSheet: View {
     .interactiveDismissDisabled(busy || !prompt.isEmpty)
   }
 
-  private func create() async {
-    guard canStart, let spaceId else { return }
+  /// `trusted`: again after Trust and Start, so a second refusal shows as it is.
+  private func create(trusted: Bool = false) async {
+    guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
     var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
     if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }
     if !copies.isEmpty { UserDefaults.standard.set(copyPick, forKey: copyKey) }
-    if !trimmedPrompt.isEmpty { body["prompt"] = trimmedPrompt }
+    var first = trimmedPrompt
+    if let note = start.note {
+      do {
+        first = [try await noteWord(note), first].filter { !$0.isEmpty }.joined(separator: " ")
+      } catch {
+        self.error = "Couldn’t get the note from the Mac. \(error.localizedDescription)"
+        busy = false
+        return
+      }
+    }
+    if !first.isEmpty { body["prompt"] = first }
     if !trimmedName.isEmpty { body["name"] = trimmedName }
     do {
       let id = try await model.createChat(body)
+      if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
       dismiss()
       model.opening = id
       return
+    } catch let e as APIError where e.isUntrusted && !trusted {
+      untrusted = e
     } catch {
       self.error = error.localizedDescription
     }
     busy = false
+  }
+
+  /// Trust and Start: the folder trusted on the machine of this Space, then Start once more.
+  private func trustAndStart(_ refusal: APIError) async {
+    busy = true
+    error = nil
+    do {
+      try await model.trustFolder(refusal, agentKind: kind, for: spaceId)
+    } catch {
+      self.error = error.localizedDescription
+      busy = false
+      return
+    }
+    await create(trusted: true)
+  }
+}
+
+extension NewChatSheet {
+  /// The note as a chat names it: `@~/…/note.md` for Claude Code, its path for Codex.
+  fileprivate func noteWord(_ note: Note) async throws -> String {
+    let codex = kind == "codex"
+    if model.isDemo {
+      let path = "/Users/dev/.config/orbit/journal/\(note.id)/note.md"
+      return MessageAttachments.noteWord(chatPath: "~/.config/orbit/journal/\(note.id)/note.md", path: path, codex: codex)
+    }
+    guard let api = model.api else { throw URLError(.notConnectedToInternet) }
+    let file = try await api.noteForChat(note.id)
+    return MessageAttachments.noteWord(chatPath: file.chatPath, path: file.path, codex: codex)
   }
 }
 

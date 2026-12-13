@@ -2,12 +2,16 @@
 // An empty editor group shows it, and so does the Home tab (the Real mark in the title bar). Before the first Space it
 // is the welcome: the start keys and the guide.
 import { MessagePreview } from './Markdown.jsx';
+import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
-  realSpaces, visibleSpaces, inboxItems, counts,
+  realSpaces, visibleSpaces, inboxItems, reminderNotes, counts, openNote,
+  machineFor, machineLine, openConnectServer,
 } from '../state.js';
+import { RELAY_MODE } from '../api.js';
+import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, Kbd, useNow } from './common.jsx';
@@ -44,9 +48,10 @@ function StartKeys({ className, noSpaces }) {
   const keys = [
     [['Mod', 'K'], 'Command palette', () => openPalette()],
     noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
+    noSpaces && !RELAY_MODE && [null, 'Add Computer…', () => openConnectServer()],
     [['Mod', 'G'], 'Map', () => openMapAt()],
     [['Mod', 'I'], 'Inbox', openInbox],
-  ];
+  ].filter(Boolean);
   return (
     <div className={className}>
       {keys.map(([k, label, run]) => (
@@ -55,6 +60,7 @@ function StartKeys({ className, noSpaces }) {
           {k && <Kbd>{k}</Kbd>}
         </button>
       ))}
+      {canShareHere() && <button type="button" className="home-more" onClick={() => showShare()}>Open shared chat…</button>}
     </div>
   );
 }
@@ -83,8 +89,9 @@ function NeedsYou() {
   const done = useApp((s) => s.done);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const now = useNow();
-  const items = inboxItems({ agents, done });
+  const items = inboxItems({ agents, done, notes }, now);
   return (
     <section className="home-section" aria-label="Needs you">
       <div className="home-head">
@@ -96,9 +103,13 @@ function NeedsYou() {
       </div>
       {items.length ? (
         <div className="home-grid">
-          {items.slice(0, NEEDS_SHOWN).map((it) => (
-            <InboxCard key={it.agent.id} item={it} space={spaces.find((sp) => sp.id === it.agent.spaceId)} accent={spaceAccent(spaces, it.agent.spaceId, theme)} now={now} />
-          ))}
+          {items.slice(0, NEEDS_SHOWN).map((it) =>
+            it.note ? (
+              <ReminderCard key={it.note.id} note={it.note} spaces={spaces} accent={spaceAccent(spaces, it.note.spaceId, theme)} now={now} />
+            ) : (
+              <InboxCard key={it.agent.id} item={it} space={spaces.find((sp) => sp.id === it.agent.spaceId)} accent={spaceAccent(spaces, it.agent.spaceId, theme)} now={now} />
+            ),
+          )}
         </div>
       ) : (
         <div className="home-quiet">
@@ -107,7 +118,7 @@ function NeedsYou() {
       )}
       {items.length > NEEDS_SHOWN && (
         <button type="button" className="home-more-row" onClick={openInbox}>
-          {plural(items.length - NEEDS_SHOWN, 'more chat')} in the Inbox
+          {items.length - NEEDS_SHOWN} more in the Inbox
         </button>
       )}
     </section>
@@ -147,6 +158,35 @@ function InboxCard({ item: { agent: a, kind, ts }, space, accent, now }) {
   );
 }
 
+// An AJournal note whose reminder has come, as a Needs you card: its title, its words, where it is.
+function ReminderCard({ note, spaces, accent, now }) {
+  const { title, preview } = summaryOf(note);
+  return (
+    <button
+      type="button"
+      className="home-card hc-inbox needs hc-reminder"
+      data-note={note.id}
+      onClick={() => openNote(note.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, noteMenuItems(note));
+      }}
+    >
+      <div className="hc-line">
+        <Icon name="clock" size={13} className="hc-clock" />
+        <span className="hc-name">{title}</span>
+        <span className="hc-time">{relTime(note.remindAt, now)}</span>
+      </div>
+      <div className="hc-kind">Reminder · {whenLabel(note.remindAt, now)}</div>
+      {preview && <div className="hc-text">{preview}</div>}
+      <div className="hc-where" style={accent ? { '--space': accent } : undefined}>
+        <span className="hc-space" />
+        <span className="hc-where-text">{placeParts(note, spaces).full}</span>
+      </div>
+    </button>
+  );
+}
+
 // One card per Space: its mark in the Space's colour, how many chats wait, work or are open, and the latest chat.
 function SpaceCards() {
   const allSpaces = useApp((s) => s.spaces);
@@ -175,9 +215,16 @@ function SpaceCards() {
             now={now}
           />
         ))}
-        <button type="button" className="home-card hs-new" onClick={() => openNewSpace()}>
-          <Icon name="plus" size={14} /> New Space…
-        </button>
+        <div className="home-card hs-new">
+          <button type="button" className="hs-new-btn" onClick={() => openNewSpace()}>
+            <Icon name="plus" size={14} /> New Space…
+          </button>
+          {!RELAY_MODE && (
+            <button type="button" className="hs-new-btn hs-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
+              <Icon name="globe" size={14} /> Add Computer…
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -187,6 +234,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
   const c = counts(chats);
   const latest = chats.reduce((best, a) => (!best || (a.lastActive || 0) > (best.lastActive || 0) ? a : best), null);
   const projects = (space.projects || []).length;
+  const mc = useApp((s) => machineFor(space, s));
   const tally = [
     ['needs_input', c.needs_input, 'need input'],
     ['working', c.working, 'working'],
@@ -201,6 +249,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
           <span className="hs-sub">
             {plural(chats.length, 'chat')}
             {projects > 0 && ` · ${plural(projects, 'project')}`}
+            {mc && ` · ${machineLine(mc)}`}
           </span>
         </span>
         <span className="hs-tally">

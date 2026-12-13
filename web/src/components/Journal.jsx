@@ -1,18 +1,22 @@
-// AJournal: short notes with pictures and voice, each in a Space and one of its projects (or its General), never in a
-// single chat: every chat of the project can use them (lib/journal.js on the server). Laid out like Apple's Journal: a
-// home with Insights and the list of journals (All Entries, each Space, Unsorted); a journal is its entries by
-// month, as cards with their pictures and voice notes under the text.
-// On the Mac it is a panel on the right (⌘J); on the phone a screen of its own (Mobile.jsx).
+// AJournal: notes about the work. A note is a title, its text and its attachments (pictures, voice recordings with
+// their transcript, files), in a Space and one of its projects (or its General), never in a single chat: every chat of
+// the project can use it (lib/journal.js on the server). A note can quote a chat, come back later (Remind Me: it
+// returns to Needs you) and go into a chat's message as an attachment (Add to <the chat in focus>, or another chat).
+// On the Mac it is a pane on the right (⌘J), like the others: the notes of the chat in focus (its project), its Space or
+// all of them, by project; a note opens over the list. On the phone it is a screen of its own (Mobile.jsx), by day.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, noteForChat, defaultNotePlace,
-  openContextMenu, toast, errorToast, activeAgent, openNoteSheet, closeNoteSheet, visibleSpaces,
+  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
+  openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn,
 } from '../state.js';
-import { noteFileUrl } from '../api.js';
-import { cx, MOD, isMac, projectTitle, spaceAccent, initials } from '../lib.js';
-import { Spinner } from './common.jsx';
+import { api, noteFileUrl } from '../api.js';
+import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
+import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
+import { noteItems, excerptItem, messageWith } from '../attachments.js';
+
 
 // ------------------------------------------------------------------ helpers
 
@@ -28,12 +32,21 @@ export function dayLabel(ms, now = Date.now()) {
   if (diff === 1) return 'Yesterday';
   if (diff > 1 && diff < 7) return d.toLocaleDateString('en-US', { weekday: 'long' });
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 export const timeOf = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+// Today, 9:00 PM · Tomorrow, 9:00 AM · Mon, Dec 15, 9:00 AM
+export function whenLabel(ms, now = Date.now()) {
+  const diff = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+  const d = new Date(ms);
+  const year = d.getFullYear() !== new Date(now).getFullYear();
+  const day = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff === -1 ? 'Yesterday'
+    : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+  return `${day}, ${timeOf(ms)}`;
+}
 export function matchesNote(n, q) {
   if (!q) return true;
-  const hay = `${n.title || ''}\n${n.text}\n${n.attachments.map((f) => f.name).join(' ')}`.toLowerCase();
+  const hay = `${n.title || ''}\n${n.text}\n${[n.source?.quote, n.recording?.quote, ...n.attachments.flatMap((f) => [f.name, ...(f.voice?.passages || []).map((s) => s.text)])].join(' ')}`.toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -48,8 +61,25 @@ function fileName(f) {
   const ext = (f.type || 'image/png').split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*$/, '') || 'png';
   return `${kindOfFile(f) === 'image' ? 'photo' : 'file'}-${stamp()}.${ext}`;
 }
+const oneLine = (s, max = 220) => {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
 
-// parts: what a card shows (Space › project / General); full: the same, for the tooltip.
+// What a list shows of a note: its title (else its first line, else what it holds) and the words after it.
+export function summaryOf(note) {
+  const lines = note.text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const audio = note.attachments.some((f) => f.kind === 'audio');
+  const image = note.attachments.some((f) => f.kind === 'image');
+  let title = note.title?.trim();
+  let rest = lines;
+  if (!title && lines.length) [title, ...rest] = lines;
+  if (!title) title = note.source ? 'Quote' : audio ? 'Voice recording' : image ? 'Picture' : note.attachments.length ? 'File' : 'New note';
+  const preview = rest.length ? oneLine(rest.join(' ')) : note.source ? `“${oneLine(note.source.quote, 200)}”` : '';
+  return { title, preview };
+}
+
+// parts: Space › project (or General); full: the same, for a tooltip.
 export function placeParts(note, spaces) {
   const sp = note.spaceId ? spaces.find((x) => x.id === note.spaceId) : null;
   if (!sp) return { sp: null, parts: ['Unsorted'], full: 'Unsorted' };
@@ -70,27 +100,267 @@ async function copyText(text) {
   toast({ title: 'Copied', timeout: 1500 });
 }
 
-// Notes into a chat's input, never sent: the text (with a short header), then each picture by its path, which Claude
-// Code and Codex turn into an attachment. A chat that is not on screen opens and gets the text once it is ready.
-export function addNotesToChat(notes) {
-  const a = activeAgent();
+// Notes into a chat's message as attachments, never sent (attachments.js), the way a picture goes in: each note's
+// file and its pictures; with `part`, only those words of the one note (a selection), as a file of their own. The
+// chat's Chat view on screen shows them as cards above its message; its terminal gets the references, shown as chips;
+// a chat that is not on screen opens and gets them once it is ready. a: the chat (the one in focus by default).
+export async function addNotesToChat(notes, part = null, a = activeAgent()) {
   if (!a) {
-    toast({ kind: 'warn', title: 'Open a chat first', body: 'A note goes into the input of the chat you are in; nothing is sent until you press Enter.' });
+    toast({ kind: 'warn', title: 'Open a chat first', body: 'A note is attached to the message of the chat you are in; nothing is sent until you press Enter.' });
     return false;
   }
-  const s = peekSession(a.id);
-  const live = !!(s && s.container && s.status === 'open');
-  const text = notes.map((n) => noteForChat(n, { withImages: !live })).join('\n\n');
-  if (live) {
-    const images = notes.flatMap((n) => n.attachments.filter((f) => f.kind === 'image').map((f) => f.path));
-    s.term.paste(images.length ? `${text}\n` : text);
-    if (images.length) setTimeout(() => s.pastePaths(images), 250);
-    else s.term.focus();
-  } else {
-    jumpToAgent(a.id, text);
+  let items;
+  try {
+    items = part ? [await excerptItem(notes[0], part)] : await noteItems(notes);
+  } catch (e) {
+    errorToast(e, part ? 'Could not attach the selection' : 'Could not attach the note');
+    return false;
   }
-  toast({ title: `${notes.length === 1 ? 'Note' : `${notes.length} notes`} added to ${a.name}`, body: 'It is in the input, not sent: edit it or press Enter.', timeout: 3500 });
+  const composer = [...document.querySelectorAll('.c-chat[data-chat]')].find((el) => el.dataset.chat === a.id);
+  const s = peekSession(a.id);
+  if (composer) composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: items }));
+  else if (s && s.container && s.status === 'open') s.pasteAttachments(items);
+  else jumpToAgent(a.id, '', items);
+  const what = part ? 'Selection' : notes.length === 1 ? 'Note' : `${notes.length} notes`;
+  toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
   return true;
+}
+
+// The words selected in a note's text in the open note, or in a note of the list, with the note and where they are
+// (null when the selection is elsewhere). In the text field, "where" is the pointer that made the selection.
+let pointerUp = null;
+function selectionIn(root = document) {
+  const ta = document.activeElement;
+  const sheetNote = getState().noteSheet?.id;
+  if (ta?.matches?.('.jn-sheet .jn-text') && sheetNote && root.contains(ta) && ta.selectionEnd > ta.selectionStart) {
+    const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+    const note = getState().notes.find((n) => n.id === sheetNote);
+    const r = ta.getBoundingClientRect();
+    const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
+    return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const node = sel.getRangeAt(0).commonAncestorContainer;
+  const card = (node.nodeType === 1 ? node : node.parentElement)?.closest('.jn-entry[data-note]');
+  const text = sel.toString().trim();
+  if (!card || !text || !root.contains(card)) return null;
+  const note = getState().notes.find((n) => n.id === card.dataset.note);
+  return note ? { note, text, card, rect: sel.getRangeAt(0).getBoundingClientRect() } : null;
+}
+
+// Words selected in a note: a small button over them attaches just those words to the chat in focus.
+function SelectionAttach() {
+  const chat = useApp((s) => activeAgent(s)?.name || null);
+  const [sel, setSel] = useState(null);
+  useEffect(() => {
+    let raf = 0;
+    const read = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setSel(selectionIn()));
+    };
+    const up = (e) => {
+      pointerUp = { el: e.target, x: e.clientX, y: e.clientY };
+      read();
+    };
+    document.addEventListener('selectionchange', read);
+    document.addEventListener('select', read, true);
+    document.addEventListener('pointerup', up, true);
+    window.addEventListener('scroll', read, true);
+    window.addEventListener('resize', read);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('selectionchange', read);
+      document.removeEventListener('select', read, true);
+      document.removeEventListener('pointerup', up, true);
+      window.removeEventListener('scroll', read, true);
+      window.removeEventListener('resize', read);
+    };
+  }, []);
+  if (!sel || !chat || !sel.rect.width) return null;
+  const top = Math.max(8, sel.rect.top - 34);
+  const left = Math.min(Math.max(sel.rect.left + sel.rect.width / 2, 90), window.innerWidth - 90);
+  return (
+    <button
+      type="button"
+      className="jn-sel-attach"
+      style={{ top, left }}
+      title={`Attach the selected words to ${chat}'s message, not sent`}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={async () => {
+        if (!(await addNotesToChat([sel.note], sel.text))) return;
+        window.getSelection()?.removeAllRanges();
+        setSel(null);
+      }}
+    >
+      <Icon name="chatAdd" size={13} />
+      <span>Add to {chat}</span>
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ reminders
+
+// Remind Me: the times Mail offers (in an hour, tonight, tomorrow morning, next week), at 9 AM like Reminders.
+export function remindPresets(now = Date.now()) {
+  const d = new Date(now);
+  const at = (days, h) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, 0, 0, 0).getTime();
+  const toMonday = (8 - d.getDay()) % 7 || 7;
+  return [
+    { label: 'In 1 Hour', at: now + 3600e3 },
+    d.getHours() < 20 && { label: 'Tonight', at: at(0, 21) },
+    { label: 'Tomorrow', at: at(1, 9) },
+    { label: 'Next Week', at: at(toMonday, 9) },
+  ].filter(Boolean);
+}
+const shortWhen = (ms, now = Date.now()) => {
+  const same = startOfDay(ms) === startOfDay(now);
+  return same ? timeOf(ms) : `${new Date(ms).toLocaleDateString('en-US', { weekday: 'short' })} ${timeOf(ms)}`;
+};
+
+// The Remind Me menu: the presets with their times, a date of your own, and Remove when one is set.
+// set(ms | null); pick: show the date field.
+export function remindMenu(x, y, { current = null, set, pick, title = null }) {
+  const now = Date.now();
+  openContextMenu(x, y, [
+    title && { label: title, disabled: true },
+    ...remindPresets(now).map((p) => ({ label: p.label, kbd: shortWhen(p.at, now), run: () => set(p.at) })),
+    pick && { label: 'Pick a Date & Time…', run: pick },
+    current && { separator: true },
+    current && { label: 'Remove Reminder', run: () => set(null) },
+  ].filter(Boolean));
+}
+const at = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return [Math.max(8, r.right - 220), r.bottom + 4];
+};
+
+// A reminder on a note in a list: when it comes back (grey), or amber once it has come.
+function ReminderTag({ note, now }) {
+  const due = isDue(note, now);
+  return (
+    <span className={cx('jn-remind-tag', due && 'due')} title={due ? 'Reminder: in Needs you until you mark it Done' : `Remind me ${whenLabel(note.remindAt, now)}`}>
+      <Icon name="clock" size={11} />
+      {whenLabel(note.remindAt, now)}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ Add to chat
+
+const NEW_CHAT = '\u0000new';
+// A note's drag into a chat (its terminal or its Chat view): the type carries the note's id.
+export const NOTE_DND = 'application/x-real-note';
+
+// The chat a note goes into with one click: the chat in focus in the IDE (none on the phone page).
+export const chatInFocus = (s = getState()) => (s.isMobile ? null : activeAgent(s));
+
+// Add to <chat>: the note goes into that chat's message as an attachment (nothing is sent) and remembers where it went.
+// No chat: choose one.
+export async function addToChat(note, a = chatInFocus()) {
+  if (!a) return chooseChat(note);
+  if (!(await addNotesToChat([note], null, a))) return;
+  api.journalHandoff(note.id, a.id).then(upsertNote).catch(() => {});
+}
+
+// Add to Chat… (Add to Another Chat… when a chat is in focus): the chats of the note's project first (the ones Real
+// matches to the note on top), then its Space's, a new chat in its project, the rest. `except`: the chat in focus.
+export async function chooseChat(note, except = null) {
+  let matches = [];
+  try {
+    matches = (await api.journalPlan(note.id))?.matches || [];
+  } catch {
+    /* the project's chats still come first */
+  }
+  const s = getState();
+  const sp = s.spaces.find((x) => x.id === note.spaceId);
+  const project = (a) => (a.spaceId === note.spaceId && (a.projectId || null) === (note.projectId || null));
+  const rank = (a) => (matches.includes(a.id) && project(a) ? 0 : project(a) ? 1 : matches.includes(a.id) ? 2 : a.spaceId === note.spaceId ? 4 : 5);
+  const chats = s.agents.filter((a) => !a.archived && a.id !== except?.id).sort((x, y) => rank(x) - rank(y) || (y.lastActive || 0) - (x.lastActive || 0)).slice(0, 60);
+  const where = (a) => {
+    const space = s.spaces.find((x) => x.id === a.spaceId);
+    return space ? `${space.title} › ${a.projectId ? projectTitle(space, a.projectId) : 'General'}` : '';
+  };
+  const hint = (a) => (matches.includes(a.id) ? 'About this · ' : '');
+  const items = chats.map((a) => ({ id: a.id, label: a.name, detail: hint(a) + where(a), icon: 'chat', rank: rank(a) }));
+  if (sp) {
+    const label = `New Chat in ${note.projectId ? projectTitle(sp, note.projectId) : `${sp.title} › General`}…`;
+    const i = items.findIndex((it) => it.rank > 1);
+    items.splice(i < 0 ? items.length : i, 0, { id: NEW_CHAT, label, detail: 'With the note in its first message', icon: 'chatAdd' });
+  }
+  openQuickPick({
+    title: except ? 'Add to Another Chat' : 'Add to Chat',
+    placeholder: 'The chat whose message gets the note (nothing is sent)',
+    items,
+    onPick: async (it) => {
+      if (it.id === NEW_CHAT) {
+        try {
+          const prompt = messageWith(await noteItems([note]), '', 'claude');
+          openNewForm({ spaceId: note.spaceId, projectId: note.projectId || null, prompt: `${prompt} ` });
+        } catch (e) {
+          errorToast(e, 'Could not attach the note');
+        }
+        return;
+      }
+      const a = agentById(it.id);
+      if (!a) return;
+      if (!(await addNotesToChat([note], null, a))) return;
+      api.journalHandoff(note.id, a.id).then(upsertNote).catch(() => {});
+    },
+  });
+}
+
+// The chat a note was added to, to open it again.
+async function openWorkChat(note) {
+  try {
+    const a = agentById(note.work.agentId) || (await api.agent(note.work.agentId));
+    if (agentById(a.id)) openAgent(a.id);
+    else openJournalChat(a);
+  } catch (e) {
+    errorToast(e, 'That chat is no longer here');
+  }
+}
+async function openSourceChat(note) {
+  try {
+    const a = agentById(note.source.agentId) || (await api.agent(note.source.agentId));
+    if (agentById(a.id)) openAgent(a.id);
+    else openJournalChat(a);
+  } catch (e) {
+    errorToast(e, 'That chat is no longer here');
+  }
+}
+
+// ------------------------------------------------------------------ the note's menu
+
+// For a note in a list or the open one. part: words selected in it, attached on their own.
+export function noteMenuItems(note, part = null, { open = true } = {}) {
+  const a = chatInFocus();
+  const due = isDue(note);
+  // On hold (features.journalActions): Add to Chat and reminders.
+  const held = featureOn('journalActions');
+  // what the note says: a note that is only a quote copies, and is placed by, its quote
+  const words = [note.title, note.text, note.source?.quote].map((x) => x?.trim()).filter(Boolean).join('\n\n');
+  return [
+    open && { label: 'Open', icon: 'journal', run: () => openNoteSheet({ id: note.id }) },
+    a && part && { label: `Add Selection to ${a.name}`, icon: 'chatAdd', run: () => addNotesToChat([note], part) },
+    held && a && !part && { label: `Add to ${a.name}`, icon: 'chatAdd', run: () => addToChat(note, a) },
+    held && { label: a ? 'Add to Another Chat…' : 'Add to Chat…', icon: a ? 'chat' : 'chatAdd', run: () => chooseChat(note, a) },
+    { separator: true },
+    due && { label: 'Mark Done', icon: 'check', run: () => remindNote(note.id, null) },
+    held && {
+      icon: 'clock',
+      label: due ? 'Remind Me Later…' : note.remindAt ? 'Change Reminder…' : 'Remind Me…',
+      run: () => {
+        const r = document.querySelector(`[data-note="${note.id}"]`)?.getBoundingClientRect();
+        remindMenu(r ? r.left + 24 : 80, r ? r.bottom : 80, { current: note.remindAt, set: (ms) => remindNote(note.id, ms), pick: () => openNoteSheet({ id: note.id, remind: true }) });
+      },
+    },
+    { separator: true },
+    { label: 'Copy Text', icon: 'copy', run: () => copyText(words), disabled: !words },
+    { label: 'Place Automatically', icon: 'sparkle', run: () => moveNote(note.id, 'auto'), disabled: !words || note.placing },
+    { separator: true },
+    { label: 'Delete…', icon: 'trash', danger: true, run: () => deleteNote(note.id) },
+  ].filter(Boolean);
 }
 
 // ------------------------------------------------------------------ voice
@@ -98,41 +368,103 @@ export function addNotesToChat(notes) {
 const canRecord = () =>
   typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 export const RECORD_HINT = 'Recording needs a secure page: Real on this Mac, or remote access over HTTPS (Tailscale). Keyboard dictation works anywhere.';
-const fmtTime = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
+export const fmtTime = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
+export const voiceRange = ({ start, end }) => `${fmtTime(start)}–${fmtTime(end)}`;
+const WORKING = ['queued', 'processing', 'publishing'];
 
-// Records a voice note; onDone gets a File (m4a in Safari, webm in Chrome).
+// What Real is doing with a recording, in a few words.
+export function recordingProgress(voice) {
+  if (voice?.status === 'queued') return 'Waiting to transcribe…';
+  if (voice?.status === 'publishing') return 'Making the notes…';
+  if (voice?.stage === 'placing') return 'Choosing the project…';
+  if (voice?.stage === 'matching') return 'Looking for the files it mentions…';
+  if (voice?.passages?.length) return 'Finding the ideas in it…';
+  return voice?.provider ? `Transcribing with ${voice.provider}…` : 'Transcribing…';
+}
+// Several ideas in one recording, not split or kept as one yet: the note offers to split it.
+export const splitOffer = (f) => f.voice?.status === 'ready' && (f.voice.entries?.length || 0) > 1 && !f.voice.kept && f.voice.entries.some((e) => !e.saved);
+
+// Records a voice note; onDone gets a File (m4a in Safari, webm in Chrome). levels: the input's loudness, newest last.
 export function useRecorder(onDone) {
   const [rec, setRec] = useState(null); // { started }
   const [, tick] = useState(0);
-  const ref = useRef(null); // { mr, stream, discard }
+  const done = useRef(onDone);
+  done.current = onDone;
+  const ref = useRef(null); // { mr, stream, discard, analyser, ctx }
+  const levels = useRef([]);
   useEffect(() => {
     if (!rec) return;
-    const t = setInterval(() => tick((x) => x + 1), 250);
+    const buf = new Uint8Array(512);
+    const t = setInterval(() => {
+      const an = ref.current?.analyser;
+      if (an) {
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        levels.current = [...levels.current.slice(-63), Math.min(1, Math.sqrt(sum / buf.length) * 4)];
+      }
+      tick((x) => x + 1);
+    }, 100);
     return () => clearInterval(t);
   }, [rec]);
-  useEffect(() => () => ref.current?.stream.getTracks().forEach((t) => t.stop()), []);
+  const release = (cur) => {
+    cur.stream.getTracks().forEach((t) => t.stop());
+    cur.ctx?.close().catch(() => {});
+  };
+  useEffect(() => () => {
+    if (ref.current) {
+      ref.current.discard = true;
+      release(ref.current);
+    }
+  }, []);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const start = async () => {
+    if (ref.current || pending.current) return;
     if (!canRecord()) return toast({ kind: 'warn', title: 'Recording is not available here', body: RECORD_HINT });
+    pending.current = true;
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) return stream.getTracks().forEach((t) => t.stop());
       const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
       const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       const chunks = [];
       const cur = { mr, stream, discard: false };
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        cur.ctx = new Ctx();
+        cur.analyser = cur.ctx.createAnalyser();
+        cur.analyser.fftSize = 512;
+        cur.ctx.createMediaStreamSource(stream).connect(cur.analyser);
+      } catch {
+        /* no level meter: the time still runs */
+      }
       mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       mr.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
+        release(cur);
         if (ref.current === cur) ref.current = null;
+        setRec(null);
+        levels.current = [];
         if (cur.discard || !chunks.length) return;
         const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
         const ext = mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-        onDone(new File(chunks, `voice-${stamp()}.${ext}`, { type: mime }));
+        done.current(new File(chunks, `voice-${stamp()}.${ext}`, { type: mime }));
       };
       mr.start(250);
       ref.current = cur;
       setRec({ started: Date.now() });
     } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop());
       errorToast(e, e?.name === 'NotAllowedError' ? 'Microphone access was refused' : 'Could not start recording');
+    } finally {
+      pending.current = false;
     }
   };
   const stop = (discard = false) => {
@@ -140,9 +472,323 @@ export function useRecorder(onDone) {
       ref.current.discard = discard;
       if (ref.current.mr.state !== 'inactive') ref.current.mr.stop();
     }
-    setRec(null);
   };
-  return { recording: !!rec, seconds: rec ? (Date.now() - rec.started) / 1000 : 0, start, stop, available: canRecord() };
+  return { recording: !!rec, seconds: rec ? (Date.now() - rec.started) / 1000 : 0, levels: levels.current, start, stop, available: canRecord() };
+}
+
+// While recording, at the foot of the note: the time, the input's level, Cancel and Done (as Superwhisper's window).
+function RecorderBar({ rec, onCancel, onDone }) {
+  const N = 40;
+  const lv = rec.levels.slice(-N);
+  const bars = [...Array(Math.max(0, N - lv.length)).fill(0), ...lv];
+  return (
+    <div className="jn-recorder" role="group" aria-label="Recording">
+      <span className="jn-rec-dot" />
+      <span className="jn-rec-time">{fmtTime(rec.seconds)}</span>
+      <div className="jn-rec-level" aria-hidden>
+        {bars.map((b, i) => (
+          <span key={i} style={{ height: `${Math.round(8 + b * 92)}%` }} />
+        ))}
+      </div>
+      <button type="button" className="btn small" onMouseDown={(e) => e.preventDefault()} onClick={onCancel} title="Throw this recording away (Esc)">
+        Cancel
+      </button>
+      <button type="button" className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={onDone} title={`Keep it and transcribe it (${MOD}↵)`}>
+        Done
+      </button>
+    </div>
+  );
+}
+
+const waves = new Map(); // src → { peaks, duration }
+let audioCtx = null;
+function hashedPeaks(name, n = 48) {
+  let h = 7;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return Array.from({ length: n }, (_, i) => {
+    h = (h * 1103515245 + 12345) >>> 0;
+    return 0.15 + (((h >>> 16) % 1000) / 1000) * 0.85 * (0.55 + 0.45 * Math.sin((i / n) * Math.PI));
+  });
+}
+// The recording's waveform (decoded once, kept for the page's life); a stand-in until then or when it fails.
+function useWaveform(src, name) {
+  const [w, setW] = useState(() => waves.get(src) || null);
+  useEffect(() => {
+    if (!src) return;
+    if (waves.has(src)) return setW(waves.get(src));
+    let live = true;
+    (async () => {
+      let r;
+      try {
+        const buf = await (await fetch(src)).arrayBuffer();
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx ||= new Ctx();
+        const audio = await audioCtx.decodeAudioData(buf);
+        const data = audio.getChannelData(0);
+        const N = 48;
+        const step = Math.max(1, Math.floor(data.length / N));
+        const peaks = [];
+        for (let i = 0; i < N; i++) {
+          let m = 0;
+          for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j += 8) m = Math.max(m, Math.abs(data[j]));
+          peaks.push(m);
+        }
+        const top = Math.max(...peaks) || 1;
+        r = { peaks: peaks.map((x) => Math.max(0.06, x / top)), duration: audio.duration };
+      } catch {
+        r = { peaks: hashedPeaks(name), duration: NaN };
+      }
+      waves.set(src, r);
+      if (live) setW(r);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [src, name]);
+  return w || { peaks: hashedPeaks(name), duration: NaN };
+}
+
+// A recording: play, its waveform (click to seek), its length. start: where it begins (a part of a long recording);
+// seekRef gets seek(seconds) for the transcript's times.
+export function VoiceTile({ src, name = '', start, seekRef = null }) {
+  const ref = useRef(null);
+  const wave = useWaveform(src, name);
+  const [playing, setPlaying] = useState(false);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(NaN);
+  const length = Number.isFinite(dur) ? dur : wave.duration;
+  const n = 36;
+  const bars = Array.from({ length: n }, (_, i) => wave.peaks[Math.floor((i / n) * wave.peaks.length)] || 0.1);
+  const pct = Number.isFinite(length) && length > 0 ? t / length : 0;
+  if (seekRef) {
+    seekRef.current = (s) => {
+      const a = ref.current;
+      if (!a) return;
+      a.currentTime = s;
+      a.play().catch(() => {});
+    };
+  }
+  const toggle = (e) => {
+    e.stopPropagation();
+    const a = ref.current;
+    if (!a) return;
+    if (a.paused) a.play().catch((err) => errorToast(err, 'Could not play the recording'));
+    else a.pause();
+  };
+  const seek = (e) => {
+    e.stopPropagation();
+    const a = ref.current;
+    if (!a || !Number.isFinite(a.duration)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * a.duration;
+    if (a.paused) a.play().catch(() => {});
+  };
+  return (
+    <div className={cx('jn-voice', playing && 'playing')} onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="jn-voice-play" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>
+        <Icon name={playing ? 'pause' : 'play'} size={12} />
+      </button>
+      <div className="jn-voice-wave" onClick={seek} aria-hidden>
+        {bars.map((b, i) => (
+          <span key={i} className={i / n < pct ? 'on' : ''} style={{ height: `${Math.round(14 + b * 86)}%` }} />
+        ))}
+      </div>
+      <span className="jn-voice-time">{fmtTime(playing || t ? t : length)}</span>
+      <audio
+        ref={ref}
+        src={src}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const audio = e.currentTarget;
+          setDur(audio.duration);
+          if (start !== undefined) {
+            audio.currentTime = start;
+            audio.parentElement.scrollIntoView({ block: 'nearest' });
+          }
+        }}
+        onDurationChange={(e) => setDur(e.currentTarget.duration)}
+        onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setT(0);
+        }}
+      />
+    </div>
+  );
+}
+
+// Several ideas in one recording: their headlines (editable) and times; Split makes a note of each (the first goes in
+// this note when it was empty), Keep One Note leaves it whole.
+function SplitOffer({ note, file, seek }) {
+  const v = file.voice;
+  const [rows, setRows] = useState(() => v.entries.map((e) => ({ id: e.id, title: e.title, on: !e.saved })));
+  const [busy, setBusy] = useState(false);
+  const chosen = rows.filter((r, i) => r.on && !v.entries[i].saved);
+  const send = async (body, what) => {
+    setBusy(true);
+    try {
+      upsertNote(await api.voiceTopics(note.id, { name: file.name, ...body }));
+      if (what) toast({ title: what, timeout: 3000 });
+    } catch (e) {
+      errorToast(e, 'Could not change the recording');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const split = () => {
+    const entries = v.entries
+      .filter((e) => chosen.some((c) => c.id === e.id))
+      .map((e) => ({ id: e.id, title: rows.find((r) => r.id === e.id).title.trim() || e.title, topic: e.topic, text: e.text, files: e.files || [] }));
+    const fresh = entries.filter((e) => e.id !== note.id).length;
+    send({ entries }, fresh ? `${fresh} new ${fresh === 1 ? 'note' : 'notes'} in ${placeParts(note, getState().spaces).full}` : null);
+  };
+  return (
+    <div className="jn-split" role="group" aria-label="Ideas in this recording">
+      <div className="jn-split-head">{v.entries.length} ideas in this recording</div>
+      <ul className="jn-split-list">
+        {rows.map((r, i) => {
+          const e = v.entries[i];
+          const from = v.passages?.[e.first];
+          const to = v.passages?.[e.last];
+          return (
+            <li key={r.id} className={cx(e.saved && 'saved')}>
+              <input
+                type="checkbox"
+                checked={e.saved || r.on}
+                disabled={e.saved || busy}
+                aria-label={`Make a note of idea ${i + 1}`}
+                onChange={(ev) => setRows((xs) => xs.map((x) => (x.id === r.id ? { ...x, on: ev.target.checked } : x)))}
+              />
+              <input
+                className="jn-split-title"
+                value={r.title}
+                disabled={e.saved || busy}
+                aria-label={`Headline of idea ${i + 1}`}
+                onChange={(ev) => setRows((xs) => xs.map((x) => (x.id === r.id ? { ...x, title: ev.target.value } : x)))}
+              />
+              {e.id === note.id && <span className="jn-split-here">this note</span>}
+              {e.saved && e.id !== note.id && (
+                <button type="button" className="jn-link" onClick={() => openNoteSheet({ id: e.id })}>
+                  Open
+                </button>
+              )}
+              {from && to && (
+                <button type="button" className="jn-split-time" title="Play this part" onClick={() => seek(from.start)}>
+                  {voiceRange({ start: from.start, end: to.end })}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="jn-split-actions">
+        <button type="button" className="btn primary small" disabled={busy || !chosen.length} onClick={split}>
+          Split into {chosen.length} {chosen.length === 1 ? 'Note' : 'Notes'}
+        </button>
+        <button type="button" className="btn small" disabled={busy} onClick={() => send({ keep: true })}>
+          Keep One Note
+        </button>
+        {busy && <Spinner size={11} />}
+      </div>
+    </div>
+  );
+}
+
+// A recording in a note: the player, what Real is doing with it (Stop), its transcript (folded, each passage plays from
+// its time), Add Transcript to Note, and the offer to split it. A new one not saved yet is only the player.
+function RecordingCard({ note, file, src, start, onRemove, onAddText, text }) {
+  const v = note ? file.voice : null;
+  const seekRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const working = WORKING.includes(v?.status);
+  const passages = v?.passages || [];
+  const transcript = passages.map((p) => p.text.trim()).join(' ');
+  const inText = transcript && text.replace(/\s+/g, ' ').includes(transcript.slice(0, 60));
+  const seek = (s) => seekRef.current?.(s);
+  const transcribe = () => api.voiceTopics(note.id, { name: file.name }).then(upsertNote).catch((e) => errorToast(e, 'Could not transcribe the recording'));
+  const stop = () => api.stopVoice(note.id, file.name).then(upsertNote).catch((e) => errorToast(e, 'Could not stop'));
+  const original = file.excerpt && note?.recording ? getState().notes.find((n) => n.id === note.recording.noteId) : null;
+  return (
+    <div className={cx('jn-rec-card', working && 'working')} data-recording={file.name}>
+      <div className="jn-rec-top">
+        <VoiceTile src={src} name={file.name} start={start} seekRef={seekRef} />
+        {onRemove && (
+          <button type="button" className="jn-x" aria-label={`Remove ${file.name}`} title="Remove the recording" onClick={onRemove}>
+            <Icon name="close" size={10} />
+          </button>
+        )}
+      </div>
+      {file.excerpt && note?.recording && (
+        <div className="jn-rec-line muted">
+          Part of a longer recording · {voiceRange(note.recording)}
+          {original && (
+            <button type="button" className="jn-link" onClick={() => openNoteSheet({ id: original.id, recording: note.recording })}>
+              Open It
+            </button>
+          )}
+        </div>
+      )}
+      {working && (
+        <div className="jn-rec-line">
+          <Spinner size={10} />
+          <span>{recordingProgress(v)}</span>
+          <button type="button" className="jn-link" onClick={stop} title="Stop transcribing; the recording stays">
+            Stop
+          </button>
+        </div>
+      )}
+      {v?.status === 'stopped' && (
+        <div className="jn-rec-line muted">
+          Not transcribed.
+          <button type="button" className="jn-link" onClick={transcribe}>
+            Transcribe
+          </button>
+        </div>
+      )}
+      {v?.status === 'error' && (
+        <div className="jn-rec-line error">
+          <span>{v.error || 'Could not transcribe the recording.'}</span>
+          <button type="button" className="jn-link" onClick={transcribe}>
+            Try Again
+          </button>
+        </div>
+      )}
+      {note && !v && !file.excerpt && (
+        <div className="jn-rec-line muted">
+          <button type="button" className="jn-link" onClick={transcribe}>
+            Transcribe
+          </button>
+        </div>
+      )}
+      {passages.length > 0 && (
+        <div className="jn-rec-line">
+          <button type="button" className="jn-disclose" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+            <Icon name="chevronRight" size={11} />
+            Transcript
+          </button>
+          <span className="jn-grow" />
+          {!inText && onAddText && (
+            <button type="button" className="jn-link" onClick={() => onAddText(transcript)}>
+              Add Transcript to Note
+            </button>
+          )}
+        </div>
+      )}
+      {open && (
+        <div className="jn-transcript">
+          {passages.map((p, i) => (
+            <button type="button" key={i} className="jn-passage" onClick={() => seek(p.start)} title="Play from here">
+              <span className="jn-ts">{fmtTime(p.start)}</span>
+              <span>{p.text}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {note && splitOffer(file) && <SplitOffer key={file.voice.key} note={note} file={file} seek={seek} />}
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ pieces
@@ -189,43 +835,6 @@ export function useImageViewer() {
   return [open, node];
 }
 
-// Where a note is (Space › project), or Placing… while Real picks; click to move it.
-// hideSpace: inside a Space's journal, only the project.
-export function NotePlace({ note, onMove, className, hideSpace = false }) {
-  const spaces = useApp((s) => s.spaces);
-  const theme = useApp((s) => s.resolvedTheme);
-  if (note.placing) {
-    return (
-      <span className={cx('jn-place placing', className)} title="Real is reading the note to file it">
-        <Spinner size={9} /> Placing…
-      </span>
-    );
-  }
-  const { sp, parts: all, full } = placeParts(note, spaces);
-  const parts = hideSpace && sp ? all.slice(1) : all;
-  const how = note.placedBy === 'auto' ? `Placed by Real${note.reason ? `: ${note.reason}` : ''}` : note.placedBy === 'user' ? 'Placed by you' : '';
-  return (
-    <button
-      type="button"
-      className={cx('jn-place', !sp && 'unsorted', className)}
-      style={sp ? { '--space': spaceAccent(spaces, sp.id, theme) } : undefined}
-      title={[full, how, onMove ? 'Click to move' : ''].filter(Boolean).join('\n')}
-      onClick={(e) => {
-        e.stopPropagation();
-        onMove?.();
-      }}
-    >
-      <span className="jn-dot" />
-      {parts.map((p, i) => (
-        <span key={i} className="jn-crumb">
-          {p}
-        </span>
-      ))}
-      {note.placedBy === 'auto' && <Icon name="sparkle" size={10} className="jn-auto" />}
-    </button>
-  );
-}
-
 // A line of the place menu: a check column, the label (and a second line), › for a Space that opens its projects.
 function MenuItem({ checked = false, place, onClick, children, sub = null, more = false, space }) {
   return (
@@ -250,13 +859,11 @@ function MenuItem({ checked = false, place, onClick, children, sub = null, more 
   );
 }
 
-// Where the note goes: one button at the bottom saying where (or Auto), and a menu over it, as pop-up buttons work on
-// the Mac and the phone: a check by the current choice; closed by a pick, a click outside, Esc or Tab; arrow keys move,
-// → opens a Space, ← goes back. The first level is Auto and the Spaces; a Space opens its projects, Auto (Real picks the
-// project) and General first, with ‹ Spaces to go back. Written in a Space's journal (fixed 'space') the menu is that
-// Space's projects; in a project's (fixed 'project') the place is settled: shown, not asked.
-// place: 'auto', { within } (Auto inside that Space) or { spaceId, projectId }; null: an edit keeping the note's place.
-function PlaceMenu({ place, note, fixed = null, onPick }) {
+// Where the note is: Space › project (or Auto) at the top of the note, and its menu under it: Auto and the Spaces; a
+// Space opens its projects (Auto, General first, ‹ Spaces to go back). Arrow keys move, → opens a Space, ← goes back;
+// a pick, a click outside, Esc or Tab close it.
+// place: 'auto', { within } (Auto inside that Space) or { spaceId, projectId }; null: the note's own place.
+function PlaceMenu({ place, note, onPick }) {
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
   const theme = useApp((s) => s.resolvedTheme);
@@ -273,6 +880,7 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
   const shownSpaces = visibleSpaces({ spaces, settings: { showOther } }).filter((x) => x.id !== 'other');
   const accent = (id) => spaceAccent(spaces, id, theme);
   const hereLabel = within ? 'Auto' : projectId ? projectTitle(sp, projectId) : 'General';
+  const placing = !place && note?.placing;
 
   const close = (focus = true) => {
     setOpen(false);
@@ -282,29 +890,18 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
     onPick(p);
     close();
   };
-  // Outside the button and its menu: a press closes it (the press still does what it does there).
   useEffect(() => {
     if (!open) return;
     const away = (e) => !wrap.current?.contains(e.target) && setOpen(false);
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
   }, [open]);
-  // The checked item (else the first) has the focus, so the keys work at once.
   useLayoutEffect(() => {
     if (!open || !list.current) return;
     const el = list.current.querySelector('.jn-menu-item.on') || list.current.querySelector('[role^="menuitem"]');
     el?.focus({ preventScroll: true });
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [open, level]);
-
-  if (fixed === 'project') {
-    return sp ? (
-      <span className="jn-place-btn static" style={{ '--space': accent(sp.id) }} title={`${sp.title} › ${hereLabel}`}>
-        <span className="jn-dot" />
-        <span className="jn-place-btn-text">{hereLabel}</span>
-      </span>
-    ) : null;
-  }
 
   const items = () => [...(list.current?.querySelectorAll('[role^="menuitem"]') || [])];
   const onKey = (e) => {
@@ -317,7 +914,7 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
     else if (e.key === 'Home') all[0]?.focus();
     else if (e.key === 'End') all.at(-1)?.focus();
     else if (e.key === 'ArrowRight' && document.activeElement?.dataset.space) setLevel(document.activeElement.dataset.space);
-    else if (e.key === 'ArrowLeft' && level && !fixed) setLevel(null);
+    else if (e.key === 'ArrowLeft' && level) setLevel(null);
     else if (e.key === 'Tab') return setOpen(false);
     else return;
     e.preventDefault();
@@ -326,6 +923,7 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
   const S = level ? spaces.find((x) => x.id === level) : null;
   const projects = S ? [...new Set([...(S.projects || []).map((p) => p.id), ...(sp?.id === S.id && projectId ? [projectId] : [])])] : [];
   const here = (id) => sp?.id === S?.id && !within && projectId === id;
+  const how = !place && note?.placedBy === 'auto' ? `Placed by Real${note.reason ? `: ${note.reason}` : ''}` : '';
 
   return (
     <div ref={wrap} className="jn-place-menu" onKeyDown={onKey}>
@@ -337,7 +935,7 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Place: ${auto ? 'Auto' : sp ? `${sp.title}, ${hereLabel}` : 'Unsorted'}`}
-        title={auto ? 'Real picks the Space and project' : within ? `Real picks the project in ${sp.title}` : undefined}
+        title={[auto ? 'Real picks the Space and project' : within ? `Real picks the project in ${sp.title}` : how, 'Click to move the note'].filter(Boolean).join('\n')}
         onClick={() => {
           if (open) return close();
           setLevel(sp?.id || null);
@@ -350,33 +948,26 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
           setOpen(true);
         }}
       >
-        {auto ? <Icon name="sparkle" size={12} className="jn-place-btn-icon" /> : sp && <span className="jn-dot" />}
+        {placing ? <Spinner size={9} /> : auto ? <Icon name="sparkle" size={11} className="jn-place-btn-icon" /> : sp && <span className="jn-dot" />}
         <span className="jn-place-btn-text">
-          {auto ? 'Auto' : !sp ? 'Unsorted' : fixed === 'space' ? null : (
+          {placing ? 'Placing…' : auto ? 'Auto' : !sp ? 'Unsorted' : (
             <>
               <span className="jn-place-btn-space">{sp.title}</span>
               <span className="jn-place-btn-sep">›</span>
+              <span className={cx('jn-place-btn-here', within && 'auto')}>{hereLabel}</span>
             </>
           )}
-          {sp && (
-            <span className={cx('jn-place-btn-here', within && 'auto')}>
-              {within && <Icon name="sparkle" size={11} />}
-              {hereLabel}
-            </span>
-          )}
         </span>
-        <Icon name="chevronDown" size={11} className="jn-place-btn-chev" />
+        <Icon name="chevronDown" size={10} className="jn-place-btn-chev" />
       </button>
       {open && (
         <div ref={list} className="jn-menu" role="menu" aria-label={S ? `Projects of ${S.title}` : 'Where the note goes'}>
           {S ? (
             <>
               <div className="jn-menu-head" style={{ '--space': accent(S.id) }}>
-                {!fixed && (
-                  <button type="button" className="jn-menu-back" tabIndex={-1} onClick={() => setLevel(null)} aria-label="Back to the Spaces">
-                    <Icon name="back" size={13} /> Spaces
-                  </button>
-                )}
+                <button type="button" className="jn-menu-back" tabIndex={-1} onClick={() => setLevel(null)} aria-label="Back to the Spaces">
+                  <Icon name="back" size={12} /> Spaces
+                </button>
                 <span className="jn-menu-title">
                   <span className="jn-dot" />
                   {S.title}
@@ -417,26 +1008,92 @@ function PlaceMenu({ place, note, fixed = null, onPick }) {
   );
 }
 
-// ------------------------------------------------------------------ editor
+// A date and time of your own for Remind Me, in a row under the note's head (no dialog).
+function DatePick({ value, onSet, onCancel }) {
+  const local = (ms) => {
+    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4);
+    return d.toISOString().slice(0, 16);
+  };
+  const [v, setV] = useState(() => local(value || remindPresets().find((p) => p.label === 'Tomorrow').at));
+  const ms = new Date(v).getTime();
+  const ok = Number.isFinite(ms) && ms > Date.now();
+  return (
+    <form
+      className="jn-datepick"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok) onSet(ms);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }}
+    >
+      <Icon name="clock" size={13} />
+      <input className="input" type="datetime-local" value={v} autoFocus aria-label="Remind me at" onChange={(e) => setV(e.target.value)} />
+      <button type="submit" className="btn primary small" disabled={!ok}>
+        Remind Me
+      </button>
+      <button type="button" className="btn small" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}
 
-// A note being written or changed, the whole height like Apple's Journal: a title and the text, then at the bottom its
-// Images (+ adds), its Audio (Record) and any files; under it all, where it goes (PlaceMenu). actionsRef gets { save }
-// for the sheet's Done. fixed: what the journal it was opened from settles (see PlaceMenu).
-export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = [], fixed = null, autoFocus = 0, onDone, onCancel, actionsRef = null }) {
+// ------------------------------------------------------------------ the note
+
+// The open note: its head (‹ back, where it is, Remind Me, Attach, Record, ⋯), when it was written and its reminder,
+// the chat it quotes, its title and text, then its attachments as cards: pictures, recordings (transcript, split),
+// files and the files a recording mentions. Pictures and files come in by Attach, a drop or a paste. Back, Esc and
+// ⌘↵ keep what you wrote (an empty new note is dropped); so does leaving it any other way.
+export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const [title, setTitle] = useState(note?.title || '');
   const [text, setText] = useState(note?.text || '');
-  const [place, setPlace] = useState(note ? null : initialPlace); // null: an edit that keeps the note's place
+  const base = useRef({ title: note?.title || '', text: note?.text || '' });
+  const [place, setPlace] = useState(note ? null : sheet.place || 'auto'); // null: the note's own place
   const [files, setFiles] = useState([]); // new attachments [{ key, file, url, kind, name }]
   const pathItem = (p) => ({ key: `${p}:${Math.random()}`, path: p, kind: kindOfPath(p), name: baseName(p) });
-  const [paths, setPaths] = useState(() => initialPaths.map(pathItem)); // files on the Mac dropped from Finder
+  const [paths, setPaths] = useState(() => (sheet.paths || []).map(pathItem)); // files on the Mac dropped from Finder
   const [removed, setRemoved] = useState([]);
+  const [remindAt, setRemindAt] = useState(null); // a new note's reminder, set when it is saved
+  const [picking, setPicking] = useState(!!sheet.remind);
+  const held = useApp((s) => featureOn('journalActions', s)); // Remind Me is on hold
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
+  const [openImage, viewer] = useImageViewer();
   const root = useRef(null);
   const ta = useRef(null);
   const picker = useRef(null);
+  const filePicker = useRef(null);
   const filesRef = useRef(files);
   filesRef.current = files;
+  const closing = useRef(false); // close once the recording being stopped is saved
+  const finished = useRef(false); // saved (or dropped) on the way out: nothing to keep on unmount
+  const now = useNow(30000);
+  const source = note?.source || sheet.source || null;
+  const sourceChat = useApp((s) => (source ? agentById(source.agentId, s)?.name || null : null));
+  const workChat = useApp((s) => (note?.work ? agentById(note.work.agentId, s)?.name || null : null));
+  const theme = useApp((s) => s.resolvedTheme);
+
+  // The server changes a note too (a recording's words fill an empty one): take what changed unless you changed it.
+  useEffect(() => {
+    if (!note) return;
+    // The old values are kept apart: React may run an updater later, after base has moved on.
+    const b = base.current;
+    const nt = note.title || '';
+    const was = { ...b };
+    if (nt !== was.title) {
+      setTitle((cur) => (cur === was.title ? nt : cur));
+      b.title = nt;
+    }
+    if (note.text !== was.text) {
+      setText((cur) => (cur === was.text ? note.text : cur));
+      b.text = note.text;
+    }
+  }, [note?.title, note?.text]);
 
   const addFiles = (list) => {
     const add = [...list].filter((f) => f && f.size > 0).map((f) => {
@@ -446,12 +1103,12 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
     });
     if (add.length) setFiles((xs) => [...xs, ...add]);
   };
-  const rec = useRecorder((f) => addFiles([f]));
+  const rec = useRecorder((file) => save({ recording: file, close: closing.current }));
 
   useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
   useEffect(() => {
-    if (autoFocus) ta.current?.focus();
-  }, [autoFocus]);
+    if (!note) ta.current?.focus();
+  }, []);
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -467,31 +1124,69 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
   }, []);
 
   const kept = note ? note.attachments.filter((f) => !removed.includes(f.name)) : [];
-  const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length;
-  const dirty = note ? title !== (note.title || '') || text !== note.text || place !== null || files.length || paths.length || removed.length : !empty;
+  const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length && !source;
+  const dirty = note
+    ? title !== base.current.title || text !== base.current.text || place !== null || files.length > 0 || paths.length > 0 || removed.length > 0
+    : !empty;
+  const payload = () => ({
+    id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
+    ...(!note && source ? { source } : {}), ...(!note && remindAt ? { remindAt } : {}),
+  });
+  // Leaving without Back (the pane closed, another note opened): what you wrote is kept.
+  const latest = useRef(null);
+  latest.current = { dirty, empty, payload, note, recording: rec.recording };
+  useEffect(() => () => {
+    const l = latest.current;
+    if (finished.current || !l.dirty || (l.note && !getState().notes.some((n) => n.id === l.note.id))) return;
+    saveNote(l.payload());
+  }, []);
 
-  const save = async () => {
-    if (busy || rec.recording) return;
-    if (note && !dirty) return onDone?.(note);
-    if (!note && empty) return onCancel?.();
+  // recording: a take to add (saved with the note); close: the note is done.
+  const save = async ({ close = false, recording = null } = {}) => {
+    if (busy) return null;
+    if (!recording && (note ? !dirty : empty)) {
+      finished.current = true;
+      if (close) onClose();
+      return note;
+    }
     setBusy(true);
-    const r = await saveNote({ id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed });
+    const p = payload();
+    if (recording) p.files = [...p.files, recording];
+    const r = await saveNote(p);
     setBusy(false);
-    if (r) onDone?.(r);
+    if (!r) return null;
+    finished.current = true;
+    if (close) onClose();
+    else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
+    return r;
   };
-  const cancel = () => {
-    if (rec.recording) rec.stop(true);
-    onCancel?.();
+  // Add to <chat>: what is written is saved first, so the chat gets the note as it is. other: choose another chat.
+  const addTo = async (a, other = false) => {
+    const r = await save();
+    if (!r) return;
+    if (other) chooseChat(r, a);
+    else addToChat(r, a);
   };
-  if (actionsRef) actionsRef.current = { save: () => (rec.recording ? rec.stop() : save()), cancel, busy };
+  const back = () => {
+    if (rec.recording) {
+      closing.current = true;
+      rec.stop();
+    } else save({ close: true });
+  };
+  // Cancel a recording: a short one at once, a long one after asking (as Superwhisper does).
+  const cancelRecording = async () => {
+    if (rec.seconds >= 30 && !(await confirmDialog({ title: 'Discard this recording?', body: `${fmtTime(rec.seconds)} of recording will be lost.`, ok: 'Discard' }))) return;
+    rec.stop(true);
+  };
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
       e.preventDefault();
-      save();
-    } else if (e.key === 'Escape') {
+      back();
+    } else if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
       e.stopPropagation();
-      cancel();
+      if (rec.recording) cancelRecording();
+      else back();
     }
   };
   const onPaste = (e) => {
@@ -502,28 +1197,58 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
     addFiles(list);
   };
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-
-  const pictures = [
-    ...kept.filter((f) => f.kind === 'image').map((f) => ({ key: `k:${f.name}`, src: noteFileUrl(note, f), name: f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'image').map((f) => ({ key: f.key, src: f.url, name: f.name, remove: () => dropFile(f.key) })),
-  ];
-  const voices = [
-    ...kept.filter((f) => f.kind === 'audio').map((f) => ({ key: `k:${f.name}`, name: f.name, src: noteFileUrl(note, f), remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'audio').map((f) => ({ key: f.key, name: f.name, src: f.url, remove: () => dropFile(f.key) })),
-  ];
-  const others = [
-    ...kept.filter((f) => f.kind === 'file').map((f) => ({ key: `k:${f.name}`, name: f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'file').map((f) => ({ key: f.key, name: f.name, remove: () => dropFile(f.key) })),
-    ...paths.map((p) => ({ key: p.key, name: p.name, remove: () => setPaths((xs) => xs.filter((x) => x.key !== p.key)) })),
-  ];
-  function dropFile(key) {
+  const dropFile = (key) =>
     setFiles((xs) => {
       const f = xs.find((x) => x.key === key);
       if (f) URL.revokeObjectURL(f.url);
       return xs.filter((x) => x.key !== key);
     });
-  }
+
+  const images = [
+    ...kept.filter((f) => f.kind === 'image').map((f) => ({ key: `k:${f.name}`, src: noteFileUrl(note, f), name: f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
+    ...files.filter((f) => f.kind === 'image').map((f) => ({ key: f.key, src: f.url, name: f.name, remove: () => dropFile(f.key) })),
+  ];
+  const recordings = [
+    ...kept.filter((f) => f.kind === 'audio').map((f) => ({ key: `k:${f.name}`, file: f, src: noteFileUrl(note, f), remove: () => setRemoved((r) => [...r, f.name]) })),
+    ...files.filter((f) => f.kind === 'audio').map((f) => ({ key: f.key, file: { name: f.name }, src: f.url, local: true, remove: () => dropFile(f.key) })),
+  ];
+  const others = [
+    ...kept.filter((f) => f.kind === 'file').map((f) => ({ key: `k:${f.name}`, name: f.name, href: noteFileUrl(note, f), title: f.projectPath || f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
+    ...files.filter((f) => f.kind === 'file').map((f) => ({ key: f.key, name: f.name, remove: () => dropFile(f.key) })),
+    ...paths.map((p) => ({ key: p.key, name: p.name, title: p.path, remove: () => setPaths((xs) => xs.filter((x) => x.key !== p.key)) })),
+  ];
+  const suggested = note?.suggestedFiles?.paths || [];
+  const hasAttachments = images.length + recordings.length + others.length + suggested.length > 0;
   const keep = (e) => e.preventDefault(); // a button press keeps the cursor where it is
+
+  const reminder = note ? note.remindAt || null : remindAt;
+  const setReminder = (ms) => {
+    setPicking(false);
+    if (note) remindNote(note.id, ms);
+    else setRemindAt(ms);
+  };
+  const attachMenu = (e) => {
+    const [x, y] = at(e);
+    openContextMenu(x, y, [
+      { label: 'Picture…', run: () => picker.current?.click() },
+      { label: 'File…', run: () => filePicker.current?.click() },
+      { label: 'Voice Recording', run: rec.start, disabled: rec.recording },
+      { separator: true },
+      { label: 'Or drop files here, or paste them', disabled: true },
+    ]);
+  };
+  const moreMenu = (e) => {
+    const [x, y] = at(e);
+    const sel = ta.current && ta.current.selectionEnd > ta.current.selectionStart ? ta.current.value.slice(ta.current.selectionStart, ta.current.selectionEnd).trim() : null;
+    if (!note) {
+      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), onClose()) }]);
+      return;
+    }
+    openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));
+  };
+  const due = note && isDue(note, now);
+  const spaces = getState().spaces;
+  const sourceSpace = sourceChat && note?.spaceId ? spaceAccent(spaces, note.spaceId, theme) : null;
 
   return (
     <div
@@ -547,7 +1272,118 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
         addFiles(e.dataTransfer.files);
       }}
     >
-      <div className="jn-compose" onClick={(e) => e.target === e.currentTarget && ta.current?.focus()}>
+      <header className={cx('jn-ed-head', mobile ? 'm-top' : 'pane-header')}>
+        <button type="button" className={cx('jn-back', mobile ? 'm-back' : 'icon-btn')} aria-label="Back" title="Back (Esc): the note is kept" onClick={back}>
+          <Icon name="back" size={mobile ? 20 : 15} />
+        </button>
+        <PlaceMenu place={place} note={note} onPick={setPlace} />
+        <span className="jn-grow" />
+        {busy && <Spinner size={11} />}
+        {held && (
+          <button
+            type="button"
+            className={cx('icon-btn', reminder && 'on', due && 'due')}
+            aria-label="Remind Me"
+            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
+            onClick={(e) => {
+              const [x, y] = at(e);
+              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+            }}
+          >
+            <Icon name="clock" size={mobile ? 18 : 15} />
+          </button>
+        )}
+        <button type="button" className="icon-btn" aria-label="Attach" title="Attach a picture, a file or a recording" onMouseDown={keep} onClick={attachMenu}>
+          <Icon name="paperclip" size={mobile ? 18 : 15} />
+        </button>
+        <button
+          type="button"
+          className={cx('icon-btn', rec.recording && 'on', !rec.available && 'off')}
+          aria-label="Record Voice"
+          title={rec.available ? 'Record Voice: Real transcribes it into the note' : RECORD_HINT}
+          onMouseDown={keep}
+          onClick={rec.start}
+          disabled={rec.recording}
+        >
+          <Icon name="mic" size={mobile ? 18 : 15} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="More" title="More" onClick={moreMenu}>
+          <Icon name="more" size={mobile ? 18 : 15} />
+        </button>
+      </header>
+      <div className="jn-ed-body" onClick={(e) => e.target === e.currentTarget && ta.current?.focus()}>
+        <div className="jn-ed-meta">
+          <span className="jn-ed-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New note'}</span>
+          <span className="jn-grow" />
+          {held && reminder && !due && (
+            <span className="jn-remind-chip">
+              <button
+                type="button"
+                className="jn-remind-chip-when"
+                title="Change the reminder"
+                onClick={(e) => {
+                  const [x, y] = at(e);
+                  remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+                }}
+              >
+                <Icon name="clock" size={11} />
+                {whenLabel(reminder, now)}
+              </button>
+              <button type="button" className="jn-remind-chip-x" aria-label="Remove the reminder" title="Remove the reminder" onClick={() => setReminder(null)}>
+                <Icon name="close" size={9} />
+              </button>
+            </span>
+          )}
+        </div>
+        {due && (
+          <div className="jn-due" role="status">
+            <Icon name="clock" size={13} />
+            <span className="jn-due-text">Reminder · {whenLabel(note.remindAt, now)}</span>
+            <span className="jn-grow" />
+            <button
+              type="button"
+              className="btn small"
+              onClick={(e) => {
+                const [x, y] = at(e);
+                remindMenu(x, y, { set: setReminder, pick: () => setPicking(true), title: 'Remind Me Again' });
+              }}
+            >
+              Later
+            </button>
+            <button type="button" className="btn primary small" onClick={() => setReminder(null)} title="Take it out of Needs you">
+              Done
+            </button>
+          </div>
+        )}
+        {picking && <DatePick value={reminder} onSet={setReminder} onCancel={() => setPicking(false)} />}
+        {source && (
+          <blockquote className="jn-quote" style={sourceSpace ? { '--space': sourceSpace } : undefined}>
+            <div className="jn-quote-text">{source.quote}</div>
+            <footer className="jn-quote-from">
+              <Icon name="quote" size={11} />
+              <span>
+                {source.role === 'assistant' ? 'Reply in ' : source.role === 'user' ? 'You in ' : 'From '}
+                {sourceChat || 'a chat'}
+              </span>
+              {note && (
+                <button type="button" className="jn-link" onClick={() => openSourceChat(note)}>
+                  Open Chat
+                </button>
+              )}
+            </footer>
+          </blockquote>
+        )}
+        {note?.work && (
+          <div className="jn-work">
+            <Icon name="chat" size={12} />
+            <span>
+              Added to {workChat || 'a chat'} · {relTime(note.work.at || note.work.sentAt || note.updatedAt, now)}
+            </span>
+            <button type="button" className="jn-link" onClick={() => openWorkChat(note)}>
+              Open Chat
+            </button>
+          </div>
+        )}
         <input
           className="jn-title-input"
           value={title}
@@ -562,85 +1398,76 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
           ref={ta}
           className="jn-text"
           value={text}
-          rows={1}
-          placeholder="Start writing…"
+          rows={3}
+          placeholder={source ? 'Why keep this? (optional)' : 'Write, or record your voice…'}
           aria-label={note ? 'Note text' : 'New note'}
           onChange={(e) => setText(e.target.value)}
           onPaste={onPaste}
         />
-        <div className="jn-attach">
-          <section className="jn-attach-sec" aria-label="Images">
-            <h4 className="jn-attach-head">Images</h4>
-            <div className="jn-thumbs">
-              {pictures.map((p) => (
-                <div key={p.key} className="jn-thumb">
-                  <img src={p.src} alt={p.name} draggable={false} />
-                  <button type="button" className="jn-x" aria-label={`Remove ${p.name}`} onClick={p.remove}>
-                    <Icon name="close" size={10} />
-                  </button>
-                </div>
-              ))}
-              <button type="button" className="jn-thumb jn-thumb-add" aria-label="Add images" title="Add images (or paste, or drop them here)" onMouseDown={keep} onClick={() => picker.current?.click()}>
-                <Icon name="plus" size={20} strokeWidth={1.6} />
-              </button>
-            </div>
-          </section>
-          <section className="jn-attach-sec" aria-label="Audio">
-            <h4 className="jn-attach-head">Audio</h4>
-            {voices.length > 0 && (
-              <div className="jn-voices">
-                {voices.map((v) => (
-                  <div key={v.key} className="jn-voice-item">
-                    <VoiceTile src={v.src} name={v.name} />
-                    <button type="button" className="jn-x" aria-label={`Remove ${v.name}`} onClick={v.remove}>
+        {hasAttachments && (
+          <section className="jn-atts" aria-label="Attachments">
+            {images.length > 0 && (
+              <div className="jn-att-images">
+                {images.map((im) => (
+                  <div key={im.key} className="jn-att-img">
+                    <button type="button" className="jn-att-img-open" onClick={() => openImage(im, images)} aria-label={`Open ${im.name}`}>
+                      <img src={im.src} alt={im.name} draggable={false} />
+                    </button>
+                    <button type="button" className="jn-x" aria-label={`Remove ${im.name}`} onClick={im.remove}>
                       <Icon name="close" size={10} />
                     </button>
                   </div>
                 ))}
               </div>
             )}
-            {rec.recording ? (
-              <div className="jn-rec" role="group" aria-label="Recording">
-                <span className="jn-rec-dot" />
-                <span className="jn-rec-time">{fmtTime(rec.seconds)}</span>
-                <span className="jn-grow" />
-                <button type="button" className="jn-rec-discard" onMouseDown={keep} onClick={() => rec.stop(true)}>
-                  Discard
-                </button>
-                <button type="button" className="jn-rec-save" onMouseDown={keep} onClick={() => rec.stop()}>
-                  Save
-                </button>
-              </div>
-            ) : (
-              <button type="button" className={cx('jn-rec-btn', !rec.available && 'off')} title={rec.available ? 'Record a voice note' : RECORD_HINT} onMouseDown={keep} onClick={rec.start}>
-                <span className="jn-rec-btn-dot" />
-                Record
-              </button>
-            )}
-          </section>
-          {others.length > 0 && (
-            <section className="jn-attach-sec" aria-label="Files">
-              <h4 className="jn-attach-head">Files</h4>
-              <div className="jn-files">
+            {recordings.map((r) => (
+              <RecordingCard
+                key={r.key}
+                note={r.local ? null : note}
+                file={r.file}
+                src={r.src}
+                text={text}
+                start={sheet.recording?.name === r.file.name ? sheet.recording.start : undefined}
+                onRemove={r.remove}
+                onAddText={(words) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n\n${words}` : words))}
+              />
+            ))}
+            {(others.length > 0 || suggested.length > 0) && (
+              <div className="jn-att-files">
                 {others.map((f) => (
-                  <span key={f.key} className="jn-file" title={f.name}>
+                  <span key={f.key} className="jn-file" title={f.title || f.name}>
                     <Icon name="file" size={12} />
-                    <span className="jn-file-name">{f.name}</span>
+                    {f.href ? (
+                      <a className="jn-file-name" href={f.href} target="_blank" rel="noreferrer">
+                        {f.name}
+                      </a>
+                    ) : (
+                      <span className="jn-file-name">{f.name}</span>
+                    )}
                     <button type="button" className="jn-x" aria-label={`Remove ${f.name}`} onClick={f.remove}>
-                      <Icon name="close" size={10} />
+                      <Icon name="close" size={9} />
                     </button>
                   </span>
                 ))}
+                {suggested.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className="jn-file suggested"
+                    title={`Mentioned in the recording: attach ${p} from the project`}
+                    onClick={() => api.attachSuggested(note.id, p).then(upsertNote).catch((e) => errorToast(e, 'Could not attach the file'))}
+                  >
+                    <Icon name="plus" size={11} />
+                    <span className="jn-file-name">{baseName(p)}</span>
+                  </button>
+                ))}
               </div>
-            </section>
-          )}
-        </div>
+            )}
+          </section>
+        )}
       </div>
-      <div className="jn-compose-foot">
-        <PlaceMenu place={place} note={note} fixed={note ? null : fixed} onPick={setPlace} />
-        <span className="jn-grow" />
-        {busy && <Spinner size={12} />}
-      </div>
+      {held && !mobile && !rec.recording && !empty && <AddToChatBar onAdd={addTo} />}
+      {rec.recording && <RecorderBar rec={rec} onCancel={cancelRecording} onDone={() => rec.stop()} />}
       <input
         ref={picker}
         type="file"
@@ -650,596 +1477,594 @@ export function NoteEditor({ note = null, initialPlace = 'auto', initialPaths = 
         onChange={(e) => {
           addFiles(e.target.files);
           e.target.value = '';
+          ta.current?.focus(); // back to the words after the file dialog (Esc closes the note again)
         }}
       />
-      {over && <div className="jn-drop-hint">Drop to attach</div>}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ dates and numbers
-
-const MONTH = (d, year) => d.toLocaleDateString('en-US', { month: 'long', ...(year ? { year: 'numeric' } : {}) });
-// Entries by month; the current month has no heading (as in Apple's Journal).
-export function groupByMonth(notes, now = Date.now()) {
-  const t = new Date(now);
-  const out = [];
-  for (const n of notes) {
-    const d = new Date(n.createdAt);
-    const key = d.getFullYear() * 12 + d.getMonth();
-    const last = out[out.length - 1];
-    if (last && last.key === key) last.notes.push(n);
-    else {
-      const current = key === t.getFullYear() * 12 + t.getMonth();
-      out.push({ key, label: current ? null : MONTH(d, d.getFullYear() !== t.getFullYear()), notes: [n] });
-    }
-  }
-  return out;
-}
-// Sun, Dec 6 at 1:55 AM
-export function entryDate(ms, now = Date.now()) {
-  const d = new Date(ms);
-  const year = d.getFullYear() !== new Date(now).getFullYear();
-  return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) })} at ${timeOf(ms)}`;
-}
-// Weeks in a row with a note (this week counts once it has one), entries and days with a note this year.
-export function insightsOf(notes, now = Date.now()) {
-  const year = new Date(now).getFullYear();
-  const mine = notes.filter((n) => new Date(n.createdAt).getFullYear() === year);
-  const weekOf = (ms) => {
-    const d = new Date(startOfDay(ms));
-    return startOfDay(d.getTime() - ((d.getDay() + 6) % 7) * DAY);
-  };
-  const weeks = new Set(notes.map((n) => weekOf(n.createdAt)));
-  let w = weekOf(now);
-  if (!weeks.has(w)) w = weekOf(w - DAY);
-  let streak = 0;
-  while (weeks.has(w)) {
-    streak++;
-    w = weekOf(w - DAY);
-  }
-  return { streak, entries: mine.length, days: new Set(mine.map((n) => startOfDay(n.createdAt))).size };
-}
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-// ------------------------------------------------------------------ journals
-
-// The journal on screen: its title, colour, notes, and where a new note in it goes. A Space: project '*' is all of it,
-// null its General, else one project; parent: where back goes.
-export function journalOf(at, { notes, spaces, theme }) {
-  if (at?.kind === 'space') {
-    const sp = spaces.find((x) => x.id === at.id);
-    if (!sp) return null;
-    const mine = notes.filter((n) => n.spaceId === sp.id);
-    const whole = at.project === '*' || at.project === undefined;
-    return {
-      at, title: whole ? sp.title : at.project ? projectTitle(sp, at.project) : 'General', sub: whole ? null : sp.title, space: sp,
-      accent: spaceAccent(spaces, sp.id, theme), notes: whole ? mine : mine.filter((n) => (n.projectId || null) === at.project),
-      place: whole ? { within: sp.id } : { spaceId: sp.id, projectId: at.project },
-      fixed: whole ? 'space' : 'project',
-      parent: at.project === undefined ? null : { kind: 'space', id: sp.id },
-    };
-  }
-  if (at?.kind === 'unsorted') return { at, title: 'Unsorted', sub: null, accent: null, notes: notes.filter((n) => !n.spaceId && !n.placing), place: null };
-  return { at: { kind: 'all' }, title: 'All Entries', sub: null, accent: null, notes, place: null };
-}
-
-function SpaceGlyph({ space, accent, size = 28 }) {
-  return (
-    <span className="jn-glyph" style={{ '--space': accent, width: size, height: size }}>
-      {initials(space.title)}
-    </span>
-  );
-}
-
-// ------------------------------------------------------------------ voice tiles
-
-const waves = new Map(); // src → { peaks, duration }
-let audioCtx = null;
-function hashedPeaks(name, n = 48) {
-  let h = 7;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return Array.from({ length: n }, (_, i) => {
-    h = (h * 1103515245 + 12345) >>> 0;
-    return 0.15 + (((h >>> 16) % 1000) / 1000) * 0.85 * (0.55 + 0.45 * Math.sin((i / n) * Math.PI));
-  });
-}
-// The recording's real waveform (decoded once, kept for the page's life); a stand-in until then or when it fails.
-function useWaveform(src, name) {
-  const [w, setW] = useState(() => waves.get(src) || null);
-  useEffect(() => {
-    if (!src) return;
-    if (waves.has(src)) return setW(waves.get(src));
-    let live = true;
-    (async () => {
-      let r;
-      try {
-        const buf = await (await fetch(src)).arrayBuffer();
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        audioCtx ||= new Ctx();
-        const audio = await audioCtx.decodeAudioData(buf);
-        const data = audio.getChannelData(0);
-        const N = 48;
-        const step = Math.max(1, Math.floor(data.length / N));
-        const peaks = [];
-        for (let i = 0; i < N; i++) {
-          let m = 0;
-          for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j += 8) m = Math.max(m, Math.abs(data[j]));
-          peaks.push(m);
-        }
-        const top = Math.max(...peaks) || 1;
-        r = { peaks: peaks.map((x) => Math.max(0.06, x / top)), duration: audio.duration };
-      } catch {
-        r = { peaks: hashedPeaks(name), duration: NaN };
-      }
-      waves.set(src, r);
-      if (live) setW(r);
-    })();
-    return () => {
-      live = false;
-    };
-  }, [src, name]);
-  return w || { peaks: hashedPeaks(name), duration: NaN };
-}
-
-// A voice note: play, its waveform (tap it to seek), its length.
-export function VoiceTile({ src, name = '' }) {
-  const ref = useRef(null);
-  const wave = useWaveform(src, name);
-  const [playing, setPlaying] = useState(false);
-  const [t, setT] = useState(0);
-  const [dur, setDur] = useState(NaN);
-  const length = Number.isFinite(dur) ? dur : wave.duration;
-  const n = 28;
-  const bars = Array.from({ length: n }, (_, i) => wave.peaks[Math.floor((i / n) * wave.peaks.length)] || 0.1);
-  const pct = Number.isFinite(length) && length > 0 ? t / length : 0;
-  const toggle = (e) => {
-    e.stopPropagation();
-    const a = ref.current;
-    if (!a) return;
-    if (a.paused) a.play().catch((err) => errorToast(err, 'Could not play the recording'));
-    else a.pause();
-  };
-  const seek = (e) => {
-    e.stopPropagation();
-    const a = ref.current;
-    if (!a || !Number.isFinite(a.duration)) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * a.duration;
-    if (a.paused) a.play().catch(() => {});
-  };
-  return (
-    <div className={cx('jn-voice', playing && 'playing')} onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="jn-voice-play" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>
-        <Icon name={playing ? 'pause' : 'play'} size={13} />
-      </button>
-      <div className="jn-voice-wave" onClick={seek} aria-hidden>
-        {bars.map((b, i) => (
-          <span key={i} className={i / n < pct ? 'on' : ''} style={{ height: `${Math.round(12 + b * 88)}%` }} />
-        ))}
-      </div>
-      <span className="jn-voice-time">{fmtTime(playing || t ? t : length)}</span>
-      <audio
-        ref={ref}
-        src={src}
-        preload="metadata"
-        onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
-        onDurationChange={(e) => setDur(e.currentTarget.duration)}
-        onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => {
-          setPlaying(false);
-          setT(0);
+      <input
+        ref={filePicker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          addFiles(e.target.files);
+          e.target.value = '';
+          ta.current?.focus(); // back to the words after the file dialog (Esc closes the note again)
         }}
       />
-    </div>
-  );
-}
-
-// An entry's pictures as a mosaic: one wide; two side by side; three: a big one and two beside it; four: a big one, a
-// wide one and two small ones; more: two to a row.
-const SPAN = (i, n) => {
-  if (n === 1) return [4, 3];
-  if (n === 2) return [2, 2];
-  if (i === 0) return [2, 2];
-  if (n === 3 || i === 1) return [2, 1];
-  if (i < 4) return [1, 1];
-  return [(n - 4) % 2 === 1 && i === n - 1 ? 4 : 2, 1];
-};
-export function PhotoMosaic({ note, onOpenImage, max = 8 }) {
-  const images = note.attachments.filter((f) => f.kind === 'image').map((f) => ({ key: f.name, src: noteFileUrl(note, f), name: f.name }));
-  if (!images.length) return null;
-  const shown = images.slice(0, max);
-  const n = shown.length;
-  return (
-    <div className="jn-mosaic">
-      {shown.map((im, i) => {
-        const [c, r] = SPAN(i, n);
-        const more = i === n - 1 && images.length > n ? images.length - n : 0;
-        return (
-          <button type="button" key={im.key} className="jn-tile img" style={{ gridColumn: `span ${c}`, gridRow: `span ${r}` }} onClick={(e) => (e.stopPropagation(), onOpenImage?.(im, images))}>
-            <img src={im.src} alt={im.name} loading="lazy" draggable={false} />
-            {more > 0 && <span className="jn-more">+{more}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-// An entry's voice notes, apart from its pictures: two to a row (one alone takes the row).
-export function VoiceList({ note, max = 8 }) {
-  const voices = note.attachments.filter((f) => f.kind === 'audio');
-  if (!voices.length) return null;
-  return (
-    <div className="jn-voices">
-      {voices.slice(0, max).map((f) => (
-        <VoiceTile key={f.name} src={noteFileUrl(note, f)} name={f.name} />
-      ))}
-    </div>
-  );
-}
-
-// An entry's title, then its text: paragraphs and lists (- or 1.).
-function EntryText({ title = '', text, clamp = true }) {
-  const body = useRef(null);
-  const [cut, setCut] = useState(false); // longer than the card shows: fade its last line
-  useLayoutEffect(() => {
-    const el = body.current;
-    setCut(!!el && clamp && el.scrollHeight > el.clientHeight + 1);
-  }, [text, clamp]);
-  const lines = text.replace(/\s+$/, '').split('\n');
-  const blocks = [];
-  let list = null;
-  for (const raw of lines) {
-    const bullet = raw.match(/^\s*[-*•]\s+(.*)$/);
-    const num = raw.match(/^\s*(\d+)[.)]\s+(.*)$/);
-    if (bullet || num) {
-      const kind = bullet ? 'ul' : 'ol';
-      if (!list || list.kind !== kind) blocks.push((list = { kind, items: [] }));
-      list.items.push(bullet ? bullet[1] : num[2]);
-    } else {
-      list = null;
-      if (raw.trim()) blocks.push({ kind: 'p', text: raw.trim() });
-    }
-  }
-  if (!title && !blocks.length) return null;
-  return (
-    <div className="jn-entry-text">
-      {title && <div className="jn-entry-title">{title}</div>}
-      {blocks.length > 0 && (
-        <div ref={body} className={cx('jn-entry-body', clamp && 'clamp', cut && 'cut')}>
-          {blocks.map((b, i) =>
-            b.kind === 'p' ? (
-              <p key={i}>{b.text}</p>
-            ) : b.kind === 'ul' ? (
-              <ul key={i}>
-                {b.items.map((x, j) => (
-                  <li key={j}>{x}</li>
-                ))}
-              </ul>
-            ) : (
-              <ol key={i}>
-                {b.items.map((x, j) => (
-                  <li key={j}>{x}</li>
-                ))}
-              </ol>
-            ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ entries
-
-export function noteMenuItems(note) {
-  const a = activeAgent();
-  return [
-    a && { label: `Add to ${a.name}`, run: () => addNotesToChat([note]) },
-    a && { separator: true },
-    { label: 'Edit', run: () => openNoteSheet({ id: note.id }) },
-    { label: 'Move to…', run: () => openNoteSheet({ id: note.id }) },
-    { label: 'Place Automatically', run: () => moveNote(note.id, 'auto'), disabled: !note.text.trim() || note.placing },
-    { label: 'Copy Text', run: () => copyText(note.text), disabled: !note.text.trim() },
-    { separator: true },
-    { label: 'Delete…', run: () => deleteNote(note.id) },
-  ].filter(Boolean);
-}
-
-// One entry: its title and text, its pictures, its voice notes, then the date, its place and ⋯ under a hairline.
-export function EntryCard({ note, onOpenImage, chatName = null, hideSpace = false, onTap = null, compact = false }) {
-  const files = note.attachments.filter((f) => f.kind === 'file');
-  const cardRef = useRef(null);
-  // Real.app: files from Finder dropped on an entry are added to it.
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el || onTap) return;
-    const onPaths = (e) => saveNote({ id: note.id, title: note.title, text: note.text, paths: e.detail });
-    el.addEventListener('orbit-paths', onPaths);
-    return () => el.removeEventListener('orbit-paths', onPaths);
-  }, [note.id, note.text, onTap]);
-  const menu = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = e.type === 'contextmenu' ? e.clientX : r.right - 200;
-    const y = e.type === 'contextmenu' ? e.clientY : r.bottom + 4;
-    openContextMenu(x, y, noteMenuItems(note));
-  };
-  const open = () => (onTap ? onTap(note) : openNoteSheet({ id: note.id }));
-  return (
-    <article
-      ref={cardRef}
-      data-path-drop={onTap ? undefined : ''}
-      data-note={note.id}
-      className={cx('jn-entry', note.placing && 'placing', compact && 'compact')}
-      onClick={open}
-      onContextMenu={onTap ? undefined : menu}
-      tabIndex={0}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
-    >
-      <EntryText title={note.title} text={note.text} clamp />
-      <PhotoMosaic note={note} onOpenImage={onOpenImage} max={compact ? 4 : 8} />
-      <VoiceList note={note} max={compact ? 2 : 8} />
-      {files.length > 0 && (
-        <div className="jn-entry-files">
-          {files.map((f) => (
-            <a key={f.name} className="jn-file" href={noteFileUrl(note, f)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={f.path}>
-              <Icon name="file" size={12} />
-              <span className="jn-file-name">{f.name}</span>
-            </a>
-          ))}
-        </div>
-      )}
-      <footer className="jn-entry-foot">
-        <span className="jn-entry-date">{entryDate(note.createdAt)}</span>
-        <NotePlace note={note} hideSpace={hideSpace} onMove={onTap ? null : () => openNoteSheet({ id: note.id })} className="jn-entry-place" />
-        <span className="jn-grow" />
-        {!onTap && chatName && (
-          <button type="button" className="jn-entry-btn" aria-label={`Add to ${chatName}`} title={`Add to ${chatName}: into its message box, not sent`} onClick={(e) => (e.stopPropagation(), addNotesToChat([note]))}>
-            <Icon name="chatAdd" size={15} />
-          </button>
-        )}
-        {!onTap && (
-          <button type="button" className="jn-entry-btn" aria-label="More" title="More" onClick={menu}>
-            <Icon name="more" size={15} />
-          </button>
-        )}
-      </footer>
-    </article>
-  );
-}
-
-// ------------------------------------------------------------------ screens
-
-// Insights, as on the iPhone: three numbers side by side (weeks in a row with a note, entries and days this year).
-function Insights({ notes }) {
-  const i = insightsOf(notes);
-  const stats = [
-    ['streak', 'sparkle', 'Streak', i.streak, i.streak === 1 ? 'week' : 'weeks'],
-    ['year', 'journal', 'This year', i.entries, i.entries === 1 ? 'entry' : 'entries'],
-    ['days', 'grid', 'Journaled', i.days, i.days === 1 ? 'day' : 'days'],
-  ];
-  return (
-    <section className="jn-insights" aria-label="Insights">
-      <div className="jn-list-head">Insights</div>
-      <div className="jn-insights-card">
-        {stats.map(([key, icon, label, n, unit]) => (
-          <div key={key} className={`jn-stat jn-stat-${key}`} data-stat={key}>
-            <span className="jn-stat-label">
-              <Icon name={icon} size={12} /> {label}
-            </span>
-            <b className="jn-stat-n">{n}</b>
-            <span className="jn-stat-unit">{unit}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Row({ icon, label, count, onClick, testid }) {
-  return (
-    <button type="button" className="jn-row" onClick={onClick} data-journal={testid}>
-      <span className="jn-row-icon">{icon}</span>
-      <span className="jn-row-label">{label}</span>
-      <span className="jn-row-count">{count}</span>
-      <Icon name="chevronRight" size={14} className="jn-row-chev" />
-    </button>
-  );
-}
-
-// The home: Insights, the journals (All Entries, each Space, Unsorted). A Space opens its projects, a project
-// its notes.
-export function JournalHome({ onOpen, onBack = null, onClose = null }) {
-  const notes = useApp((s) => s.notes);
-  const spaces = useApp((s) => s.spaces);
-  const showOther = useApp((s) => s.settings.showOther);
-  const theme = useApp((s) => s.resolvedTheme);
-  const list = visibleSpaces({ spaces, settings: { showOther } }).filter((x) => x.id !== 'other');
-  const unsorted = notes.filter((n) => !n.spaceId && !n.placing).length;
-  return (
-    <div className="jn-screen jn-home">
-      <header className="jn-bar">
-        {onBack && (
-          <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
-            <Icon name="back" size={18} />
-          </button>
-        )}
-        <div className="jn-bar-title">
-          <div className="jn-bar-main">AJournal</div>
-          <div className="jn-bar-sub">{plural(notes.length, 'Entry', 'Entries')}</div>
-        </div>
-        <div className="jn-pill">
-          <button type="button" aria-label="Search" title="Search all entries" onClick={() => onOpen({ kind: 'all', search: true })}>
-            <Icon name="search" size={16} />
-          </button>
-          {onClose && (
-            <button type="button" aria-label="Close" title={`Close${isMac ? ` (${MOD}J)` : ''}`} onClick={onClose}>
-              <Icon name="close" size={15} />
-            </button>
-          )}
-        </div>
-      </header>
-      <div className="jn-scroll">
-        <Insights notes={notes} />
-        <div className="jn-list-head">Journals</div>
-        <div className="jn-list">
-          <Row testid="all" icon={<span className="jn-glyph jn-glyph-all"><Icon name="journal" size={16} /></span>} label="All Entries" count={notes.length} onClick={() => onOpen({ kind: 'all' })} />
-          {list.map((sp) => (
-            <Row
-              key={sp.id}
-              testid={`space:${sp.id}`}
-              icon={<SpaceGlyph space={sp} accent={spaceAccent(spaces, sp.id, theme)} />}
-              label={sp.title}
-              count={notes.filter((n) => n.spaceId === sp.id).length}
-              onClick={() => onOpen({ kind: 'space', id: sp.id })}
-            />
-          ))}
-          {unsorted > 0 && <Row testid="unsorted" icon={<span className="jn-glyph jn-glyph-unsorted"><Icon name="inbox" size={16} /></span>} label="Unsorted" count={unsorted} onClick={() => onOpen({ kind: 'unsorted' })} />}
-        </div>
-      </div>
-      <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: defaultNotePlace() })}>
-        <Icon name="plus" size={24} strokeWidth={1.8} />
-      </button>
-    </div>
-  );
-}
-
-// A Space, like the home's list: All Entries, General and the projects that have entries, with their counts; + files a
-// new note inside the Space.
-function SpaceJournals({ space, onBack }) {
-  const notes = useApp((s) => s.notes);
-  const spaces = useApp((s) => s.spaces);
-  const theme = useApp((s) => s.resolvedTheme);
-  const mine = notes.filter((n) => n.spaceId === space.id);
-  const count = (pid) => mine.filter((n) => (n.projectId || null) === pid).length;
-  // Only what has entries: no list of empty projects.
-  const projects = [...new Set(mine.map((n) => n.projectId).filter(Boolean))]
-    .map((id) => ({ id, title: projectTitle(space, id), n: count(id) }))
-    .sort((x, y) => y.n - x.n || x.title.localeCompare(y.title));
-  const open = (project) => setJournalAt({ kind: 'space', id: space.id, project });
-  return (
-    <div className="jn-screen jn-view" style={{ '--tint': spaceAccent(spaces, space.id, theme) }}>
-      <header className="jn-bar">
-        <button type="button" className="jn-circle" aria-label="Back" onClick={onBack}>
-          <Icon name="back" size={18} />
-        </button>
-        <div className="jn-bar-title">
-          <div className="jn-bar-main">{space.title}</div>
-          <div className="jn-bar-sub">{plural(mine.length, 'Entry', 'Entries')}</div>
-        </div>
-      </header>
-      <div className="jn-scroll">
-        {mine.length ? (
-          <div className="jn-list">
-            <Row testid="space-all" icon={<Icon name="grid" size={20} />} label="All Entries" count={mine.length} onClick={() => open('*')} />
-            {count(null) > 0 && <Row testid="project:general" icon={<Icon name="inbox" size={19} />} label="General" count={count(null)} onClick={() => open(null)} />}
-            {projects.map((p) => (
-              <Row key={p.id} testid={`project:${p.id}`} icon={<Icon name="folder" size={18} />} label={p.title} count={p.n} onClick={() => open(p.id)} />
-            ))}
-          </div>
-        ) : (
-          <div className="jn-empty">
-            <div className="jn-empty-title">No entries yet</div>
-            <div>Tap + to write one.</div>
-          </div>
-        )}
-      </div>
-      <button type="button" className="jn-fab" aria-label="New entry" title={`New entry: Real files it in ${space.title}’s project`} onClick={() => openNoteSheet({ place: { within: space.id }, fixed: 'space' })}>
-        <Icon name="plus" size={24} strokeWidth={1.8} />
-      </button>
-    </div>
-  );
-}
-
-// One journal: its entries by month, search, + for a new entry. A Space without a project is its list of projects.
-// Back: from a project to its Space, from a Space to the home.
-export function JournalView({ at, onBack }) {
-  const notes = useApp((s) => s.notes);
-  const spaces = useApp((s) => s.spaces);
-  const theme = useApp((s) => s.resolvedTheme);
-  const chatName = useApp((s) => (s.isMobile ? null : activeAgent(s)?.name || null));
-  const [searching, setSearching] = useState(!!at.search);
-  const [query, setQuery] = useState('');
-  const [openImage, viewer] = useImageViewer();
-  const j = journalOf(at, { notes, spaces, theme });
-  if (!j) return <JournalHome onOpen={setJournalAt} onBack={onBack} />;
-  if (at.kind === 'space' && at.project === undefined) return <SpaceJournals space={j.space} onBack={onBack} />;
-  const back = j.parent ? () => setJournalAt(j.parent) : onBack;
-  const q = query.trim();
-  const list = q ? j.notes.filter((n) => matchesNote(n, q)) : j.notes;
-  return (
-    <div className="jn-screen jn-view" style={j.accent ? { '--tint': j.accent } : undefined}>
-      <header className="jn-bar">
-        <button type="button" className="jn-circle" aria-label="Back" onClick={back}>
-          <Icon name="back" size={18} />
-        </button>
-        <div className="jn-bar-title">
-          <div className="jn-bar-main">{j.title}</div>
-          <div className="jn-bar-sub">
-            {plural(list.length, 'Entry', 'Entries')}
-            {j.sub ? ` · ${j.sub}` : ''}
-          </div>
-        </div>
-        <div className="jn-pill">
-          <button type="button" aria-label="Search" className={cx(searching && 'on')} onClick={() => (setSearching((x) => !x), setQuery(''))}>
-            <Icon name="search" size={16} />
-          </button>
-        </div>
-      </header>
-      {searching && (
-        <div className="jn-search">
-          <Icon name="search" size={13} />
-          <input
-            autoFocus
-            value={query}
-            placeholder={`Search ${j.title}`}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setSearching(false), setQuery(''))}
-            enterKeyHint="search"
-          />
-        </div>
-      )}
-      <div className="jn-scroll">
-        {list.length ? (
-          groupByMonth(list).map((g) => (
-            <section key={g.key} className="jn-month-group">
-              {g.label && <h2 className="jn-month">{g.label}</h2>}
-              {g.notes.map((n) => (
-                <EntryCard key={n.id} note={n} chatName={chatName} hideSpace={at.kind === 'space'} onOpenImage={openImage} />
-              ))}
-            </section>
-          ))
-        ) : (
-          <div className="jn-empty">
-            <div className="jn-empty-title">{q ? 'No entries match' : 'No entries yet'}</div>
-            {!q && <div>Tap + to write one.</div>}
-          </div>
-        )}
-      </div>
-      <button type="button" className="jn-fab" aria-label="New entry" title="New entry" onClick={() => openNoteSheet({ place: j.place || defaultNotePlace(), fixed: j.fixed })}>
-        <Icon name="plus" size={24} strokeWidth={1.8} />
-      </button>
+      {over && <div className="jn-drop-hint">Drop to attach to this note</div>}
       {viewer}
     </div>
   );
 }
 
-// The Mac's panel: the home or a journal, and the note being written over them.
-export function JournalPanel() {
-  const at = useApp((s) => s.journalAt);
+// The open note over the list (the whole screen on the phone).
+export function NoteSheet({ inPanel = false }) {
+  const sheet = useApp((s) => s.noteSheet);
+  const mobile = useApp((s) => s.isMobile);
+  const note = useApp((s) => (s.noteSheet?.id ? s.notes.find((n) => n.id === s.noteSheet.id) || null : null));
+  const gone = !!sheet?.id && !note;
+  useEffect(() => {
+    if (gone) closeNoteSheet(); // deleted on another device
+  }, [gone]);
+  if (!sheet || gone) return null;
+  return (
+    <div className={cx('jn-sheet', inPanel && 'in-panel')} role="dialog" aria-label={note ? 'Note' : 'New note'}>
+      <NoteEditor key={sheet.nonce} note={note} sheet={sheet} onClose={closeNoteSheet} mobile={mobile && !inPanel} />
+    </div>
+  );
+}
+
+// The open note's main action (the IDE): Add to <the chat in focus>, its message gets the note and nothing is sent;
+// the arrow picks another chat. No chat in focus: Add to Chat… picks one.
+function AddToChatBar({ onAdd }) {
+  const a = useApp((s) => chatInFocus(s));
+  return (
+    <div className="jn-add-bar">
+      <button
+        type="button"
+        className="jn-add-main"
+        title={a ? `Attach the note to ${a.name}'s message; nothing is sent` : 'Choose the chat whose message gets the note'}
+        onClick={() => onAdd(a)}
+      >
+        <Icon name="chatAdd" size={14} />
+        <span className="jn-add-label">
+          {a ? (
+            <>
+              Add to <b>{a.name}</b>
+            </>
+          ) : (
+            'Add to Chat…'
+          )}
+        </span>
+      </button>
+      {a && (
+        <button type="button" className="jn-add-more" aria-label="Add to Another Chat…" title="Add to Another Chat…" onClick={() => onAdd(a, true)}>
+          <Icon name="chevronDown" size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ the list
+
+// Where the user is: the chat in focus (on the phone, the chat or Space AJournal was opened from).
+function hereOf(s) {
+  if (s.isMobile) {
+    const m = s.mobile;
+    const agent = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    return { agent, spaceId: agent ? agent.spaceId : m.journalFrom === 'space' ? m.spaceId : null };
+  }
+  return { agent: activeAgent(s), spaceId: s.selectedSpaceId || null };
+}
+const hereKey = (s) => {
+  const h = hereOf(s);
+  return h.agent && h.agent.spaceId !== 'other' ? `${h.agent.spaceId}\u0000${h.agent.projectId || ''}` : h.spaceId || '';
+};
+
+// The notes a list shows. at (state.journalAt): null = where you are: the chat's project (its notes and its Space's
+// General, as the chat sees them), else every note; { kind: 'all' }; { kind: 'unsorted' }; { kind: 'space', id,
+// project } (project '*' the whole Space, null its General). place: where a new note from this list goes.
+export function scopeOf(at, s) {
+  let here = false;
+  if (!at) {
+    const { agent, spaceId } = hereOf(s);
+    if (agent && agent.spaceId !== 'other' && s.spaces.some((x) => x.id === agent.spaceId)) {
+      at = { kind: 'space', id: agent.spaceId, project: agent.projectId || null };
+      here = true;
+    } else if (s.isMobile && spaceId && spaceId !== 'other' && s.spaces.some((x) => x.id === spaceId)) {
+      at = { kind: 'space', id: spaceId, project: '*' }; // the phone's Space screen
+      here = true;
+    } else at = { kind: 'all' };
+  }
+  if (at.kind === 'space') {
+    const sp = s.spaces.find((x) => x.id === at.id);
+    if (!sp) return scopeOf({ kind: 'all' }, s);
+    const mine = s.notes.filter((n) => n.spaceId === sp.id);
+    if (at.project === '*' || at.project === undefined) return { at, here, sp, label: sp.title, notes: mine, place: { within: sp.id } };
+    const project = at.project || null;
+    const notes = here && project ? mine.filter((n) => !n.projectId || n.projectId === project) : mine.filter((n) => (n.projectId || null) === project);
+    return { at, here, sp, label: project ? projectTitle(sp, project) : 'General', sub: sp.title, notes, place: { spaceId: sp.id, projectId: project } };
+  }
+  if (at.kind === 'unsorted') return { at, here, sp: null, label: 'Unsorted', notes: s.notes.filter((n) => !n.spaceId && !n.placing), place: 'auto' };
+  return { at: { kind: 'all' }, here, sp: null, label: 'All Notes', notes: s.notes, place: defaultNotePlace(s) };
+}
+
+// The lists to pick from, as a menu: All Notes, the chat's project, each Space and its projects with notes, Unsorted.
+function scopeMenu(e, scope) {
+  const s = getState();
+  const r = e.currentTarget.getBoundingClientRect();
+  const count = (list) => String(list.length);
+  const same = (x) => JSON.stringify(x) === JSON.stringify(scope.at) && !scope.here;
+  const { agent } = hereOf(s);
+  const items = [{ label: 'All Notes', kbd: count(s.notes), checked: same({ kind: 'all' }), run: () => setJournalAt({ kind: 'all' }) }];
+  if (agent && agent.spaceId !== 'other' && s.spaces.some((x) => x.id === agent.spaceId)) {
+    const h = scopeOf(null, s);
+    items.push({ label: `${h.label} · This Chat`, kbd: count(h.notes), checked: scope.here, run: () => setJournalAt(null) });
+  }
+  for (const sp of visibleSpaces(s).filter((x) => x.id !== 'other')) {
+    const mine = s.notes.filter((n) => n.spaceId === sp.id);
+    items.push({ separator: true });
+    items.push({ label: sp.title, kbd: count(mine), checked: same({ kind: 'space', id: sp.id, project: '*' }), run: () => setJournalAt({ kind: 'space', id: sp.id, project: '*' }) });
+    const general = mine.filter((n) => !n.projectId);
+    if (general.length) items.push({ label: `${sp.title} › General`, kbd: count(general), checked: same({ kind: 'space', id: sp.id, project: null }), run: () => setJournalAt({ kind: 'space', id: sp.id, project: null }) });
+    const projects = [...new Set(mine.map((n) => n.projectId).filter(Boolean))].map((id) => ({ id, title: projectTitle(sp, id) })).sort((x, y) => x.title.localeCompare(y.title));
+    for (const p of projects) {
+      const list = mine.filter((n) => n.projectId === p.id);
+      items.push({ label: `${sp.title} › ${p.title}`, kbd: count(list), checked: same({ kind: 'space', id: sp.id, project: p.id }), run: () => setJournalAt({ kind: 'space', id: sp.id, project: p.id }) });
+    }
+  }
+  const unsorted = s.notes.filter((n) => !n.spaceId && !n.placing);
+  if (unsorted.length) items.push({ separator: true }, { label: 'Unsorted', kbd: count(unsorted), checked: same({ kind: 'unsorted' }), run: () => setJournalAt({ kind: 'unsorted' }) });
+  openContextMenu(r.left, r.bottom + 2, items);
+}
+
+// The segments, around the chat in focus: its project, its Space, everything. No chat: the Space you are in, everything.
+function scopeChoices(s, scope) {
+  const { agent, spaceId } = hereOf(s);
+  const inChat = agent && agent.spaceId !== 'other';
+  const hereSp = s.spaces.find((x) => x.id === (inChat ? agent.spaceId : spaceId) && x.id !== 'other') || null;
+  const is = (at) => !scope.here && JSON.stringify(at) === JSON.stringify(scope.at);
+  const main = [];
+  if (inChat && hereSp) {
+    main.push({ key: 'here', label: agent.projectId ? projectTitle(hereSp, agent.projectId) : 'General', sp: hereSp, on: scope.here, run: () => setJournalAt(null) });
+  }
+  if (hereSp) {
+    main.push({ key: 'space', label: hereSp.title, sp: hereSp, on: is({ kind: 'space', id: hereSp.id, project: '*' }), run: () => setJournalAt({ kind: 'space', id: hereSp.id, project: '*' }) });
+  }
+  // No chat in focus: where you are is every note.
+  main.push({ key: 'all', label: 'All', on: is({ kind: 'all' }) || (scope.here && !inChat), run: () => setJournalAt({ kind: 'all' }) });
+  return main;
+}
+
+// Which notes (the IDE): segments for the chat's project, its Space and everything; another Space or Unsorted (a
+// project's head, the search) shows as a line under them with the way back.
+function ScopeBar({ scope }) {
+  const s = getState();
+  const theme = s.resolvedTheme;
+  const accent = (sp) => (sp ? { '--space': spaceAccent(s.spaces, sp.id, theme) } : undefined);
+  const main = scopeChoices(s, scope);
+  const other = !main.some((c) => c.on);
+  return (
+    <div className="jn-seg-wrap">
+      <div className="jn-seg" role="tablist" aria-label="Which notes">
+        {main.map((c) => (
+          <button key={c.key} type="button" role="tab" aria-selected={c.on} className={cx('jn-seg-btn', c.on && 'on')} style={accent(c.sp)} onClick={c.run} title={c.key === 'here' ? "This chat's project" : undefined}>
+            {c.key === 'here' && <span className="jn-dot" />}
+            <span className="jn-seg-label">{c.label}</span>
+          </button>
+        ))}
+      </div>
+      {other && (
+        <div className="jn-crumb" style={accent(scope.sp)}>
+          <button type="button" className="jn-crumb-back" onClick={() => setJournalAt({ kind: 'all' })}>
+            <Icon name="back" size={11} /> All
+          </button>
+          {scope.sp && <span className="jn-dot" />}
+          <span className="jn-crumb-label">{scope.sub ? `${scope.sub} › ${scope.label}` : scope.label}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Direction 1: the notes by project, the chat's project first, then by the newest note; a project head narrows to it.
+function byProject(notes, s, hereKeyOf) {
+  const groups = new Map();
+  for (const n of notes) {
+    const key = n.spaceId ? `${n.spaceId}\u0000${n.projectId || ''}` : '';
+    if (!groups.has(key)) groups.set(key, { key, spaceId: n.spaceId || null, projectId: n.projectId || null, notes: [] });
+    groups.get(key).notes.push(n);
+  }
+  const list = [...groups.values()];
+  const newest = (g) => Math.max(...g.notes.map((n) => n.createdAt));
+  return list.sort((x, y) => (y.key === hereKeyOf) - (x.key === hereKeyOf) || newest(y) - newest(x));
+}
+
+function ProjectHead({ group, showSpace }) {
+  const spaces = useApp((s) => s.spaces);
+  const theme = useApp((s) => s.resolvedTheme);
+  const sp = group.spaceId ? spaces.find((x) => x.id === group.spaceId) : null;
+  const name = sp ? (group.projectId ? projectTitle(sp, group.projectId) : 'General') : 'Unsorted';
+  return (
+    <h3 className="jn-proj-head" style={sp ? { '--space': spaceAccent(spaces, sp.id, theme) } : undefined}>
+      <button
+        type="button"
+        className="jn-proj-head-btn"
+        title={`Only ${sp ? `${sp.title} › ${name}` : name}`}
+        onClick={() => setJournalAt(sp ? { kind: 'space', id: sp.id, project: group.projectId } : { kind: 'unsorted' })}
+      >
+        <span className="jn-dot" />
+        <span className="jn-proj-name">{name}</span>
+        {showSpace && sp && <span className="jn-proj-space">{sp.title}</span>}
+      </button>
+      <span className="jn-grow" />
+      <span className="jn-group-count">{group.notes.length}</span>
+    </h3>
+  );
+}
+
+// Notes by the day they were written, newest first.
+function byDay(notes, now) {
+  const out = [];
+  for (const n of notes) {
+    const key = startOfDay(n.createdAt);
+    const last = out[out.length - 1];
+    if (last && last.key === key) last.notes.push(n);
+    else out.push({ key, label: dayLabel(n.createdAt, now), notes: [n] });
+  }
+  return out;
+}
+
+// When a note was written, short: the time today, Yesterday, a weekday this week, else the date.
+function writtenWhen(ms, now) {
+  const diff = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);
+  const d = new Date(ms);
+  if (diff === 0) return timeOf(ms);
+  if (diff === 1) return 'Yesterday';
+  if (diff > 1 && diff < 7) return d.toLocaleDateString('en-US', { weekday: 'short' });
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+// A row's quick action (the IDE): Add to <the chat in focus>, or choose one.
+function AddHover({ note }) {
+  const a = useApp((s) => chatInFocus(s));
+  if (!featureOn('journalActions')) return null; // Add to Chat is on hold in the test build
+  return (
+    <button
+      type="button"
+      className="jn-row-add"
+      aria-label={a ? `Add to ${a.name}` : 'Add to Chat…'}
+      title={a ? `Add to ${a.name}: the note goes into its message, nothing is sent` : 'Add to Chat…'}
+      onClick={(e) => {
+        e.stopPropagation();
+        addToChat(note, a);
+      }}
+    >
+      <Icon name="chatAdd" size={14} />
+    </button>
+  );
+}
+
+function PlaceText({ note }) {
+  const spaces = useApp((s) => s.spaces);
+  const theme = useApp((s) => s.resolvedTheme);
+  if (note.placing) return <span className="jn-nr-place">Placing…</span>;
+  const { sp, full } = placeParts(note, spaces);
+  return (
+    <span className="jn-nr-place" style={sp ? { '--space': spaceAccent(spaces, sp.id, theme) } : undefined} title={full}>
+      {sp && <span className="jn-dot" />}
+      {full}
+    </span>
+  );
+}
+
+// What a note holds, in small grey marks: its reminder, a recording (or what Real does with it), pictures, files, a quote.
+// thumb: the row shows its first picture already, so no picture mark. marks: false when the row shows the icon marks on
+// its title line (the IDE, like a paperclip next to a mail's date), so a quote alone does not take a line of its own.
+function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = true }) {
+  const audio = note.attachments.filter((f) => f.kind === 'audio');
+  const working = audio.find((f) => WORKING.includes(f.voice?.status));
+  const offer = audio.find(splitOffer);
+  return (
+    <div className="jn-nr-meta">
+      {time && <span className="jn-nr-time">{timeOf(note.createdAt)}</span>}
+      {note.remindAt && featureOn('journalActions') && <ReminderTag note={note} now={now} />}
+      {working && (
+        <span className="jn-nr-mark">
+          <Spinner size={9} /> Transcribing
+        </span>
+      )}
+      {offer && <span className="jn-nr-mark offer">{offer.voice.entries.length} ideas</span>}
+      {marks && <NoteMarks note={note} thumb={thumb} />}
+      {showPlace && <PlaceText note={note} />}
+    </div>
+  );
+}
+
+// The icon marks: a recording, pictures, files, a quote, added to a chat.
+function NoteMarks({ note, thumb = false }) {
+  const audio = note.attachments.filter((f) => f.kind === 'audio');
+  const images = note.attachments.filter((f) => f.kind === 'image').length;
+  const files = note.attachments.filter((f) => f.kind === 'file').length;
+  const busy = audio.some((f) => WORKING.includes(f.voice?.status) || splitOffer(f));
+  return (
+    <>
+      {!busy && audio.length > 0 && (
+        <span className="jn-nr-mark" title={`${audio.length} recording${audio.length === 1 ? '' : 's'}`}>
+          <Icon name="mic" size={11} />
+          {audio.length > 1 ? audio.length : ''}
+        </span>
+      )}
+      {images > 0 && !thumb && (
+        <span className="jn-nr-mark" title={`${images} picture${images === 1 ? '' : 's'}`}>
+          <Icon name="image" size={11} />
+          {images > 1 ? images : ''}
+        </span>
+      )}
+      {files > 0 && (
+        <span className="jn-nr-mark" title={`${files} file${files === 1 ? '' : 's'}`}>
+          <Icon name="paperclip" size={11} />
+          {files > 1 ? files : ''}
+        </span>
+      )}
+      {note.source && (
+        <span className="jn-nr-mark" title="Quotes a chat">
+          <Icon name="quote" size={11} />
+        </span>
+      )}
+      {note.work && (
+        <span className="jn-nr-mark" title="Added to a chat">
+          <Icon name="chat" size={11} />
+        </span>
+      )}
+    </>
+  );
+}
+
+// One note in a list: rows (title, a line of its words, what it holds; a picture on the right) or cards.
+function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
   const ref = useRef(null);
-  // Real.app: files from Finder dropped on the panel (not on an entry or an open note) start a new note with them.
+  // Real.app: files from Finder dropped on a note are added to it.
   useEffect(() => {
     const el = ref.current;
-    const onPaths = (e) => {
-      const st = getState();
-      const j = st.journalAt ? journalOf(st.journalAt, { notes: st.notes, spaces: st.spaces, theme: st.resolvedTheme }) : null;
-      openNoteSheet({ place: j?.place || defaultNotePlace(), fixed: j?.fixed, paths: e.detail });
+    if (!el || onTap) return;
+    const onPaths = (e) => saveNote({ id: note.id, title: note.title, text: note.text, paths: e.detail });
+    el.addEventListener('orbit-paths', onPaths);
+    return () => el.removeEventListener('orbit-paths', onPaths);
+  }, [note.id, note.text, onTap]);
+  const { title, preview } = summaryOf(note);
+  const image = note.attachments.find((f) => f.kind === 'image');
+  const audio = note.attachments.find((f) => f.kind === 'audio');
+  const due = isDue(note, now);
+  const menu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const sel = selectionIn(ref.current);
+    openContextMenu(e.clientX, e.clientY, noteMenuItems(note, sel?.note.id === note.id ? sel.text : null));
+  };
+  const open = () => (onTap ? onTap(note) : !selectionIn(ref.current) && openNoteSheet({ id: note.id }));
+  const props = {
+    ref,
+    'data-path-drop': onTap ? undefined : '',
+    'data-note': note.id,
+    role: 'listitem',
+    tabIndex: 0,
+    onClick: open,
+    onContextMenu: onTap ? undefined : menu,
+    onKeyDown: (e) => e.key === 'Enter' && e.target === e.currentTarget && open(),
+  };
+  const thumb = image && <img className="jn-nr-thumb" src={noteFileUrl(note, image)} alt="" loading="lazy" draggable={false} />;
+  if (!ide) {
+    return (
+      <div {...props} className={cx('jn-entry jn-note-row', due && 'due', note.placing && 'placing')}>
+        <div className="jn-nr-main">
+          <div className="jn-nr-title">{title}</div>
+          {preview && <div className="jn-nr-preview">{preview}</div>}
+          <NoteMeta note={note} now={now} showPlace={showPlace} />
+        </div>
+        {thumb}
+      </div>
+    );
+  }
+  // The IDE: a note can be dragged into a chat (its terminal or its Chat view), and added to the chat in focus (on hold
+  // in the test build).
+  if (featureOn('journalActions')) Object.assign(props, {
+    draggable: true,
+    onDragStart: (e) => {
+      e.dataTransfer.setData(NOTE_DND, note.id);
+      e.dataTransfer.setData('text/plain', title);
+      e.dataTransfer.effectAllowed = 'copy';
+    },
+  });
+  const when = <span className="jn-nr-when">{writtenWhen(note.createdAt, now)}</span>;
+  const cls = cx('jn-entry jn-note-row ide', due && 'due', note.placing && 'placing');
+  return (
+    <div {...props} className={cls}>
+      <div className="jn-nr-main">
+        <div className="jn-nr-line">
+          <span className="jn-nr-title">{title}</span>
+          <NoteMarks note={note} thumb={!!image} />
+          {when}
+        </div>
+        {preview && <div className="jn-nr-preview">{preview}</div>}
+        <NoteMeta note={note} now={now} showPlace={showPlace} time={false} marks={false} />
+      </div>
+      {thumb}
+      <AddHover note={note} />
+    </div>
+  );
+}
+
+// The list: a head (AJournal, Search, New Note, Close; on the phone ‹ and the same), which notes (a menu), then the
+// notes whose reminder has come, then the rest by day. Search looks in every note.
+export function NotesList({ onClose = null, onBack = null, mobile = false }) {
+  const at = useApp((s) => s.journalAt);
+  useApp((s) => s.notes);
+  useApp((s) => s.spaces);
+  useApp(hereKey);
+  useApp((s) => featureOn('journalActions', s)); // reminders on hold: the list regroups when the features arrive
+  const theme = useApp((s) => s.resolvedTheme);
+  const loaded = useApp((s) => s.notesLoaded);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const now = useNow(30000);
+  const s = getState();
+  const scope = scopeOf(at, s);
+  const q = query.trim();
+  const list = q ? s.notes.filter((n) => matchesNote(n, q)) : scope.notes;
+  const due = q ? [] : list.filter((n) => isDue(n, now)).sort((x, y) => x.remindAt - y.remindAt);
+  const days = byDay(q ? list : list.filter((n) => !isDue(n, now)), now);
+  const ide = !mobile;
+  const places = new Set(list.map((n) => `${n.spaceId}|${n.projectId}`)).size;
+  const showPlace = ide ? !!q || places > 1 : !!q || !scope.sp || scope.here || scope.at.project === '*';
+  const rest = q ? list : list.filter((n) => !isDue(n, now));
+  const projects = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byProject(rest, s, hereKey(s)) : null;
+  const manySpaces = new Set(list.map((n) => n.spaceId || '')).size > 1;
+  const newNote = () => openNoteSheet({ place: scope.place });
+  const search = () => {
+    setSearching((x) => !x);
+    setQuery('');
+  };
+  const accent = scope.sp ? spaceAccent(s.spaces, scope.sp.id, theme) : null;
+  return (
+    <div className={cx('jn-list-view', ide && 'ide')}>
+      {mobile ? (
+        <header className="m-top jn-m-top">
+          <button type="button" className="m-back" aria-label="Back" onClick={onBack}>
+            <Icon name="back" size={20} />
+          </button>
+          <div className="m-title">
+            <div className="m-title-main">AJournal</div>
+          </div>
+          <button type="button" className={cx('m-back', searching && 'on')} aria-label="Search" onClick={search}>
+            <Icon name="search" size={18} />
+          </button>
+          <button type="button" className="m-back" aria-label="New Note" onClick={newNote}>
+            <Icon name="pencil" size={18} />
+          </button>
+        </header>
+      ) : (
+        <div className="pane-header jn-head">
+          <span className="pane-title">AJournal</span>
+          <div className="pane-actions">
+            <button type="button" className={cx('icon-btn', searching && 'on')} title="Search Notes" aria-label="Search Notes" onClick={search}>
+              <Icon name="search" size={14} />
+            </button>
+            <button type="button" className="icon-btn" title="New Note" aria-label="New Note" onClick={newNote}>
+              <Icon name="pencil" size={14} />
+            </button>
+            {onClose && (
+              <button type="button" className="icon-btn" title={`Close${isMac ? ` (${MOD}J)` : ''}`} aria-label="Close" onClick={onClose}>
+                <Icon name="close" size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {searching ? (
+        <div className="jn-search">
+          <Icon name="search" size={13} />
+          <input
+            autoFocus
+            value={query}
+            placeholder="Search all notes"
+            aria-label="Search all notes"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), search())}
+            enterKeyHint="search"
+          />
+          <span className="jn-scope-count">{list.length}</span>
+        </div>
+      ) : ide ? (
+        <ScopeBar scope={scope} />
+      ) : (
+        <div className="jn-scope-row">
+          <button type="button" className="jn-scope" aria-haspopup="menu" title="Which notes to show" onClick={(e) => scopeMenu(e, scope)} style={accent ? { '--space': accent } : undefined}>
+            {scope.sp && <span className="jn-dot" />}
+            <span className="jn-scope-label">{scope.label}</span>
+            {scope.sub && <span className="jn-scope-sub">{scope.sub}</span>}
+            <Icon name="chevronDown" size={10} />
+          </button>
+          <span className="jn-grow" />
+          <span className="jn-scope-count" title={`${list.length} note${list.length === 1 ? '' : 's'}`}>
+            {list.length}
+          </span>
+        </div>
+      )}
+      <div className="jn-scroll" role="list" aria-label="Notes">
+        {due.length > 0 && (
+          <section className="jn-group due" aria-label="Reminders">
+            <h3 className="jn-group-head">
+              Reminders <span className="jn-group-count">{due.length}</span>
+            </h3>
+            {due.map((n) => (
+              <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />
+            ))}
+          </section>
+        )}
+        {projects
+          ? projects.map((g) => (
+              <section key={g.key} className="jn-group jn-proj-group" aria-label="Project">
+                <ProjectHead group={g} showSpace={manySpaces} />
+                {g.notes.map((n) => (
+                  <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />
+                ))}
+              </section>
+            ))
+          : days.map((g) => (
+              <section key={g.key} className="jn-group" aria-label={g.label}>
+                <h3 className="jn-group-head">{g.label}</h3>
+                {g.notes.map((n) => (
+                  <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />
+                ))}
+              </section>
+            ))}
+        {!list.length && loaded && (
+          <div className="jn-empty">
+            {q ? (
+              <div>No notes match.</div>
+            ) : (
+              <>
+                <div className="jn-empty-title">No notes {scope.at.kind === 'all' ? 'yet' : `in ${scope.label}`}</div>
+                <div>Write one, record your voice in it, or select words in a chat and press ⇧{MOD}J.</div>
+                <div className="jn-empty-actions">
+                  <button type="button" className="btn small" onClick={newNote}>
+                    New Note
+                  </button>
+                  {scope.at.kind !== 'all' && s.notes.length > 0 && (
+                    <button type="button" className="btn small" onClick={() => setJournalAt({ kind: 'all' })}>
+                      All Notes
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The Mac's pane: the list, the open note over it.
+export function JournalPanel() {
+  const ref = useRef(null);
+  // A note dragged from the list into a chat (its terminal or its Chat view): Add to that chat.
+  useEffect(() => {
+    const onDrop = (e) => {
+      const s = getState();
+      const note = s.notes.find((n) => n.id === e.detail.noteId);
+      const a = agentById(e.detail.agentId, s);
+      if (note && a) addToChat(note, a);
     };
+    window.addEventListener('orbit-note-drop', onDrop);
+    return () => window.removeEventListener('orbit-note-drop', onDrop);
+  }, []);
+  // Real.app: files from Finder dropped on the pane (not on a note or the open one) start a new note with them.
+  useEffect(() => {
+    const el = ref.current;
+    const onPaths = (e) => openNoteSheet({ place: scopeOf(getState().journalAt, getState()).place, paths: e.detail });
     el.addEventListener('orbit-paths', onPaths);
     return () => el.removeEventListener('orbit-paths', onPaths);
   }, []);
@@ -1252,13 +2077,12 @@ export function JournalPanel() {
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || getState().noteSheet || e.defaultPrevented) return;
         e.preventDefault();
-        const st = getState();
-        if (at) setJournalAt(journalOf(at, { notes: st.notes, spaces: st.spaces, theme: st.resolvedTheme })?.parent || null);
-        else toggleJournal(false);
+        toggleJournal(false);
       }}
     >
-      {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onClose={() => toggleJournal(false)} />}
+      <NotesList onClose={() => toggleJournal(false)} />
       <NoteSheet inPanel />
+      <SelectionAttach />
     </aside>
   );
 }
@@ -1274,121 +2098,73 @@ export function useChatNoteCount() {
   });
 }
 
-// A note open over the journal (the whole screen on the phone): write, add pictures or voice, pick the place.
-// Done saves, Cancel drops the changes.
-export function NoteSheet({ inPanel = false }) {
-  const sheet = useApp((s) => s.noteSheet);
-  const note = useApp((s) => (s.noteSheet?.id ? s.notes.find((n) => n.id === s.noteSheet.id) || null : null));
-  const actions = useRef(null);
-  const gone = !!sheet?.id && !note;
-  useEffect(() => {
-    if (gone) closeNoteSheet(); // deleted on another device
-  }, [gone]);
-  if (!sheet || gone) return null;
-  const more = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    openContextMenu(r.right - 200, r.bottom + 6, noteMenuItems(note).filter((i) => !['Edit', 'Move to…'].includes(i.label)));
-  };
-  return (
-    <div className={cx('jn-sheet', inPanel && 'in-panel')} role="dialog" aria-label={note ? 'Entry' : 'New entry'}>
-      <header className="jn-sheet-head">
-        <button type="button" className="jn-circle jn-sheet-btn cancel" aria-label="Cancel" title="Cancel (Esc)" onClick={() => (actions.current ? actions.current.cancel() : closeNoteSheet())}>
-          <Icon name="back" size={18} />
-        </button>
-        <div className="jn-sheet-title">
-          {note ? dayLabel(note.createdAt) : 'New Entry'}
-          <small>{note ? timeOf(note.createdAt) : dayLabel(Date.now())}</small>
-        </div>
-        {note && (
-          <button type="button" className="jn-circle jn-sheet-btn more" aria-label="More" title="More" onClick={more}>
-            <Icon name="more" size={16} />
-          </button>
-        )}
-        <button type="button" className="jn-sheet-btn done" aria-label="Done" title={`Done (${MOD}↵)`} onClick={() => actions.current?.save()}>
-          <Icon name="check" size={18} strokeWidth={2} />
-        </button>
-      </header>
-      <NoteEditor
-        key={sheet.nonce}
-        note={note}
-        actionsRef={actions}
-        initialPlace={sheet.place || 'auto'}
-        initialPaths={sheet.paths || []}
-        fixed={sheet.fixed || null}
-        autoFocus={note ? 0 : sheet.nonce}
-        onDone={closeNoteSheet}
-        onCancel={closeNoteSheet}
-      />
-    </div>
-  );
+// How many notes a chat can take in: its project's and its Space's General.
+export function useNotesFor(agent) {
+  return useApp((s) => (agent ? notesOfChat(s.notes, agent).length : 0));
 }
 
-// The chat composer's Notes (phone): the entries of this chat's project and of its Space's General; a tap puts one in
+// The chat composer's Notes (phone): the notes of this chat's project and of its Space's General; a tap puts one in
 // the message.
 export function ChatNotesSheet({ agent, onPick, onClose }) {
   const notes = useApp((s) => s.notes);
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
+  const now = useNow(30000);
   const here = useMemo(() => notesHere({ notes, agents, spaces }, { spaceId: agent.spaceId, agentId: agent.id }), [notes, agents, spaces, agent.spaceId, agent.id]);
   const space = spaces.find((x) => x.id === agent.spaceId);
   const groups = [
     [here.projectId && space ? projectTitle(space, here.projectId) : null, here.project],
-    [space ? `${space.title} · General` : null, here.space],
+    [space ? `${space.title} › General` : null, here.space],
   ].filter(([t, l]) => t && l.length);
   const total = groups.reduce((x, [, l]) => x + l.length, 0);
   return (
     <div className="jn-sheet jn-picker" role="dialog" aria-label="Notes">
-      <header className="jn-sheet-head">
-        <button type="button" className="jn-circle jn-sheet-btn cancel" aria-label="Close" onClick={onClose}>
-          <Icon name="close" size={16} />
+      <header className="m-top">
+        <button type="button" className="m-back" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={18} />
         </button>
-        <div className="jn-sheet-title">
-          Notes
-          <small>{agent.name}</small>
+        <div className="m-title">
+          <div className="m-title-main">Notes</div>
+          <div className="m-title-sub">{agent.name}</div>
         </div>
         <button
           type="button"
-          className="jn-sheet-btn done"
-          aria-label="New entry"
+          className="m-back"
+          aria-label="New Note"
           onClick={() => {
             onClose();
-            if (!getState().isMobile) toggleJournal(true); // the Mac's note opens over the AJournal panel
+            if (!getState().isMobile) toggleJournal(true); // the Mac's note opens over the AJournal pane
             openNoteSheet({ place: { spaceId: agent.spaceId, projectId: agent.projectId || null } });
           }}
         >
-          <Icon name="plus" size={18} strokeWidth={2} />
+          <Icon name="pencil" size={18} />
         </button>
       </header>
-      <div className="jn-sheet-body">
-        {total > 0 && <div className="jn-picker-hint">Tap an entry to add it to your message. Nothing is sent until you tap send.</div>}
+      <div className="jn-scroll" role="list">
+        {total > 0 && <div className="jn-picker-hint">Tap a note to add it to your message. Nothing is sent until you tap send.</div>}
         {groups.map(([title, list]) => (
-          <section key={title} className="jn-month-group">
-            <header className="jn-picker-head">
-              <span>{title}</span>
+          <section key={title} className="jn-group">
+            <h3 className="jn-group-head">
+              {title}
               <span className="jn-grow" />
               {list.length > 1 && (
                 <button type="button" className="jn-link" onClick={() => onPick(list)}>
-                  Add all
+                  Add All
                 </button>
               )}
-            </header>
+            </h3>
             {list.map((n) => (
-              <EntryCard key={n.id} note={n} compact onTap={() => onPick([n])} />
+              <NoteItem key={n.id} note={n} now={now} onTap={() => onPick([n])} />
             ))}
           </section>
         ))}
         {!total && (
           <div className="jn-empty">
-            <div className="jn-empty-title">No entries for {here.projectId && space ? projectTitle(space, here.projectId) : 'this chat'} yet</div>
-            <div>Tap New to write one here, or write it in AJournal: Real files it where it belongs.</div>
+            <div className="jn-empty-title">No notes for {here.projectId && space ? projectTitle(space, here.projectId) : 'this chat'} yet</div>
+            <div>Tap the pencil to write one here, or write it in AJournal: Real files it where it belongs.</div>
           </div>
         )}
       </div>
     </div>
   );
-}
-
-// How many notes a chat can take in: its project's and its Space's General.
-export function useNotesFor(agent) {
-  return useApp((s) => (agent ? notesOfChat(s.notes, agent).length : 0));
 }

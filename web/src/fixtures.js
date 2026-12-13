@@ -1,13 +1,45 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { slugify } from './lib.js';
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
+import { hostCaps, slugify } from './lib.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// ?machines=1: a second machine in this Real (server lib/machines.js), Homelab, with one Space and its chats. Its
+// ids end with ~<short id>, as the server lists them.
+const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
+const LAB = 'Hm7kQ2xa';
+// Add Computer…: the hosts of the fixture ~/.ssh/config (homelab is the computer above when it is on)
+const FIXTURE_SSH_HOSTS = [
+  { host: 'homelab', hostName: '10.0.0.7', user: 'dev' },
+  { host: 'build-box', hostName: 'build.example', user: 'dev' },
+  { host: 'gpu', hostName: 'gpu.example', user: null },
+];
+const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
+const LAB_SPACE_DEFS = [
+  { id: `lab~${LAB}`, title: 'Lab', root: '/home/dev/lab', chromeProfile: null, projects: ['models', 'pipeline'], titles: {}, windows: null, machine: LAB },
+];
+const LAB_AGENT_DEFS = [
+  [`lab~${LAB}`, 'models', 'train-small-model', 'working', 3, 'Train the small model on the cleaned set and report the loss', { codex: true, uc: 5, reply: 'Epoch 3 of 10, loss 1.82 and falling. About 40 minutes left.' }],
+  [`lab~${LAB}`, 'pipeline', 'nightly-import', 'needs_input', 9, 'Make the nightly import skip files it has seen', { uc: 7, reply: 'I can keep a list of hashes or compare dates. Which do you prefer?' }],
+  [`lab~${LAB}`, null, 'disk-usage', 'dormant', 2 * D, 'What fills the data disk?', { run: 'root', uc: 3 }],
+];
+// `?fixtures=1&features=journalActions,sessionSearch`: the features on hold, as config.json turns them on for a server.
+const ON = new Set((new URLSearchParams(globalThis.location?.search || '').get('features') || '').split(','));
+const FEATURES = { journalActions: ON.has('journalActions'), sessionSearch: ON.has('sessionSearch'), proactive: ON.has('proactive') };
+// The proactive brain's levels in the fixture world (features=proactive), and one suggestion to open.
+const proactiveLevels = { spaces: {}, projects: {} };
+const FIXTURE_SUGGESTIONS = [
+  { id: 'sug-idea-1', spaceId: 'northwind', projectId: 'atlas', agentId: null, kind: 'idea', title: 'Measure the cold start of atlas', body: 'Two chats this week guessed at it', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes.', status: 'delivered', createdAt: 0 },
+];
+function requireFeature(name) {
+  if (!FEATURES[name]) throw new FixtureHttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
+}
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -31,13 +63,32 @@ const SPACE_DEFS = [
     // Copies of one Git repository (server: spaces.js groupCopies): atlas holds a bare repository and its worktrees,
     // the main copy first; ledger is a plain clone (its folder is its only copy).
     copies: { atlas: [['atlas-main', 'main'], ['atlas-passkeys', 'feat/passkeys'], ['atlas-streaming', 'fix/stream-flush']], ledger: [['', 'main']] },
-    windows: { chromeWindows: 3, vscodeOpen: true },
+    // Open on three desktops (Real.app saves windows per desktop); the user is on desktop 2.
+    windows: {
+      chromeWindows: 3, vscodeOpen: true, windowCount: 7, mode: 'desktops', desktops: [1, 2, 3], here: 2, need: [],
+      list: [
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '14 tabs · Atlas roadmap', wid: 4101 },
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '6 tabs · Grafana', wid: 4102 },
+        { desktop: 2, kind: 'code', title: 'atlas', detail: 'VS Code · 9 files · 2 Claude chats', folder: `${HOME}/work/northwind/atlas`, wid: 4103 },
+        { desktop: 2, kind: 'finder', title: 'atlas', detail: 'Finder · ~/work/northwind/atlas', folder: `${HOME}/work/northwind/atlas`, wid: 4104 },
+        { desktop: 2, kind: 'chrome', title: 'Chrome', detail: '4 tabs · Atlas pull requests', wid: 4105 },
+        { desktop: 3, kind: 'code', title: 'ledger', detail: 'VS Code · 5 files · 1 Claude chat', folder: `${HOME}/work/northwind/ledger`, wid: 4106 },
+        { desktop: 3, kind: 'cursor', title: 'agent-evals', detail: 'Cursor · 3 files', folder: `${HOME}/work/northwind/agent-evals`, wid: 4107 },
+      ],
+    },
   },
   {
     id: 'research', title: 'Research', root: `${HOME}/work/fabrikam`, chromeProfile: 'Profile 2',
     projects: ['voice-agents', 'proposals', 'lab-dashboard', 'wiki'],
     titles: {},
-    windows: { chromeWindows: 1, vscodeOpen: false },
+    // Closed; its windows were saved on one desktop.
+    windows: {
+      chromeWindows: 0, vscodeOpen: false, windowCount: 0, mode: 'single', desktops: [1], here: 1, need: [],
+      list: [
+        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '8 tabs · Voice agent papers' },
+        { desktop: 1, kind: 'code', title: 'voice-agents', detail: 'VS Code · 4 files · 1 Claude chat', folder: `${HOME}/work/fabrikam/voice-agents` },
+      ],
+    },
   },
   {
     id: 'personal', title: 'Personal', root: `${HOME}/work/projects`, chromeProfile: 'Profile 1',
@@ -181,13 +232,14 @@ const NEW_USER_AGENT_DEFS = [
 function buildState() {
   seed = 7;
   const now = Date.now();
-  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
+  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : MACHINES ? [...SPACE_DEFS, ...LAB_SPACE_DEFS] : SPACE_DEFS).map((s) => ({
+    ...(s.machine ? { machine: s.machine } : {}),
     id: s.id,
     title: s.title,
     root: s.root,
     chromeProfile: s.chromeProfile,
     folders: [s.root],
-    windows: { ...s.windows },
+    windows: s.windows ? structuredClone(s.windows) : null,
     projects: s.projects.map((p) => ({
       id: p,
       title: s.titles[p] || p,
@@ -201,9 +253,10 @@ function buildState() {
   const inferred = new Map(); // id -> project the "automatic" mode picks
   const makeAgent = ([spaceId, projectId, name, status, age, lastPrompt, extra = {}]) => {
     const space = spaces.find((s) => s.id === spaceId) || { root: extra.cwd };
-    const id = uuid();
+    const id = space.machine ? `${uuid()}~${space.machine}` : uuid();
     const root = !projectId || extra.run === 'root';
     const a = {
+      ...(space.machine ? { machine: space.machine } : {}),
       id,
       short: extra.codex ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8),
       name,
@@ -237,7 +290,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -271,6 +324,7 @@ function buildState() {
     },
     // Reach Real from anywhere (relay): off until turned on; one phone paired earlier
     relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
+    machines: MACHINE_DEFS.map((m) => ({ ...m })),
     trusted: new Set(),
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
@@ -460,8 +514,17 @@ function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
   if (l.codex) {
-    const head = 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
-    if (t >= LOGIN_CODE_MS + 600) {
+    // Real on a server signs Codex in with a device code (codex login --device-auth): a page and a one-time code
+    const device = hostCaps.host === 'server';
+    const head = device
+      ? 'Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   '
+      : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+    if (device) {
+      l.urlValue = 'https://auth.openai.com/codex/device';
+      l.deviceCode = 'FXTR-C0DE5';
+    }
+    // a device code waits for the person to type it, like Claude's pasted code
+    if (t >= (device ? LOGIN_DONE_MS : LOGIN_CODE_MS + 600)) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
       Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example', plan: acc.plan || 'plus', authMethod: 'chatgpt' });
       l.state = 'done';
@@ -519,7 +582,8 @@ function loginView(l) {
   advanceLogin(l);
   dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
-  return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
+  const deviceCode = l.state === 'waiting' ? l.deviceCode || null : null;
+  return { state: l.state, url: l.url, needsCode: l.needsCode, deviceCode, output: l.output, account: acc ? accountView(acc) : null };
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
@@ -540,7 +604,7 @@ function spacesView() {
   const tick = Math.floor(Date.now() / 15000) * 15000;
   const out = d.spaces.map((s, i) => ({
     ...s,
-    windows: s.windows ? { ...s.windows } : null,
+    windows: s.windows ? structuredClone(s.windows) : null,
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
@@ -565,6 +629,7 @@ function graphView(spaceId) {
   const nodes = [];
   const edges = [];
   const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
+  const ids = new Set(d.agents.filter(a => !a.archived && spaces.some(s => s.id === a.spaceId)).map(a => a.id));
   for (const s of spaces) {
     nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     for (const p of s.projects) {
@@ -574,9 +639,8 @@ function graphView(spaceId) {
     for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
       nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, runsIn: a.runsIn, projectSource: a.projectSource });
       edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
-      if (a.parent && d.agents.some((x) => x.id === a.parent && !x.archived)) {
-        edges.push({ source: a.parent, target: a.id, type: 'delegates' });
-      }
+      if (ids.has(a.parent)) edges.push({ source: a.parent, target: a.id, type: 'delegates' });
+      if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
     }
   }
   return { nodes, edges };
@@ -840,10 +904,20 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -927,9 +1001,25 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
+// What Real hears in a recording made here: three ideas, a few seconds each; the last names a project file.
+const HEARD = [
+  { start: 0, end: 4.2, text: 'Rerun the multi-tool evals with the old system prompt before we decide on a rollback.', title: 'Rerun the multi-tool evals', topic: 'Evals' },
+  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week for the streaming vocoder tests.', title: 'Book the A100 node', topic: 'GPU time' },
+  { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
+];
+const blankNote = (n) => !n.title.trim() && !n.text.trim();
+// A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
+function heardVoice(n, ideas = HEARD) {
+  const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
+  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [] }));
+  if (blankNote(n)) entries[0].id = n.id;
+  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
+}
+
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
+  const agentId = (name) => d.agents.find((a) => a.name === name)?.id || null;
   // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
@@ -944,18 +1034,46 @@ function buildNotes(d) {
     reason: extra.reason || null,
     confidence: extra.by === 'user' ? null : 0.8,
     attachments: extra.files || [],
+    ...(extra.more || {}),
   });
+  const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
+  // a recording with three ideas, not split yet
+  const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
+  memo.title = '';
+  memo.text = '';
+  memo.attachments[0].voice = heardVoice(memo);
+  // a recording that became its note; it mentions a file of the project
+  const call = mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], {
+    reason: 'The 400 ms latency goal voice-latency works on',
+    files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })],
+    more: { suggestedFiles: { paths: ['reports/latency-report.pdf'] } },
+  });
+  call.attachments[0].voice = {
+    key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
+    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' }],
+    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 1, files: [], projectFiles: ['reports/latency-report.pdf'], saved: true }],
+  };
   return [
-    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], {
+      reason: 'About the eval drop atlas-evals is looking at',
+      more: { remindAt: tomorrow9, work: { agentId: agentId('atlas-evals'), at: now - 5 * MIN } },
+    }),
+    memo,
     mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    // words kept from a chat, back in Needs you since this morning
+    mk(3 * HOUR, 'Vocoder needs 24 GB\nCheck with the lab which node has the memory before approving.', ['research', 'voice-agents'], {
+      by: 'user',
+      more: {
+        source: { agentId: agentId('voice-latency'), role: 'assistant', quote: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' },
+        remindAt: now - 40 * MIN, reminded: now - 40 * MIN,
+      },
+    }),
+    call,
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
         attachment('lab-intro.wav', { url: humUrl(6, 5, 170), size: 96044, mime: 'audio/wav' }),
         attachment('vocoder-demo.wav', { url: humUrl(3, 9, 210), size: 48044, mime: 'audio/wav' }),
-        attachment('barge-in.wav', { url: humUrl(2, 12, 190), size: 32044, mime: 'audio/wav' }),
-        attachment('next-steps.wav', { url: humUrl(2, 4, 160), size: 32044, mime: 'audio/wav' }),
       ],
     }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
@@ -1026,6 +1144,31 @@ function placeLater(d, n, context) {
   }, DEMO ? 300 : 1100);
 }
 
+// The note's reminder comes: the pages hear of it, as from the server's timer.
+// A reminder, as lib/journal.js keeps it: announced once when it comes (at once when its time has passed).
+function remindLater(d, n) {
+  const due = n.remindAt;
+  if (!due || n.reminded === due) return;
+  const wait = Math.max(0, due - Date.now());
+  if (wait > 2 ** 31 - 1) return;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || n.remindAt !== due || n.reminded === due) return;
+    n.reminded = due;
+    emit({ type: 'reminder', note: noteView(d, n) });
+  }, wait + 50);
+}
+// A recording uploaded here: transcribed after a moment (Stop stops it), then as heardVoice says.
+function transcribeLater(d, n, file) {
+  file.voice = { key: newNoteId(), status: 'processing', stage: 'transcribing', provider: 'Codex Voice' };
+  const key = file.voice.key;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || file.voice?.key !== key || file.voice.status !== 'processing') return;
+    file.voice = heardVoice(n);
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+  }, DEMO ? 600 : 1600);
+}
+
 function notesRoute(d, method, path, q, body) {
   const notes = notesDb(d);
   if (path === '/api/notes' && method === 'GET') {
@@ -1034,16 +1177,94 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
+    if (b.remindAt != null) requireFeature('journalActions');
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = {
+      id: b.id || newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b),
+      placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [],
+      ...(b.source ? { source: b.source } : {}), ...(b.remindAt ? { remindAt: b.remindAt } : {}),
+    };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    remindLater(d, n);
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  // Add to Chat: the chats that fit the note; the chat it went to.
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    requireFeature('journalActions');
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      const words = `${n.title} ${n.text}`.toLowerCase();
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && (a.projectId || null) === (n.projectId || null) &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((w) => w.length > 2 && words.includes(w.toLowerCase()))));
+      return { matches: matches.map((a) => a.id) };
+    }
+    if (method === 'POST') {
+      if (!d.agents.some((a) => a.id === body?.agentId)) throw new FixtureHttpError(400, { error: 'bad_chat', message: 'Choose a chat.' });
+      n.work = { agentId: body.agentId, at: Date.now() };
+      emitNote(d, n);
+      return noteView(d, n);
+    }
+  }
+  const suggested = path.match(/^\/api\/notes\/([^/]+)\/suggested-files$/);
+  if (suggested && method === 'POST') {
+    const n = requireNote(d, suggested[1]);
+    if (n.suggestedFiles?.paths.includes(body.path)) {
+      n.attachments.push({ ...attachment(body.path.split('/').pop()), projectPath: body.path });
+      n.suggestedFiles = { ...n.suggestedFiles, paths: n.suggestedFiles.paths.filter((p) => p !== body.path) };
+      emitNote(d, n);
+    }
+    return noteView(d, n);
+  }
+  // A recording: transcribe it (again), make notes of its ideas, keep it one note, or stop transcribing.
+  const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
+  if (voice) {
+    const n = requireNote(d, voice[1]);
+    const name = method === 'DELETE' ? q.get('name') : body?.name;
+    const file = n.attachments.find((f) => f.kind === 'audio' && f.name === name && !f.excerpt);
+    if (!file) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose a recording of this note.' });
+    const v = file.voice;
+    if (method === 'DELETE') {
+      if (['queued', 'processing'].includes(v?.status)) file.voice = { ...v, status: 'stopped' };
+    } else if (body.entries) {
+      for (const edit of body.entries) {
+        const entry = v?.entries?.find((e) => e.id === edit.id);
+        if (!entry || entry.saved) continue;
+        const from = v.passages[entry.first];
+        const to = v.passages[entry.last];
+        const fields = { title: edit.title, topic: edit.topic, text: edit.text, ...(entry.projectFiles?.length ? { suggestedFiles: { paths: entry.projectFiles } } : {}) };
+        if (entry.id === n.id) Object.assign(n, fields);
+        else {
+          const now = Date.now();
+          const child = {
+            id: entry.id, ...fields, createdAt: now, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
+            attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
+          };
+          notes.unshift(child);
+          emitNote(d, child);
+        }
+        entry.saved = true;
+      }
+      file.voice = { ...file.voice, kept: true };
+    } else if (body.keep) {
+      if (v?.status !== 'ready') throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'The recording is not transcribed yet.' });
+      if (blankNote(n)) {
+        const files = [...new Set(v.entries.flatMap((e) => e.projectFiles || []))];
+        Object.assign(n, { title: v.title || v.entries[0].title, text: v.entries.map((e) => e.text).join('\n\n'), ...(files.length ? { suggestedFiles: { paths: files } } : {}) });
+      }
+      file.voice = { ...v, kept: true, entries: v.entries.map((e) => (e.id === n.id ? { ...e, saved: true } : e)) };
+    } else if (!v || ['error', 'stopped'].includes(v.status)) transcribeLater(d, n, file);
+    n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
   }
@@ -1061,6 +1282,12 @@ function notesRoute(d, method, path, q, body) {
       if (typeof b.text === 'string') n.text = b.text;
       if (typeof b.title === 'string') n.title = b.title.trim();
       if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      if ('remindAt' in b) {
+        if (b.remindAt != null) requireFeature('journalActions');
+        n.remindAt = b.remindAt || null;
+        delete n.reminded;
+        remindLater(d, n);
+      }
       n.updatedAt = Date.now();
       emitNote(d, n);
       return noteView(d, n);
@@ -1073,6 +1300,20 @@ function notesRoute(d, method, path, q, body) {
     emitNote(d, n);
     return noteView(d, n);
   }
+  // The note (or a part of it) as a file for a chat's message; the words of each part are kept for the smoke test.
+  m = path.match(/^\/api\/notes\/([^/]+)\/for-chat$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    const dir = `${NOTE_DIR}/${n.id}`;
+    if (body?.text == null) return { noteId: n.id, path: `${dir}/note.md`, chatPath: `${dir}/note.md`.replace(HOME, '~'), excerpt: false };
+    const part = String(body.text).trim();
+    if (!part) throw new FixtureHttpError(400, { error: 'empty_excerpt', message: 'Select some text in the note first.' });
+    let h = 5381;
+    for (const ch of part) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+    const file = `${dir}/excerpts/${h.toString(16).padStart(12, '0')}.md`;
+    (d.excerpts ||= {})[file] = part;
+    return { noteId: n.id, path: file, chatPath: file.replace(HOME, '~'), excerpt: true };
+  }
   m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
   if (m && method === 'POST') {
     const n = requireNote(d, decodeURIComponent(m[1]));
@@ -1080,7 +1321,9 @@ function notesRoute(d, method, path, q, body) {
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    const file = attachment(name, { url, size: body?.size || 0, mime: body?.type });
+    n.attachments.push(file);
+    if (file.kind === 'audio') transcribeLater(d, n, file);
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
@@ -1142,6 +1385,37 @@ function agentsName(kind, prompt, cwd, short) {
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
+// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more. Another
+// computer (machine: its short id) has its own home, /home/dev, with its Spaces' folders and a few more.
+const REMOTE_HOME = '/home/dev';
+function fixtureDirs(asked, hidden, machine = null) {
+  const d = getDb();
+  const home = machine ? REMOTE_HOME : HOME;
+  const known = new Set(machine
+    ? [`${home}/.config/orbit`, `${home}/projects/api`, `${home}/projects/api/server`, `${home}/projects/api/web`, `${home}/projects/notes`, `${home}/data`]
+    : [`${home}/.config/orbit`, `${home}/Documents`, `${home}/Downloads`, `${home}/work/sandbox`]);
+  for (const sp of d.spaces) {
+    if (!sp.root || (sp.machine || null) !== machine) continue;
+    known.add(sp.root);
+    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
+  }
+  const dir = (asked.replace(/^~(?=\/|$)/, home) || home).replace(/\/+$/, '');
+  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
+  if (dir !== home && !dir.startsWith(`${home}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
+  const names = new Set();
+  let exists = dir === home;
+  for (const k of known) {
+    if (k === dir) exists = true;
+    if (k.startsWith(`${dir}/`)) {
+      exists = true;
+      names.add(k.slice(dir.length + 1).split('/')[0]);
+    }
+  }
+  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
+  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return { path: dir, home: home, parent: dir === home ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
+}
+
 export async function fixtureRequest(method, rawPath, body) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1154,12 +1428,60 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   await delay(method === 'GET' ? 40 : 160);
 
+  if (path === '/api/shares/destination' && method === 'GET') return { remote: d.shareDestination || '' };
+  if (path === '/api/shares/publish' && method === 'POST') {
+    d.shareDestination = body.remote;
+    return { link: 'realhandoff://open/12345678-1234-1234-1234-123456789abc/' + 'a'.repeat(40) + '#' + 'b'.repeat(43) };
+  }
+  if (path === '/api/shares/open-link' && method === 'POST') return {
+    handoff: { version: 2 }, info: { name: 'Invoice retry', prompt: 'Check the invoice retry', installed: 'Codex', kind: 'codex', repository: null },
+  };
+  if (path === '/api/shares/turns' && method === 'GET') return {
+    name: 'Invoice retry', destination: d.shareDestination || '', repository: q.get('id') === d.agents[0].id ? null : '/Users/dev/billing',
+    turns: [
+      { key: 'example-turn', end: 10000, prompt: 'Check the invoice retry', reply: 'The retry keeps the original total.' },
+      { key: 'earlier-turn', end: 5000, prompt: 'Read the invoice policy', reply: 'The policy uses the original amount.' },
+    ] };
+  if (path === '/api/shares/prepare' && method === 'POST') {
+    const files = body.repository !== null;
+    return { token: 'example-preview', repository: files ? 'billing' : null, historical: files && body.repository === '/Users/dev/billing',
+      head: files ? '0123456789abcdef' : undefined, kind: 'codex', historyBytes: 1200, changeBytes: files ? 100 : 0,
+      changed: files ? ['invoice.js'] : [], added: files ? [{ name: 'invoice.test.js', size: 120 }, { name: 'notes.txt', size: 25 }] : [],
+      settings: { values: {}, available: true } };
+  }
+  if (path === '/api/shares/export' && method === 'POST') return { path: '~/Downloads/invoice.realshare' };
+  if (path === '/api/shares/inspect' && method === 'POST') return { name: 'Invoice retry', prompt: 'Check the invoice retry', installed: 'Codex',
+    head: '0123456789abcdef', repository: body.handoff.version === 2 ? null : 'billing', kind: 'codex', historical: true };
+  if (path === '/api/shares/import' && method === 'POST') {
+    const id = body.requestId, cwd = '/Users/dev/Real Handoffs/chat-' + id + '/work';
+    if (!d.agents.some(a => a.id === id)) {
+      d.agents.push({ id, short: id.slice(-8), name: 'Invoice retry', cwd, status: 'dormant', agentKind: 'codex',
+        spaceId: body.destination?.spaceId || 'other', projectId: body.destination?.projectId || null,
+        parent: null, attachable: false, lastActive: Date.now(), pinned: false, archived: false });
+      emitAgents();
+    }
+    return { id, kind: 'codex', cwd };
+  }
   if (method === 'POST' && path === '/api/uploads') {
     const name = q.get('name') || 'pasted-image.png';
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', features: FEATURES, capabilities: { ...hostCaps } };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) {
+    requireFeature('proactive');
+    if (method === 'GET' && path === '/api/proactive') return { levels: proactiveLevels, suggestions: FIXTURE_SUGGESTIONS, learned: {} };
+    if (method === 'PUT' && path === '/api/proactive/level') {
+      if (!['off', 'light', 'medium'].includes(body?.level)) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium.' });
+      if (body.projectId) proactiveLevels.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+      else proactiveLevels.spaces[body.spaceId] = body.level;
+      return { levels: proactiveLevels };
+    }
+    const m = path.match(/^\/api\/proactive\/suggestions\/([^/]+)\/open$/);
+    const sug = m && FIXTURE_SUGGESTIONS.find((s) => s.id === decodeURIComponent(m[1]));
+    if (method === 'POST' && sug) return { action: sug.agentId ? 'chat' : 'new_chat', agentId: sug.agentId, spaceId: sug.spaceId, projectId: sug.projectId, draft: sug.draft, name: sug.agentId ? null : sug.title, suggestion: sug };
+    throw new FixtureHttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
+  }
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1167,9 +1489,19 @@ export async function fixtureRequest(method, rawPath, body) {
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // The folder picker in a browser: the fixture home's folders (the Spaces' folders and their projects, a few more).
+  // Where in New Space: another computer's folders, folder check and New Space go to it (server lib/machines.js)
+  const onMachine = q.get('machine') || (method === 'POST' && path === '/api/spaces' && body?.machine) || null;
+  if (onMachine) {
+    const mc = d.machines.find((x) => x.short === onMachine);
+    if (!mc) throw new FixtureHttpError(404, { error: 'unknown_machine', message: 'No such computer. It may have been removed.' });
+    if (mc.status !== 'online') throw new FixtureHttpError(503, { error: 'machine_offline', message: `${mc.name} is offline. Try again when it is back.` });
+  }
+  if (method === 'GET' && path === '/api/dirs') return fixtureDirs(q.get('path') || '', q.get('hidden') === '1', onMachine);
   // New Space's folder check (server: spaces.js inspectFolder): Atlas holds the copies of one repository, a folder
   // inside it is a repository, ~/work/clients has two copies of one among its projects.
   if (method === 'GET' && path === '/api/folder') {
+    if (onMachine) return { path: String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, REMOTE_HOME), exists: false };
     const p = String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '');
     const atlas = `${HOME}/work/northwind/atlas`;
     if (p === atlas) return { path: p, exists: true, repository: false, holdsCopies: true, copies: [['atlas-main', 'atlas-passkeys', 'atlas-streaming']] };
@@ -1182,6 +1514,20 @@ export async function fixtureRequest(method, rawPath, body) {
     const title = spaceTitle(body?.title);
     const where = String(body?.root || '').trim();
     if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
+    // on another computer: its home, its Space ids end with ~<short id>
+    if (onMachine) {
+      const root = where.replace(/^~(?=\/|$)/, REMOTE_HOME).replace(/\/+$/, '') || '/';
+      if (d.spaces.some((x) => x.machine === onMachine && x.root === root)) throw new FixtureHttpError(409, { error: 'exists', message: `${where} is already a Space there` });
+      const id = `${slugify(title) || 'space'}~${onMachine}`;
+      let inside = [];
+      try {
+        inside = fixtureDirs(root, false, onMachine).dirs;
+      } catch {}
+      const projects = inside.map((p) => ({ id: p, title: p, path: `${root}/${p}`, agentCount: 0, lastActive: null }));
+      d.spaces.push({ machine: onMachine, id, title, root, chromeProfile: null, folders: [root], windows: null, projects });
+      setTimeout(() => emit({ type: 'spaces' }), 30);
+      return { space: spacesView().find((x) => x.id === id), created: false };
+    }
     const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
     if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
       throw new FixtureHttpError(400, { error: 'too_broad', message: `${root.replace(HOME, '~')} holds every other folder: pick one inside it, such as ~/work` });
@@ -1200,6 +1546,22 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
+  if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
+    requireFeature('sessionSearch');
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
+  }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
     return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
@@ -1209,6 +1571,48 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'POST' && path === '/api/remote') {
     d.remote.enabled = !!body?.enabled;
     return remoteView();
+  }
+  // Other computers (server lib/machines.js). Any pair link adds an offline "Build box"; Remove drops its Spaces and chats.
+  if (path === '/api/machines' && method === 'GET') return d.machines.map((x) => ({ ...x }));
+  // Add Computer… (server lib/ssh.js): build-box connects with no Spaces yet (New Space opens for it); gpu has no Real; others refuse the key.
+  if (path === '/api/machines/hosts' && method === 'GET') {
+    return FIXTURE_SSH_HOSTS.map((h) => ({ ...h, machine: d.machines.find((x) => x.ssh === h.host)?.id || null }));
+  }
+  if (path === '/api/machines/connect' && method === 'POST') {
+    const host = String(body?.host || '').trim();
+    await delay(700);
+    if (host === 'gpu') throw new FixtureHttpError(404, { host, error: 'no_real', docs: 'https://github.com/RazinAleksandr/real-app/blob/main/docs/self-hosting.md', message: 'gpu has no Real yet.' });
+    if (host !== 'build-box') throw new FixtureHttpError(401, { host, error: 'ssh_auth', message: `${host} did not accept your SSH key. Real signs in with your keys only, never a password: check that ssh ${host} works in Terminal without one (ssh-add for a key with a passphrase).` });
+    const short = 'Cn5rT2vy';
+    const mc = { id: `${short}Qp8wLm3xK0dHs6`, short, name: 'build-box', ssh: 'build-box', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== mc.id), mc];
+    emit({ type: 'machines' });
+    return { ...mc };
+  }
+  if (path === '/api/machines' && method === 'POST') {
+    if (!/[#?&]pair=v1\./.test(body?.link || '')) throw new FixtureHttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that computer.' });
+    const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== added.id), added];
+    emit({ type: 'machines' });
+    return { ...added };
+  }
+  const mp = path.match(/^\/api\/machines\/([^/]+)$/);
+  if (mp) {
+    const mc = d.machines.find((x) => x.id === decodeURIComponent(mp[1]));
+    if (!mc) throw new FixtureHttpError(404, { error: 'unknown_machine', message: 'No such computer. It may have been removed.' });
+    if (method === 'PATCH') {
+      mc.name = String(body?.name || '').trim() || mc.name;
+      emit({ type: 'machines' });
+      return { ...mc };
+    }
+    if (method === 'DELETE') {
+      d.machines = d.machines.filter((x) => x !== mc);
+      d.spaces = d.spaces.filter((s) => s.machine !== mc.short);
+      d.agents = d.agents.filter((a) => a.machine !== mc.short);
+      emit({ type: 'machines' });
+      emitAgents();
+      return { ok: true };
+    }
   }
   if (method === 'GET' && path === '/api/relay') return relayView();
   if (method === 'POST' && path === '/api/relay') {
@@ -1378,21 +1782,43 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => emit({ type: 'spaces' }), 30);
     return { project };
   }
-  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/);
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus|autosave)$/);
   if (m && method === 'POST') {
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     await delay(500);
     const action = m[2];
-    if (action === 'open') s.windows = { chromeWindows: Math.max(1, s.windows?.chromeWindows || 0), vscodeOpen: true };
-    if (action === 'close') s.windows = { chromeWindows: 0, vscodeOpen: false };
+    const w = s.windows || {};
+    const saved = w.list?.length || 0;
+    if (action === 'open') {
+      s.windows = { ...w, chromeWindows: Math.max(1, w.chromeWindows || 0), vscodeOpen: true, windowCount: saved || 2, need: [] };
+    }
+    let need = [];
+    if (action === 'close') {
+      // Northwind's atlas window has unsaved files: Close leaves it open (the need-you dialog).
+      need = s.id === 'northwind' ? [{ kind: 'code', app: 'VS Code', folder: `${s.root}/atlas`, title: 'atlas', files: ['router.ts', 'eval.py', 'README.md'] }] : [];
+      s.windows = { ...w, chromeWindows: 0, vscodeOpen: need.length > 0, windowCount: need.length, need };
+    }
     const out = {
       open: `ctx open ${s.id}\nChrome (${s.chromeProfile}): restored ${s.windows.chromeWindows} window(s)\nVS Code: opened ${s.root.replace(HOME, '~')}`,
-      close: `ctx close ${s.id}\nsaved session, closed Chrome windows and VS Code`,
+      close: need.length ? `Closed ${Math.max(1, saved - 1)} windows; 1 needs you (unsaved changes)` : `ctx close ${s.id}\nClosed ${saved || 2} windows`,
       save: `ctx save ${s.id}\nsaved ${s.windows?.chromeWindows || 0} Chrome window(s), 14 tabs`,
       focus: `ctx focus ${s.id}\nraised ${s.windows?.chromeWindows || 0} Chrome window(s)${s.windows?.vscodeOpen ? ' and VS Code' : ''}`,
+      autosave: '',
     }[action];
-    return { ok: true, output: out };
+    return { ok: true, output: out, ...(action === 'close' && { need }) };
+  }
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/window\/(show|close)$/);
+  if (m && method === 'POST') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
+    await delay(300);
+    const folder = body?.folder;
+    if (m[2] === 'show') return { ok: true, output: `VS Code ${String(folder).split('/').pop()}: shown` };
+    const w = s.windows || {};
+    const need = (w.need || []).filter((n) => n.folder !== folder);
+    s.windows = { ...w, need, windowCount: need.length, vscodeOpen: need.length > 0 };
+    return { ok: true, output: `VS Code ${String(folder).split('/').pop()}: closed`, need: [] };
   }
   if (method === 'POST' && path === '/api/agents') {
     const { spaceId, projectId = null, prompt } = body || {};
@@ -1420,7 +1846,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1486,7 +1912,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
-  if (path === '/api/files' && method === 'GET') {
+  if ((path === '/api/files' || /^\/api\/m\/[^/]+\/files$/.test(path)) && method === 'GET') {
     const name = (q.get('path') || '').split('/').pop();
     if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
@@ -1497,6 +1923,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
@@ -1596,13 +2023,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1857,7 +2277,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1882,8 +2302,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }
@@ -1944,6 +2364,20 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// The server sends the new list before the native terminal switch.
+globalThis.__orbitFixtureSwitch = (from, to) => {
+  emitAgents();
+  emit({ type: 'agent_renamed', from, to });
+};
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).

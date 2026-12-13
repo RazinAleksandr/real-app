@@ -2,11 +2,14 @@
 // Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
 import fs from 'node:fs';
 import path from 'node:path';
-import { createBackground, forkBackground, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
+import { sharedCodexOptions, sharedLaunchArgs } from './share-settings.js';
+import { createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE, spaceBrief } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
+import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
+import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
@@ -14,11 +17,20 @@ import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
-// Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
-// (`projects` is shared by every account).
+// Claude stores transcripts under the account's projects folder.
 function transcriptPath(a) {
   if (!a.cwd) return null;
-  return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+  return path.join(a.configDir || CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+}
+
+// A branch keeps the source's logical location. Names, pins and other choices belong to individual chats.
+export function branchFlags(a, branchedAt = Date.now()) {
+  return {
+    branchOf: a.id,
+    branchedAt,
+    projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
+    spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
+  };
 }
 
 export class Agents {
@@ -26,6 +38,10 @@ export class Agents {
     this.registry = registry;
     this.config = config;
     this.resuming = new Map(); // sessionId -> Promise
+  }
+
+  launchArgs(a, localArgs) {
+    return sharedLaunchArgs(a.agentKind || 'claude', this.registry.state?.agents?.[a.id], localArgs);
   }
 
   require(id) {
@@ -82,8 +98,8 @@ export class Agents {
     if (agentKind === 'codex') {
       const home = acc ? acc.configDir : space.codexHome;
       await requireSignedIn(home, 'codex');
+      // The native terminal creates the thread; its protocol response supplies the stable ID.
       const args = withCodexBrief(this.config.codexArgs, spaceBrief(space, project), home);
-      // No first message: Codex starts at once under a stand-in id until it writes its rollout (codex.js).
       const r = persistEmpty || String(prompt ?? '').trim()
         ? await codexRuntime.create({ cwd, home, args, name, prompt: String(prompt ?? '') })
         : await codexRuntime.createEmpty({ cwd, home, args });
@@ -120,26 +136,25 @@ export class Agents {
       throw new HttpError(409, { error: 'nothing_to_branch', message: `${a.name} has no messages yet. Send one first, then branch it.` });
     }
     if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
-    // Where it was: its project and Space when they came from the user or from the files it touched.
     // Every line the copy has is older than this and every message it gets is newer: the chat view's branch mark.
-    const flags = {
-      branchOf: a.id,
-      branchedAt: Date.now(),
-      projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
-      spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
-    };
+    const flags = branchFlags(a);
+    const parentFlags = this.registry.state?.agents?.[a.id];
+    if (parentFlags?.sharedPreferences || parentFlags?.sharedArgs) {
+      flags.sharedPreferences = parentFlags.sharedPreferences || {};
+      flags.sharedAccount = a.configDir || null;
+    }
     if (a.agentKind === 'codex') {
       await requireSignedIn(a.configDir, 'codex');
-      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir), name: name || undefined });
+      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir)), name: name || undefined });
       this.registry.setFlags(r.id, { ...flags, name: name || undefined });
       await this.registry.refresh(true);
       return this.require(r.id);
     }
     const known = this.registry.meta.get(a.id)?.kind === 'background';
-    const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+    const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
     await requireSignedIn(configDir);
     const args = withClaudeBrief((a.job && jobArgs(a.job, configDir)) || this.config.claudeArgs, briefFor(a));
-    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args, configDir });
+    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args: this.launchArgs(a, args), configDir });
     this.registry.setFlags(entry.sessionId, flags);
     await this.registry.refresh(true);
     return this.require(entry.sessionId);
@@ -160,8 +175,11 @@ export class Agents {
       const known = this.registry.meta.get(a.id)?.kind === 'background';
       // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
       // resumes on its Space's current account.
-      const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+      const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      if (known && this.registry.state?.agents?.[a.id]?.sharedArgs && !this.registry.state.agents[a.id].sharedPreferences) {
+        throw new HttpError(409, { error: 'share_reimport', message: 'Open the share again to continue with the updated permissions.' });
+      }
       const held = this.registry.heldBy(a);
       if (held) {
         const other = held.agent?.name || held.job;
@@ -176,7 +194,7 @@ export class Agents {
       const project = a.projectId ? findProject(getSpace(a.spaceId), a.projectId) : null;
       // A known session keeps the options it started with; a chat from history starts with them now.
       await withInstructions(known ? null : project, cwd, withClaudeBrief(this.config.claudeArgs, briefFor(a)),
-        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known, configDir }));
+        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, args), known, configDir }));
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -202,10 +220,10 @@ export class Agents {
       await this.registry.refresh(true);
       throw new HttpError(409, { error: 'job_not_removed', message: `Claude did not remove job ${job}${wasRunning ? ` (${other.name} is stopped now)` : ''}: ${rm.output.split('\n')[0] || 'no reason given'}` });
     }
-    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: withClaudeBrief(args, briefFor(a)), known: false, configDir });
+    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, withClaudeBrief(args, briefFor(a))), known: false, configDir });
     if (wasRunning) {
       const otherCwd = other.cwd && fs.existsSync(other.cwd) ? other.cwd : HOME;
-      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: withClaudeBrief(args, briefFor(other)), known: false, configDir })
+      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: this.launchArgs(other, withClaudeBrief(args, briefFor(other))), known: false, configDir })
         .catch((e) => console.error(`[orbit] ${other.name} did not start again: ${e.message}`));
     }
     await this.registry.refresh(true);
@@ -224,7 +242,7 @@ export class Agents {
       }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
-      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir), prompt });
+      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir)), prompt });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -237,7 +255,7 @@ export class Agents {
   async externalProcess(a) {
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;
-      return codexHolder(this.registry.meta.get(a.id)?.transcript);
+      return codexHolder(this.registry.meta.get(a.id)?.transcript, ownsCodexBackend);
     }
     return claudeProcess(a.id, accountDirs());
   }
@@ -252,6 +270,7 @@ export class Agents {
       throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });
     }
     if (pid) {
+      if (a.agentKind === 'codex' && await isSharedCodexBackend(pid)) throw new HttpError(409, { error: 'shared_codex_backend', message: 'This Codex backend serves other chats. Close this chat in its original terminal, then open it here.' });
       const r = await endProcess(pid);
       if (!r.ok) throw new HttpError(409, { error: 'still_running', pid, message: `${a.name} did not stop in its terminal (pid ${pid}). Close it there, then open it here.` });
     }
@@ -360,7 +379,9 @@ export class Agents {
     } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
     else reason = 'Its folder no longer exists.';
     const page = file ? await readMessages(file, { ...query, format: codex ? 'codex' : 'claude' }) : { messages: [], cursor: '0', hasMore: false };
-    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, ...page };
+    // `live`: what a working chat does now, between the blocks its transcript has (see jobActivity)
+    const detail = !codex && a.status === 'working' ? jobActivity(a.job, a.configDir) : null;
+    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, live: detail ? { detail } : null, ...page };
   }
 
   async patch(id, body) {
@@ -460,7 +481,7 @@ function isGitRootOf(root, dir) {
 
 // Run interactive `claude` in a PTY in `dir`, accept the workspace trust prompt, then exit it.
 // `account`: trust it for that Claude account (a chat started on another account than its Space's).
-export async function trustFolder(dir, account = null) {
+export async function trustFolder(dir, account = null, agentKind = 'claude') {
   dir = path.resolve(String(dir || ''));
   let st;
   try { st = fs.statSync(dir); } catch {}
@@ -468,6 +489,14 @@ export async function trustFolder(dir, account = null) {
   const space = loadSpaces().find((s) => [s.root, ...s.folders].some((r) => r && isUnder(dir, r)));
   if (!space) throw new HttpError(400, { error: 'outside_spaces', message: `${dir} is not inside any Space folder` });
   const acc = account ? getAccount(account) : null;
+  if (agentKind === 'codex') {
+    if (acc && acc.agent !== 'codex') throw new HttpError(400, { error: 'bad_account', message: 'Choose a Codex account.' });
+    const backend = await acquireBackend(acc ? acc.configDir : space.codexHome, dir);
+    try {
+      await backend.request('config/value/write', { keyPath: `projects.${JSON.stringify(dir)}.trust_level`, value: 'trusted', mergeStrategy: 'upsert' });
+      return { ok: true };
+    } finally { backend.release(); }
+  }
   const configDir = acc?.agent === 'claude' ? acc.configDir : space.claudeConfigDir;
 
   const p = spawnPty(CLAUDE_BIN, [], { cwd: dir, cols: 120, rows: 40, env: claudeEnv(configDir) });

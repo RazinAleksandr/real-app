@@ -37,6 +37,7 @@ export const STATUS_LABEL = {
   failed: 'Failed',
   live_elsewhere: 'Open in another terminal',
   dormant: 'Not running',
+  unknown: 'Activity unknown',
 };
 
 // What a status dot shows. "Open" means the process runs and waits: an idle background session, or a chat
@@ -44,6 +45,8 @@ export const STATUS_LABEL = {
 export function stateOf(a) {
   if (!a) return 'off';
   switch (a.status) {
+    case 'unknown':
+      return 'unknown';
     case 'working':
       return 'working';
     case 'needs_input':
@@ -65,10 +68,11 @@ export const STATE_LABEL = {
   open: 'Open (running, idle)',
   elsewhere: 'Open in another terminal (VS Code)',
   off: 'Not running',
+  unknown: 'Activity unknown',
 };
 export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
-export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
+export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, unknown: 5, dormant: 6 };
 
 // Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
 // pinned (pins from before pin times were kept come first, by name), then the most recent.
@@ -87,7 +91,7 @@ export function liveGroup(a) {
   const st = stateOf(a);
   if (st === 'needs_input') return 'needs';
   if (st === 'working') return 'working';
-  if (st === 'off') return 'asleep';
+  if (st === 'off' || st === 'unknown') return 'asleep';
   return 'open';
 }
 
@@ -353,26 +357,55 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 }
 
 // ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
-// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real for Windows has no Space
-// windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration.
+// A Space can be entered when it is a real context (not the virtual "Other").
+// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real on a server (Linux,
+// Docker, Coder) has no Space windows, no VS Code and no LAN mode of its own; Real for Windows has no Space windows
+// and no VS Code integration (both need ctx on a Mac). A server too old to say is a Mac.
 export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
 export function setHostCaps(caps) {
   if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
 }
-// A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
+export const isServerHost = () => hostCaps.host === 'server';
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
+// The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
+export const machineOf = (id) => {
+  const s = String(id || '');
+  const i = s.lastIndexOf('~');
+  return i > 0 ? s.slice(i + 1) : null;
+};
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;
   if (!w) return null;
-  return (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
+  return (w.windowCount || 0) > 0 || (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
 }
-// "Open · Chrome 2 · VS Code", "Closed", or "Window state unknown".
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The Space's windows by desktop, as saved (Real.app saves them per desktop): [{ n, items }], desktop 1 first.
+export function windowsByDesktop(space) {
+  const list = space?.windows?.list || [];
+  const by = new Map();
+  for (const w of list) {
+    const n = w.desktop || 1;
+    if (!by.has(n)) by.set(n, []);
+    by.get(n).push(w);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, items]) => ({ n, items }));
+}
+// Windows a Close left open because of unsaved changes.
+export const windowsNeed = (space) => space?.windows?.need || [];
+// "3 desktops · 7 windows", "Closed · 2 desktops · 5 windows", "Open · Chrome 2 · VS Code", "Closed", or
+// "Window state unknown".
 export function windowsSummary(space) {
   const open = windowsOpen(space);
   if (open === null) return 'Window state unknown';
-  if (!open) return 'Closed';
   const w = space.windows;
+  const desks = windowsByDesktop(space).length;
+  if (desks) {
+    const count = open ? w.windowCount ?? w.list.length : w.list.length;
+    const parts = [desks > 1 ? plural(desks, 'desktop') : null, plural(count, 'window')].filter(Boolean);
+    return open ? (desks > 1 ? parts.join(' · ') : `Open · ${parts.join(' · ')}`) : ['Closed', ...parts].join(' · ');
+  }
+  if (!open) return 'Closed';
   const parts = ['Open'];
   if (w.chromeWindows) parts.push(w.chromeWindows > 1 ? `Chrome ${w.chromeWindows}` : 'Chrome');
   if (w.vscodeOpen) parts.push('VS Code');

@@ -4,8 +4,9 @@ The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' jour
 (`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
-- **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
-  device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
+- **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
+  with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
+  the Mac cuts it off. More computers: the menu at the top right → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
@@ -23,11 +24,22 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   the session on the Mac, a row of the keys a phone keyboard lacks (Esc, arrows, Enter, Tab, Ctrl-C; one tap each,
   and one that hides the keyboard), "/" for the chat's commands
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
-  Codex attach or read), and Notes: an AJournal note of the chat's project added to the message (nothing is sent until you tap
-  send). A chat that isn't running shows Resume in place of its terminal.
-- **AJournal**: insights and the journals by Space and project; notes with photos and voice memos, placed by
-  hand or by Auto on the Mac. A note written while the Mac is away waits on the phone and goes to the Mac, with the
-  time it was written, when the Mac is back.
+  Codex attach or read), and Notes: an AJournal note of the chat's project attached to the message as its file, as the
+  Mac's Add to chat does, and shown as a chip once sent (nothing is sent until you tap send). A chat that isn't running shows Resume in place of its terminal.
+- **AJournal**: the notes of your projects, the ones whose reminder came first, then by day; the filter button picks
+  All Notes, a Space, its General or a project. A note has its title and text, then its pictures, recordings and files;
+  **Attach** adds a photo, a file or a voice recording, the mic records in the note. The Mac transcribes a recording,
+  and a recording with several ideas offers them in the note: **Split into N Notes** (each with its part of the audio)
+  or **Keep One Note**. A note written while the Mac is away waits on the phone and goes to the Mac, with the time it
+  was written, when the Mac is back.
+- **Remind Me** (the clock in a note): the note comes back in Needs you on the home and first in AJournal, with a
+  notification on the phone (scheduled here, so it comes even while the Mac is away). **Later** and **Done** on the
+  notification change it on the Mac.
+- **Remember This…** on a Chat message: a new note in the chat's project with the words as a quote (**Open Chat** goes
+  back to them). **Add to Chat…** in a note's menu: pick a chat and the note is attached to its message there; a new
+  chat gets it in its first message. A note opened from a chat (Remember This, or touch and hold in the chat's
+  **Notes**) has **Add to This Chat** first. Nothing is sent until you send. Remember This, Remind Me and Add to Chat
+  are on hold: off unless the Mac has `"features": {"journalActions": true}` in `~/.config/orbit/config.json`.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
@@ -41,7 +53,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, the privacy policy,
   support, the source code and SwiftTerm's license.
 
-Not yet: notifications (they need APNs and a push service on the Mac's side).
+- **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
+  as on the Mac's phone web app. The app asks once after pairing. The notification is sealed on the Mac with a key
+  only this iPhone has; the relay and Apple carry "A chat is waiting for you", and the app's extension
+  (`RealNotify/`) shows the chat's name and text. A tap opens the chat. Off in iOS Settings → Notifications → Real.
+  They need the relay's APNs key (`relay/README.md` → iPhone notifications).
 
 One dependency: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal view, pinned to 1.11.x in
 `project.yml` (later versions compile a Metal shader, which needs Xcode's separate Metal Toolchain, and run a build
@@ -53,7 +69,7 @@ plugin).
 - **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
-It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
+It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
 
 ## Layout
 
@@ -63,7 +79,10 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`.
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  the APNs token to the Mac, a tap opens the chat).
+- `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
+  key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
 - `project.yml` describes the Xcode project for XcodeGen; `Real.xcconfig` holds the shared settings.
 
 ## Build and run on your iPhone
@@ -101,34 +120,53 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 ## Checks
 
 ```sh
-cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links
-cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay
+cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links, a sealed notification
+cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
+                                               # notifications reach a stand-in Apple
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
+# From ios/RealKit, run the offline note, reconnect, Add to Chat and reminder test on a simulator:
+# E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
+# AJournal on a simulator (Remember This, Needs you, Add to Chat, voice in a note):
+xcodebuild test -project ios/Real.xcodeproj -scheme Real -destination 'id=<simulator-UDID>' -parallel-testing-enabled NO
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
+
+UI tests tap the app in the demo world (a Space's sections fold, open and stay so; the search finds a project in a
+folded section): `xcodebuild test -project Real.xcodeproj -scheme Real -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:RealUITests`.
 
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
+- `-RealJournalActions YES` turns on the AJournal actions on hold (Remember This…, Work on this, reminders) in the demo.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
   with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in
   that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
-  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
+  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealUntrusted YES` makes its folder one the agent hasn't trusted yet:
+  Start asks *Trust <folder>?* first (Trust and Start). `-RealBottom YES` opens the home and a Space at their end.
+  `-RealManyProjects YES` gives Personal 36 projects (Cyrillic and long names, empty ones, General chats);
+  `-RealShowOlder YES|NO` opens a Space with its Older section open or folded; `-RealSearch <text>` with that typed
+  in Find a project; `-RealScrollTo <row id>` scrolled to that row (a project's id, a chat's id or `general`).
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
+- `-RealTour tour|map|list` starts getting started at the tour's chat step, at its Map step, or in the Get started
+  list.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
-  `-RealChatFile <name>` and a file.
+  `-RealChatFile <name>` and a file, `-RealChatNotes '(<note id>,…)'` and those Journal notes as cards.
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
-- `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
+  after another.
+- `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Computers…, `-RealRoute add-computer`
+  Add Computer… (Scan QR Code, Paste Link).
