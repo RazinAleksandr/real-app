@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, isDue, openNote,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, isDue, reminderNotes, openNote,
   machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
@@ -232,7 +232,7 @@ function MobileHome() {
   };
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
   // AJournal notes whose reminder has come wait in Needs you too, before the chats.
-  const due = useApp((s) => s.notes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const due = useApp(reminderNotes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
   const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {

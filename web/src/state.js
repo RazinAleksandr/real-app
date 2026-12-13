@@ -240,6 +240,10 @@ export function inboxItems(s = state, now = Date.now()) {
 }
 // A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions).
 export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && n.remindAt <= now;
+// The notes whose reminders can count, for a component's selector: none while reminders are on hold (journalActions),
+// so the Inbox counts and Needs you redraw when the server's features arrive after the notes.
+const NO_NOTES = [];
+export const reminderNotes = (s) => (featureOn('journalActions', s) ? s.notes : NO_NOTES);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };

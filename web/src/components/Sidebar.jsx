@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
-  activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
+  activeTabKey, setSidebarWidth, inboxItems, reminderNotes, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
   createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
   machineFor, machineLine,
@@ -910,7 +910,7 @@ function SavedAgo({ space }) {
 function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const spaces = useApp((s) => s.spaces);
   const now = useNow();
   const items = inboxItems({ agents, done, notes }, now);

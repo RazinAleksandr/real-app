@@ -1,6 +1,6 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
   machineFor, machineLine, openConnectServer, openConnectPhone,
 } from '../state.js';
@@ -16,7 +16,7 @@ export default function ActivityBar() {
   useApp((s) => s.machines); // a Space of another machine shows its name and whether it is online
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);

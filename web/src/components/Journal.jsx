@@ -1688,6 +1688,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   useApp((s) => s.notes);
   useApp((s) => s.spaces);
   useApp(hereKey);
+  useApp((s) => featureOn('journalActions', s)); // reminders on hold: the list regroups when the features arrive
   const theme = useApp((s) => s.resolvedTheme);
   const loaded = useApp((s) => s.notesLoaded);
   const [searching, setSearching] = useState(false);

@@ -7,7 +7,7 @@ import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
-  realSpaces, visibleSpaces, inboxItems, counts, openNote,
+  realSpaces, visibleSpaces, inboxItems, reminderNotes, counts, openNote,
   machineFor, machineLine, openConnectServer,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
@@ -89,7 +89,7 @@ function NeedsYou() {
   const done = useApp((s) => s.done);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
-  const notes = useApp((s) => s.notes);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const now = useNow();
   const items = inboxItems({ agents, done, notes }, now);
   return (
