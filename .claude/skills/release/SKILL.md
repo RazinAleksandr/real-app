@@ -100,6 +100,10 @@ owner asked for this release, so merge it as the owner with a merge commit:
 
 ## 6. Publish
 
+The `windows` workflow builds and tests the Windows installer for the merge commit on `main`; wait for it to pass
+(`gh run list --workflow windows.yml --branch main --limit 1`): `release.sh` attaches its `Real-Setup.exe` and stops
+when there is none for this commit.
+
 ```sh
 cd real-main && git pull -q --ff-only && ./app/release.sh
 ```
@@ -117,6 +121,7 @@ Then check:
 gh release view vX.Y.Z --json body,assets -q '.body[:400], [.assets[].name]'
 curl -s https://api.github.com/repos/RazinAleksandr/real-app/releases/latest | node -pe 'JSON.parse(require("fs").readFileSync(0)).tag_name'
 curl -sI https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg | grep -i '^location'
+curl -sI https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe | grep -i '^location'
 brew update -q && brew info --cask razinaleksandr/real/real | head -1     # real (...): X.Y.Z
 ```
 
