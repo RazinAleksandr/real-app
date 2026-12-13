@@ -31,6 +31,17 @@ headless Chromium and one ffmpeg process. The languages render one after the oth
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
 
+## The GitHub README's GIF
+
+The READMEs open with the guide as a silent GIF (`assets/readme-demo-{en,ru}.gif`, 960×600, 8 fps, under 10 MB so
+GitHub shows it inline); a click plays the video with the voice-over from the website. After a re-render:
+
+```sh
+for l in en ru; do ffmpeg -y -i web/public/demo/real-guide-$l.mp4 -vf "fps=8,scale=960:-2:flags=lanczos,split[a][b];\
+[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+demo/assets/readme-demo-$l.gif; done
+```
+
 ## Voice-over
 
 The words are in `captions.js` (`voice`, one line per beat; the Russian lines spell English names as they are said,

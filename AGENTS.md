@@ -5,13 +5,15 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
 [APP.md](APP.md) (native app), [docs/guide.md](docs/guide.md) (what the user sees), and
 [CONTRIBUTING.md](CONTRIBUTING.md) has the code map and how to run from source.
 
-## Branches: feature branch → `deploy` → `main`
+## Branches: one pull request into `main` per change; `deploy` is the test stand
 
-- **`main`** is the stable branch, and releases are built from it. Nothing is pushed to it directly: it changes only
-  through a pull request `deploy` → `main` approved by the owner (code owner review, GitHub ruleset).
-- **`deploy`** is the staging branch. Finished branches are merged into it, the test build is built from it, and the
-  batch is tested there before it goes to `main`.
-- **One change, one branch**, from `main`, named `<type>/<short-kebab-description>`:
+- **`main`** is the stable branch, and releases are built from it. Nothing is pushed to it directly. It changes only
+  through **the pull request of each change**, merged one by one when the owner has tested it (code owner review,
+  GitHub ruleset). `deploy` is never merged into `main`.
+- **`deploy`** is the test stand: any branch may be merged into it, finished or not, and the test build is made from
+  it. It may hold things that never reach `main`.
+- **One change, one branch, always from `origin/main`** (never from `deploy`, so its pull request into `main` carries
+  only that change), named `<type>/<short-kebab-description>`:
 
   | Type | For | Example |
   |---|---|---|
@@ -21,21 +23,42 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   | `docs/` | docs only | `docs/agents-md` |
   | `chore/` | versions, build, CI, repository settings | `chore/release-0.4.0` |
 
-  If the change needs code that is only in `deploy` so far, branch from the branch that has it (or from `deploy`).
-- **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then the branch is
-  merged into `deploy` with a merge commit, and both are pushed: through a pull request into `deploy`, which CI must
-  pass (collaborators always go this way), or, for the owner, `git merge --no-ff <branch>`. Never squash or rebase
-  `deploy`, and never force-push `deploy` or `main`.
-- **Testing** happens in the test build from `deploy`. A problem found there is fixed on a new branch (or the same
-  one) and merged into `deploy` again.
-- **To `main`**: when a batch in `deploy` is tested (usually 3–5 branches), a pull request `deploy` → `main` lists what
-  is in it and the checks that passed. The owner approves and merges it (a merge commit, so `main` and `deploy` keep
-  the same history).
+  If a change needs another change that is not in `main` yet, branch from that change's branch and say so in the pull
+  request; it goes to `main` after it.
+- **Done** means the [checks](#checks-before-merging-into-deploy) pass and the docs are updated. Then:
+  1. open the branch's pull request **into `main`** (`gh pr create --base main --label on-deploy`) and leave it open;
+  2. get it into `deploy` for the test build: the owner merges it locally (`git merge --no-ff <branch>` in
+     `real-deploy`, push); collaborators, who cannot push to `deploy`, open a second pull request of the same branch
+     into `deploy` (`gh pr create --base deploy`) and merge it themselves once CI is green (no review needed there). Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
+     into each other (a revert made on `main` must not spread to `deploy`, and `deploy`'s untested work must not reach
+     `main`).
+- **Testing** happens in the test build from `deploy`. A problem found there is fixed on the same branch (or a new one
+  from `main`) and merged into `deploy` again; the pull request into `main` updates with it.
+- **Status labels** on the pull request into `main` say what happens to it:
+
+  | Label | Means | Set by |
+  |---|---|---|
+  | `on-deploy` | in `deploy`, being tested | whoever opens it |
+  | `ready-for-main` | tested on `deploy` and fine: merge this pull request into `main` | the owner (or an agent on the owner's word) |
+  | `hold` | stays out of `main` (more work first, usually a large feature); it can stay in `deploy` | the owner (or an agent on the owner's word) |
+
+  One label per pull request; change it, don't add a second. `is:pr is:open label:ready-for-main` is the list to merge.
+- **After testing, the owner decides one of three** for each pull request: **merge** it (`ready-for-main`, then into
+  `main`), **keep working** on it (`hold`, or leave it `on-deploy` and push fixes to the same branch), or **close** it
+  (rejected: close the pull request and revert its merge in `deploy` on a branch, so the test build drops it).
+- **After every merge into `main`, record `main` in `deploy`**: `git merge -s ours origin/main` in `real-deploy`,
+  then push. `deploy` already has every pull request `main` has (they are tested there first), so this changes no
+  file; it keeps `main`'s merge commits (and a revert of a `hold` feature) from coming back into `deploy` with the next
+  branch from `main`. Check first with `git log --first-parent origin/deploy..origin/main` that each listed merge's
+  branch is in `deploy`; one that is not is merged into `deploy` normally before.
+- **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
+  its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
+  `deploy`. `hold` pull requests are not merged.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
-  bumped on a `chore/release-x.y.z` branch (`server/package.json`, `web/package.json`, both lockfiles and the
-  version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's New
-  before an update) that goes through `deploy` like any change. After `deploy` → `main`, `app/release.sh` runs from a
-  clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
+  bumped on a `chore/release-x.y.z` branch from `main` (`server/package.json`, `web/package.json`, both lockfiles and
+  the version's section in `CHANGELOG.md`: New / Improved / Fixed, in the user's words, which the app shows in What's
+  New before an update), merged into `main` through its pull request and into `deploy`. `app/release.sh` then runs from
+  a clean `main` checkout on the Mac that holds the signing identity (the app's auto-update accepts only builds signed
   with it). Claude Code follows `.claude/skills/release`. Deploying the relay (`relay/`, Cloudflare) is the owner's
   too.
 
@@ -61,30 +84,35 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `takeover`, `topics`, `term-size` |
+| server units | the module changed | `node test/<name>.mjs`: `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 
-- **CI** (`.github/workflows/checks.yml`) runs the server units, the web smoke test and the relay smoke test on every
-  pull request into `deploy` or `main` and on every push to `deploy`, side by side on macOS runners; its last job,
-  `checks`, and the privacy `scan` must pass before a pull request can be merged. When GitHub has no macOS runner for
-  a job (it shows as cancelled, and `checks` passes with a warning), run that job's commands from the table above on
-  your Mac and write their counts in the pull request. The rest needs a signed-in Claude or Codex,
-  the app build or the private `ctx`, so it runs on your Mac and its counts go in the pull request (the template
-  asks): the server smoke test, `deliver.mjs`, the app build and its self-test.
+- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
+  full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.
+  These jobs run for every pull request into `deploy` or `main` and every push to `deploy`, with Node 22 and
+  Playwright installed. The job names `server (units)`, `web (build, smoke)`,
+  `relay (phone through the relay)`, and the final required `checks` status stay stable for the rulesets. Every
+  listed test is invoked explicitly and a failure fails its job; the Linux runner assertion prevents a silent move
+  back to another platform. Mac-only work remains local: the signed-in live-agent server smoke test, `deliver.mjs`,
+  the private `ctx`, the Swift/app build and its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit
+  integrations.
 - **A bug gets a check that fails before the fix** and passes after it.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).
   It prints `live agent: <claude|codex>`; write that in the pull request with the count. A check only one agent has
-  shows as SKIP with its reason; no signed-in agent fails the run. Codex runs on its cheapest model, in the sandbox,
+  shows as SKIP with its reason; no signed-in agent fails the run. Run it from a shell without `CLAUDE_CONFIG_DIR`
+  (`env -u CLAUDE_CONFIG_DIR node test/smoke.mjs`): Real's server drops it and uses `~/.claude`, but the test's own
+  `orbit tail` would read another account and fail; `branch-live.mjs` drops it itself. Codex runs on its cheapest model, in the sandbox,
   and its test sessions are deleted after the run.
 - In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
-- The server smoke test starts its own short Claude sessions in `.sandbox/` and removes them after. A run that is cut
-  short leaves `smoke-*` chats behind: archive them.
+- The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
+  Only the test server lists those chats. It removes its test sessions and transcripts after the run.
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
   self-test against a scratch home and another port, not against the installed app:
   `env -u ORBIT_PARENT_PID ORBIT_HOME=<scratch> ORBIT_CONTEXTS_FILE=<scratch>/contexts.json ORBIT_NO_AUTOSAVE=1 build/Real.app/Contents/MacOS/Real --self-test --port 47803`

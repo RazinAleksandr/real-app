@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { HttpError, isUnder } from './util.js';
@@ -72,31 +72,24 @@ export async function projectRepository(cwd) {
     return root;
   } catch { return null; }
 }
-export async function captureWorkspace(cwd, storage) {
+export async function captureWorkspace(cwd) {
   const root = await projectRepository(cwd);
   if (!root) fail('Choose a Git repository with a commit, or turn off Include project files.');
   const head = await value(root, 'rev-parse', '--verify', 'HEAD^{commit}');
   if ((await git(root, ['ls-files', '-u'])).length) fail('Resolve the merge conflicts before taking a checkpoint.');
   const base = await commonBase(root, head);
-  const blobs = path.join(storage, 'blobs');
-  await fs.mkdir(blobs, { recursive: true, mode: 0o700 });
+  const blobs = new Map();
   let bytes = 0;
-  async function store(buf) {
+  function store(buf) {
     bytes += buf.length;
     if (bytes > LIMIT) fail('This checkpoint exceeds 64 MiB.');
     const hash = digest(buf);
-    const target = path.join(blobs, hash);
-    try { await fs.access(target); }
-    catch {
-      const tmp = target + '.' + randomUUID();
-      await fs.writeFile(tmp, buf, { mode: 0o600 });
-      await fs.rename(tmp, target);
-    }
+    blobs.set(hash, buf);
     return { hash, size: buf.length };
   }
   const indexHash = digest(await git(root, ['ls-files', '--stage', '-z']));
-  const staged = await store(await git(root, [...diffArgs, '--cached', head, '--']));
-  const unstaged = await store(await git(root, [...diffArgs, '--']));
+  const staged = store(await git(root, [...diffArgs, '--cached', head, '--']));
+  const unstaged = store(await git(root, [...diffArgs, '--']));
   const changed = [...new Set([...names(await git(root, ['diff', '--cached', '--name-only', '-z', head, '--'])), ...names(await git(root, ['diff', '--name-only', '-z', '--']))])];
   // Git's submodule patches do not capture another repository's working files.
   const submodules = names(await git(root, ['ls-files', '--stage', '-z'])).filter(row => row.startsWith('160000 ')).map(row => row.slice(row.indexOf('\t') + 1));
@@ -110,27 +103,28 @@ export async function captureWorkspace(cwd, storage) {
     const st = await fs.lstat(file);
     if (!st.isFile() || st.size > LIMIT - bytes) { added.push({ name, unavailable: true }); continue; }
     const fh = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try { added.push({ name, executable: !!(st.mode & 0o111), ...await store(await fh.readFile()) }); }
+    try { added.push({ name, executable: !!(st.mode & 0o111), ...store(await fh.readFile()) }); }
     finally { await fh.close(); }
   }
   let bundle = null;
   if (base !== head) {
-    const tmp = path.join(storage, randomUUID() + '.bundle');
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'real-share-bundle-'));
+    const tmp = path.join(temp, 'commits.bundle');
     try {
       await git(root, ['bundle', 'create', tmp, 'HEAD', '^' + base]);
       if ((await fs.stat(tmp)).size > LIMIT - bytes) fail('The unpublished commits exceed the handoff size limit.');
-      bundle = await store(await fs.readFile(tmp));
-    } finally { await fs.rm(tmp, { force: true }); }
+      bundle = store(await fs.readFile(tmp));
+    } finally { await fs.rm(temp, { recursive: true, force: true }); }
   }
   if (await value(root, 'rev-parse', 'HEAD') !== head) fail('The repository changed while taking its checkpoint. Try again.', 409);
-  return { indexHash, tracked, name: path.basename(root), subdir: path.relative(root, await fs.realpath(cwd)), base, head, staged, unstaged, added, changed, bundle };
+  return { blobs, indexHash, tracked, name: path.basename(root), subdir: path.relative(root, await fs.realpath(cwd)), base, head, staged, unstaged, added, changed, bundle };
 }
-export async function packWorkspace(snap, storage, selected) {
+export function packWorkspace(snap, selected) {
   if (!Array.isArray(selected) || selected.some(n => !snap.added.some(f => f.name === n && !f.unavailable))) fail('Choose files from the checkpoint.');
   const added = snap.added.filter(f => selected.includes(f.name));
   const blobs = Object.create(null);
   for (const f of [snap.staged, snap.unstaged, snap.bundle, ...added].filter(Boolean)) {
-    if (!blobs[f.hash]) blobs[f.hash] = (await fs.readFile(path.join(storage, 'blobs', blobName(f.hash)))).toString('base64');
+    if (!blobs[f.hash]) blobs[f.hash] = snap.blobs.get(f.hash).toString('base64');
   }
   return { ...snap, added, blobs };
 }

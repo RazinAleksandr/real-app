@@ -11,11 +11,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 
 const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
 const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
+// What Real passed (the test reads the Space brief from it).
+if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (s) => process.stdout.write(s);
 
@@ -68,6 +71,49 @@ const write = (type, payload) => fs.appendFileSync(file, JSON.stringify({ timest
 let held = null;
 const hold = () => { held ??= fs.openSync(file, 'a'); };
 
+const newId = () => `01a2bc00-${crypto.randomUUID().slice(9)}`;
+// Like Codex, the file can show up before its first line is in it (FAKE_CODEX_META_MS: how long it stays empty).
+async function persistThread(emptyMs = 0) {
+  const d = new Date();
+  const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+  fs.mkdirSync(dir, { recursive: true });
+  file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
+  if (emptyMs) {
+    fs.writeFileSync(file, '');
+    await new Promise((r) => setTimeout(r, emptyMs));
+  }
+  fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+}
+
+if (args[0] === 'app-server') {
+  for await (const line of createInterface({ input: process.stdin })) {
+    const req = JSON.parse(line);
+    if (req.method === 'initialized') continue;
+    let result = {};
+    if (req.method === 'thread/start') {
+      id = newId();
+      cwd = req.params.cwd;
+      result = { thread: { id } };
+    } else if (req.method === 'thread/fork') {
+      // Like Codex 0.155: a new rollout whose history is a reference to the first one's (history_base).
+      const dir = path.join(HOME, 'sessions');
+      const src = fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).find((f) => f.endsWith(`${req.params.threadId}.jsonl`));
+      if (!src) { out(JSON.stringify({ id: req.id, error: { message: `no rollout found for thread id ${req.params.threadId}` } }) + '\n'); continue; }
+      id = newId();
+      cwd = JSON.parse(fs.readFileSync(src, 'utf8').split('\n')[0]).payload.cwd;
+      await persistThread();
+      const meta = JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0]);
+      Object.assign(meta.payload, { forked_from_id: req.params.threadId, history_base: { thread_id: req.params.threadId, end_byte_offset: fs.statSync(src).size } });
+      fs.writeFileSync(file, JSON.stringify(meta) + '\n');
+      result = { thread: { id, forkedFromId: req.params.threadId } };
+    } else if (req.method === 'thread/name/set' && req.params.threadId === id) {
+      if (!file) persistThread();
+    }
+    out(JSON.stringify({ id: req.id, result }) + '\n');
+  }
+  process.exit(0);
+}
+
 function composer() {
   out('\r\n› Ask Codex to do anything\r\n');
 }
@@ -99,17 +145,8 @@ if (fs.existsSync(path.join(HOME, 'expired'))) {
     busy = busy.then(async () => {
       if (!file) {
         // Like Codex: the rollout is created with the first message. Ids share a prefix, like Codex's time-ordered ids.
-        id = `01a2bc00-${crypto.randomUUID().slice(9)}`;
-        const d = new Date();
-        const dir = path.join(HOME, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
-        fs.mkdirSync(dir, { recursive: true });
-        file = path.join(dir, `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`);
-        // Like Codex, the file can show up before its first line is in it (FAKE_CODEX_META_MS: how long it stays empty).
-        if (META_MS) {
-          fs.writeFileSync(file, '');
-          await new Promise((r) => setTimeout(r, META_MS));
-        }
-        fs.writeFileSync(file, JSON.stringify({ timestamp: stamp(), type: 'session_meta', payload: { id, timestamp: stamp(), cwd, originator: 'codex_cli_rs', cli_version: '0.0.0-fake', source: 'cli', base_instructions: { text: 'x'.repeat(2000) } } }) + '\n');
+        id = newId();
+        await persistThread(META_MS);
         hold();
       }
       const turnId = crypto.randomUUID();

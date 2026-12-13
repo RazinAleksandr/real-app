@@ -20,6 +20,20 @@ const { ChatShares } = await import('../lib/shares.js');
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding: 'utf8' }).trim();
 const pass = msg => console.log('PASS ' + msg);
 try {
+  const { normalizeSettings, sharedLaunchArgs, captureSettings } = await import('../lib/share-settings.js');
+  const profile = path.join(home, '.claude');
+  await fs.mkdir(profile, {recursive: true});
+  await fs.writeFile(path.join(profile, 'CLAUDE.md'), 'personal fixture preferences');
+  const settings = await captureSettings({cwd: home, agentKind: 'claude'});
+  assert(!JSON.stringify(settings).includes('personal fixture preferences'));
+  const old = { instructions: 'old fixture preferences', values: { model: 'test-model', developer_instructions: 'old fixture preferences' } };
+  assert.deepEqual(normalizeSettings('codex', old).values, { model: 'test-model' });
+  assert.equal(normalizeSettings('claude', old).instructions, undefined);
+  const legacy = { sharedArgs: ['--model', 'old-model'] };
+  assert.deepEqual(sharedLaunchArgs('codex', legacy, ['--model', 'local']), ['--sandbox','workspace-write','--ask-for-approval','on-request']);
+  assert.deepEqual(sharedLaunchArgs('claude', {sharedPreferences:{model:'test'}}, ['--model','local']), ['--permission-mode','default','--setting-sources','user','--settings','{"model":"test"}']);
+  assert.deepEqual(sharedLaunchArgs('claude', {}, ['--model','local']), ['--model','local']);
+  pass('new and legacy handoffs use explicit approvals and portable preferences only');
   const sender = path.join(root, 'sender'), recipient = path.join(root, 'clone'), remote = path.join(root, 'origin.git');
   const storage = path.join(root, 'checkpoints'), imports = path.join(root, 'workspaces');
   await fs.mkdir(sender);
@@ -43,11 +57,11 @@ try {
   await fs.writeFile(path.join(sender, 'notes'), 'private notes');
   await fs.writeFile(path.join(sender, '.env'), 'private configuration');
   const originalIndex = git(sender, 'write-tree');
-  const snap = await captureWorkspace(sender, storage);
+  const snap = await captureWorkspace(sender);
   assert.equal(snap.base, base);
   assert.deepEqual(snap.added.map(f => f.name).sort(), ['notes', 'test.bin']);
   await fs.writeFile(path.join(sender, 'invoice.txt'), 'later change\n');
-  const packed = await packWorkspace(snap, storage, ['test.bin']);
+  const packed = await packWorkspace(snap, ['test.bin']);
   assert(!JSON.stringify(packed).includes('private notes'));
   const restored = await restoreWorkspace(packed, recipient, imports);
   assert.equal(git(restored.cwd, 'rev-parse', 'HEAD'), git(sender, 'rev-parse', 'HEAD'));
@@ -71,7 +85,8 @@ try {
   const record = (type, payload) => ({ timestamp: new Date().toISOString(), type, payload });
   const jsonl = rows => Buffer.from(rows.map(r => JSON.stringify(r)).join('\n') + '\n');
   const codex = jsonl([
-    record('session_meta', { id }), record('event_msg', { type:'task_started', turn_id:turn }),
+    record('session_meta', { id, base_instructions:{ text:'private fixture rules' } }),
+    record('response_item', { type:'message',role:'developer',content:[{type:'input_text',text:'private fixture rules'}] }), record('event_msg', { type:'task_started', turn_id:turn }),
     record('event_msg', { type:'user_message', message:'why?' }),
     record('response_item', { type:'function_call', call_id:'c1', name:'exec_command', arguments:'{}' }),
     record('response_item', { type:'function_call_output', call_id:'c1', output:'result marker' }),
@@ -85,6 +100,13 @@ try {
     { type:'user', uuid:uid, parentUuid:null, sessionId:sid, cwd:sender, message:{role:'user',content:'why?'} },
     { type:'assistant', uuid:aid, parentUuid:uid, sessionId:sid, cwd:sender, message:{role:'assistant',model:'test-model',stop_reason:'end_turn',content:[{type:'text',text:'the reply'}]} }]);
   const claudeTurn = nativeTurns(tx, 'claude').turns[0];
+  const accountHome = path.join(home, 'work-account');
+  const accountChat = await restoreNative({kind:'claude',history:tx.toString('base64'),turn:claudeTurn.key}, restored.dir, restored.cwd, accountHome);
+  const accountTranscript = path.join(accountHome, 'projects', restored.cwd.replace(/[^a-zA-Z0-9]/g, '-'), accountChat + '.jsonl');
+  assert((await fs.stat(accountTranscript)).isFile(), 'the selected account owns the imported transcript');
+  const { scanTranscripts } = await import('../lib/transcripts.js');
+  assert.equal((await scanTranscripts([null, accountHome])).get(accountChat)?.file, accountTranscript);
+  pass('a custom Claude account owns the imported chat and its history is discoverable');
   const cid = await restoreNative({kind:'claude',history:tx.toString('base64'),turn:claudeTurn.key}, restored.dir, restored.cwd);
   const restoredTx = await fs.readFile(path.join(home,'.claude','projects',restored.cwd.replace(/[^a-zA-Z0-9]/g,'-'),cid+'.jsonl'),'utf8');
   assert.notEqual(sid,cid); assert(restoredTx.includes(cid)); assert(restoredTx.includes(aid)); assert(restoredTx.includes(uid)); assert(!restoredTx.includes(sender));
@@ -92,11 +114,12 @@ try {
   const file=path.join(root,'native.jsonl'); await fs.writeFile(file,codex);
   const registry={ get:()=>({id,name:'Invoice',agentKind:'codex',cwd:sender}),meta:new Map([[id,{transcript:file}]]) };
   const handoffs=new ChatShares(registry,{storage,downloads:path.join(root,'Downloads'),workspaces:imports});
-  const plan=await handoffs.prepare(id,first.turns[0].key);
+  const plan=await handoffs.prepare(id,first.turns[0].key,sender);
   assert.equal(plan.historical,false);
   const result=await handoffs.export(plan.token,[]);
   const pkg=JSON.parse(await fs.readFile(result.path));
   assert.equal(pkg.historical,false); assert(!Buffer.from(pkg.session.history,'base64').includes('later only'));
+  assert(!Buffer.from(pkg.session.history,'base64').includes('private fixture rules'));
   assert.equal((await handoffs.inspect(pkg)).prompt,'why?');
   pass('export freezes the reviewed files, identifies historical fallback and omits later native records');
 

@@ -6,7 +6,7 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openNewProject, removeSpace,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -183,6 +183,7 @@ function buildCommands(s) {
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
+      { id: 'rename-space', label: `Spaces: Rename ${sp.title}…`, run: () => openRenameSpace(sp.id) },
       { id: 'remove-space', label: `Spaces: Remove ${sp.title}…`, run: () => removeSpace(sp.id) },
     );
   }
@@ -201,6 +202,7 @@ function buildCommands(s) {
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
+    { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;

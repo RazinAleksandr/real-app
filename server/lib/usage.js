@@ -338,13 +338,14 @@ export function probeClaude({ bin, env, cwd, timeoutMs = PROBE_TIMEOUT_MS }) {
   });
 }
 
-// Accounts (config dirs) signed in as the same person: same agent, email and organisation. Signed-out ones and ones
-// without an email stay alone. → groups in the order of the list (the default first).
+// Accounts (config dirs) signed in to the same login: same agent, e-mail and organization id (one login can be in
+// several organizations, and two organizations can have the same name; the name counts only when there is no id).
+// Signed-out ones and ones without an e-mail stay alone. → groups in the order of the list (the default first).
 export function sameAccount(list) {
   const groups = new Map();
   for (const a of list) {
     const email = a.loggedIn !== false && a.email ? String(a.email).toLowerCase() : null;
-    const key = email ? `${email}\n${a.orgName || ''}` : `id:${a.id}`;
+    const key = email ? `${email}\n${a.orgId || a.orgName || ''}` : `id:${a.id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
@@ -468,7 +469,7 @@ export class Usage {
       if (!byAccount.has(id)) byAccount.set(id, []);
       byAccount.get(id).push(e);
     }
-    // One card per signed-in account: config dirs logged in as the same person (email and organisation) share one plan,
+    // One card per signed-in account: config dirs logged in to the same login and organization share one plan,
     // so their limits are asked once and their chats add up; `parts` keeps what each config dir used.
     const accounts = [];
     for (const agent of ['claude', 'codex']) {

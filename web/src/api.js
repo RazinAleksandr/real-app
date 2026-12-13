@@ -187,12 +187,16 @@ export const api = {
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
-  resume: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`),
+  // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
+  branch: (id, name) => request('POST', `/api/agents/${encodeURIComponent(id)}/branch`, name ? { name } : {}),
+  resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
   stop: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/stop`),
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),
@@ -229,6 +233,7 @@ export const api = {
   star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
+  keepLoginChange: (id) => request('POST', `/api/accounts/login-changes/${encodeURIComponent(id)}/keep`),
   setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),
   login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
   loginStatus: (loginId) => request('GET', `/api/logins/${encodeURIComponent(loginId)}`),

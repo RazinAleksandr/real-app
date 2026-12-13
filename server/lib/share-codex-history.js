@@ -59,6 +59,36 @@ export async function packCodexPrefixes(data, home) {
   return parts.map(b => b.toString('base64'));
 }
 
+// Keep conversation and tool records. The recipient's harness supplies the instructions for the new session.
+function portableItem(item) {
+  if (!item || item.type !== 'message') return true;
+  if (item.role === 'system' || item.role === 'developer') return false;
+  const content = Array.isArray(item.content) ? item.content.map(part => part?.text || '').join('\n') : item.content;
+  return item.role !== 'user' || typeof content !== 'string' || !/^\s*(?:# AGENTS\.md instructions for [^\n]+\s+<INSTRUCTIONS>|<environment_context>|<permissions instructions>)/i.test(content);
+}
+function portableBody(part) {
+  const lines = [];
+  for (const line of part.toString().split('\n')) {
+    if (!line.trim()) continue;
+    const record = JSON.parse(line);
+    const payload = record.payload;
+    if (record.type === 'session_meta' || record.type === 'response_item' && !portableItem(payload)) continue;
+    if (record.type === 'turn_context' && payload) {
+      delete payload.base_instructions;
+      delete payload.developer_instructions;
+      delete payload.user_instructions;
+      delete payload.model_instructions_file;
+      payload.approval_policy = 'on-request';
+      payload.sandbox_policy = { type: 'read-only' };
+    }
+    if (record.type === 'compacted' && Array.isArray(payload?.replacement_history)) {
+      payload.replacement_history = payload.replacement_history.filter(portableItem);
+    }
+    lines.push(JSON.stringify(record) + '\n');
+  }
+  return Buffer.from(lines.join(''));
+}
+
 export async function independentCodexHistory(data, session, localSource, cwd) {
   const { row, body } = header(data);
   let parts = [];
@@ -82,11 +112,11 @@ export async function independentCodexHistory(data, session, localSource, cwd) {
   // Give this standalone recording its own native identity. A paginated source ID resolves to its original writer.
   // Its history_base and account/parent fields refer to the source store, not to the new independent thread.
   for (const key of ['history_base','parent_thread_id','forked_from_id','forked_from_ordinal_exclusive','attached_thread',
-    'subagent_history_start_ordinal','creator_user_id','creator_account_id','account_scoped']) delete meta[key];
+    'base_instructions','developer_instructions','user_instructions','dynamic_tools','subagent_history_start_ordinal','creator_user_id','creator_account_id','account_scoped']) delete meta[key];
   Object.assign(meta, { id, session_id: id, timestamp, cwd, runtime_workspace_roots: [cwd] });
   row.timestamp = timestamp;
   // Paginated Codex renders item_completed records. Marking those records as legacy hides the whole transcript.
   // The flattened file has one header at the start; saved event ordinals stay attached to their original events.
   if (meta.history_mode === 'paginated') row.ordinal = 0;
-  return { id, timestamp, bytes: Buffer.concat([Buffer.from(JSON.stringify(row) + '\n'), ...parts.reverse().map(p => header(p).body), body]) };
+  return { id, timestamp, bytes: Buffer.concat([Buffer.from(JSON.stringify(row) + '\n'), ...parts.reverse().map(p => portableBody(header(p).body)), portableBody(body)]) };
 }

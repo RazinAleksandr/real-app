@@ -4,6 +4,8 @@
 //   "open the last chat about X"     / "последний чат про X"      → the newest chats that mention X
 // A phrase is a question only when it has one of these shapes; anything else is routed or searched as before.
 
+import { messagePreview } from './markdown.js';
+
 const norm = (s) =>
   String(s || '')
     .toLowerCase()
@@ -60,7 +62,7 @@ export function topicTerms(topic) {
 }
 
 const firstLine = (s, n = 140) => {
-  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  const t = messagePreview(s, { plain: true }).replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 

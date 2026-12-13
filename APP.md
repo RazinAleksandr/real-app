@@ -40,9 +40,9 @@ The server is started as `Resources/node Resources/server/index.js` with this en
 
 Logs go to `~/.config/orbit/server.log`.
 
-If a healthy Orbit server already answers on the port (a dev server run from the repo), the app uses it and does not
-start its own. Otherwise the app starts the bundled server, restarts it with backoff if it exits, and stops it
-(SIGTERM) when the app quits.
+If a healthy server already answers on the port, including one started by another Real build, the app shares it.
+When the port is free, Real starts its bundled server. The copy that started it restarts it with backoff if it exits
+and stops it with SIGTERM on quit. If that copy crashes, the server detects the loss of its parent and exits.
 
 ## Native ↔ web bridge
 

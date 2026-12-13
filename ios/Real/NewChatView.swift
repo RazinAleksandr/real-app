@@ -1,8 +1,8 @@
 import RealKit
 import SwiftUI
 
-/// New chat, as the Mac's (web NewAgentForm.jsx): the first message, a name, the agent, the Space and project, and
-/// where it runs. Start runs it on the Mac and opens it here.
+/// New chat, as the Mac's (web NewAgentForm.jsx): the first message, a name (optional: the agent names it), the agent,
+/// the Space and project, and where it runs. Start runs it on the Mac and opens it here.
 struct NewChatSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -18,18 +18,32 @@ struct NewChatSheet: View {
   /// The last choices, as the Mac remembers them per Space: where a project's chat runs, and the agent.
   @AppStorage("newChatRunIn") private var runIn = "root"
   @AppStorage("newChatAgent") private var agentKind = "claude"
+  /// A project in Git: the copy it runs in (its path), or "project" / "root"; remembered per project.
+  @State private var copyPick: String?
 
   private var spaces: [Space] { model.spaces.filter { !$0.isOther } }
   private var space: Space? { spaces.first { $0.id == spaceId } }
   private var kind: String { space?.offersCodex == true ? agentKind : "claude" }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
-  /// The name typed, or one made from the message's first words.
-  private var finalName: String {
-    let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    return typed.isEmpty ? Self.slug(trimmedPrompt) : typed
+  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
+  private var canStart: Bool { space != nil && !busy }
+  private var project: Project? { space?.projects?.first { $0.id == projectId } }
+  private var copies: [Project.Checkout] { project?.checkouts ?? [] }
+  private var copyKey: String { "newChatRunIn.\(spaceId ?? "")/\(projectId ?? "")" }
+  /// Where it runs: "checkout" (a copy, `copyPick`), "project" or "root".
+  private var runsIn: String {
+    guard projectId != nil else { return "root" }
+    guard !copies.isEmpty else { return runIn }
+    return copyPick == "root" || copyPick == "project" ? copyPick! : "checkout"
   }
-  private var canStart: Bool {
-    space != nil && !finalName.isEmpty && !busy
+  private var footer: String {
+    guard projectId != nil else { return "A General chat runs in the Space folder." }
+    if copies.isEmpty { return runIn == "root" ? "Runs in the Space folder and belongs to the project." : "Runs inside the project’s folder." }
+    if runsIn == "checkout" { return "Runs in this copy: the agent reads its AGENTS.md and CLAUDE.md." }
+    return kind == "codex"
+      ? "Codex won’t read the repository’s AGENTS.md here. Run it in a copy."
+      : "Runs outside the copies; Claude also loads \(copies[0].name)’s CLAUDE.md."
   }
 
   var body: some View {
@@ -44,13 +58,13 @@ struct NewChatSheet: View {
         }
 
         Section {
-          TextField(Self.slug(trimmedPrompt).isEmpty ? "fix-flaky-tests" : Self.slug(trimmedPrompt), text: $name)
+          TextField("Optional", text: $name)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
         } header: {
           Text("Name")
         } footer: {
-          if name.isEmpty && !trimmedPrompt.isEmpty { Text("Left empty, it is made from the message.") }
+          if name.isEmpty { Text("Left empty, \(agentName) names it. You can rename it later.") }
         }
 
         if space?.offersCodex == true {
@@ -73,16 +87,21 @@ struct NewChatSheet: View {
             Text("General").tag(String?.none)
             ForEach(space?.projects ?? []) { p in Text(p.title).tag(Optional(p.id)) }
           }
-          if projectId != nil {
+          if !copies.isEmpty {
+            // a project in Git: its copies (the main one first), its folder when that holds them, the Space folder
+            Picker("Runs in", selection: Binding(get: { copyPick ?? copies[0].path }, set: { copyPick = $0 })) {
+              ForEach(copies, id: \.path) { c in Text("\(c.name) · \(c.branch ?? "copy")").tag(c.path) }
+              if !copies.contains(where: { $0.path == project?.path }) { Text("Project folder").tag("project") }
+              Text("Space folder").tag("root")
+            }
+          } else if projectId != nil {
             Picker("Runs in", selection: $runIn) {
               Text("Space folder").tag("root")
               Text("Project folder").tag("project")
             }
           }
         } footer: {
-          Text(projectId == nil
-            ? "A General chat runs in the Space folder."
-            : runIn == "root" ? "Runs in the Space folder and belongs to the project." : "Runs inside the project’s folder.")
+          Text(footer)
         }
 
         if let error {
@@ -106,11 +125,20 @@ struct NewChatSheet: View {
       .onChange(of: spaceId) { _, _ in
         if let p = projectId, space?.projects?.contains(where: { $0.id == p }) != true { projectId = nil }
       }
+      .onChange(of: projectId, initial: true) { _, _ in
+        // the copy picked last time in this project, while it is still one; else the main copy
+        let last = UserDefaults.standard.string(forKey: copyKey)
+        copyPick = last == "root" || last == "project" || copies.contains(where: { $0.path == last }) ? last : copies.first?.path
+      }
     }
     .onAppear {
       spaceId = start.spaceId.flatMap { id in spaces.first { $0.id == id }?.id } ?? spaces.first?.id
       projectId = start.projectId
       promptFocused = true
+      #if DEBUG
+        // a screenshot of Runs in: no keyboard over it
+        if UserDefaults.standard.string(forKey: "RealNewChatProject") != nil { promptFocused = false }
+      #endif
     }
     #if DEBUG
       .task {
@@ -127,40 +155,21 @@ struct NewChatSheet: View {
     guard canStart, let spaceId else { return }
     busy = true
     error = nil
-    var body: [String: Any] = ["spaceId": spaceId, "runIn": projectId == nil ? "root" : runIn, "agentKind": kind]
+    var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
+    if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }
+    if !copies.isEmpty { UserDefaults.standard.set(copyPick, forKey: copyKey) }
     if !trimmedPrompt.isEmpty { body["prompt"] = trimmedPrompt }
-    // a name made from the message gets -2, -3… when the Space has it already; a typed one is yours to change
-    let made = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    for n in 1...(made ? 9 : 1) {
-      body["name"] = n == 1 ? finalName : "\(finalName)-\(n)"
-      do {
-        let id = try await model.createChat(body)
-        dismiss()
-        model.opening = id
-        return
-      } catch let e as APIError where e.code == "name_taken" && made {
-        continue
-      } catch {
-        self.error = error.localizedDescription
-        break
-      }
+    if !trimmedName.isEmpty { body["name"] = trimmedName }
+    do {
+      let id = try await model.createChat(body)
+      dismiss()
+      model.opening = id
+      return
+    } catch {
+      self.error = error.localizedDescription
     }
     busy = false
-  }
-
-  /// "Fix the flaky session test, please" → "fix-the-flaky-session"
-  static func slug(_ text: String) -> String {
-    let words = text.lowercased()
-      .components(separatedBy: CharacterSet.alphanumerics.inverted)
-      .filter { !$0.isEmpty }
-    var out = ""
-    for w in words.prefix(5) {
-      let next = out.isEmpty ? w : out + "-" + w
-      if next.count > 32 { break }
-      out = next
-    }
-    return out
   }
 }
 

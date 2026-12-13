@@ -1,4 +1,4 @@
-// Test sessions run in folders under the repository's .sandbox/. `claude stop` + `claude rm` end them but leave
+// Test sessions run in dedicated sandbox folders. `claude stop` + `claude rm` end them but leave
 // their transcripts in ~/.claude/projects/<folder>/, and Real then lists them as chats ("Reply PONG"…).
 // Everything under the sandbox was made by tests, so its transcript folders are removed after a run.
 import fs from 'node:fs';

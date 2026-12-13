@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // End-to-end smoke test. Starts a server on a test port with a throwaway ORBIT_HOME and a contexts file
-// that adds sandbox Spaces (../../.sandbox/demo, ../../.sandbox/untrusted) to the real ones (read-only).
+// that adds private sandbox Spaces to the real ones (read-only).
 // Creates background agents ONLY in the sandbox (with --model haiku), and stops + removes every one of
 // them at the end. Never touches other sessions.
 //
@@ -11,19 +11,21 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
 import { claudeProcess, endProcess } from '../lib/takeover.js';
+import { SMOKE_TEST_HOMES } from '../lib/util.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const REPO = path.dirname(SERVER_DIR);
-const SANDBOX = path.join(REPO, '.sandbox');
+const checkout = createHash('sha256').update(SERVER_DIR).digest('hex').slice(0, 16);
+const HOME_DIR = path.join(SMOKE_TEST_HOMES, checkout);
+const SANDBOX = path.join(HOME_DIR, 'workspaces');
 const DEMO = path.join(SANDBOX, 'demo');
 const UNTRUSTED = path.join(SANDBOX, 'untrusted');
-const HOME_DIR = path.join(SANDBOX, 'home');
 const FAKE_GH = path.join(SANDBOX, 'fake-gh');
 const PORT = Number(process.env.SMOKE_PORT || 47801);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -94,7 +96,7 @@ async function startServer(ctxFile) {
   fs.rmSync(`${FAKE_GH}.log`, { force: true });
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_GH_BIN: FAKE_GH,
-      CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts') },
+      CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(HOME_DIR, 'codex-accounts') },
     stdio: ['ignore', log, log],
   });
   for (let i = 0; i < 50; i++) {
@@ -169,6 +171,21 @@ async function main() {
   check('POST /api/spaces refuses: a folder that is a Space already, the home folder, /, a relative path, no name',
     refusals.map((r) => `${r.status}:${r.data.error}`).join(' ') === '409:exists 400:too_broad 400:too_broad 400:bad_root 400:title_required'
       && !fs.existsSync(path.join(SANDBOX, 'nameless')), refusals.map((r) => `${r.status}:${r.data.error}`).join(' '));
+  const duplicateRoot = path.join(SANDBOX, 'duplicate-space');
+  const duplicateTitle = await api('POST', '/api/spaces', { title: '  FRESH (sandbox)  ', root: duplicateRoot });
+  const renameDuplicate = await api('PATCH', '/api/spaces/fresh-sandbox', { title: demo.title });
+  check('Space names are unique on create and rename (ignoring case and surrounding spaces)',
+    duplicateTitle.status === 409 && duplicateTitle.data.error === 'title_exists' && !fs.existsSync(duplicateRoot)
+      && renameDuplicate.status === 409 && renameDuplicate.data.error === 'title_exists'
+      && JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'].title === 'Fresh (sandbox)');
+  const renamed = await api('PATCH', '/api/spaces/fresh-sandbox', { title: '  Fresh renamed  ' });
+  const sameTitle = await api('PATCH', '/api/spaces/fresh-sandbox', { title: 'Fresh renamed' });
+  const missingSpace = await api('PATCH', '/api/spaces/no-such-space', { title: 'Missing' });
+  const renamedEntry = JSON.parse(fs.readFileSync(ctxPath, 'utf8')).contexts['fresh-sandbox'];
+  check('PATCH /api/spaces/:id renames without changing its id or folder; the same name is accepted',
+    renamed.status === 200 && renamed.data.space.id === 'fresh-sandbox' && renamed.data.space.title === 'Fresh renamed'
+      && renamed.data.space.root === FRESH && renamedEntry.title === 'Fresh renamed'
+      && JSON.stringify(renamedEntry.folders) === JSON.stringify(entry.folders) && sameTitle.status === 200 && missingSpace.status === 404);
   const newProject = await api('POST', '/api/spaces/fresh-sandbox/projects', { name: 'api' });
   const withProject = (await api('GET', '/api/spaces')).data.find((x) => x.id === 'fresh-sandbox');
   const badProjects = await Promise.all(['api', '../escape', '.hidden', ''].map((name) => api('POST', '/api/spaces/fresh-sandbox/projects', { name })));
@@ -257,10 +274,13 @@ async function main() {
   try { linkOk = fs.readlinkSync(path.join(acctDir, 'projects')) === path.join(os.homedir(), '.claude', 'projects'); } catch {}
   const stateKeys = Object.keys(JSON.parse(fs.readFileSync(path.join(acctDir, '.claude.json'), 'utf8')));
   check('new account shares chat history, not the login', linkOk && !stateKeys.includes('oauthAccount'), `projects link=${linkOk} oauthAccount=${stateKeys.includes('oauthAccount')}`);
+  fs.mkdirSync(path.join(HOME_DIR, 'accounts', 'spare'), { recursive: true }); // an account no Space uses
   const accs = await api('GET', '/api/accounts');
   const dflt = accs.data.accounts?.find((a) => a.isDefault);
   const mine = accs.data.accounts?.find((a) => a.id === 'demo2');
-  check('GET /api/accounts lists default + the Space account', accs.status === 200 && dflt && mine && mine.spaces.join() === 'demo2' && !dflt.spaces.includes('demo2'),
+  const spare = accs.data.accounts?.find((a) => a.id === 'spare');
+  check('GET /api/accounts lists default + the Space account + an account folder no Space uses', accs.status === 200 && dflt && mine && mine.spaces.join() === 'demo2' && !dflt.spaces.includes('demo2')
+    && spare?.agent === 'claude' && spare.spaces.length === 0 && spare.configDir === path.join(HOME_DIR, 'accounts', 'spare'),
     (accs.data.accounts || []).map((a) => `${a.id}:${a.spaces.join('+')}:${a.loggedIn}`).join(' '));
   const sp2 = (await api('GET', '/api/spaces')).data;
   check('spaces carry their account', sp2.find((x) => x.id === 'demo2')?.account?.id === 'demo2' && sp2.find((x) => x.id === 'demo')?.account?.id === 'default',
@@ -315,7 +335,9 @@ const SMOKE_AGENT = (process.env.SMOKE_AGENT || 'auto').toLowerCase();
 const SERVER_LOG = path.join(SANDBOX, 'smoke-server.log');
 let liveAgent = null; // what the live checks ran on, for the summary
 const liveNotes = [];
-const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|usage limit|rate limit|limit reached|credit balance|overloaded/i;
+// What an agent says when it will not work. Narrow on purpose: Codex's banner "You have 2 usage limit resets
+// available" is not a refusal.
+const REFUSED = /verification_required|verify your (account|identity)|not (logged|signed) in|please run \/login|invalid api key|hit your (usage )?limit|usage limit reached|limit reached|rate limit exceeded|credit balance is too low|overloaded_error/i;
 
 function skip(name, reason) {
   results.push({ name, ok: true, skipped: true, evidence: reason });
@@ -434,8 +456,8 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   if (lead.data.id) created.add(lead.data.id);
   const no = refusal(lead.data.error, lead.data.message);
   if (lead.status !== 200 && (lead.data.error === 'not_signed_in' || no)) return { refused: no || lead.data.error };
-  check('POST /api/agents General chat (Space level; no orchestrator role)', lead.status === 200 && lead.data.projectId === null && lead.data.attachable && !('role' in lead.data),
-    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role}`);
+  check('POST /api/agents General chat (Space level; no orchestrator role; stays General: manual, never guessed)', lead.status === 200 && lead.data.projectId === null && lead.data.projectSource === 'manual' && lead.data.attachable && !('role' in lead.data),
+    `${lead.status} ${lead.data.short} ${lead.data.status} attachable=${lead.data.attachable} role=${lead.data.role} project=${lead.data.projectId}/${lead.data.projectSource}`);
 
   const workerName = `smoke-${stamp}`;
   const out = cli('new', '--space', 'demo', '--project', 'alpha', '--name', workerName, '--parent', leadName, '--agent', kind, '--json');
@@ -500,6 +522,15 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   term.send(JSON.stringify({ type: 'resize', cols: 110, rows: 32 }));
   const tui = await waitFor(() => TUI.test(strip(term.text)) && strip(term.text), 20000);
   check('/ws/term shows the TUI', !!tui, tui ? strip(term.text).replace(/\s+/g, ' ').slice(0, 140) : strip(term.text).slice(-140));
+  // Codex asks once per folder whether to trust it (the sandbox of a new checkout); answer it as a user would
+  // (Real answers Claude's through /api/trust). It remembers the answer in its config.toml.
+  const TRUST_Q = /Do you trust the contents of this directory/;
+  if (cx && (TRUST_Q.test(strip(term.text)) || await waitFor(() => TRUST_Q.test(strip(term.text)), 3000))) {
+    const at = strip(term.text).length;
+    term.send('\r');
+    await waitFor(() => /Ask Codex/.test(strip(term.text).slice(at)), 15000);
+    await sleep(700);
+  }
   const before = strip(term.text).length;
   const send = await api('POST', `/api/agents/${worker.id}/send`, { text: 'Reply with exactly PONG', submit: true });
   check('POST /api/agents/:id/send', send.status === 200 && send.data.ok, JSON.stringify(send.data));
@@ -618,9 +649,9 @@ async function cleanup() {
   }
   if (server) server.kill('SIGTERM');
   await sleep(500);
-  const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
+  const left = liveAgent === 'claude' ? JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' })) : [];
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
-  const transcripts = removeSandboxTranscripts(SANDBOX); // or Real lists the test sessions as chats
+  const transcripts = removeSandboxTranscripts(HOME_DIR); // includes this checkout’s test router
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
 }
 

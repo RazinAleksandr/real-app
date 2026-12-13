@@ -77,6 +77,12 @@ check('nothing outside the Space through the other places: no ../ out of the roo
 check('a folder with a :line is not a link', !near['world-model:3'], '');
 const bare = checkPaths(['exp003_s00_tavern.mp4'], chat.cwd, { fallback });
 check('…and without the named folder a bare name is not found', bare.length === 0, bare.length);
+// A file name with spaces and Cyrillic (a whole inline code span, a file:// link's decoded path) is one path.
+fs.mkdirSync(path.join(WORK, 'reports'), { recursive: true });
+fs.writeFileSync(path.join(WORK, 'reports', 'Проактивный мозг Real — фреймворки.md'), '# Report\n');
+const spaced = Object.fromEntries(checkPaths(['reports/Проактивный мозг Real — фреймворки.md', path.join(WORK, 'reports') + '/'], chat.cwd, { fallback }).map((l) => [l.text, l]));
+check('a path with spaces and Cyrillic, from the Space root; a folder from a file:// link', spaced['reports/Проактивный мозг Real — фреймворки.md']?.path === path.join(WORK, 'reports', 'Проактивный мозг Real — фреймворки.md') && spaced[path.join(WORK, 'reports') + '/']?.dir === true, Object.keys(spaced).join('|'));
+
 let bad = null;
 try { checkPaths([], cwd, { named: 'x' }); } catch (e) { bad = e; }
 check('bases must be a list → 400 bad_paths', bad?.status === 400 && bad.body.error === 'bad_paths', bad?.message);

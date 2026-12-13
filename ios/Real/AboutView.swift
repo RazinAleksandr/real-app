@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The website's pages the app links to: the privacy policy and support have to open from the app (App Review).
 enum Links {
-  static let site = URL(string: "https://razinaleksandr.github.io/real-app/")!
-  static let iphone = URL(string: "https://razinaleksandr.github.io/real-app/iphone/")!
-  static let privacy = URL(string: "https://razinaleksandr.github.io/real-app/privacy/")!
-  static let support = URL(string: "https://razinaleksandr.github.io/real-app/support/")!
+  static let site = URL(string: "https://real-agents.dev/")!
+  static let iphone = URL(string: "https://real-agents.dev/iphone/")!
+  static let privacy = URL(string: "https://real-agents.dev/privacy/")!
+  static let support = URL(string: "https://real-agents.dev/support/")!
   static let source = URL(string: "https://github.com/RazinAleksandr/real-app")!
   static let license = URL(string: "https://github.com/RazinAleksandr/real-app/blob/main/LICENSE")!
 }

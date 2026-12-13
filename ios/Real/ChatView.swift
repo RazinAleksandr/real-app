@@ -26,6 +26,12 @@ struct ChatView: View {
   @State private var loadingCommands = false
   @State private var draft = ""
   @State private var showNotes = false
+  /// Branch…: the name asked for (optional), and the Mac's refusal if any.
+  @State private var branching = false
+  @State private var branchName = ""
+  @State private var branchError: String?
+  /// A file from a link in a message, read-only.
+  @State private var viewing: FileLink?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -90,10 +96,25 @@ struct ChatView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleDisplayMode(.inline)
     .toolbar { toolbar }
+    .alert("Branch Chat", isPresented: $branching) {
+      TextField("Name (optional)", text: $branchName)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+      Button("Cancel", role: .cancel) {}
+      Button("Branch") { Task { await branch() } }
+    } message: {
+      Text("A new chat with \(agent?.title ?? "this chat")’s conversation so far. This one goes on as it is.")
+    }
+    .alert("Could not branch", isPresented: Binding(get: { branchError != nil }, set: { if !$0 { branchError = nil } })) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(branchError ?? "")
+    }
     .sheet(isPresented: $switching) {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { line in
@@ -111,7 +132,14 @@ struct ChatView: View {
       if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
     #if DEBUG
-      .task { if Fixtures.switcher { switching = true } }
+      .task {
+        if Fixtures.switcher { switching = true }
+        if Fixtures.branch { branching = true }
+        if let text = Fixtures.openFile {
+          try? await Task.sleep(for: .seconds(1))
+          viewing = await model.fileLinks.links(agentId, paths: [text], bases: [])[text]
+        }
+      }
       // -RealDraft: once the composer takes text (a live chat: after its first page)
       .task(id: termOpen || chat.canSend) {
         if termOpen || chat.canSend, let d = Fixtures.draft, draft.isEmpty { (draft, focused) = (d, true) }
@@ -199,6 +227,26 @@ struct ChatView: View {
 
   // MARK: transcript
 
+  /// A branch's line: before the first item newer than `branchedAt` (its messages up to then are its first chat's);
+  /// "end" when none is newer yet; nil when it is no branch, or all are newer and older ones are still to load.
+  private var branchCut: String? {
+    guard let a = agent, a.branchOf != nil, chat.loaded else { return nil }
+    let items = chat.items
+    let i = items.firstIndex { item in
+      guard let at = a.branchedAt, let ts = item.ts else { return true }
+      return ts > at
+    }
+    guard let i else { return "end" }
+    return i == 0 && chat.hasMore ? nil : items[i].id
+  }
+
+  @ViewBuilder private var branchMark: some View {
+    if let a = agent {
+      let from = model.branchSource(a)
+      BranchMark(text: model.branchedFrom(a), open: from.map { f in { openChat(f.id) } })
+    }
+  }
+
   private var transcript: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
@@ -208,9 +256,14 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         ForEach(chat.items) { item in
+          if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            if m.role == "user" { UserBubble(text: m.text ?? "") } else { MarkdownText(text: m.text ?? "") }
+            if m.role == "user" {
+              UserBubble(text: m.text ?? "")
+            } else {
+              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
+            }
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
@@ -222,6 +275,7 @@ struct ChatView: View {
             }
           }
         }
+        if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
         if agent?.status == "working" { TypingDots().transition(.opacity) }
       }
@@ -467,12 +521,26 @@ struct ChatView: View {
             model.mapFocus = agent.spaceId
             model.tab = .map
           }
+          // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
+          Button("Branch…", systemImage: "arrow.triangle.branch") {
+            branchName = ""
+            branching = true
+          }
+          .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           Divider()
           Button("Archive", systemImage: "archivebox", role: .destructive) {
             Task { await model.patch(agent.id, ["archived": true]) }
           }
         }
       }
+    }
+  }
+
+  private func branch() async {
+    do {
+      openChat(try await model.branchChat(agentId, name: branchName))
+    } catch {
+      branchError = error.localizedDescription
     }
   }
 

@@ -5,6 +5,55 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.8.0 — 2026-12-12
+
+### New
+
+- **Branch a chat.** Right-click a chat, Branch…: a new chat with the same history opens next to it, and the original
+  keeps going. The name is optional; without one, Claude Code or Codex names it as usual.
+- **Every Claude account, side by side.** Usage lists each signed-in account, including one login in several
+  organizations, with its own limits. Add Account… signs in a new one without tying it to a Space.
+- **Drag a chat onto another project** in the sidebar, or onto General.
+
+### Improved
+
+- **A new chat needs no name.** The agent names it from your first message; rename it later from its menu.
+- **More paths open from a chat:** paths with spaces or non-Latin letters in code spans, and `file://` links.
+- **Real tells you when an account's login changes,** for example after /login in a chat, with Sign in again and Keep.
+
+### Fixed
+
+- **Claude's lock folders no longer show up as accounts** in Usage.
+
+## 0.7.0 — 2026-12-11
+
+### New
+
+- **A narrow window works like a phone app.** The home screen lists every live chat by what it needs from you (Needs
+  you, Working, Open, Recent), with a chip per Space. Projects fold, a tap on the chat title opens Go to Chat (the
+  project's other chats, recent ones and search), and Next jumps to the chat waiting longest.
+- **New Space, New project and Rename Space everywhere.** The "+" by Spaces and by Projects works in the narrow window
+  too, and Rename Space… is in the Space menu. Two Spaces can no longer share a name.
+- **New chat without a first message.** Claude Code and Codex chats both start empty and wait for you.
+- **Rename a chat** from its menu, **HTML files open in a preview** inside Real, and chat information shows Markdown.
+
+### Improved
+
+- **Folders and relative paths in a chat open.** A folder opens in Finder; a relative path is found from the chat's
+  folder, its project or its Space, and a bare file name from the folder named in the same message.
+- **Pin keeps a chat at the top of its project**, not of the whole Space.
+- **AJournal home is simpler:** Insights and the journals, without Places.
+- **Open to the Side moves a chat that is already open** to the other pane.
+
+### Fixed
+
+- **Opening a chat that runs in tmux or another terminal leaves it there.** Move here takes it over only when you
+  choose it and confirm.
+- **The original chat opens again after /branch.** Resume asks first, then runs the original and its branch side by
+  side under their own names, without copies.
+- **Chats keep their place when you open them**, and a chat made in General stays in General.
+- **A screenshot dragged from its thumbnail attaches to the chat**, and a link in the terminal opens once.
+
 ## 0.6.0 — 2026-12-09
 
 ### New

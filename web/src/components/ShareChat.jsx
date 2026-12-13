@@ -23,10 +23,9 @@ function SettingsPreview({ settings }) {
   const keys = Object.keys(settings.values || {});
   return <details><summary>Session settings</summary>
     {keys.map(k => <p key={k}><strong>{k}</strong> · {String(settings.values[k])}</p>)}
-    {settings.instructions && <details><summary>Personal instructions included</summary><pre>{settings.instructions}</pre></details>}
     {settings.services?.length > 0 && <p>Tools to configure on the receiving Mac: {settings.services.join(', ')}</p>}
     {!settings.available && <p>The harness could not report all its settings. The native history and recorded model are included.</p>}
-    {!keys.length && !settings.instructions && settings.available && <p>Uses the agent defaults.</p>}
+    {!keys.length && settings.available && <p>Uses the agent defaults.</p>}
   </details>;
 }
 export function ShareDialog() {
@@ -84,18 +83,13 @@ function ShareForm({ view }) {
       if (!active) return;
       const list = result.turns;
       setSource(result);
-      setIncludeFiles(!!(result.repository || result.attached));
+      setIncludeFiles(false);
       setRemote(result.destination || '');
       setRepository(result.attached || '');
       const offset = Number(/^m(\d+)/.exec(view.messageId || '')?.[1]);
       const choice = Number.isFinite(offset) ? [...list].reverse().find(t => t.end > offset) : list[0];
       if (choice) {
         setTurn(choice.key);
-        if (result.destination) {
-          setBusy(true);
-          const review = await post('prepare', { id: view.id, turn: choice.key, repository: result.attached || result.repository });
-          if (active) setPlan(review);
-        }
       }
       else setError(list.length ? 'This turn is still in progress.' : 'This chat has no completed turns to share.');
     }).catch(e => active && setError(e.message)).finally(() => active && setBusy(false));
@@ -211,7 +205,7 @@ function ShareForm({ view }) {
             <SettingsPreview settings={plan.settings} /></div></div>
           <div className="share-summary"><Icon name="folder" /><div><strong>{plan.repository || 'No project files'}</strong>
             {plan.repository ? <>
-              <p>{plan.historical ? 'Files saved at this turn' : 'Current files at export'} · <code>{plan.head.slice(0, 10)}</code></p>
+              <p>Current files at review · <code>{plan.head.slice(0, 10)}</code></p>
               {plan.commitBytes > 0 && <p>Includes unpublished commits ({size(plan.commitBytes)}).</p>}
               {plan.changed.length > 0 && <details><summary>{plan.changed.length} changed files · {size(plan.changeBytes)}</summary>
                 {plan.changed.map(f => <div key={f}><code>{f}</code></div>)}</details>}

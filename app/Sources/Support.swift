@@ -47,8 +47,6 @@ struct AppPaths: Sendable {
     }
 
     var serverLog: URL { orbitHome.appendingPathComponent("server.log") }
-    /// Pid of the bundled server this app started; lets the next launch stop it after a crash.
-    var serverPidFile: URL { orbitHome.appendingPathComponent("app-server.pid") }
     var configFile: URL { orbitHome.appendingPathComponent("config.json") }
 
     var node: URL { resources.appendingPathComponent("node") }

@@ -1,12 +1,12 @@
 // Accounts, one per Space and coding agent (a CLAUDE_CONFIG_DIR / CODEX_HOME on the server): the Space header
-// chips, the "Accounts…" dialog, the sign-in dialog (`claude auth login` / `codex login` in a server PTY) and the
-// new-chat line.
+// chips, the "Accounts…" dialog, the sign-in dialog (`claude auth login` / `codex login` in a server PTY, also
+// "Add Account…" from Usage and Settings) and the new-chat line.
 
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import {
-  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast,
+  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts,
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, spaceAccount,
@@ -359,11 +359,17 @@ export function SignInDialog() {
 
 function SignInInner({ si }) {
   const spaces = useApp((s) => s.spaces);
-  const account = useApp((s) => accountById(si.accountId, s));
+  // Add Account: the server makes the account's folder when the sign-in starts (and removes it if it does not finish).
+  const isNew = si.accountId === 'new';
+  const [newKind, setNewKind] = useState(si.agent === 'codex' ? 'codex' : 'claude');
+  const [accountId, setAccountId] = useState(isNew ? null : si.accountId);
+  const [started, setStarted] = useState(null); // the account POST …/login answered with
+  const known = useApp((s) => accountById(accountId, s));
+  const codexOk = useApp((s) => (s.accounts || []).some((a) => accountKind(a) === 'codex' && a.problem !== 'not_installed'));
   const space = spaces.find((x) => x.id === si.spaceId) || null;
-  const kind = account ? accountKind(account) : si.accountId === 'codex' || String(si.accountId).startsWith('codex-') ? 'codex' : 'claude';
+  const kind = isNew ? newKind : known ? accountKind(known) : si.accountId === 'codex' || String(si.accountId).startsWith('codex-') ? 'codex' : 'claude';
   const isCodex = kind === 'codex';
-  const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === si.accountId).map((x) => x.title);
+  const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === accountId).map((x) => x.title);
   const [method, setMethod] = useState('claude'); // 'claude' | 'sso'
   const [email, setEmail] = useState('');
   const [loginId, setLoginId] = useState(null);
@@ -378,6 +384,7 @@ function SignInInner({ si }) {
   const codeRef = useRef(null);
   const cancelRef = useRef(null);
 
+  const account = status?.account || known || started;
   const state = status?.state || null;
   const phase = !loginId ? 'choose' : state === 'done' || state === 'failed' || state === 'cancelled' ? state : 'waiting';
 
@@ -416,7 +423,7 @@ function SignInInner({ si }) {
   // Done: refresh the chips and the account list, show who signed in, then close.
   useEffect(() => {
     if (phase !== 'done') return undefined;
-    accountSignedIn(si.accountId, status?.account);
+    accountSignedIn(accountId, status?.account);
     const t = setTimeout(() => closeSignIn(true), 1400);
     return () => clearTimeout(t);
   }, [phase]);
@@ -443,7 +450,7 @@ function SignInInner({ si }) {
   }, [needsCode, phase]);
   useEscape(() => cancel());
 
-  if (!space) return null;
+  if (si.spaceId && !space) return null;
 
   const start = async () => {
     if (starting) return;
@@ -455,8 +462,12 @@ function SignInInner({ si }) {
       const body = {};
       if (!isCodex && email.trim()) body.email = email.trim();
       if (!isCodex && method === 'sso') body.sso = true;
-      const res = await api.login(si.accountId, body);
+      if (isNew) body.agent = kind;
+      const res = await api.login(isNew ? 'new' : accountId, body);
       if (!res || !res.loginId) throw new Error('The server did not start a sign-in.');
+      if (res.accountId) setAccountId(res.accountId);
+      if (res.account) setStarted(res.account);
+      if (isNew) loadAccounts(); // the new folder is an account now; it goes again if the sign-in does not finish
       live.current = { loginId: res.loginId, state: 'starting' };
       setStatus({ state: 'starting', url: null, needsCode: false, output: '' });
       setLoginId(res.loginId);
@@ -505,18 +516,29 @@ function SignInInner({ si }) {
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && phase !== 'waiting' && cancel()}>
       <div className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
         <h3 id="si-title">
-          Sign in to {isCodex ? 'Codex' : 'Claude'} for {space.title}
+          {isNew ? `Add a ${AGENT_SHORT[kind]} account` : `Sign in to ${AGENT_SHORT[kind]}${space ? ` for ${space.title}` : ''}`}
         </h3>
         <p className="si-sub">
-          {account ? (
+          {isNew && !account ? (
+            'A new account in a folder of its own. Your other accounts stay signed in.'
+          ) : account ? (
             <>
               Account {accountLabel(account)} · <code>{accountDir(account)}</code>
-              {sharedWith.length > 0 && ` · also used by ${sharedWith.join(', ')}`}
+              {sharedWith.length > 0 && ` · ${space ? 'also ' : ''}used by ${sharedWith.join(', ')}`}
             </>
           ) : (
             <code>{si.accountId}</code>
           )}
         </p>
+        {isNew && phase === 'choose' && codexOk && (
+          <div className="seg acct-agents" role="tablist" aria-label="Coding agent">
+            {AGENT_KINDS.map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={k === kind} className={cx('seg-opt', k === kind && 'on')} data-agent={k} onClick={() => setNewKind(k)}>
+                <AgentMark kind={k} /> {AGENT_NAMES[k]}
+              </button>
+            ))}
+          </div>
+        )}
 
         {phase === 'choose' && isCodex && (
           <>
@@ -538,6 +560,11 @@ function SignInInner({ si }) {
 
         {phase === 'choose' && !isCodex && (
           <>
+            {isNew && (
+              <p className="si-codex si-orgs">
+                One login in several organizations or teams: add an account for each and choose the organization on the sign-in page.
+              </p>
+            )}
             <div className="acct-list si-methods" role="radiogroup" aria-label="Sign in with">
               {[
                 ['claude', 'Claude account', 'Claude subscription, claude.ai login'],

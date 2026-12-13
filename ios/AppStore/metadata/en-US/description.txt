@@ -21,7 +21,7 @@ AJOURNAL
 Notes for you and your agents, with photos and voice memos, filed by Space and project. The Notes button in a chat adds a note to your message. A note written while the computer is offline waits on the phone and goes over later.
 
 HOW TO START
-1. Install Real on your computer (free): razinaleksandr.github.io/real-app
+1. Install Real on your computer (free): real-agents.dev
 2. In Real, open Remote and turn on Use from anywhere.
 3. Scan the QR code with this app.
 

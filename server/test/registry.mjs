@@ -1,11 +1,14 @@
 // Unit test for which entry the registry keeps when two accounts' services list one session: node test/registry.mjs
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
-process.env.ORBIT_HOME = path.join(tmp, 'home');
+process.env.HOME = tmp;
+const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
+process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 const { Registry } = await import('../lib/registry.js');
@@ -53,6 +56,53 @@ const cases = [
     { status: 'working', configDir: A, job: '5555eeee' }],
 ];
 
+// Give this registry synthetic sessions in its own test workspace, its router, a different test run,
+// the former smoke cache and an ordinary user project. Only visible sessions can produce a notification.
+{
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  const folders = {
+    own: path.join(process.env.ORBIT_HOME, 'workspaces', 'demo', 'alpha'),
+    router: path.join(process.env.ORBIT_HOME, 'router'),
+    peer: path.join(testHomes, 'peer', 'workspaces', 'demo'),
+    former: path.join(tmp, '.cache', 'real', 'smoke', 'another-checkout', 'demo'),
+    user: path.join(tmp, 'projects', 'demo'),
+  };
+  const records = Object.entries(folders).map(([sessionId, cwd]) => ({ ...working, cwd, sessionId, name: 'smoke-example' }));
+  const notifications = [];
+  reg.on('notify', (msg) => notifications.push(msg.agentId));
+  reg.build(records, [], new Map());
+  reg.build(records.map((a) => ({ ...a, status: 'idle', state: 'done' })), [], new Map());
+  cases.push(['only personal chats and this test server’s own test chats are listed and can notify',
+    { listed: reg.list({ all: true }).map((a) => a.id).sort().join(), notified: notifications.sort().join() },
+    { listed: 'own,user', notified: 'own,user' }]);
+}
+
+// Order in a project: the last message, not when the process started. Opening (resuming) a chat starts its process
+// now; it must keep its place.
+const opened = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000 });
+cases.push(
+  ['opened (process started now), last message earlier: keeps the message time',
+    (() => { const r = new Registry({ config: {}, state: { agents: {} } }); r.build([opened], [sessionFile({ pid: LIVE1, jobId: '2222bbbb', status: 'idle', configDir: A, startedAt: 9000, statusUpdatedAt: 9500 })], new Map([[SID, { sessionId: SID, cwd: '/Users/dev/acme', file: '/x.jsonl', lastActive: 500, userCount: 3 }]])); return r.agents.get(SID); })(),
+    { lastActive: 500 }],
+  ['a new chat with no messages yet: from its start', build([opened]), { lastActive: 9000 }],
+);
+
+{
+  // What Claude writes when it only starts (resume: title, hook context, system line) is not activity.
+  const { readTranscript } = await import('../lib/transcripts.js');
+  const f = path.join(tmp, 'resumed.jsonl');
+  const at = (s) => `2026-12-10T10:00:${s}.000Z`;
+  fs.writeFileSync(f, [
+    { type: 'user', sessionId: SID, cwd: '/Users/dev/acme', timestamp: at('01'), message: { role: 'user', content: 'hi' } },
+    { type: 'assistant', sessionId: SID, timestamp: at('02'), message: { role: 'assistant', content: [{ type: 'text', text: 'hello' }] } },
+    { type: 'custom-title', customTitle: 'feature', sessionId: SID },
+    { type: 'user', isMeta: true, sessionId: SID, timestamp: at('30'), message: { role: 'user', content: 'SessionStart hook' } },
+    { type: 'system', sessionId: SID, timestamp: at('31'), content: 'resumed' },
+  ].map((o) => JSON.stringify(o)).join('\n') + '\n');
+  const t = await readTranscript(f);
+  cases.push(['a resumed transcript: activity is the last message, not the lines resume wrote', t, { lastActive: Date.parse(at('02')) }]);
+}
+
 // Pin order: the saved flag keeps the time of pinning; pinning again keeps it, unpinning clears it.
 const idle = entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', configDir: A });
 cases.push(
@@ -78,6 +128,48 @@ for (const [name, got, want] of cases) {
   if (bad.length) failed++;
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name}${bad.length ? ` (${bad.map(([k, v]) => `${k}: ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join('; ')})` : ''}`);
 }
+// Exercise the PATCH service and reload state from disk, with a live Claude session and an older Codex chat.
+const { loadState } = await import('../lib/util.js');
+const codexId = '3333bbbb-0000-4000-8000-000000000003';
+const rollout = { sessionId: codexId, name: 'Previous title', cwd: '/Users/dev/acme', userCount: 2, lastPrompt: 'Review the tests' };
+const rebuild = () => {
+  const reg = new Registry({ config: {}, state: loadState() });
+  reg.build([working], [], new Map(), new Map([[codexId, rollout]]));
+  return reg;
+};
+const registry = rebuild();
+const actions = new Agents({ config: {}, registry });
+const events = [];
+registry.on('agents', agents => events.push(agents.find(a => a.id === SID)?.name));
+const renamed = await actions.patch(SID, { name: '  Evaluation notes  ' });
+assert.equal(renamed.name, 'Evaluation notes');
+assert.equal(events.at(-1), renamed.name);
+assert.equal(renamed.pid, LIVE1);
+await assert.rejects(actions.patch(codexId, { name: 'Evaluation notes' }), e => e.status === 409 && e.body.error === 'name_taken');
+await assert.rejects(actions.patch(codexId, { name: '   ' }), e => e.status === 400 && e.body.error === 'bad_name');
+await actions.patch(codexId, { name: 'Rollout notes' });
+const restored = rebuild();
+assert.equal(restored.get(SID).name, 'Evaluation notes');
+assert.equal(restored.get(codexId).name, 'Rollout notes');
+assert.equal(restored.get(codexId).lastPrompt, rollout.lastPrompt);
+console.log('PASS rename updates open clients, preserves session identity and history, rejects collisions and persists for Claude and Codex');
+// The copies of one repository are one project: a chat in a worktree belongs to it, and a chat the user moved to a
+// copy's folder name before (projectSet) stays in the project that copy is part of now. Nothing is lost.
+{
+  const work = path.join(tmp, 'work');
+  const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', '-c', 'init.defaultBranch=main', ...args], { cwd });
+  fs.mkdirSync(path.join(work, 'web'), { recursive: true });
+  git(path.join(work, 'web'), 'init', '-q');
+  git(path.join(work, 'web'), 'commit', '-q', '--allow-empty', '-m', 'init');
+  git(path.join(work, 'web'), 'worktree', 'add', '-q', '-b', 'feat', '../web-feat');
+  fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: { co: { title: 'Copies', folders: [work] } } }));
+  fs.utimesSync(process.env.ORBIT_CONTEXTS_FILE, new Date(), new Date(Date.now() + 5000));
+  const inCopy = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: path.join(work, 'web-feat') })]);
+  const moved = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: work })], [], { [SID]: { projectSet: 'web-feat' } });
+  const ok = inCopy?.projectId === 'web' && inCopy.spaceId === 'co' && moved?.projectId === 'web' && moved.projectSource === 'manual';
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} a chat in a worktree belongs to the grouped project; one moved to a copy's old id stays with it: ${inCopy?.projectId} ${moved?.projectId}`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length - failed}/${cases.length}`);
+console.log(`${cases.length + 2 - failed}/${cases.length + 2}`);
 process.exit(failed ? 1 : 0);

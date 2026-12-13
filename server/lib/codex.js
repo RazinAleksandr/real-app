@@ -14,7 +14,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
 
 const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
@@ -64,7 +66,8 @@ function absorb(lines, acc) {
     if (!line) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    if (o.timestamp) {
+    // Activity is the conversation (messages, tool calls, events), not what Codex writes when it merely starts.
+    if (o.timestamp && (o.type === 'response_item' || o.type === 'event_msg')) {
       const t = Date.parse(o.timestamp);
       if (t && t > acc.lastActive) acc.lastActive = t;
     }
@@ -131,6 +134,8 @@ export async function parseRollout(file, size, mtimeMs) {
     sessionId: m.id || ID_RE.exec(file)?.[1] || null,
     cwd: m.cwd || null,
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
+    // A branch (`codex fork`, thread/fork): the thread it was branched from.
+    forkedFrom: typeof m.forked_from_id === 'string' ? m.forked_from_id : null,
     // Sub-agents of another session and `codex exec` runs are not chats of their own.
     sub: !!(source && typeof source === 'object') || source === 'exec' || source === 'sub_agent',
     firstPrompt: acc.firstPrompt,
@@ -268,6 +273,66 @@ function promptArgs(prompt) {
   return prompt.startsWith('-') ? ['--', prompt] : [prompt];
 }
 
+// `codex app-server` for a few requests: fn(request) runs with it open, then it is closed.
+async function withAppServer(cwd, home, fn) {
+  const server = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
+  const lines = createInterface({ input: server.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  let failure;
+  const failed = (err) => { failure = err; lines.close(); };
+  server.on('error', failed);
+  server.stdin.on('error', failed);
+  let sequence = 0;
+  async function request(method, params) {
+    const id = ++sequence;
+    server.stdin.write(JSON.stringify({ id, method, params }) + '\n');
+    for (;;) {
+      const { value, done } = await replies.next();
+      if (done) throw failure || new Error('Codex closed the connection before it answered.');
+      const response = JSON.parse(value);
+      if (response.id !== id) continue;
+      if (response.error) throw new Error(response.error.message);
+      return response.result;
+    }
+  }
+  try {
+    await request('initialize', { clientInfo: { name: 'real', version: VERSION } });
+    server.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
+    return await fn(request);
+  } finally {
+    lines.close();
+    server.stdin.end();
+    server.kill();
+  }
+}
+
+// Naming an empty thread makes Codex persist it without a user turn. Its ordinary terminal can then resume that ID.
+async function createEmptyThread(cwd, home, name) {
+  try {
+    return await withAppServer(cwd, home, async (request) => {
+      const { thread } = await request('thread/start', { cwd, ephemeral: false });
+      await request('thread/name/set', { threadId: thread.id, name });
+      return thread.id;
+    });
+  } catch (e) {
+    throw new HttpError(500, { error: 'create_failed', message: 'Could not start an empty Codex chat: ' + e.message });
+  }
+}
+
+// Branch: a new thread with the conversation so far (Codex keeps it as a reference to the first one's rollout,
+// `history_base`, and writes `forked_from_id`). It keeps the first thread's name unless one is given.
+async function forkThread(id, cwd, home, name) {
+  try {
+    return await withAppServer(cwd, home, async (request) => {
+      const { thread } = await request('thread/fork', { threadId: id });
+      if (name) await request('thread/name/set', { threadId: thread.id, name });
+      return thread.id;
+    });
+  } catch (e) {
+    throw new HttpError(500, { error: 'branch_failed', message: 'Codex could not branch this chat: ' + e.message });
+  }
+}
+
 class CodexRuntime extends PtyRuntime {
   constructor() {
     super({ bin: CODEX_BIN, env: codexEnv, ready: (text) => READY_RE.test(text), label: 'Codex' });
@@ -305,9 +370,13 @@ class CodexRuntime extends PtyRuntime {
     }
   }
 
-  // Start a new session with its first prompt; resolves once Codex has written the session's rollout file.
-  async create({ cwd, home, args = [], prompt, homes }) {
-    if (!prompt || !String(prompt).trim()) throw new HttpError(400, { error: 'prompt_required', message: 'A Codex chat starts with its first prompt.' });
+  // Start the native terminal. Without a first prompt, resume a named, empty thread so the tab has a stable ID.
+  async create({ cwd, home, args = [], prompt, name }) {
+    if (!prompt?.trim()) {
+      const id = await createEmptyThread(cwd, home, name);
+      await this.resume({ id, cwd, home, args });
+      return { id, home: home || null };
+    }
     args = this.argsFor(home, args);
     const first = await this.startNew({ cwd, home, args, prompt });
     if (first.id) return first;
@@ -326,6 +395,13 @@ class CodexRuntime extends PtyRuntime {
     }
     if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited before it started the session.', output });
     throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
+  }
+
+  // Branch a saved chat and open the branch in a terminal of Real's, as resume does.
+  async fork({ id, cwd, home, args = [], name }) {
+    const newId = await forkThread(id, cwd, home, name);
+    await this.resume({ id: newId, cwd, home, args });
+    return { id: newId, home: home || null };
   }
 
   // A new session with no first message: Codex runs at once under a stand-in id (codex-new-<uuid>), and gets its real

@@ -1,0 +1,55 @@
+<!-- /use-cases/separate-accounts/: the question "how do I use two Claude Code (or Codex) accounts on one Mac?".
+     Facts from docs/guide.md (An account per Space) and SPEC.md (/api/spaces/:id/account). -->
+<article class="doc">
+  <h1>Separate Claude Code accounts for work and personal projects</h1>
+  <p class="doc-date">Updated December 11, 2026</p>
+  <p class="doc-lede">Claude Code keeps one login per config folder, <code>~/.claude</code> by default. If your company's account and your own are different, signing in to one signs you out of the other. Real (real-app), a free Mac app, gives each part of your work its own account, side by side.</p>
+
+  <h2 id="diy">The idea, without Real</h2>
+  <p>Claude Code reads its config folder from <code>CLAUDE_CONFIG_DIR</code>, and Codex from <code>CODEX_HOME</code>. A separate folder means a separate login:</p>
+  <ul>
+    <li><code>CLAUDE_CONFIG_DIR=~/.claude-work claude</code> runs Claude Code on the work account; plain <code>claude</code> stays on your own.</li>
+    <li><code>CODEX_HOME=~/.codex-work codex</code> does the same for Codex.</li>
+  </ul>
+  <p>That works, but every terminal, editor window and background session has to get the right variable, every time, and your settings, skills and history are split between the folders.</p>
+
+  <h2 id="real">What Real does</h2>
+  <ul>
+    <li><b>An account per Space.</b> A Space is one part of your work: a company, a client, research, your own projects. Each Space can have its own Claude Code account and its own Codex account. Signing in or out in one Space doesn't touch the others.</li>
+    <li><b>Shared where it should be.</b> Login, organisation policies and background sessions belong to the account. Settings, skills, plugins, memory and chat history stay shared with your default folder.</li>
+    <li><b>Every chat on the right account.</b> New chats start on the Space's account. The New chat form can pick another account for one chat. Chats already running keep the account they started with, and Real lists every account's sessions together.</li>
+    <li><b>The editor follows.</b> The Space's VS Code window uses the same account, so new terminals and new Claude sessions there start on it.</li>
+    <li><b>Limits per account.</b> The usage gauge shows each account's 5-hour window and week.</li>
+  </ul>
+  <figure class="doc-fig">
+    <img src="{{base}}media/account.webp" width="924" height="718" alt="The 'Claude account for Acme' dialog: the default account used by Side project and Personal, the Acme account used by Acme, and '+ Separate account for this Space'" loading="lazy" decoding="async">
+    <figcaption>The account dialog of a Space, with sample data.</figcaption>
+  </figure>
+
+  <h2 id="steps">Set it up</h2>
+  <ol>
+    <li>Install <a href="{{homeHref}}">Real</a> and make a Space for the folder of that work, such as <code>~/work/acme</code>.</li>
+    <li>Click the account chip in the Space header (or "…" → <b>Claude account…</b>) and choose <b>+ Separate account for this Space</b>.</li>
+    <li>Sign in from the chip: Real runs <code>claude auth login</code> for that account and the browser opens. Use the work login there.</li>
+    <li>Do the same for Codex if you use it. Real keeps the Codex account in its own folder too.</li>
+    <li>Start chats in that Space as usual. Your other Spaces stay on your own account.</li>
+  </ol>
+  <figure class="doc-fig">
+    <img src="{{base}}media/space.webp" width="1280" height="800" alt="Entering the Acme Space: a new macOS desktop with Acme's browser tabs and editor" loading="lazy" decoding="async">
+    <figcaption>Entering a Space brings back its desktop, browser tabs and editor, on that Space's account.</figcaption>
+  </figure>
+
+  <h2 id="limits">Limits</h2>
+  <ul>
+    <li>Mac only, Apple silicon, macOS 13.3 or later.</li>
+    <li>Chats already running keep the account they started with; switching a Space's account applies to new chats.</li>
+    <li>Real does not change how the agents use your plan: each account's sessions talk to Anthropic or OpenAI exactly as from your terminal.</li>
+  </ul>
+
+  <h2 id="more">More</h2>
+  <ul>
+    <li><a href="{{href use-cases/many-sessions/}}">Run many Claude Code and Codex sessions at once</a></li>
+    <li><a href="{{href compare/}}">Desktop apps for Claude Code and Codex, compared</a></li>
+    <li><a href="{{repo}}/blob/main/docs/guide.md#an-account-per-space" rel="noopener">An account per Space, in the full guide</a></li>
+  </ul>
+</article>

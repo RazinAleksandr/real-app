@@ -37,6 +37,8 @@ const P = {
   ),
   star: <path d="M8 1.9l1.85 3.85 4.2.55-3.07 2.92.78 4.18L8 11.36 4.24 13.4l.78-4.18L1.95 6.3l4.2-.55Z" />,
   plus: <path d="M8 3v10M3 8h10" />,
+  // the order of a list: an arrow up and an arrow down
+  sort: <path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" />,
   minus: <path d="M3 8h10" />,
   reset: <path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5V5h2.5" />,
   sun: (
@@ -120,6 +122,15 @@ const P = {
     </>
   ),
   home: <path d="M2.5 7.5 8 3l5.5 4.5M4 6.5v7h8v-7" />,
+  // a branch (⑂): a chat branched from another
+  branch: (
+    <>
+      <circle cx="5" cy="3.5" r="1.5" />
+      <circle cx="5" cy="12.5" r="1.5" />
+      <circle cx="11" cy="4.5" r="1.5" />
+      <path d="M5 5v6M11 6c0 3-6 2.5-6 5" />
+    </>
+  ),
   stop: <rect x="4" y="4" width="8" height="8" rx="1" />,
   pause: <path d="M5.5 3.5v9M10.5 3.5v9" />,
   // the Journal: a notebook with a ribbon

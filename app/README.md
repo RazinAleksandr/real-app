@@ -54,7 +54,9 @@ The designated requirement is then the Developer ID team's.
 `release.sh` builds from `main` only (clean and pushed), installs server and web dependencies from the lockfiles,
 runs `build.sh dmg`, checks the image (the app's signature, no `/Users/<you>` paths, none of the private patterns)
 and publishes `Real.dmg` as release `v<version>` with `gh`. The website links to
-`releases/latest/download/Real.dmg`, so the asset keeps that name. Bump `server/package.json`'s version for the next
+`releases/latest/download/Real.dmg`, so the asset keeps that name. Then `tools/update-cask.sh` points the Homebrew cask (`Casks/real.rb` in
+[RazinAleksandr/homebrew-real](https://github.com/RazinAleksandr/homebrew-real)) at the new version and the image's
+sha256, so `brew install --cask razinaleksandr/real/real` gets it; run it by hand with the version if it fails. Bump `server/package.json`'s version for the next
 release. The DMG window (`dmg/settings.py`, background from `tools/make-dmg-background.swift`) is written by
 [dmgbuild](https://github.com/dmgbuild/dmgbuild), installed once into `build/.dmgbuild`, without scripting Finder.
 
@@ -68,13 +70,13 @@ quarantine attribute from Real's own bundle, which those copies needed for node-
 
 ## Run
 
-The app attaches to a healthy server already on the port (a dev server: `cd server && node index.js`) and never
-starts or stops it. Otherwise it starts the bundled one, `Resources/node Resources/server/index.js`, with PATH from
+The app shares a healthy server already on the port, including one started by another copy of Real or from the
+repo with `cd server && node index.js`. If the port is free it starts the bundled one, `Resources/node Resources/server/index.js`, with PATH from
 the login shell and `ORBIT_WEB_DIST`, `ORBIT_CTX_BIN`, `ORBIT_NO_OSNOTIFY=1`, `ORBIT_APP=1`, `ORBIT_PORT`. Output goes
 to `~/.config/orbit/server.log` (rotated at 5 MB). The server is restarted with backoff (1, 2, 4 … 30 s) when it
 exits, replaced when it stops answering for 30 s, and stopped with SIGTERM (SIGKILL after 3 s) when the app quits.
-If the dev server goes away for 15 s, the bundled server takes over the port. A server left behind by a crashed run
-(recorded in `~/.config/orbit/app-server.pid`) is stopped at the next launch.
+The bundled server checks its parent app every 5 s and exits if the app crashes. If a shared server stays offline
+for 15 s, an open copy of Real starts its own server.
 
 Launch options for development: `--port N` (another port; the bundled server starts there),
 `--self-test`, `--ui-smoke N` (run for N seconds without taking the keyboard, print the state, quit),
@@ -88,7 +90,7 @@ Launch options for development: `--port N` (another port; the bundled server sta
 | File | Responsibility |
 |---|---|
 | `App.swift` | Entry point, `AppDelegate` wiring, activation policy (Dock icon only while the window is shown), main menu |
-| `ServerController.swift` | Attach or spawn, restart with backoff, health watch, stop on quit; login-shell PATH; log and pid files |
+| `ServerController.swift` | Attach or spawn, restart with backoff, health watch, stop on quit; login-shell PATH; server log |
 | `OrbitClient.swift` | Async HTTP client of the API; `EventStream`: `/ws/events` with reconnect |
 | `Models.swift` | Lenient `Decodable` models (Space, Agent, notify frames), dates |
 | `AppState.swift` | Spaces, agents, recently finished, Space phases; the menu reads it on open |

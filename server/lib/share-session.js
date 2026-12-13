@@ -137,7 +137,7 @@ export async function restoreNative(session, dir, cwd, account, localSource) {
     } finally { await fs.rm(tmp, { force: true }); }
   }
   const id = randomUUID();
-  const project = path.join(CLAUDE_DIR, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  const project = path.join(account || CLAUDE_DIR, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
   await fs.mkdir(project, { recursive: true, mode: 0o700 });
   // Entry UUIDs and parent links stay intact; only the outer session identity and workspace move.
   const history = data.toString().trimEnd().split('\n').filter(Boolean).map(line => {

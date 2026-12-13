@@ -1,19 +1,21 @@
+import { MessagePreview } from './Markdown.jsx';
+import { messagePreview } from '../markdown.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, removeSpace, loadRelay, setRelayOn,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, byTitle, withBranches,
+  AGENT_DND, sortChats, splitOlder, sortProjects,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy } from '../menus.js';
+import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -91,10 +93,26 @@ export function RootMark({ agent, space }) {
   );
 }
 
-// A chat dragged onto a Space in the left bar moves there (Move to Space).
+// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
+// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
+// what is dragged, so the chat is kept here until the drag ends.
+let dragged = null;
 function dragAgent(e, a) {
   e.dataTransfer.setData(AGENT_DND, a.id);
   e.dataTransfer.effectAllowed = 'move';
+  dragged = a.id;
+}
+function endDrag() {
+  dragged = null;
+}
+
+// The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
+// undefined: not a drop target.
+function dropProject(r) {
+  if (r.type === 'project') return r.project.id;
+  if (r.type === 'section') return r.key.endsWith(':chats') ? null : undefined;
+  if (r.type === 'agent' && !r.agent.archived) return r.agent.projectId || null;
+  return undefined;
 }
 
 function agentTooltip(a, space) {
@@ -104,15 +122,20 @@ function agentTooltip(a, space) {
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
   const kind = a.agentKind === 'codex' ? ' · Codex' : '';
-  const from = a.branchOf && getState().agents.find((x) => x.id === a.branchOf);
-  const branch = from ? `\nBranch of ${from.name}` : '';
-  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${a.lastPrompt}` : ''}`;
+  const branch = a.branchOf ? `\n${branchedFrom(a)}` : '';
+  return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
 
 function SpaceView() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
+  const projectSort = useApp((s) => s.projectSort.sidebar);
+  // While the pointer is over the list (and a second after), projects keep their places: a project does not move
+  // away from under the mouse when another one gets a new chat.
+  const [held, setHeld] = useState(false);
+  const heldOrder = useRef({ sort: null, ids: [] });
+  const release = useRef(null);
   const newForm = useApp((s) => s.newForm);
   const projectForm = useApp((s) => s.projectForm);
   const hasSpaces = useApp((s) => realSpaces(s).length > 0);
@@ -120,6 +143,7 @@ function SpaceView() {
   const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(null);
+  const [dropOn, setDropOn] = useState(null); // the row a dragged chat would move into (Move to Project)
   const op = useApp((s) => (space ? s.spaceOps[space.id] : null));
   const [expanded, setExpanded] = useState(() => store.get('expanded', {})); // project key -> show all chats (kept)
   const rowRefs = useRef(new Map());
@@ -146,7 +170,7 @@ function SpaceView() {
     const chatRows = (list, key, depth, extra) => {
       const { shown, older } = f ? { shown: list, older: [] } : splitOlder(list, Date.now());
       const all = expanded[key];
-      const rows = withBranches(all ? list : shown).map(({ agent: a, depth: d }) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth: depth + d, ...extra }));
+      const rows = (all ? list : shown).map((a) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth, ...extra }));
       if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length });
       return rows;
     };
@@ -168,10 +192,17 @@ function SpaceView() {
       const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
       if (f && !list.length && !nameHit) continue;
-      (all.length ? withAgents : empty).push({ p, list });
+      (all.length ? withAgents : empty).push({ p, list, all });
     }
-    const byProject = (x, y) => byTitle(x.p.title, y.p.title);
-    for (const { p, list } of [...withAgents.sort(byProject), ...empty.sort(byProject)]) {
+    // in the order of the ↑↓ menu by Projects (Name unless changed on this device), the empty ones after them A–Z
+    let ordered = sortProjects([...withAgents, ...empty].map((x) => ({ ...x, title: x.p.title, items: x.all })), projectSort);
+    // a new choice in the ↑↓ menu applies at once
+    if (held && heldOrder.current.sort === projectSort && heldOrder.current.ids.length) {
+      const at = (x) => heldOrder.current.ids.indexOf(x.p.id);
+      ordered = ordered.map((x, i) => ({ x, i })).sort((a, b) => (at(a.x) < 0 ? 1e6 + a.i : at(a.x)) - (at(b.x) < 0 ? 1e6 + b.i : at(b.x))).map(({ x }) => x);
+    }
+    heldOrder.current = { sort: projectSort, ids: ordered.map((x) => x.p.id) };
+    for (const { p, list } of ordered) {
       const key = `p:${sid}/${p.id}`;
       const c = isCol(key, list.length === 0);
       const needs = list.filter((a) => a.status === 'needs_input').length;
@@ -189,12 +220,12 @@ function SpaceView() {
     const kProj = `sec:${sid}:projects`;
     const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
     if (!space.virtual && (!f || projRows.length)) {
-      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, add: space.root ? 'project' : null });
+      out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, sort: true, add: space.root ? 'project' : null });
       if (!isCol(kProj) || pForm) {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
         out.push(...projRows);
         if (!projects.length && !f && !pForm)
-          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}` });
+          out.push({ key: 'add:project', type: 'add', act: 'project', depth: 1, label: 'New project', hint: `a folder in ${rootLabel(space)}: one per product or repository` });
       }
     }
 
@@ -218,8 +249,11 @@ function SpaceView() {
       out.push({ key: kArch, type: 'section', label: 'Archived', count: archived.length, collapsed: isCol(kArch, true) });
       if (!isCol(kArch, true)) archived.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
     }
+    for (const row of out) {
+      if (row.agent) row.title = agentTooltip(row.agent, space);
+    }
     return out;
-  }, [space, agents, collapsed, newForm, projectForm, filter, expanded]);
+  }, [space, agents, collapsed, newForm, projectForm, filter, expanded, projectSort, held]);
 
   const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty' && r.type !== 'pform');
 
@@ -254,6 +288,34 @@ function SpaceView() {
     }
   };
 
+  // Drop props for a row: the same rule as Move to Project… (a chat run inside a project folder stays in that
+  // project), within this Space, and not into the project it is in already. A row that cannot take it does not light up.
+  const dropProps = (r) => {
+    const target = dropProject(r);
+    if (target === undefined) return {};
+    const takes = (e) => {
+      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
+      const a = getState().agents.find((x) => x.id === dragged);
+      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
+    };
+    return {
+      onDragOver: (e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dropOn !== r.key) setDropOn(r.key);
+      },
+      onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
+      onDrop: (e) => {
+        setDropOn(null);
+        if (!takes(e)) return;
+        e.preventDefault();
+        assignProject(dragged, target);
+        endDrag();
+      },
+    };
+  };
+
   const showMenu = (r, x, y) => {
     setCursor(r.key);
     if (r.type === 'agent') openContextMenu(x, y, agentMenuItems(r.agent));
@@ -281,6 +343,7 @@ function SpaceView() {
       { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
       { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
       !space.virtual && { separator: true },
+      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
       !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
     ]);
 
@@ -414,7 +477,20 @@ function SpaceView() {
         />
         {filter && <IconButton icon={<Icon name="close" size={12} />} title="Clear filter" onClick={() => setFilter('')} />}
       </div>
-      <div className="tree" role="tree" tabIndex={0} ref={treeRef} onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
+      <div
+        className="tree"
+        role="tree"
+        tabIndex={0}
+        ref={treeRef}
+        onPointerEnter={() => {
+          clearTimeout(release.current);
+          setHeld(true);
+        }}
+        onPointerLeave={() => {
+          clearTimeout(release.current);
+          release.current = setTimeout(() => setHeld(false), 1000);
+        }}
+        onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
         {rows.map((r) => {
           if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
           if (r.type === 'pform') return <NewProjectRow key={r.key} space={space} />;
@@ -450,8 +526,9 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 aria-expanded={!r.collapsed}
-                className={cx('row row-section', isCursor && 'cursor')}
+                className={cx('row row-section', isCursor && 'cursor', dropOn === r.key && 'chat-drop')}
                 onClick={(e) => activate(r, e)}
+                {...dropProps(r)}
                 title={
                   r.legend
                     ? `Every chat that belongs to a project, wherever it runs.\nThe house mark means it runs in ${rootLabel(space)} (the Space root); no mark means it runs inside the project folder.`
@@ -461,11 +538,23 @@ function SpaceView() {
                 <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
                 <span className="row-label">{r.label}</span>
                 {r.collapsed && r.count > 0 && <span className="count">{r.count}</span>}
+                {r.sort && (
+                  <IconButton
+                    className="row-action project-sort"
+                    icon={<Icon name="sort" size={13} />}
+                    title="Sort Projects"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const b = e.currentTarget.getBoundingClientRect();
+                      openContextMenu(b.left, b.bottom + 2, projectSortMenu('sidebar'));
+                    }}
+                  />
+                )}
                 {r.add && (
                   <IconButton
                     className="row-action"
                     icon={<Icon name="plus" size={13} />}
-                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}` : `New General chat in ${rootLabel(space)}`}
+                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}, one per product or repository. A repository's copies (clone, worktrees) go inside it.` : `New General chat in ${rootLabel(space)}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (r.add === 'project') openNewProject(space.id);
@@ -495,9 +584,10 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 aria-expanded={!r.collapsed}
-                className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim')}
+                className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim', dropOn === r.key && 'chat-drop')}
                 style={{ paddingLeft: 6 + r.depth * 10 }}
                 onClick={(e) => activate(r, e)}
+                {...dropProps(r)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   showMenu(r, e.clientX, e.clientY);
@@ -528,18 +618,24 @@ function SpaceView() {
               key={r.key}
               ref={ref}
               role="treeitem"
-              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run')}
+              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run', dropOn === r.key && 'chat-drop')}
               style={{ paddingLeft: 10 + r.depth * 10 }}
               onClick={(e) => activate(r, e)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 showMenu(r, e.clientX, e.clientY);
               }}
-              title={agentTooltip(a, space)}
+              title={r.title}
               draggable
               onDragStart={(e) => dragAgent(e, a)}
+              onDragEnd={() => {
+                endDrag();
+                setDropOn(null);
+              }}
+              {...dropProps(r)}
             >
               <StatusDot agent={a} />
+              {a.branchOf && <Icon name="branch" size={11} className="branch-mark" title={branchedFrom(a)} />}
               <span className="row-label">
                 {a.name}
               </span>
@@ -734,6 +830,7 @@ export function InboxList({ items, spaces, now, compact }) {
             className="inbox-item"
             draggable={!compact}
             onDragStart={(e) => dragAgent(e, a)}
+            onDragEnd={endDrag}
             onClick={() => openAgent(a.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -751,7 +848,7 @@ export function InboxList({ items, spaces, now, compact }) {
               {sp?.title || a.spaceId}
               {a.projectId ? ` / ${a.projectId}` : ''}
             </div>
-            {!compact && a.lastPrompt && <div className="inbox-prompt muted">{a.lastPrompt}</div>}
+            {!compact && a.lastPrompt && <div className="inbox-prompt muted"><MessagePreview text={a.lastPrompt} /></div>}
           </button>
         );
       })}

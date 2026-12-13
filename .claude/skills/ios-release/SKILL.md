@@ -13,7 +13,7 @@ Two kinds of build:
 
 - **A TestFlight beta**: from `deploy` (or a branch merged there), for the owner and testers. It never reaches the
   App Store by itself.
-- **An App Store version**: from `main`, after `deploy` → `main` (the Mac skill `.claude/skills/release`, steps 4–5).
+- **An App Store version**: from `main`, after the ready pull requests are merged into `main` (the Mac skill `.claude/skills/release`, steps 4–5).
   App Review gets only these.
 
 ## 0. Before the first release (once)
@@ -133,7 +133,7 @@ again (a new build number), reply there.
 
 The owner presses **Release This Version** (or it goes out by itself if they chose automatic). Then, on a branch:
 `site/site.config.json` `iosAppUrl` = the App Store link, Apple's badges in `site/static/badges/` (site/README.md), and
-README's "coming to the App Store" lines become the link. The site goes live with the next `deploy` → `main`.
+README's "coming to the App Store" lines become the link. The site goes live with the next merge into `main`.
 
 ## 8. Report
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
+import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
@@ -82,7 +82,10 @@ function ContextMenuInner({ menu }) {
             onMouseEnter={() => setSel(i)}
             onClick={() => run(it)}
           >
-            <span>{it.label}</span>
+            <span>
+              {'checked' in it && <span className="cm-check">{it.checked ? '✓' : ''}</span>}
+              {it.label}
+            </span>
             {it.kbd && <span className="cm-kbd">{it.kbd}</span>}
           </button>
         ),
@@ -171,6 +174,49 @@ function StarAsk({ ui }) {
   );
 }
 
+// Rename Chat, and Branch Chat (the same dialog; there the name may stay empty: the agent names the branch).
+function RenameChatDialog({ dialog }) {
+  const branch = dialog.kind === 'branch';
+  const [name, setName] = useState(dialog.name);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  useEffect(() => { input.current.select(); }, []);
+  const close = () => resolveDialog(false);
+  const submit = async e => {
+    e.preventDefault();
+    const value = name.trim();
+    if ((!value && !branch) || busy) return;
+    if (!branch && value === dialog.name) return close();
+    setBusy(true);
+    try {
+      await (branch ? branchChat(dialog.id, value) : renameChat(dialog.id, value));
+      if (getState().dialog === dialog) close();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+      input.current?.focus();
+    }
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    }}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
+        <h3 id="rename-title">{branch ? 'Branch Chat' : 'Rename Chat'}</h3>
+        {branch && <p className="muted">A new chat with {dialog.from}’s conversation so far. {dialog.from} goes on as it is.</p>}
+        <input ref={input} className="input rename-input" aria-label="Chat name" value={name} placeholder={branch ? 'Name (optional)' : undefined}
+          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
+        {error && <p className="muted" role="alert">{error}</p>}
+        <div className="btn-row right">
+          <button type="button" className="btn" onClick={close}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={(!branch && !name.trim()) || busy}>{branch ? 'Branch' : 'Rename'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 // Modal dialog: 409 {error:"untrusted"} (trust the folder, then the caller retries) or a yes/no question.
 export function Dialog() {
   const dialog = useApp((s) => s.dialog);
@@ -181,6 +227,7 @@ export function Dialog() {
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
   }, [dialog]);
   if (!dialog) return null;
+  if (dialog.kind === 'rename' || dialog.kind === 'branch') return <RenameChatDialog key={`${dialog.kind}:${dialog.id}`} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();

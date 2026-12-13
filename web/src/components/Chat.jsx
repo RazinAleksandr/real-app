@@ -1,14 +1,13 @@
 // The phone chat view: a chat's transcript as normalized messages (GET /api/agents/:id/messages, polled while open)
 // and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import MarkdownIt from 'markdown-it';
+import { Markdown } from './Markdown.jsx';
 import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast } from '../state.js';
+import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
 import { pastedFiles, quotePath, uploadName } from '../terminals.js';
 import { cx } from '../lib.js';
-import { linkifyElement, onFileLinkEvent } from '../filelinks.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
@@ -30,16 +29,6 @@ export const KEYS = [
 
 const VIA = { attach: 'background', resume: 'asleep — will wake on send', vscode: 'open in VS Code' };
 export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
-
-// No raw HTML: markdown-it escapes it (html:false) and drops javascript: links; links open in a new tab.
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // README.md and main.py are file names, not links
-const renderLink = md.renderer.rules.link_open || ((tokens, i, opts, env, self) => self.renderToken(tokens, i, opts));
-md.renderer.rules.link_open = (tokens, i, opts, env, self) => {
-  tokens[i].attrSet('target', '_blank');
-  tokens[i].attrSet('rel', 'noopener noreferrer');
-  return renderLink(tokens, i, opts, env, self);
-};
 
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
@@ -235,16 +224,6 @@ function Steps({ list, open, onToggle, working, tail }) {
       )}
     </div>
   );
-}
-
-// agentId: its file paths become links (filelinks.js), relative ones from that chat's folder.
-function Markdown({ text, agentId }) {
-  const html = useMemo(() => md.render(String(text || '')), [text]);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (agentId && ref.current) linkifyElement(ref.current, agentId);
-  }, [html, agentId]);
-  return <div ref={ref} className="c-md" onClick={onFileLinkEvent} onContextMenu={onFileLinkEvent} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 // The option the transcript says was picked (server: question.answer), if it matches one.
@@ -557,9 +536,28 @@ export function ChatView({ agent, chat }) {
       return next;
     });
 
+  // A branch: a thin line where it left its first chat (its messages up to `branchedAt` are that chat's), naming the
+  // chat it came from; a click opens it. Before the first message newer than that; at the top when all are newer
+  // (a Codex branch shows only its own) and nothing older is left to load; at the end when none is newer yet.
+  const source = useApp((s) => branchSource(agent, s));
+  const cut = agent.branchOf && chat.loaded ? items.findIndex((it) => !agent.branchedAt || !it.ts || it.ts > agent.branchedAt) : -2;
+  const branchMark = agent.branchOf && chat.loaded && !(cut === 0 && chat.hasMore) && (
+    <div key="branch-mark" className="c-branch" role="separator">
+      {source ? (
+        <button type="button" className="c-branch-chip" onClick={() => openAgent(source.id)} title={`Open ${source.name}`}>
+          <Icon name="branch" size={11} /> Branched from {source.name} <Icon name="chevronRight" size={10} />
+        </button>
+      ) : (
+        <span className="c-branch-chip">
+          <Icon name="branch" size={11} /> Branched from another chat
+        </span>
+      )}
+    </div>
+  );
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
+    if (branchMark && it === items[cut]) rows.push(branchMark);
     if (it.ts && (!prevTs || it.ts - prevTs > 20 * 60000)) {
       rows.push(
         <div key={`t-${it.key}`} className="c-time">
@@ -624,6 +622,7 @@ export function ChatView({ agent, chat }) {
           )}
           {chat.loaded && !chat.messages.length && !chat.pending.length && <div className="c-empty muted">No messages yet.</div>}
           {rows}
+          {branchMark && cut === -1 && branchMark}
           {chat.pending.map((p) => (
             <div key={p.id} className="c-user pending">
               <div className="c-bubble">{p.text}</div>

@@ -14,6 +14,7 @@ export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
 export const REAL_ORBIT_HOME = path.join(HOME, '.config', 'orbit');
+export const SMOKE_TEST_HOMES = path.join(REAL_ORBIT_HOME, 'smoke-tests');
 export const ORBIT_HOME = process.env.ORBIT_HOME ? path.resolve(process.env.ORBIT_HOME) : REAL_ORBIT_HOME;
 export const CONTEXTS_FILE = process.env.ORBIT_CONTEXTS_FILE
   ? path.resolve(process.env.ORBIT_CONTEXTS_FILE)
@@ -38,6 +39,8 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+// Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
+export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
 export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
   ? path.resolve(process.env.ORBIT_CODEX_ACCOUNTS_DIR)

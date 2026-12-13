@@ -1,6 +1,7 @@
+// Create a Space from a folder, or rename it without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, openNewSpace, updateSettings, selectSpace } from '../state.js';
+import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -38,6 +39,34 @@ function SuggestionList({ items, onPick, current }) {
   );
 }
 
+// What the folder would make, said before the Space is made: a repository's folders (src, docs) would become its
+// projects; a folder of one repository's copies would be one project, the whole Space; copies among other folders
+// show as one project. Asked once the typing stops.
+const names = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'));
+export function useFolderNote(folder) {
+  const [note, setNote] = useState(null);
+  useEffect(() => {
+    const p = folder.trim();
+    setNote(null);
+    if (!p) return undefined;
+    let live = true;
+    const t = setTimeout(() => {
+      inspectFolder(p).then((r) => {
+        if (!live || !r?.exists) return;
+        const at = shortPath(r.path);
+        if (r.repository) setNote({ warn: true, text: `${at} is a Git repository: its folders (src, docs) would become projects. Pick the folder that holds it.` });
+        else if (r.holdsCopies) setNote({ warn: true, text: `The folders in ${at} are copies of one repository. Pick the folder above it, so they show as one project there.` });
+        else if (r.copies?.length) setNote({ warn: false, text: r.copies.map((c) => `${names(c)} are copies of one repository: they show as one project.`).join(' ') });
+      }).catch(() => {});
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [folder]);
+  return note;
+}
+
 // New Space: a folder and a name. The folder's subfolders become its projects; chats that ran in it move in.
 export function SpaceDialog() {
   const d = useApp((s) => s.spaceDialog);
@@ -46,6 +75,7 @@ export function SpaceDialog() {
 }
 
 function SpaceDialogInner({ d }) {
+  const renaming = !!d.id;
   const suggestions = useSuggestions();
   const [root, setRoot] = useState(d.root ? shortPath(d.root) : '');
   const [title, setTitle] = useState(d.title || (d.root ? folderTitle(d.root) : ''));
@@ -55,11 +85,12 @@ function SpaceDialogInner({ d }) {
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const app = isApp();
+  const note = useFolderNote(renaming ? '' : root);
 
   useEffect(() => {
-    const el = d.root ? titleRef.current : rootRef.current;
+    const el = d.id || d.root ? titleRef.current : rootRef.current;
     el?.focus();
-    if (d.root) el?.select();
+    if (d.id || d.root) el?.select();
   }, [d]);
   // Esc closes from anywhere (after a refused Create the focus may be on nothing).
   useEffect(() => {
@@ -84,20 +115,21 @@ function SpaceDialogInner({ d }) {
       titleRef.current?.focus();
     }
   };
-  const ready = !!root.trim() && !!title.trim();
+  const ready = (renaming || !!root.trim()) && !!title.trim();
   const submit = async () => {
     if (busy) return;
-    if (!root.trim()) return rootRef.current?.focus();
+    if (!renaming && !root.trim()) return rootRef.current?.focus();
     if (!title.trim()) return titleRef.current?.focus();
     setBusy(true);
     setError('');
     try {
-      await createSpace({ title: title.trim(), root: root.trim() });
+      if (renaming) await renameSpace(d.id, title.trim());
+      else await createSpace({ title: title.trim(), root: root.trim() });
     } catch (e) {
       setError(e?.message || String(e));
       setBusy(false);
       // the field to fix: the name only when the server says so
-      setTimeout(() => (/title/.test(e?.code || '') ? titleRef : rootRef).current?.focus(), 0);
+      setTimeout(() => (renaming || /title/.test(e?.code || '') ? titleRef : rootRef).current?.focus(), 0);
     }
   };
   const onKey = (e) => {
@@ -110,39 +142,49 @@ function SpaceDialogInner({ d }) {
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeNewSpace()}>
       <div className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
-        <h3 id="ns-title">New Space</h3>
-        <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
-        <label className="ns-label" htmlFor="ns-root">
-          Folder
-        </label>
-        <div className="ns-row">
-          <input
-            id="ns-root"
-            ref={rootRef}
-            className="input ns-root"
-            placeholder="~/work/acme"
-            value={root}
-            onChange={(e) => {
-              setRoot(e.target.value);
-              if (!named) setTitle(folderTitle(e.target.value));
-              setError('');
-            }}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          {app && (
-            <button type="button" className="btn ns-choose" onClick={choose}>
-              Choose…
-            </button>
-          )}
-        </div>
-        {suggestions.length > 0 && (
+        <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
+        {!renaming && (
           <>
-            <div className="ns-hint">From your chats</div>
-            <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
+            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
+            <label className="ns-label" htmlFor="ns-root">
+              Folder
+            </label>
+            <div className="ns-row">
+              <input
+                id="ns-root"
+                ref={rootRef}
+                className="input ns-root"
+                placeholder="~/work/acme"
+                value={root}
+                onChange={(e) => {
+                  setRoot(e.target.value);
+                  if (!named) setTitle(folderTitle(e.target.value));
+                  setError('');
+                }}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {app && (
+                <button type="button" className="btn ns-choose" onClick={choose}>
+                  Choose…
+                </button>
+              )}
+            </div>
+            <div className="ns-hint">The folder that holds your projects, not a repository itself.</div>
+            {note && (
+              <p className={cx('ns-note', note.warn && 'warn')} role="status">
+                {note.text}
+              </p>
+            )}
+            {suggestions.length > 0 && (
+              <>
+                <div className="ns-hint">From your chats</div>
+                <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
+              </>
+            )}
+            <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
           </>
         )}
-        <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
         <label className="ns-label" htmlFor="ns-title-input">
           Name
         </label>
@@ -151,6 +193,7 @@ function SpaceDialogInner({ d }) {
           ref={titleRef}
           className="input ns-name"
           placeholder="Acme"
+          maxLength={60}
           value={title}
           onChange={(e) => {
             setTitle(e.target.value);
@@ -170,7 +213,7 @@ function SpaceDialogInner({ d }) {
             Cancel
           </button>
           <button type="button" className="btn primary ns-create" onClick={submit} disabled={busy || !ready}>
-            {busy ? <Spinner size={10} /> : 'Create Space'}
+            {busy ? <Spinner size={10} /> : renaming ? 'Save Name' : 'Create Space'}
           </button>
         </div>
       </div>
@@ -187,7 +230,8 @@ export function StartPanel() {
       <h2>Start with a Space</h2>
       <p>
         A Space is a folder you work in, such as <code>~/work/acme</code>. The folders inside it are its projects, and every
-        Claude Code or Codex chat that ran there shows up in it.
+        Claude Code or Codex chat that ran there shows up in it. One folder per product: keep its repository and worktrees
+        in it.
       </p>
       <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
         <Icon name="plus" size={13} /> New Space…

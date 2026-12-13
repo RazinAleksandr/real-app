@@ -2,7 +2,7 @@
 
 import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
-  openAgent, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
+  openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt,
 } from './state.js';
 import { runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
@@ -104,6 +104,14 @@ export function agentMenuItems(a, extra = []) {
     },
     ...extra,
     { separator: true },
+    {
+      label: 'Branch…',
+      run: () => openBranchChat(a),
+      // Nothing to copy before its first message (a Codex branch's history is its source's).
+      disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
+      hint: !a.userCount && !a.lastPrompt && !a.branchOf ? 'Send a first message, then branch it' : undefined,
+    },
+    { label: 'Rename…', run: () => openRenameChat(a) },
     {
       label: 'Move to Project…',
       run: () => pickProject(a),

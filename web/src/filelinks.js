@@ -14,19 +14,65 @@ const TRAIL = /[.:!?]+$/;
 const LINE = /(?::\d+){0,2}$/;
 const EXT = /\.[A-Za-z][\w-]{0,11}$/;
 
+// A path in quotes or backticks may have spaces ("~/My Notes/plan.md"): the text between them, whole. An apostrophe
+// inside a word (don't) opens nothing.
+const QUOTED = /(?<![\p{L}\p{N}])(['"`])([^'"`\n]{3,512}?)\1/gu;
+// Text that may be a path as it is, spaces and all: a "/" or a file extension, no URL.
+export const pathLike = (t) => {
+  const file = t.replace(LINE, '');
+  return t.length >= 3 && t.length <= 512 && !t.includes('://') && !t.includes('\n') && !!file && file !== '/' && (file.includes('/') || EXT.test(file));
+};
+
 // → [{ text, start, end }] (end exclusive): a token with a "/" (a folder may end with one) or a file extension, with
-// an optional :line:col.
+// an optional :line:col; and a quoted text with spaces that looks like a path. Candidates may overlap: pickHits keeps
+// the longest of those that exist.
 export function findPaths(s) {
   const out = [];
   for (const m of String(s).matchAll(TOKEN)) {
     let t = m[0];
     while (TRAIL.test(t) && !/:\d+$/.test(t)) t = t.replace(TRAIL, '');
-    if (t.length < 3 || t.length > 512 || t.includes('://') || t.startsWith('www.') || /[*?$=]/.test(t)) continue;
-    const file = t.replace(LINE, '');
-    if (!file || file === '/' || !(file.includes('/') || EXT.test(file))) continue;
+    if (t.startsWith('www.') || /[*?$=]/.test(t) || !pathLike(t)) continue;
     out.push({ text: t, start: m.index, end: m.index + t.length });
   }
+  for (const m of String(s).matchAll(QUOTED)) {
+    const t = m[2].trim();
+    if (!/\s/.test(t) || !pathLike(t)) continue;
+    const start = m.index + 1 + m[2].indexOf(t);
+    out.push({ text: t, start, end: start + t.length });
+  }
   return out;
+}
+
+// The candidates that are links (ok: text → link), without overlaps: the longest wins where two overlap.
+export function pickHits(found, ok) {
+  const hits = found.filter((f) => shownLink(ok.get(f.text))).sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  for (const f of hits) {
+    const last = out[out.length - 1];
+    if (last && f.start < last.end) {
+      if (f.end - f.start > last.end - last.start) out[out.length - 1] = f;
+      continue;
+    }
+    out.push(f);
+  }
+  return out;
+}
+
+// A Markdown link's target as a path to check: file:///… (this Mac only) or a path, absolute or relative; null for
+// any other protocol or an anchor in the page.
+export function hrefPath(href) {
+  if (!href || href.startsWith('#')) return null;
+  try {
+    if (/^file:/i.test(href)) {
+      const url = new URL(href);
+      if (url.host && url.host !== 'localhost') return null;
+      return decodeURIComponent(url.pathname) || null;
+    }
+    if (/^(?:[a-z][a-z0-9+.-]*:|[/\\]{2})/i.test(href)) return null;
+    return decodeURIComponent(href.split(/[?#]/)[0]) || null;
+  } catch {
+    return null;
+  }
 }
 
 // The folders among found paths (no extension, or a "/" at the end): where the bare file names next to them may be.
@@ -83,15 +129,33 @@ export const shownLink = (link) => !!link && (!link.dir || isApp());
 // server.
 export function openFileLink(link, { meta = false } = {}) {
   if (link.dir) return isApp() && post('openFolder', { path: link.path });
-  if (!meta && isMarkdown(link.path) && (isApp() || link.space)) return viewMarkdown(link);
+  if (!meta && canPreview(link)) return viewDocument(link);
   if (isApp()) return post(meta ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
 }
 
-// Markdown opens in Real's own read-only viewer, Preview or Raw (components/FileViewer.jsx), as in VS Code.
-export const isMarkdown = (p) => /\.(md|markdown|mdx)$/i.test(p);
-export function viewMarkdown(link) {
-  setState({ fileView: { path: link.path, line: link.line || null, space: link.space, code: link.code, nonce: Date.now() }, contextMenu: null });
+export const isHtml = (path) => /\.html?$/i.test(path);
+const canPreview = (link) => (isHtml(link.path) || /\.(md|markdown|mdx)$/i.test(link.path)) && (isApp() || link.space);
+function viewDocument(link) {
+  setState({ fileView: { ...link, nonce: Date.now() }, contextMenu: null });
+}
+
+// An explicit local HTML link in Markdown or a terminal hyperlink can have a display label instead of a file name.
+export function localHtmlPath(href) {
+  if (!href || /^(?:[a-z][a-z0-9+.-]*:|[/\\]{2})/i.test(href) && !/^file:\/\//i.test(href)) return null;
+  try {
+    if (/^file:\/\//i.test(href)) {
+      const url = new URL(href);
+      if (url.host && url.host !== 'localhost') return null;
+      href = url.pathname;
+    }
+    const path = decodeURIComponent(href.split(/[?#]/)[0]);
+    return isHtml(path) ? path : null;
+  } catch { return null; }
+}
+
+export function openChatPage(agentId, path, meta = false) {
+  viewDocument({ path, agentId, openExternally: meta && isApp() });
 }
 
 const SAFE_TYPE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/|text\/plain)/;
@@ -147,12 +211,12 @@ export function fileLinkMenu(link) {
       { label: 'Copy Path', run: () => copyPath(link) },
     ].filter(Boolean);
   }
-  const mdOk = isMarkdown(link.path) && (app || link.space);
+  const preview = canPreview(link);
   return [
-    mdOk && { label: 'Preview', run: () => viewMarkdown(link), hint: 'Click' },
-    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: mdOk ? undefined : 'Click' },
+    preview && { label: 'Preview', run: () => viewDocument(link), hint: 'Click' },
+    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: '⌘-click' },
-    !app && { label: 'Open', run: () => viewFile(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
+    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
     link.code && !getState().isMobile && { label: 'Open in VS Code', run: () => openInVscode(link) },
     { separator: true },
     { label: 'Copy Path', run: () => copyPath(link) },
@@ -163,24 +227,44 @@ export function showFileLinkMenu(link, x, y) {
   openContextMenu(x, y, fileLinkMenu(link));
 }
 
+const linkTitle = (link) =>
+  `${link.path}\n${link.dir ? 'Click: open in Finder' : canPreview(link) ? 'Click: preview in Real' : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
+
 // The Chat view: the paths in an element's text become <a class="file-link">. Clicks and the menu are handled by
-// the element's owner (onFileLinkClick), so the links survive nothing but this element.
+// the element's owner (onFileLinkClick), so the links survive nothing but this element. A whole inline code span (or
+// a code block of one line) is also a candidate as it is, spaces and all; a Markdown link to file:// or to a path is
+// checked the same way and, when it exists, opens as a file link.
+const chatForElement = new WeakMap();
 const linkOf = new WeakMap(); // a.file-link → link
 export async function linkifyElement(el, agentId) {
+  chatForElement.set(el, agentId);
   const nodes = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.parentElement?.closest('a') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const found = findPaths(n.nodeValue);
+    if (n.parentElement?.tagName === 'CODE' && n.parentElement.childNodes.length === 1) {
+      const t = n.nodeValue.trim();
+      if (pathLike(t)) found.push({ text: t, start: n.nodeValue.indexOf(t), end: n.nodeValue.indexOf(t) + t.length });
+    }
     if (found.length) nodes.push({ n, found });
   }
-  if (!nodes.length) return;
+  const anchors = [...el.querySelectorAll('a[href]:not(.file-link)')].map((a) => ({ a, text: hrefPath(a.getAttribute('href')) })).filter((x) => x.text);
+  if (!nodes.length && !anchors.length) return;
   const all = nodes.flatMap((x) => x.found);
-  const ok = await checkLinks(agentId, all.map((f) => f.text), namedFolders(all));
+  const ok = await checkLinks(agentId, [...all.map((f) => f.text), ...anchors.map((x) => x.text)], namedFolders(all));
+  for (const { a, text } of anchors) {
+    const link = ok.get(text);
+    if (!shownLink(link) || !el.contains(a)) continue;
+    a.classList.add('file-link');
+    a.removeAttribute('target');
+    a.title = linkTitle(link);
+    linkOf.set(a, link);
+  }
   for (const { n, found } of nodes) {
     if (!n.parentNode || !el.contains(n)) continue;
-    const hits = found.filter((f) => shownLink(ok.get(f.text)));
+    const hits = pickHits(found, ok);
     if (!hits.length) continue;
     const frag = document.createDocumentFragment();
     let at = 0;
@@ -191,7 +275,7 @@ export async function linkifyElement(el, agentId) {
       a.href = '#';
       a.textContent = f.text;
       const link = ok.get(f.text);
-      a.title = `${link.path}\n${link.dir ? 'Click: open in Finder' : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
+      a.title = linkTitle(link);
       linkOf.set(a, link);
       frag.append(a);
       at = f.end;
@@ -203,9 +287,27 @@ export async function linkifyElement(el, agentId) {
 
 // onClick / onContextMenu of an element linkifyElement worked on. → true when the event was a file link's.
 export function onFileLinkEvent(e) {
-  const a = e.target.closest?.('a.file-link');
-  const link = a && linkOf.get(a);
-  if (!link) return false;
+  const a = e.target.closest?.('a');
+  if (!a) return false;
+  const link = linkOf.get(a);
+  if (!link) {
+    const agent = chatForElement.get(e.currentTarget);
+    const href = a.getAttribute('href');
+    const path = localHtmlPath(href);
+    if (e.type === 'click' && agent && path) {
+      e.preventDefault();
+      e.stopPropagation();
+      openChatPage(agent, path, e.metaKey);
+      return true;
+    }
+    // A file: link that is not a file here (or not checked yet) opens nothing: never a browser window.
+    if (/^file:/i.test(href || '')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return true;
+    }
+    return false;
+  }
   e.preventDefault();
   e.stopPropagation();
   if (e.type === 'contextmenu') showFileLinkMenu(link, e.clientX, e.clientY);

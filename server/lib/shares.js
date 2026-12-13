@@ -1,12 +1,11 @@
-// Local-only chat handoffs. Remember files when a new native turn finishes and keep old chats explicit about timing.
+// Local-only handoffs. Only an explicit review of this chat can capture its current project files.
 import fs from 'node:fs/promises';
-import { watch } from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { HOME, ORBIT_HOME, CODEX_BIN, CLAUDE_BIN, run, writeJsonAtomic } from './util.js';
 import { accountForSpace } from './accounts.js';
-import { captureSettings, normalizeSettings, installSettings } from './share-settings.js';
-import { packCodexPrefixes } from './share-codex-history.js';
+import { captureSettings, normalizeSettings } from './share-settings.js';
+import { independentCodexHistory, packCodexPrefixes } from './share-codex-history.js';
 import { GitHandoffs, projectRemote, remoteAddress } from './share-git.js';
 import { findProject, getSpace, locate, OTHER_SPACE } from './spaces.js';
 import { GENERAL } from './registry.js';
@@ -19,8 +18,6 @@ export class ChatShares {
     workspaces = path.join(HOME, 'Real Handoffs') } = {}) {
     Object.assign(this, { registry, storage, downloads, workspaces });
     this.git = new GitHandoffs(storage);
-    this.started = Date.now();
-    this.watchers = new Map();
     this.prepared = new Map();
     this.imports = new Map();
   }
@@ -29,61 +26,6 @@ export class ChatShares {
     const file = this.registry.meta.get(id)?.transcript;
     if (!agent || !file) fail('This chat has no saved native history yet.', 404);
     return { agent, file, kind: agent.agentKind || 'claude' };
-  }
-  checkpoint(key) { return path.join(this.storage, 'turns', key + '.json'); }
-  async saved(key) {
-    try { return JSON.parse(await fs.readFile(this.checkpoint(key), 'utf8')); }
-    catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  }
-  observe(list) {
-    const keep = new Set();
-    for (const a of list) {
-      if (a.archived || (Date.now() - a.lastActive > 300000 && !a.attachable && a.status !== 'working')) continue;
-      const file = this.registry.meta.get(a.id)?.transcript;
-      if (!file) continue;
-      keep.add(a.id);
-      if (this.watchers.get(a.id)?.file === file) continue;
-      this.watchers.get(a.id)?.close();
-      let timer, busy = false, again = false, last;
-      const inspect = async () => {
-        if (busy) { again = true; return; }
-        busy = true;
-        try {
-          const kind = a.agentKind || 'claude';
-          const fh = await fs.open(file);
-          let tail;
-          try {
-            const size = (await fh.stat()).size;
-            if (size > LIMIT) return;
-            const len = Math.min(16384, size);
-            const buf = Buffer.alloc(len);
-            await fh.read(buf, 0, len, size - len);
-            tail = buf.toString();
-          } finally { await fh.close(); }
-          if (!/task_complete|end_turn|stop_sequence|max_tokens|turn_duration/.test(tail)) return;
-          const history = await readNative(file, kind);
-          const turn = history.turns.at(-1);
-          const at = Date.parse(turn?.at);
-          if (!turn || history.active || !Number.isFinite(at) || at < this.started || Math.abs(Date.now() - at) > 5000 || turn.key === last) return;
-          last = turn.key;
-          if (await this.saved(turn.key)) return;
-          const snap = await captureWorkspace(a.cwd, this.storage);
-          snap.settings = await captureSettings(a);
-          const after = await readNative(file, kind);
-          if (!after.active && after.turns.at(-1)?.key === turn.key) writeJsonAtomic(this.checkpoint(turn.key), snap);
-        } catch { /* Older turns and unavailable repositories can still be shared with current files. */ }
-        finally { busy = false; if (again) { again = false; schedule(); } }
-      };
-      const schedule = () => { clearTimeout(timer); timer = setTimeout(inspect, 100); timer.unref(); };
-      try {
-        const watcher = watch(file, { persistent: false }, schedule);
-        const close = () => { clearTimeout(timer); watcher.close(); };
-        watcher.on('error', () => { close(); this.watchers.delete(a.id); });
-        this.watchers.set(a.id, { file, close });
-        schedule();
-      } catch { /* A deleted transcript disappears on the next registry refresh. */ }
-    }
-    for (const [id, w] of this.watchers) if (!keep.has(id)) { w.close(); this.watchers.delete(id); }
   }
   attachmentFile(id) {
     return path.join(this.storage, 'projects', createHash('sha256').update(id).digest('hex') + '.json');
@@ -99,22 +41,16 @@ export class ChatShares {
     const history = await readNative(file, kind);
     const turn = history.turns.find(t => t.key === key);
     if (!turn) fail('Choose a completed turn from this chat.');
-    const saved = await this.saved(key);
-    let snap = null;
-    if (repository === undefined) {
-      snap = saved;
-      if (!snap && await projectRepository(agent.cwd)) snap = await captureWorkspace(agent.cwd, this.storage);
-    } else if (repository !== null) {
-      const own = await projectRepository(agent.cwd);
-      snap = own && repository === own ? (saved || await captureWorkspace(agent.cwd, this.storage)) : await captureWorkspace(repository, this.storage);
-    }
+    const snap = repository ? await captureWorkspace(repository) : null;
     const prefixes = kind === 'codex' ? await packCodexPrefixes(history.data.subarray(0, turn.end), agent.configDir) : [];
-    const settings = saved?.settings || await captureSettings(agent);
-    const historical = !!saved && snap === saved;
+    const settings = await captureSettings(agent);
     const token = randomUUID();
-    const now = Date.now();
-    for (const [k, item] of this.prepared) if (now - item.time > 600000) this.prepared.delete(k);
-    this.prepared.set(token, { id, turn, snap, settings, cwd: repository || agent.cwd, time: now, historical, links: new Map() });
+    const historical = false;
+    const time = Date.now();
+    // Bound the in-memory previews even when several windows repeatedly open the same large project.
+    if (this.prepared.size >= 4) this.prepared.delete(this.prepared.keys().next().value);
+    this.prepared.set(token, { id, turn, snap, settings, cwd: repository || agent.cwd, time, historical, links: new Map() });
+    setTimeout(() => this.prepared.delete(token), 600000).unref();
     return { token, historical, name: agent.name, kind, model: turn.model, version: turn.version, head: snap?.head,
       repository: snap?.name || null, base: snap?.base, added: snap?.added || [], changed: snap?.changed || [],
       commitBytes: snap?.bundle?.size || 0, historyBytes: turn.end + prefixes.reduce((n, p) => n + Buffer.byteLength(p, 'base64'), 0), settings, changeBytes: snap ? snap.staged.size + snap.unstaged.size : 0 };
@@ -126,21 +62,23 @@ export class ChatShares {
     const { data } = await readNative(file, kind);
     const prefix = data.subarray(0, item.turn.end);
     if (createHash('sha256').update(prefix).digest('hex') !== item.turn.key) fail('The native session changed. Choose the turn again.', 409);
-    const handoff = { format: 'real-chat', version: item.snap ? 1 : 2, name: agent.name, historical: item.historical,
-      session: { kind, settings: item.settings, turn: item.turn.key, history: prefix.toString('base64') }, workspace: null };
+    let history = prefix;
     if (kind === 'codex') {
       const prefixes = await packCodexPrefixes(prefix, agent.configDir);
-      if (prefixes.length) handoff.session.prefixes = prefixes;
+      // Flatten first. Removing instruction records would otherwise invalidate inherited byte offsets.
+      const portable = await independentCodexHistory(prefix, { prefixes }, null, agent.cwd);
+      history = portable.bytes;
     }
+    const handoff = { format: 'real-chat', version: item.snap ? 1 : 2, name: agent.name, historical: item.historical,
+      session: { kind, settings: item.settings, turn: createHash('sha256').update(history).digest('hex'), history: history.toString('base64') }, workspace: null };
     if (item.snap) {
-      const { settings, ...workspace } = item.snap;
-      handoff.workspace = await packWorkspace(workspace, this.storage, selected);
+      handoff.workspace = packWorkspace(item.snap, selected);
     } else if (!Array.isArray(selected) || selected.length) fail('This share includes only the conversation.');
     return handoff;
   }
   async publish(token, selected, remote) {
-    const handoff = await this.package(token, selected);
     const item = this.prepared.get(token);
+    const handoff = await this.package(token, selected);
     const source = await projectRemote(item.cwd);
     if (handoff.workspace && source?.hint) handoff.projectRemote = source.url;
     const dest = this.git.address(remote);
@@ -213,7 +151,9 @@ export class ChatShares {
     try {
       const loc = placement || locate(info.repository && !cloneRemote ? repository : cwd);
       const account = accountForSpace(loc.spaceId, info.kind);
-      const args = await installSettings(info.kind, info.settings, dir, info);
+      const preferences = { ...info.settings.values };
+      if (info.model) preferences.model = info.model;
+      if (info.kind === 'codex' && info.effort) preferences.model_reasoning_effort = info.effort;
       let localSource;
       if (info.kind === 'codex' && !handoff.session.prefixes) {
         const data = Buffer.from(handoff.session.history, 'base64');
@@ -221,8 +161,8 @@ export class ChatShares {
         if (meta?.history_base) localSource = { file: this.registry.meta.get(meta.id)?.transcript, home: this.registry.get(meta.id)?.configDir };
       }
       id = await restoreNative(handoff.session, dir, cwd, account.configDir, localSource);
-      this.registry.setFlags(id, { name: info.name, spaceSet: loc.spaceId, projectSet: loc.projectId,
-        sharedArgs: args });
+      this.registry.setFlags(id, { name: info.name, displayName: info.name, spaceSet: loc.spaceId, projectSet: loc.projectId,
+        sharedPreferences: preferences, sharedAccount: account.configDir || null });
       const result = { id, cwd, kind: info.kind };
       writeJsonAtomic(receipt, result);
       await this.registry.refresh(true);

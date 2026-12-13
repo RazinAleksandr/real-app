@@ -13,16 +13,15 @@ import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, listAccounts, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
-import { claudeRuntime } from './lib/claude.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -40,7 +39,6 @@ const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const shares = new ChatShares(registry);
-registry.on('agents', list => shares.observe(list));
 void shares.git.cleanup();
 setInterval(() => shares.git.cleanup(), 3600000).unref();
 const router = new Router({ registry, config, state });
@@ -130,7 +128,7 @@ function readBody(req, limit = 1024 * 1024) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { chunks.length = 0; reject(new HttpError(413, 'body too large')); return; }
+      if (size > limit) { chunks.length = 0; reject(new HttpError(413, 'body too large')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -153,7 +151,7 @@ function spaceAccount(spaceId, kind = 'claude') {
 function spacesPayload(windows) {
   const listed = registry.list().filter((a) => !a.archived);
   const out = loadSpaces().map((s) => {
-    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, ...(p.checkouts && { checkouts: p.checkouts }), agentCount: 0, lastActive: null }]));
     for (const a of listed) {
       if (a.spaceId !== s.id || !a.projectId) continue;
       let p = projects.get(a.projectId);
@@ -311,6 +309,7 @@ async function api(req, res, url, auth = {}) {
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
@@ -318,6 +317,12 @@ async function api(req, res, url, auth = {}) {
     await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
     broadcast({ type: 'spaces' });
     return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
+  }
+  if (m === 'PATCH' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
+    const { id } = renameSpace(decodeURIComponent(mm[1]), (await readBody(req)).title);
+    await registry.refresh(true).catch(() => {});
+    broadcast({ type: 'spaces' });
+    return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id) };
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
     const out = removeSpace(decodeURIComponent(mm[1]));
@@ -337,8 +342,8 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
-      agentKind: b.agentKind || 'claude', account: b.account || null,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -364,11 +369,14 @@ async function api(req, res, url, auth = {}) {
     if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'VS Code opens on the Mac only.' });
     return openInVscode(await readBody(req));
   }
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
+    return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
-    if (mm[2] === 'resume') return agents.resume(id);
+    if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
     return agents.send(id, b.text, b.submit, b.from);
@@ -405,7 +413,9 @@ async function api(req, res, url, auth = {}) {
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
     return ctxAction(space.id, mm[2]);
   }
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts() };
+  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
+  if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
@@ -416,7 +426,8 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/accounts\/([^/]+)\/login$/))) {
     const b = await readBody(req);
-    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso });
+    // "new": add an account (a new folder in the accounts dir of b.agent) and sign it in
+    return startLogin(decodeURIComponent(mm[1]), { email: b.email, sso: !!b.sso, agent: b.agent });
   }
   if ((mm = p.match(/^\/api\/logins\/([^/]+)(\/code)?$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -574,6 +585,8 @@ onRelayChange(() => {
   relayTick = setTimeout(() => broadcast({ type: 'relay' }), 150);
 });
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
+accountEvents.on('login_changed', (change) => broadcast({ type: 'account_login_changed', change }));
+accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_resolved', id }));
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
@@ -586,7 +599,6 @@ codexRuntime.on('renamed', ({ from, to }) => {
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
 });
-claudeRuntime.on('exit', () => registry.refresh().catch(() => {}));
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -675,8 +687,6 @@ async function termSocket(ws, url) {
   }
   if (closed) return;
   if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
-  const own = claudeRuntime.find(agent);
-  if (own) return runtimeTerm(claudeRuntime, own.id, ws, { cols, rows }, pending, (t) => { p = t; });
   p = spawnAttach(agent, { cols, rows });
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
@@ -689,7 +699,7 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a session Real runs (Codex, or Claude in claudeRuntime): it shares that PTY, and closing the view leaves
+// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
 // the session running.
 function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
   const view = runtime.attach(id, {
@@ -779,7 +789,6 @@ function shutdown() {
   closeAllSenders();
   stopAllLogins();
   codexRuntime.stopAll();
-  claudeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

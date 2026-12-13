@@ -103,28 +103,25 @@ export function splitOlder(list, now = Date.now()) {
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 
-// A /branch copy goes right under the chat it was branched from, one step in: [{ agent, depth }] in list order.
-export function withBranches(list) {
-  const ids = new Set(list.map((a) => a.id));
-  const kids = new Map();
-  const top = [];
-  for (const a of list) {
-    if (a.branchOf && a.branchOf !== a.id && ids.has(a.branchOf)) {
-      if (!kids.has(a.branchOf)) kids.set(a.branchOf, []);
-      kids.get(a.branchOf).push(a);
-    } else top.push(a);
-  }
-  const out = [];
-  const seen = new Set();
-  const visit = (a, depth) => {
-    if (seen.has(a.id)) return;
-    seen.add(a.id);
-    out.push({ agent: a, depth });
-    for (const k of kids.get(a.id) || []) visit(k, depth + 1);
-  };
-  top.forEach((a) => visit(a, 0));
-  list.forEach((a) => visit(a, 0)); // a loop of branches has no top: keep them in the list
-  return out;
+// How a Space lists its projects (the ↑↓ menu by Projects). Each device remembers its choice, one for the sidebar
+// (default Name: a project keeps its place) and one for the phone and the narrow window (default Recent activity).
+export const PROJECT_SORTS = [
+  { id: 'recent', label: 'Recent activity' },
+  { id: 'name', label: 'Name' },
+  { id: 'chats', label: 'Chats' },
+];
+
+// A Space's projects, `{ title, items }` with `items` its live chats: those with chats in the chosen order (ties by
+// name), then the empty ones A–Z. The same rules as the iPhone app (RealKit ChatOrder.spaceProjects).
+export function sortProjects(list, by) {
+  const newest = (g) => Math.max(0, ...g.items.map((a) => a.lastActive || 0));
+  const cmp =
+    by === 'recent' ? (x, y) => newest(y) - newest(x) || byTitle(x.title, y.title)
+    : by === 'chats' ? (x, y) => y.items.length - x.items.length || byTitle(x.title, y.title)
+    : (x, y) => byTitle(x.title, y.title);
+  const full = list.filter((g) => g.items.length).sort(cmp);
+  const empty = list.filter((g) => !g.items.length).sort((x, y) => byTitle(x.title, y.title));
+  return [...full, ...empty];
 }
 
 // Fuzzy subsequence score. Returns -1 when the query does not match.

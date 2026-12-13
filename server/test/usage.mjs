@@ -161,17 +161,19 @@ try {
     ...make().o,
     cacheFile: path.join(T, 'home', 'usage-cache-2.json'),
     claudeAccounts: () => [
-      { id: 'acme', label: 'Acme team', configDir: claudeDir, loggedIn: true, email: 'dev@acme.example', orgName: 'Acme', path: '~/.claude', spaces: ['acme'] },
-      { id: 'twin', label: 'Acme team', configDir: twinDir, loggedIn: true, email: 'Dev@Acme.example', orgName: 'Acme', path: '~/.claude-accounts/api', spaces: ['api'] },
-      { id: 'other-org', label: 'Other team', configDir: path.join(T, 'other-org'), loggedIn: true, email: 'dev@acme.example', orgName: 'Other', spaces: [] },
+      { id: 'acme', label: 'Acme team', configDir: claudeDir, loggedIn: true, email: 'dev@acme.example', orgId: 'org-a1', orgName: 'Acme', path: '~/.claude', spaces: ['acme'] },
+      { id: 'twin', label: 'Acme team', configDir: twinDir, loggedIn: true, email: 'Dev@Acme.example', orgId: 'org-a1', orgName: 'Acme', path: '~/.claude-accounts/api', spaces: ['api'] },
+      { id: 'other-org', label: 'Other team', configDir: path.join(T, 'other-org'), loggedIn: true, email: 'dev@acme.example', orgId: 'org-o1', orgName: 'Other', spaces: [] },
+      // the same login in a second team whose name reads the same: a card of its own, its limits asked apart
+      { id: 'team-2', label: 'Acme team · org org-a2', configDir: path.join(T, 'team-2'), loggedIn: true, email: 'dev@acme.example', orgId: 'org-a2', orgName: 'Acme', spaces: [] },
     ],
     accountOfClaudeFile: ({ sessionId }) => (sessionId === 'sess-1' ? 'acme' : sessionId === 'sess-2' ? 'twin' : 'nobody'),
   });
   const rs = await same.report();
   const card = rs.accounts.find((a) => a.id === 'acme');
   const probes = fs.readFileSync(path.join(T, 'probe.log'), 'utf8');
-  check('one card per signed-in account: two config dirs with the same email and organisation share it',
-    rs.accounts.filter((a) => a.agent === 'claude').length === 2 && !rs.accounts.some((a) => a.id === 'twin')
+  check('one card per signed-in account: two config dirs with the same email and organization id share it; another team of the same login (same org name) has its own',
+    rs.accounts.filter((a) => a.agent === 'claude').map((a) => a.id).join() === 'acme,other-org,team-2' && probes.includes(`cfg=${path.join(T, 'team-2')}`) && !rs.accounts.some((a) => a.id === 'twin')
       && card.ids?.join() === 'acme,twin' && card.spaces.join() === 'acme,api', rs.accounts.map((a) => `${a.id}:${a.ids || ''}`).join(' '));
   check('… its limits are asked once; the costs add up; each config dir\'s part is kept',
     !probes.includes(`cfg=${twinDir}`) && Math.abs(card.today.cost - (todayCost + 2 + 1)) < 1e-9

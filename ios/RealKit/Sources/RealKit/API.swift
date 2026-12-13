@@ -22,6 +22,10 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// root · project: where the process runs (the chat belongs to `projectId` either way)
   public let runsIn: String?
   public let lastReply: String?
+  /// A branch (Branch…, Claude's /branch, Codex's fork): the chat it was branched from, and when (ms): its messages
+  /// up to then are that chat's.
+  public let branchOf: String?
+  public let branchedAt: Double?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -33,9 +37,21 @@ public struct Project: Codable, Identifiable, Sendable, Hashable {
   public let title: String
   public let agentCount: Int?
   public let lastActive: Double?
+  /// Its folder on the Mac.
+  public let path: String?
+  /// A project in Git: the copies of its repository (clone, worktrees), the main one first. A new chat runs in one.
+  public let checkouts: [Checkout]?
 
-  public init(id: String, title: String, agentCount: Int?, lastActive: Double?) {
-    (self.id, self.title, self.agentCount, self.lastActive) = (id, title, agentCount, lastActive)
+  public init(id: String, title: String, agentCount: Int?, lastActive: Double?, path: String? = nil, checkouts: [Checkout]? = nil) {
+    (self.id, self.title, self.agentCount, self.lastActive, self.path, self.checkouts) = (id, title, agentCount, lastActive, path, checkouts)
+  }
+
+  public struct Checkout: Codable, Sendable, Hashable {
+    public let path: String
+    public let branch: String?
+    public let main: Bool?
+    /// The copy's folder name (atlas-main).
+    public var name: String { path.split(separator: "/").last.map(String.init) ?? path }
   }
 }
 
@@ -287,10 +303,19 @@ public struct RealAPI {
     try JSONDecoder().decode(Note.self, from: try await call("DELETE", "/api/notes/\(Self.escape(id))/files/\(Self.escape(name))"))
   }
 
-  /// A new chat (`POST /api/agents`, as the Mac's New chat): its name, Space, project (nil: General), where it runs
-  /// ("root" · "project"), the agent ("claude" · "codex") and its first prompt (Codex needs one).
+  /// A new chat (`POST /api/agents`, as the Mac's New chat): its Space, project (nil: General), where it runs
+  /// ("root" · "project"), the agent ("claude" · "codex"), its first prompt and a name (both optional: without a name
+  /// the agent names it).
   public func createAgent(_ body: [String: Any]) async throws -> Agent {
     try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body))
+  }
+
+  /// Branch…: a new chat with this one's conversation so far (`POST /api/agents/:id/branch`); this one goes on. No name:
+  /// the agent's (Claude Code and Codex keep the first chat's).
+  public func branchAgent(_ agentId: String, name: String? = nil) async throws -> Agent {
+    var body: [String: Any] = [:]
+    if let name, !name.isEmpty { body["name"] = name }
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(agentId))/branch", json: body))
   }
 
   /// Pin, archive, rename: `PATCH /api/agents/:id`.
@@ -310,6 +335,26 @@ public struct RealAPI {
     guard (200..<300).contains(r.status) else { throw APIError(status: r.status, code: nil, message: String(data: r.body, encoding: .utf8)) }
     struct Saved: Decodable { let path: String }
     return try JSONDecoder().decode(Saved.self, from: r.body).path
+  }
+
+  /// Which of the texts found in a chat's messages are files or folders on the Mac (`POST /api/agents/:id/paths`):
+  /// relative ones from the chat's folder, then its project's and its Space's; a bare name also in `bases`, the
+  /// folders named in the same message.
+  public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
+    struct Out: Decodable { let links: [FileLink] }
+    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
+  }
+
+  /// A file from a chat's link, read-only (`GET /api/files`, inside a Space's folders only): its type and bytes.
+  /// The Mac's refusals (outside_space, not_found, too_large) come back as `APIError` with its message.
+  public func chatFile(_ path: String) async throws -> (type: String, data: Data) {
+    let r = try await relay.request("GET", "/api/files?path=\(Self.escape(path))")
+    guard (200..<300).contains(r.status) else {
+      let e = try? JSONDecoder().decode(ErrorBody.self, from: r.body)
+      throw APIError(status: r.status, code: e?.error, message: e?.message)
+    }
+    return (r.contentType, r.body)
   }
 
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and

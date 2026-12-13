@@ -2,7 +2,7 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import { isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
@@ -243,6 +243,23 @@ function useRows() {
         keywords: 'help welcome',
         control: <Toggle label="Show the guide" checked={s.showGuide} onChange={(v) => updateSettings({ showGuide: v })} />,
       }),
+      {
+        section: 'general',
+        id: 'accounts',
+        label: 'Accounts',
+        desc: 'Stay signed in to several Claude and Codex accounts at once, also to several organizations of one login. Usage shows every account.',
+        keywords: 'claude codex sign in login organization team usage limits',
+        control: (
+          <span className="sp-btns">
+            <button type="button" className="btn small sp-add-account" onClick={() => openAddAccount('claude')}>
+              Add Account…
+            </button>
+            <button type="button" className="btn small" onClick={openUsage}>
+              Open Usage
+            </button>
+          </span>
+        ),
+      },
       // appearance
       {
         section: 'appearance',
