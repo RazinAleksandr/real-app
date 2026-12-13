@@ -28,6 +28,8 @@ Real 把你所有的编程智能体会话放进一个窗口，并按你本来的
 最后按对话。你能看到哪个对话在工作、哪个在等你，点一下就进入真实的会话。每个空间都可以登录自己的 Claude 和 Codex 账号。
 Real 不会把智能体再包一层聊天界面：每个对话都是普通的 Claude Code 或 Codex 会话，也可以在终端里打开。
 
+在 AJournal 中点 **Record ideas** 开始口述，再点 **Finish**。Real 会按主题自动创建日记。说出要附加的文件名即可添加项目中唯一匹配的文件；有多个匹配时，可以在已保存的日记中选择。
+
 ## 安装
 
 ```sh
@@ -103,3 +105,5 @@ Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift �
 （[LinkedIn](https://www.linkedin.com/in/a-razin)）。
 
 如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。有问题或想法，欢迎到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions) 交流。
+
+一段录音可整理成多篇日记。保存前可以修改每篇的标题、主题和正文，查看对应的录音片段，并确认要附上的项目文件。

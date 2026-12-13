@@ -348,6 +348,46 @@ enum Fixtures {
 
   private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }
 
+  @MainActor static func dictatedTopics(id: String, store: JournalStore) {
+    guard var parent = store.note(id), var audio = parent.voices.first,
+          var template = notes.first(where: { $0.id == "n3" })?.voices.first?.voice,
+          let drafts = template.entries, let first = drafts.first else { return }
+    // A new demo recording needs its own ids so a second recording also creates independent entries.
+    template.entries = drafts.enumerated().map { index, item in
+      var draft = item
+      draft.id = index == 0 ? id : UUID().uuidString
+      draft.saved = index == 0
+      return draft
+    }
+    audio.voice = template
+    parent.title = first.title
+    parent.text = first.text
+    parent.topic = first.topic
+    parent.attachments = [audio]
+    store.apply(note: parent, deletedId: nil)
+    saveVoiceTopics(Array((template.entries ?? []).dropFirst()), file: audio, note: parent, store: store)
+  }
+
+  @MainActor static func saveVoiceTopics(_ choices: [Note.VoiceEntry], file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), var files = parent.attachments,
+      let index = files.firstIndex(where: { $0.name == file.name }), let passages = files[index].voice?.passages else { return }
+    for choice in choices {
+      guard let i = files[index].voice?.entries?.firstIndex(where: { $0.id == choice.id && $0.saved != true }) else { continue }
+      let part = passages[choice.first...choice.last]
+      var clip = Note.Attachment(name: "excerpt.m4a", kind: "audio")
+      clip.excerpt = true
+      let extra = (choice.selectedProjectFiles ?? []).map { Note.Attachment(name: URL(fileURLWithPath: $0).lastPathComponent, kind: "file") }
+      var child = Note(id: choice.id, title: choice.title, text: choice.text, createdAt: Date.now.timeIntervalSince1970 * 1000, spaceId: note.spaceId,
+        projectId: note.projectId, attachments: [clip] + files.filter { choice.files.contains($0.name) } + extra)
+      child.topic = choice.topic
+      child.recording = Note.Recording(noteId: note.id, name: file.name, quote: part.map(\.text).joined(separator: " "), start: passages[choice.first].start, end: passages[choice.last].end)
+      store.apply(note: child, deletedId: nil)
+      files[index].voice?.entries?[i].saved = true
+    }
+    parent.attachments = files
+    store.apply(note: parent, deletedId: nil)
+  }
+
   static var notes: [Note] {
     let page: NotesPage = decode(
       """
@@ -356,7 +396,7 @@ enum Fixtures {
        {"id":"n2","title":"Whiteboard after the design review","text":"Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.","createdAt":\(day(1)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
         "attachments":[{"name":"board-1.jpg","kind":"image"},{"name":"board-2.jpg","kind":"image"},{"name":"board-3.jpg","kind":"image"}]},
        {"id":"n3","title":"","text":"Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.","createdAt":\(day(2)),"spaceId":"northwind","projectId":"billing","placedBy":"user",
-        "attachments":[{"name":"voice-billing.m4a","kind":"audio"}]},
+        "attachments":[{"name":"voice-billing.m4a","kind":"audio","voice":{"status":"ready","passages":[{"start":0,"end":3,"text":"Check the invoice PDF."},{"start":4,"end":6,"text":"Schedule the team call."}],"entries":[{"id":"topic-invoice","first":0,"last":0,"title":"Check invoice","topic":"Billing","text":"Review the latest invoice.","files":[],"projectFiles":["reports/invoice.pdf"]},{"id":"topic-call","first":1,"last":1,"title":"Arrange a call","topic":"Planning","text":"Schedule the team call.","files":[],"projectFiles":[]}]}}]},
        {"id":"n4","title":"Eval idea","text":"Score answers by whether they cite the passage, not only by the final answer.","createdAt":\(day(3)),"spaceId":"research","projectId":"evals","placedBy":"auto"},
        {"id":"n5","title":"Reading list","text":"1. Long-context evaluation survey\\n2. Retrieval with small models","createdAt":\(day(9)),"spaceId":"research","projectId":null,"placedBy":"user"},
        {"id":"n6","title":"Landing page","text":"Lighter hero, one screenshot, the install command right under it.","createdAt":\(day(16)),"spaceId":"personal","projectId":"site","placedBy":"user",

@@ -594,10 +594,10 @@ export function setJournalAt(at) {
 // A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
 // that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
 // from Finder to attach (Real.app).
-export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [], recording = null } = {}) {
   const saved = state.toasts.find((t) => t.key === 'journal-saved-' + id);
   if (saved) dismissToast(saved.id);
-  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+  setState({ noteSheet: { id, place, fixed, paths, recording, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });

@@ -69,10 +69,20 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journal
         GENERATE_INFOPLIST_FILE: YES
+  JournalVoiceUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [JournalVoiceUITests]
+    dependencies:
+      - target: Real
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journalvoice
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Real:
     build:
       targets:
         Real: all
     test:
-      targets: [JournalTests, JournalUITests]
+      targets: [JournalTests, JournalUITests, JournalVoiceUITests]

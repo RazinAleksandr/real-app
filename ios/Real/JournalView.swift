@@ -16,6 +16,7 @@ struct Compose: Identifiable {
   var note: Note?
   var place: NotePlace = .auto
   var lockedSpace: String?
+  var recording: Note.Recording?
 }
 
 /// The Journal (web Journal.jsx): insights and the journals; new notes with the + button. Notes are written here
@@ -55,6 +56,10 @@ struct JournalTab: View {
         NewNoteButton { compose = Compose() }
       }
     }
+    .overlay(alignment: .bottomLeading) {
+      DictateIdeasButton(place: dictationPlace)
+        .padding(.leading, 16).padding(.bottom, 16)
+    }
     .sheet(item: $compose) { c in NoteEditor(compose: c) }
     .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
       guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.pairing?.hostId) else { return }
@@ -71,9 +76,122 @@ struct JournalTab: View {
       }
     #endif
   }
+  private var dictationPlace: NotePlace {
+    switch path.last {
+    case .space(let id), .spaceAll(let id): .within(id)
+    case .project(let id, let project): NotePlace(spaceId: id, projectId: project)
+    default: .auto
+    }
+  }
+
 }
 
 func entries(_ n: Int) -> String { n == 1 ? "1 entry" : "\(n) entries" }
+
+private struct DictateIdeasButton: View {
+  @Environment(AppModel.self) private var model
+  @State private var recorder = VoiceRecorder()
+  @State private var capturePlace: NotePlace = .auto
+  @State private var busy = false
+  @State private var cancelling = false
+  @State private var captureId: String?
+  @State private var pending: NewFile?
+  @State private var message: String?
+  let place: NotePlace
+
+  private var voice: Note.Voice? { captureId.flatMap { model.journal.note($0) }?.voices.first?.voice }
+  private var processing: Bool { ["queued", "processing", "publishing"].contains(voice?.status ?? "") }
+  private var waiting: Bool { model.journal.outbox.contains { $0.id == captureId && $0.dictation == true } }
+  private var label: String {
+    if cancelling { return "Cancelling…" }
+    if recorder.isRecording { return "Finish · " + Duration.seconds(recorder.elapsed).formatted(.time(pattern: .minuteSecond)) }
+    if pending != nil { return "Retry save" }
+    if processing { return recordingProgress(voice) }
+    if waiting { return "Waiting for Mac…" }
+    return "Record ideas"
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if let message { Text(message).font(.caption).padding(5).background(.regularMaterial, in: .capsule) }
+      if voice?.status == "error" { Button("Retry processing") { Task { await retry() } }.disabled(busy) }
+      HStack(spacing: 5) {
+        Button {
+          Task { await toggle() }
+        } label: { Label(label, systemImage: recorder.isRecording ? "checkmark" : "mic.fill").monospacedDigit() }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .accessibilityLabel(recorder.isRecording ? "Finish recording" : label)
+        .accessibilityHint("Your signed-in Codex account transcribes recordings through Codex Voice or an audio-capable model. Real can also use a configured OpenAI transcription API. Whisper is the local fallback.")
+        .disabled(busy || cancelling || processing || waiting)
+        if recorder.isRecording || processing || pending != nil || waiting {
+          Button { Task { await cancel() } } label: {
+            Image(systemName: "stop.fill").frame(minWidth: 24, minHeight: 24)
+          }
+          .buttonStyle(.glass)
+          .controlSize(.large)
+          .accessibilityLabel(recorder.isRecording ? "Cancel recording" : "Cancel idea creation")
+          .disabled(cancelling)
+        }
+      }
+    }
+    .onChange(of: voice?.status) { _, value in
+      if value == "ready" { message = entries(voice?.entries?.count ?? 1) + " created" }
+      if value == "error" { message = voice?.error }
+    }
+    .alert("Allow microphone access", isPresented: $recorder.micOff) {
+      Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+      Button("Cancel", role: .cancel) {}
+    }
+  }
+  private func cancel() async {
+    guard !cancelling else { return }
+    if recorder.isRecording {
+      recorder.discard()
+      captureId = nil
+      message = "Recording discarded"
+      return
+    }
+    guard let id = captureId else { return }
+    cancelling = true
+    defer { cancelling = false }
+    do {
+      if waiting || processing || busy {
+        try await model.journal.cancelDictation(id, api: model.api, ready: model.isReady)
+      }
+      pending = nil
+      captureId = nil
+      message = "Dictation cancelled"
+    } catch { message = error.localizedDescription }
+  }
+  private func retry() async {
+    guard !busy, let id = captureId, let file = model.journal.note(id)?.voices.first else { return }
+    guard let api = model.api else { message = "Reconnect to the Mac to process the recording."; return }
+    busy = true
+    defer { busy = false }
+    do { model.journal.apply(note: try await api.voiceTopics(id, name: file.name), deletedId: nil); message = nil }
+    catch { message = error.localizedDescription }
+  }
+  private func toggle() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    if recorder.isRecording { pending = recorder.stop() }
+    else if pending == nil {
+      message = nil
+      capturePlace = place
+      captureId = UUID().uuidString
+      await recorder.start()
+      if !recorder.isRecording && !recorder.micOff { message = "Could not start the microphone. Try again." }
+      return
+    }
+    guard let file = pending, let id = captureId else { message = "The microphone did not capture audio."; return }
+    do {
+      try await model.journal.dictate(id: id, place: capturePlace, file: file, api: model.api, ready: model.isReady)
+      pending = nil
+      if captureId == id && model.journal.outbox.contains(where: { $0.id == id }) { message = "Saved on iPhone. Waiting for the Mac." }
+    } catch { message = error.localizedDescription }
+  }
+}
 
 /// The round + that starts a note.
 struct NewNoteButton: View {
@@ -325,7 +443,8 @@ private struct NoteList: View {
     let words = query.lowercased().split(separator: " ").map(String.init)
     guard !words.isEmpty else { return inRoute }
     return inRoute.filter { n in
-      let hay = [n.title ?? "", n.text ?? "", (n.attachments ?? []).map(\.name).joined(separator: " ")].joined(separator: " ").lowercased()
+      let transcript = n.voices.flatMap { $0.voice?.passages ?? [] }.map(\.text).joined(separator: " ")
+      let hay = [n.title ?? "", n.topic ?? "", n.text ?? "", n.recording?.quote ?? "", transcript, (n.attachments ?? []).map(\.name).joined(separator: " ")].joined(separator: " ").lowercased()
       return words.allSatisfy { hay.contains($0) }
     }
   }
@@ -354,6 +473,7 @@ struct NoteCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
+      if let topic = note.topic { Text(topic).font(.caption).foregroundStyle(.secondary) }
       if let t = note.title, !t.isEmpty {
         Text(t).font(.headline)
       }
@@ -362,6 +482,9 @@ struct NoteCard: View {
       }
       if !note.images.isEmpty { PhotoMosaic(noteId: note.id, images: note.images) }
       ForEach(note.voices, id: \.name) { v in VoiceTile(noteId: note.id, name: v.name) }
+      if note.voices.contains(where: { $0.voice?.entries?.contains(where: { $0.saved != true }) == true }) {
+        Button("Review recording topics", action: open)
+      }
       HStack(spacing: 8) {
         Text(note.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
           .font(.caption)

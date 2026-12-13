@@ -238,6 +238,127 @@ async function unitChecks() {
   const off = new Journal({ registry, config: { classifyNotes: false } }).load();
   const quiet = off.create({ text: 'beta beta' });
   check('classifyNotes: false → nothing placed automatically', quiet.placing === false && quiet.spaceId === null, '');
+  const { JournalVoice } = await import('../lib/journal-voice.js');
+  const voiceJournal = new Journal({ registry, config: { classifyNotes: false } });
+  const recording = voiceJournal.create({ title: 'Field memo', spaceId: 'jdemo', projectId: 'alpha' });
+  const dir = path.join(WORK, 'alpha');
+  execFileSync('git', ['init', '-q'], {cwd: dir});
+  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'docs/invoice.pdf'), 'project version one');
+  fs.writeFileSync(path.join(WORK, 'beta/invoice.pdf'), 'other project');
+  fs.symlinkSync(path.join(WORK, 'beta/invoice.pdf'), path.join(dir, 'outside-invoice.pdf'));
+  await voiceJournal.addFile(recording.id, body(Buffer.from('included')), 'receipt.pdf');
+  let recognitions = 0, drafts = 0;
+  const engine = new JournalVoice(voiceJournal, {
+    recognize: async () => { recognitions++; return [{ start: 0, end: 4, text: 'Attach the invoice PDF.' }, { start: 5, end: 8, text: 'Water the seedlings tomorrow.' }]; },
+    draft: async () => {
+      if (++drafts === 1) throw Error('Agent offline');
+      return [{ first: 0, last: 0, topic: 'Billing', title: 'Check invoice', text: 'Review the invoice.', requestedFiles: ['invoice.pdf'], files: ['receipt.pdf', 'invented.pdf'] },
+        { first: 1, last: 1, topic: 'Garden', title: 'Water seedlings', text: 'Water them tomorrow.', files: [] }];
+    },
+    excerpt: async (_source, dest, start, end) => fs.writeFileSync(dest, `audio ${start} to ${end}`),
+  });
+  const voice = () => voiceJournal.require(recording.id).attachments.find((f) => f.name === 'memo.wav').voice;
+  await voiceJournal.addFile(recording.id, body(Buffer.from('audio')), 'memo.wav');
+  await engine.queue;
+  check('voice: search the original transcript even if the drafting agent fails', voice().status === 'error' && voiceJournal.list({q:'seedlings tomorrow'}).notes.some((n) => n.id === recording.id));
+  engine.start(recording.id, 'memo.wav');
+  await engine.queue;
+  const [bill, garden] = voice().entries;
+  check('voice: retry reuses transcription; only existing attachments and matching files in this project are suggested',
+    recognitions === 1 && drafts === 2 && bill.files.join() === 'receipt.pdf' && bill.projectFiles.join() === 'docs/invoice.pdf' && !garden.projectFiles.length);
+  const accept = (choice) => engine.accept(recording.id, 'memo.wav', [choice]);
+  let badSelection;
+  try { await accept({...bill, selectedProjectFiles:['../beta/invoice.pdf']}); } catch (e) { badSelection = e; }
+  check('voice: reject project paths outside the reviewed suggestions', badSelection?.status === 400 && !voiceJournal.notes.has(bill.id));
+  fs.renameSync(path.join(dir, 'docs/invoice.pdf'), path.join(dir, 'docs/original'));
+  fs.symlinkSync(path.join(WORK, 'beta/invoice.pdf'), path.join(dir, 'docs/invoice.pdf'));
+  let stale;
+  try { await accept({...bill, selectedProjectFiles:['docs/invoice.pdf']}); } catch (e) { stale = e; }
+  check('voice: a suggested file replaced by a link cannot be copied', stale?.status === 409 && !voiceJournal.notes.has(bill.id));
+  fs.unlinkSync(path.join(dir, 'docs/invoice.pdf'));
+  fs.renameSync(path.join(dir, 'docs/original'), path.join(dir, 'docs/invoice.pdf'));
+  const selected = {...bill, title: 'Edited billing headline', selectedProjectFiles:['docs/invoice.pdf']};
+  await accept(selected);
+  await accept(selected);
+  fs.writeFileSync(path.join(dir, 'docs/invoice.pdf'), 'project version two');
+  const split = voiceJournal.require(bill.id);
+  check('voice: keep the original and the reviewed entry with its exact clip and independent file snapshot',
+    voiceJournal.notes.has(recording.id) && !voiceJournal.notes.has(garden.id) && split.title === selected.title && split.topic === 'Billing' &&
+    split.recording.noteId === recording.id && split.recording.quote === 'Attach the invoice PDF.' && split.projectId === 'alpha' &&
+    fs.readFileSync(voiceJournal.filePath(bill.id, 'excerpt.m4a').file, 'utf8') === 'audio 0 to 4' && fs.readFileSync(voiceJournal.filePath(bill.id, 'invoice.pdf').file, 'utf8') === 'project version one');
+  await accept(garden);
+  check('voice: a later topic gets only its passage and confirmed files', voiceJournal.require(garden.id).attachments.length === 1 && voice().entries.every((e) => e.saved) &&
+    fs.readFileSync(voiceJournal.filePath(garden.id, 'excerpt.m4a').file, 'utf8') === 'audio 5 to 8');
+
+  const dictate = async () => {
+    const n = voiceJournal.create({ dictation: true, spaceId: 'jdemo', projectId: 'alpha' });
+    await voiceJournal.addFile(n.id, body(Buffer.from('audio')), 'ideas.wav');
+    await engine.queue;
+    return voiceJournal.require(n.id);
+  };
+  const total = voiceJournal.notes.size;
+  const first = await dictate();
+  check('dictation: two spoken ideas produce exactly two entries without review', voiceJournal.notes.size === total + 2 && first.title === 'Check invoice' && first.attachments.some((f) => f.excerpt) &&
+    first.attachments[0].voice.entries.every((e) => e.saved) && first.attachments[0].voice.status === 'ready');
+  check('dictation: one explicitly named project file is attached only to its topic', first.attachments.some((f) => f.projectPath === 'docs/invoice.pdf') &&
+    voiceJournal.require(first.attachments[0].voice.entries[1].id).attachments.length === 1);
+  fs.writeFileSync(path.join(dir, 'invoice.pdf'), 'another invoice');
+  const ambiguous = await dictate();
+  check('dictation: duplicate basenames stay suggestions on an already saved entry', ambiguous.suggestedFiles.paths.length === 2 &&
+    !ambiguous.attachments.some((f) => f.projectPath));
+  engine.attachSuggested(ambiguous.id, 'invoice.pdf');
+  engine.attachSuggested(ambiguous.id, 'invoice.pdf');
+  check('dictation: confirming a suggested file twice attaches one copy', voiceJournal.require(ambiguous.id).attachments.filter((f) => f.projectPath === 'invoice.pdf').length === 1);
+  const { projectIndex, requestedProjectFiles } = await import('../lib/voice-files.js');
+  fs.writeFileSync(path.join(dir, 'Makefile'), 'all:');
+  const index = await projectIndex(ambiguous);
+  const requested = requestedProjectFiles(index, ['Makefile', 'invoice'], 'Attach the Makefile and the invoice.');
+  check('dictation: an exact extensionless filename attaches; an incomplete name asks which of the matching files', requested.exact.join() === 'Makefile' &&
+    requested.suggestions.includes('invoice.pdf') && requested.suggestions.includes('docs/invoice.pdf'));
+  const oldDraft = engine.draft;
+  engine.draft = async () => [{first: 0, last: 1, title: 'Billing', topic: 'Invoice', text: 'Read the invoice.', files: []}];
+  const beforeSingle = voiceJournal.notes.size;
+  const single = await dictate();
+  check('dictation: a single idea creates one entry and keeps its recording; a mention alone never attaches a project file', voiceJournal.notes.size === beforeSingle + 1 &&
+    single.topic === 'Invoice' && single.attachments.length === 1 && single.attachments[0].kind === 'audio');
+  engine.draft = oldDraft;
+  const excerpt = engine.excerpt;
+  engine.excerpt = async (source, dest, start, end) => {
+    if (start > 0) throw Error('Audio encoder unavailable');
+    return excerpt(source, dest, start, end);
+  };
+  const partial = await dictate();
+  const retryIds = partial.attachments[0].voice.entries.map((e) => e.id);
+  const beforeRetry = voiceJournal.notes.size;
+  engine.excerpt = excerpt;
+  engine.start(partial.id, 'ideas.wav');
+  await engine.queue;
+  const resumed = voiceJournal.require(partial.id).attachments[0].voice;
+  check('dictation: retry finishes the remaining entry using the original topic IDs', partial.attachments[0].voice.status === 'error' &&
+    resumed.status === 'ready' && resumed.entries.every((e, i) => e.saved && e.id === retryIds[i]) && voiceJournal.notes.size === beforeRetry + 1);
+
+  let arrived, unblock;
+  const started = new Promise((resolve) => { arrived = resolve; });
+  const slowClip = new Promise((resolve) => { unblock = resolve; });
+  engine.excerpt = async (source, dest, start, end, signal) => {
+    if (start > 0) { arrived(signal); await slowClip; }
+    await excerpt(source, dest, start, end);
+  };
+  const cancelCount = voiceJournal.notes.size;
+  const cancelled = voiceJournal.create({ dictation: true, spaceId: 'jdemo', projectId: 'alpha' });
+  await voiceJournal.addFile(cancelled.id, body(Buffer.from('audio')), 'cancel.wav');
+  const jobSignal = await started;
+  engine.cancel(cancelled.id);
+  engine.cancel(cancelled.id);
+  unblock();
+  await engine.queue;
+  check('cancel while publishing aborts the job and leaves no partial topic entries', jobSignal.aborted && voiceJournal.notes.size === cancelCount &&
+    !voiceJournal.notes.has(cancelled.id));
+  let finishedError;
+  try { engine.cancel(single.id); } catch (e) { finishedError = e; }
+  check('a late cancellation keeps the completed entry', finishedError?.status === 409 && voiceJournal.notes.has(single.id));
+
 }
 
 // ---- the server ---------------------------------------------------------------------------------------------------

@@ -63,6 +63,9 @@ final class JournalStore {
     var spaceId: String?
     var projectId: String?
     var within: String?
+    var dictation: Bool?
+    var cancelRequested: Bool?
+    var transferStarted: Bool?
     let createdAt: Double
     var files: [Note.Attachment]
     var source: Note.Source?
@@ -159,6 +162,31 @@ final class JournalStore {
     } catch { return error.localizedDescription }
   }
 
+  /// Keep the audio before attempting a network transfer. The same note id is used after a reconnect.
+  func dictate(id: String, place: NotePlace, file: NewFile, api: RealAPI?, ready: Bool) async throws {
+    if demo {
+      _ = await create(id: id, title: "Voice recording", text: "", place: place, files: [file], api: nil, ready: false)
+      Fixtures.dictatedTopics(id: id, store: self)
+      return
+    }
+    try keep(id: id, source: nil, title: "Voice recording", text: "", place: place, files: [file],
+             createdAt: Date().timeIntervalSince1970 * 1000, dictation: true)
+    if ready { await flush(api) }
+  }
+
+  func cancelDictation(_ id: String, api: RealAPI?, ready: Bool) async throws {
+    if let i = outbox.firstIndex(where: { $0.id == id && $0.dictation == true }) {
+      if outbox[i].transferStarted != true { discard(outbox[i]); return }
+      outbox[i].cancelRequested = true
+      saveOutbox()
+      if ready { await flush(api) }
+      return
+    }
+    guard let api, ready else { throw URLError(.notConnectedToInternet) }
+    try await api.cancelDictation(id)
+    apply(note: nil, deletedId: id)
+  }
+
   /// Changes to a note on the Mac: words, place, files added and removed.
   func update(_ note: Note, title: String, text: String, place: NotePlace?, add: [NewFile], remove: [String], api: RealAPI?) async
     -> String?
@@ -242,7 +270,7 @@ final class JournalStore {
 
   // MARK: outbox
 
-  private func keep(id: String, source: Note.Source?, title: String, text: String, place: NotePlace, files: [NewFile], createdAt: Double) throws {
+  private func keep(id: String, source: Note.Source?, title: String, text: String, place: NotePlace, files: [NewFile], createdAt: Double, dictation: Bool = false) throws {
     if outbox.contains(where: { $0.id == id }) { return }
     let folder = Self.dir.appending(path: id, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -257,6 +285,7 @@ final class JournalStore {
     case .project(let s, let p): (k.spaceId, k.projectId) = (s, p)
     }
     k.source = source
+    k.dictation = dictation ? true : nil
     let list = [k] + outbox
     try JSONEncoder().encode(list).write(to: Self.index, options: .atomic)
     withAnimation(.snappy) { outbox = list }
@@ -279,19 +308,32 @@ final class JournalStore {
     guard !demo, let api, !sending, !outbox.isEmpty else { return }
     sending = true
     defer { sending = false }
-    for k in outbox.reversed() {
+    while let k = outbox.last {
       do {
+        if k.cancelRequested == true {
+          do { try await api.cancelDictation(k.id) }
+          catch let error as APIError where error.status == 409 { /* Already published before cancellation reached the Mac. */ }
+          discard(k)
+          continue
+        }
+        if k.dictation == true, k.transferStarted != true, let i = outbox.firstIndex(where: { $0.id == k.id }) {
+          outbox[i].transferStarted = true
+          saveOutbox()
+        }
         var body: [String: Any] = ["id": k.id, "title": k.title, "text": k.text, "createdAt": k.createdAt]
         body["source"] = k.source?.body
+        body["dictation"] = k.dictation
         if let s = k.spaceId { body["spaceId"] = s; body["projectId"] = k.projectId ?? NSNull() } else if let w = k.within { body["within"] = w }
         let n = try await api.createNote(body)
         apply(note: n, deletedId: nil)
         for f in k.files {
+          if outbox.first(where: { $0.id == k.id })?.cancelRequested == true { break }
           if n.attachments?.contains(where: { $0.name == f.name && $0.size == f.size }) != true {
             let data = try Data(contentsOf: fileURL(k, f.name))
             apply(note: try await api.addFile(n.id, name: f.name, data: data, mime: f.mime ?? "application/octet-stream"), deletedId: nil)
           }
         }
+        if outbox.first(where: { $0.id == k.id })?.cancelRequested == true { continue }
         withAnimation(.snappy) { discard(k, synced: true) }
       } catch {
         return
