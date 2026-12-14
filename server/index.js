@@ -407,6 +407,10 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/suggested-files$/))) {
     return journalVoice.attachSuggested(decodeURIComponent(mm[1]), (await readBody(req)).path);
   }
+  // A file the speaker asked for in a recording: another of the files found, one the user added, or none.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/file-requests\/([^/]+)$/))) {
+    return journalVoice.answerRequest(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]), await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.

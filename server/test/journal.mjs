@@ -406,6 +406,63 @@ async function unitChecks() {
   await engine.queue;
   check('Transcribe after Stop: heard and its ideas offered', ideasOf(voiceJournal.require(slow.id)).status === 'ready' && ideasOf(voiceJournal.require(slow.id)).entries.length === 2);
 
+  // What the speaker asked to attach: found by name in the project, the Desktop, Downloads, Documents or among the newest
+  // screenshots; attached, offered or missing, as the note shows it; the user swaps, adds or dismisses in one tap.
+  const HOME_DIR = path.join(SANDBOX, 'home');
+  const realHome = process.env.HOME;
+  process.env.HOME = HOME_DIR;
+  process.env.ORBIT_NO_SCREENCAPTURE_PREFS = '1';
+  for (const d of ['Desktop', 'Downloads', 'Documents']) fs.mkdirSync(path.join(HOME_DIR, d), { recursive: true });
+  const older = path.join(HOME_DIR, 'Desktop', 'Screenshot 2026-12-14 at 10.00.00.png');
+  const newer = path.join(HOME_DIR, 'Desktop', 'Screenshot 2026-12-14 at 10.05.00.png');
+  fs.writeFileSync(older, 'older shot');
+  fs.writeFileSync(newer, 'newer shot');
+  fs.utimesSync(older, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  fs.writeFileSync(path.join(HOME_DIR, 'Downloads', 'invoice.txt'), 'invoice from downloads');
+  fs.writeFileSync(path.join(HOME_DIR, 'Documents', 'budget-2026.xlsx'), 'budget');
+  fs.writeFileSync(path.join(WORK, 'outside.txt'), 'outside');
+  fs.symlinkSync(path.join(WORK, 'outside.txt'), path.join(HOME_DIR, 'Downloads', 'secret-link.txt'));
+  const asked = 'Note the lab budget. Attach invoice.txt, quarterly-report.pdf, the budget sheet, secret-link.txt and the screenshot from my desktop.';
+  engine.recognize = async () => [{ start: 0, end: 6, text: asked }];
+  engine.draft = async () => ({ title: 'Lab budget', entries: [{ first: 0, last: 0, title: 'Lab budget', topic: 'Budget', text: 'Note the lab budget.', files: [],
+    requestedFiles: ['invoice.txt', 'quarterly-report.pdf', 'budget sheet', 'secret-link.txt', 'ghost.txt'], requestedScreenshots: 1 }] });
+  const budget = await recordInBlank('budget.wav');
+  const req = (said) => voiceJournal.require(budget.id).fileRequests.find((r) => r.said === said);
+  const content = (name) => fs.readFileSync(voiceJournal.filePath(budget.id, name).file, 'utf8');
+  check('requests: a name found once is attached (Downloads), the newest screenshot is attached with the others to swap to',
+    req('invoice.txt')?.status === 'attached' && content(req('invoice.txt').attached) === 'invoice from downloads' &&
+    req('screenshot')?.status === 'attached' && content(req('screenshot').attached) === 'newer shot' && req('screenshot').candidates.length === 2,
+    JSON.stringify(voiceJournal.require(budget.id).fileRequests?.map((r) => [r.said, r.status, r.attached])));
+  check('requests: a near name waits for a tap, a name found nowhere and a link out of the folder are missing, a name not said is not a request',
+    req('budget sheet')?.status === 'choose' && !req('budget sheet').attached && req('budget sheet').candidates[0].name === 'budget-2026.xlsx' &&
+    req('quarterly-report.pdf')?.status === 'missing' && req('secret-link.txt')?.status === 'missing' && !req('ghost.txt'));
+  const shown = JSON.stringify(voiceJournal.view(voiceJournal.require(budget.id)).fileRequests);
+  check('requests: the API shows where a file is, never a path outside the project', !shown.includes(HOME_DIR) && shown.includes('"where":"Desktop"'), shown.slice(0, 200));
+  const firstShot = req('screenshot').attached;
+  await engine.answerRequest(budget.id, req('screenshot').id, { pick: 1 });
+  check('requests: another screenshot swaps in, the first one leaves the note', content(req('screenshot').attached) === 'older shot' &&
+    !voiceJournal.require(budget.id).attachments.some((f) => f.name === firstShot) && !fs.existsSync(voiceJournal.filePath(budget.id, req('screenshot').attached).file.replace(req('screenshot').attached, firstShot)));
+  await engine.answerRequest(budget.id, req('budget sheet').id, { pick: 0 });
+  await voiceJournal.addFile(budget.id, body(Buffer.from('my report')), 'report.pdf');
+  await engine.answerRequest(budget.id, req('quarterly-report.pdf').id, { attachment: 'report.pdf' });
+  const invoiceFile = req('invoice.txt').attached;
+  await engine.answerRequest(budget.id, req('invoice.txt').id, { dismiss: true });
+  check('requests: a near match picked, a file the user added answers a missing one, Dismiss removes the file it attached',
+    req('budget sheet').status === 'attached' && content(req('budget sheet').attached) === 'budget' && req('quarterly-report.pdf').attached === 'report.pdf' &&
+    req('invoice.txt').status === 'dismissed' && !voiceJournal.require(budget.id).attachments.some((f) => f.name === invoiceFile));
+  voiceJournal.removeFile(budget.id, req('screenshot').attached);
+  let badPick = null, gone = null;
+  try { await engine.answerRequest(budget.id, req('budget sheet').id, { pick: 9 }); } catch (e) { badPick = e; }
+  try { await engine.answerRequest(budget.id, 'nope', { dismiss: true }); } catch (e) { gone = e; }
+  const { copyUserFile } = await import('../lib/voice-requests.js');
+  const outside = await copyUserFile('/etc/hosts', path.join(SANDBOX, 'hosts-copy'));
+  const viaLink = await copyUserFile(path.join(HOME_DIR, 'Downloads', 'secret-link.txt'), path.join(SANDBOX, 'link-copy'));
+  check('requests: removing an asked-for file dismisses it; a file not found for it, an unknown request, a path outside the folders or a link are refused',
+    req('screenshot').status === 'dismissed' && badPick?.status === 400 && gone?.status === 404 && outside === null && viaLink === null && !fs.existsSync(path.join(SANDBOX, 'hosts-copy')));
+  engine.recognize = recognize;
+  engine.draft = oldDraft;
+  process.env.HOME = realHome;
+
   // Ideas recorded with the old Record button: a note like the others; a recording it was cancelling is kept, stopped.
   const legacy = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha' });
   await voiceJournal.addFile(legacy.id, body(Buffer.from('audio')), 'old.wav');
@@ -483,6 +540,15 @@ async function serverChecks() {
   check('orbit note "…" --space --project', /^noted \([a-z0-9]+\) in jdemo\/alpha/.test(added), added.trim());
   const here = cli(['notes'], path.join(WORK, 'alpha'));
   check('orbit notes in a project folder → that project\'s notes, attachments by path', here.includes('Ask about the alpha deadline') && !here.includes('beta build'), here.split('\n')[0]);
+  fs.writeFileSync(path.join(WORK, 'alpha', 'invoice-q4.txt'), 'q4 invoice');
+  fs.writeFileSync(path.join(WORK, 'alpha', 'receipt.txt'), 'receipt');
+  const withFile = cli(['note', 'The Q4 invoice', '--space', 'jdemo', '--project', 'alpha', '--attach', 'invoice-q4.txt'], path.join(WORK, 'alpha'));
+  const fileNote = withFile.match(/\(([a-z0-9]+)\)/)?.[1];
+  const more = fileNote && cli(['note', '--to', fileNote, '--attach', 'receipt.txt', '--attach', 'invoice-q4.txt'], path.join(WORK, 'alpha'));
+  const filed = fileNote && (await api('GET', `/api/notes/${fileNote}`)).data;
+  check('orbit note --attach copies a file into the new note; --to adds files to a note (as an agent putting files in the journal)',
+    /with 1 file in jdemo\/alpha/.test(withFile) && /added 2 files/.test(more || '') && filed?.attachments.map((f) => f.name).join() === 'invoice-q4.txt,receipt.txt,invoice-q4-2.txt' &&
+    fs.readFileSync(path.join(SERVER_HOME, 'journal', fileNote, 'receipt.txt'), 'utf8') === 'receipt', `${withFile.trim()} | ${filed?.attachments.map((f) => f.name)}`);
   const every = cli(['notes', '--all']);
   check('orbit notes --all', every.includes('Fix the beta build script (and the docs)') && every.includes(`image: ${path.join(SERVER_HOME, 'journal', id, 'photo.jpg')}`), '');
 
@@ -493,6 +559,8 @@ async function serverChecks() {
   const done = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: null });
   const badTime = await api('PATCH', `/api/notes/${soon.data.id}`, { remindAt: 'soon' });
   check('PATCH remindAt: null → Done; a time that is not one → 400 bad_reminder', done.status === 200 && !('remindAt' in done.data) && badTime.status === 400 && badTime.data.error === 'bad_reminder', badTime.status);
+  const noRequest = await api('POST', `/api/notes/${soon.data.id}/file-requests/nope`, { dismiss: true });
+  check('a file request the note does not have → 404 not_found', noRequest.status === 404 && noRequest.data.error === 'not_found', noRequest.status);
   const noChat = await api('POST', `/api/notes/${soon.data.id}/work`, { agentId: 'nope' });
   const noRecording = await api('DELETE', `/api/notes/${soon.data.id}/voice?name=nope.m4a`);
   check('Add to Chat with an unknown chat → 400 bad_chat; Stop on no recording → 400 bad_voice_topic', noChat.status === 400 && noChat.data.error === 'bad_chat' &&

@@ -5122,7 +5122,7 @@ try {
       await ctx.close();
     }
   });
-  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches', async () => {
+  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
       const p = await micBrowser.newPage({ permissions: ['microphone'], viewport: { width: 1370, height: 900 } });
@@ -5133,6 +5133,8 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-seg');
       expect((await p.locator('.journal-panel').getByText('Record ideas').count()) === 0, 'a Record button outside notes');
+      // A note whose recording asked for files Real could not settle says so in the list (amber: it needs you).
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Call with the lab") .jn-nr-mark.needs');
       // The mic in a new note: Cancel discards the take (nothing saved); Done saves the note with it.
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.click('.jn-sheet button[aria-label="Record Voice"]');
@@ -5170,6 +5172,10 @@ try {
       // The fixture's recording with three ideas: a headline edited, one unchecked, Split into 2 Notes.
       await p.click('.journal-panel .jn-entry:has-text("3 ideas")');
       await p.waitForSelector('.jn-sheet .jn-split');
+      // What the voice understood, before the split: the second idea's files, found (grey) or not (amber).
+      const chips = p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip');
+      expect((await chips.count()) === 3 && (await p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip.choose, .jn-asked-chip.missing').count()) === 2,
+        `idea chips: ${await chips.allInnerTexts()}`);
       const titles = p.locator('.jn-sheet .jn-split-title');
       await titles.nth(1).click();
       await p.keyboard.press('Meta+A');
@@ -5185,6 +5191,33 @@ try {
       await child.waitFor();
       await child.click();
       await p.waitForSelector('.jn-sheet .jn-rec-line:has-text("Part of a longer recording")');
+      // In the new note: the screenshot attached (the newest), gpu-schedule.pdf found twice (pick one), the CSV not found.
+      const askedRow = (said) => p.locator(`.jn-sheet .jn-asked-row[aria-label^="${said}:"]`);
+      await p.waitForSelector('.jn-sheet .jn-asked');
+      expect((await askedRow('screenshot').getAttribute('class')).includes('attached') && (await askedRow('gpu-schedule.pdf').getAttribute('class')).includes('choose') &&
+        (await askedRow('vocoder-results.csv').getAttribute('class')).includes('missing') && (await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the requests in the note');
+      // Pick: one of the two files found attaches.
+      await askedRow('gpu-schedule.pdf').locator('.jn-asked-btn:has-text("Pick")').click();
+      await p.click('.context-menu .cm-item:has-text("gpu-schedule.pdf") >> nth=0');
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="gpu-schedule.pdf:"]');
+      // Another screenshot swaps in (the first leaves the note).
+      const shotBefore = await askedRow('screenshot').locator('.jn-asked-name').innerText();
+      await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
+      await p.locator('.context-menu .cm-item').nth(1).click();
+      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-name')?.textContent !== was, shotBefore);
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');
+      // Choose File… answers the one not found with a file the user picks.
+      const chooser = p.waitForEvent('filechooser');
+      await askedRow('vocoder-results.csv').locator('.jn-asked-btn:has-text("Choose File")').click();
+      await (await chooser).setFiles({ name: 'results.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') });
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="vocoder-results.csv:"] .jn-asked-where:text-is("Added by you")');
+      const fixed = (await reqs('POST', '/file-requests/')).map((r) => r.body);
+      expect(fixed.length === 3 && Number.isInteger(fixed[0].pick) && fixed[1].pick === 1 && fixed[2].attachment === 'results.csv', `answers: ${JSON.stringify(fixed)}`);
+      // × answers "none": the screenshot leaves the note and the row goes.
+      await askedRow('screenshot').hover();
+      await askedRow('screenshot').locator('.jn-x').click();
+      await askedRow('screenshot').waitFor({ state: 'detached' });
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 0, 'the dismissed screenshot stayed');
       await p.click('.jn-sheet .jn-rec-line .jn-link:has-text("Open It")');
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
     } finally { await micBrowser.close(); }

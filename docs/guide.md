@@ -303,9 +303,13 @@ the activity bar opens AJournal on the right, beside the chat.
   becomes its own note with its part of the audio (**Open It** goes back to the whole recording). **Keep One Note**
   leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
   with one idea it is filled in at once.
-- Saying "attach invoice.pdf" in a recording attaches that file from the note's project to the idea you said it in.
-  When several files have that name, or a file is only mentioned, it shows as a dashed **+ name** chip: click it to
-  attach it.
+- **Files by voice**: say "attach invoice.txt and the screenshot from my desktop" in a recording. Real looks for the
+  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes your newest screenshot.
+  Under the recording, **Asked for in the recording** shows what it understood: a file it found (grey, with where it
+  came from; **2 more** swaps in another one it found), **Pick** when two files have that name, **Choose File…** when
+  it found nothing (both amber), and × when you don't want it. A list row shows an amber paperclip until you have
+  answered. When you split a recording, each idea shows its files before you do. A file that is only mentioned shows
+  as a dashed **+ name** chip: click it to attach it.
 - For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is
   unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the
   Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI's file transcription API. Local Whisper handles
@@ -331,8 +335,9 @@ the activity bar opens AJournal on the right, beside the chat.
   title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
   as pictures (`[Image #1]`); its recordings and files are listed in the file.
 - **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
-  Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
-  themselves: `orbit notes`.
+  Only those words go in, as a file of their own that says which note they come from. Agents can also read and write
+  notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
+  invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
 - On the phone: the book icon (on the home screen or in a Space) opens AJournal on that Space's notes; the pencil
   writes one, a tap opens one full screen. In a chat, the book button next to the input lists the notes of its project

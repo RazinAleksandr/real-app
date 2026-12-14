@@ -19,6 +19,7 @@ import { EventEmitter } from 'node:events';
 import { CLAUDE_BIN, HOME, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { MAX_UPLOAD, uploadName, writeBody } from './uploads.js';
+import { requestView } from './voice-requests.js';
 
 export const JOURNAL_DIR = path.join(ORBIT_HOME, 'journal');
 const EXAMPLES_FILE = path.join(JOURNAL_DIR, 'examples.json');
@@ -115,6 +116,7 @@ export class Journal extends EventEmitter {
       title: n.title || '',
       mdPath: path.join(dir, 'note.md'),
       attachments: n.attachments.map((f) => ({ ...f, path: path.join(dir, f.name) })),
+      ...(n.fileRequests && { fileRequests: n.fileRequests.map(requestView) }),
     };
   }
 
@@ -380,7 +382,9 @@ export class Journal extends EventEmitter {
     const n = this.require(id);
     if (!n.attachments.some((f) => f.name === name)) throw new HttpError(404, { error: 'not_found', message: 'no such attachment' });
     fs.rmSync(path.join(this.dir(n.id), name), { force: true });
-    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), updatedAt: Date.now() };
+    // A file the speaker asked for, removed: the request is answered with none.
+    const fileRequests = n.fileRequests?.map((r) => (r.attached === name ? { ...r, status: 'dismissed', picked: null, attached: null } : r));
+    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), ...(fileRequests && { fileRequests }), updatedAt: Date.now() };
     this.save(next);
     return this.view(next);
   }
