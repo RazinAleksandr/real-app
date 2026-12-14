@@ -131,6 +131,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
+- `-RealTour tour|map|list` starts getting started at the tour's chat step, at its Map step, or in the Get started
+  list.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
   with that text in its composer, focused (the "/" list); `-RealChatPhotos N` with N of the demo photos above it,
   `-RealChatFile <name>` and a file.
