@@ -1,392 +1,282 @@
 import RealKit
 import SwiftUI
 
-/// A journal: every note, the unplaced ones, a Space (its index or all of it), or one project (nil: General).
-enum JRoute: Hashable {
+/// Which notes AJournal lists (web Journal.jsx scope menu): all, the unplaced ones, a Space, its General, a project.
+enum JScope: Hashable {
   case all
   case unsorted
   case space(String)
-  case spaceAll(String)
-  case project(space: String, project: String?)
+  case general(String)
+  case project(String, String)
+
+  init(key: String) {
+    let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+    switch (parts.first, parts.count > 1 ? parts[1] : "") {
+    case ("unsorted", _): self = .unsorted
+    case ("space", let s) where !s.isEmpty: self = .space(s)
+    case ("general", let s) where !s.isEmpty: self = .general(s)
+    case ("project", let sp):
+      let ids = sp.split(separator: "/", maxSplits: 1).map(String.init)
+      self = ids.count == 2 ? .project(ids[0], ids[1]) : .all
+    default: self = .all
+    }
+  }
+
+  var key: String {
+    switch self {
+    case .all: "all"
+    case .unsorted: "unsorted"
+    case .space(let s): "space:\(s)"
+    case .general(let s): "general:\(s)"
+    case .project(let s, let p): "project:\(s)/\(p)"
+    }
+  }
+
+  var spaceId: String? {
+    switch self {
+    case .all, .unsorted: nil
+    case .space(let s), .general(let s), .project(let s, _): s
+    }
+  }
+
+  func contains(_ n: Note) -> Bool {
+    switch self {
+    case .all: true
+    case .unsorted: n.spaceId == nil && n.placing != true
+    case .space(let s): n.spaceId == s
+    case .general(let s): n.spaceId == s && n.projectId == nil
+    case .project(let s, let p): n.spaceId == s && n.projectId == p
+    }
+  }
+
+  /// A new note written here: Auto, or Auto inside the Space, or this place.
+  var compose: Compose {
+    switch self {
+    case .all, .unsorted: Compose()
+    case .space(let s): Compose(place: .within(s), lockedSpace: s)
+    case .general(let s): Compose(place: .general(s), lockedSpace: s)
+    case .project(let s, let p): Compose(place: .project(s, p), lockedSpace: s)
+    }
+  }
 }
 
-/// A note sheet to open: a new note in a place (locked to a Space when written in its journal), or an existing one.
+/// A note to open: a new one in a place (locked to a Space when written in its notes), an existing one, or a new one
+/// keeping words from a chat (Remember This). `recording`: open it at that part of its recording.
 struct Compose: Identifiable {
   let id = UUID()
   var note: Note?
   var place: NotePlace = .auto
   var lockedSpace: String?
+  var recording: Note.Recording?
+  var source: Note.Source?
+  /// The chat it was opened from (Remember This, the chat's Notes): Add to This Chat comes first.
+  var chat: Agent?
 }
 
-/// The Journal (web Journal.jsx): insights and the journals; new notes with the + button. Notes are written here
-/// first and live on the Mac; while it is away they wait on this iPhone.
+/// AJournal (web Journal.jsx): the notes of a scope, the ones whose reminder came first, then by day. A note opens
+/// over it; the pencil writes one. Notes live on the Mac; written while it is away, they wait on this iPhone.
 struct JournalTab: View {
   @Environment(AppModel.self) private var model
-  @State private var path: [JRoute] = []
+  @AppStorage("journalScope") private var scopeKey = "all"
   @State private var compose: Compose?
+  @State private var query = ""
 
   var body: some View {
     let store = model.journal
-    NavigationStack(path: $path) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 22) {
-          if !store.outbox.isEmpty { OutboxBanner() }
-          InsightsCard()
-          VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Journals")
-            JournalsCard()
+    let scope = JScope(key: scopeKey)
+    let now = Date.now
+    let notes = store.notes.filter { scope.contains($0) && matches($0) }
+    let due = notes.filter { $0.isDue(now) }.sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }
+    let rest = notes.filter { !$0.isDue(now) }
+    let kept = query.isEmpty ? store.outbox.filter { scope == .all || scope.contains($0.note) } : []
+    NavigationStack {
+      List {
+        if !kept.isEmpty {
+          Section {
+            ForEach(kept) { k in NoteRow(note: k.note, waiting: true, showPlace: true) { compose = Compose(note: k.note) } }
+          } header: {
+            Label(kept.count == 1 ? "Waiting for your Mac" : "\(kept.count) waiting for your Mac", systemImage: "icloud.and.arrow.up")
           }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 96)
-      }
-      .background(Color(.systemGroupedBackground))
-      .refreshable { await store.load(model.api) }
-      .navigationTitle("AJournal")
-      .navigationSubtitle(entries(store.notes.count + store.outbox.count))
-      .navigationDestination(for: JRoute.self) { route in
-        switch route {
-        case .space(let id): JournalSpaceView(spaceId: id, compose: $compose)
-        default: NoteList(route: route, compose: $compose)
+        if !due.isEmpty {
+          Section {
+            ForEach(due) { n in NoteRow(note: n, showPlace: spans(scope)) { compose = Compose(note: n) } }
+          } header: {
+            Text("Reminders").foregroundStyle(Theme.needs)
+          }
+        }
+        ForEach(days(rest), id: \.title) { day in
+          Section(day.title) {
+            ForEach(day.notes) { n in NoteRow(note: n, showPlace: spans(scope)) { compose = Compose(note: n) } }
+          }
         }
       }
-      .overlay(alignment: .bottomTrailing) {
-        NewNoteButton { compose = Compose() }
+      .listStyle(.insetGrouped)
+      .animation(.snappy, value: notes.map(\.id))
+      .overlay {
+        if notes.isEmpty && kept.isEmpty {
+          if !query.isEmpty {
+            ContentUnavailableView.search(text: query)
+          } else if store.loaded || model.isDemo {
+            ContentUnavailableView("No Notes", systemImage: "book.pages", description: Text("Notes, voice recordings and words kept from chats, for your projects. Tap the pencil to write one."))
+          } else {
+            ProgressView()
+          }
+        }
+      }
+      .searchable(text: $query, prompt: "Search Notes")
+      .refreshable { await store.load(model.api) }
+      .navigationTitle(title(scope))
+      .navigationSubtitle(noteCount(notes.count + kept.count))
+      .toolbarTitleMenu { ScopeMenu(scopeKey: $scopeKey) }
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            ScopeMenu(scopeKey: $scopeKey)
+          } label: {
+            Label("Which Notes", systemImage: scope == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+          }
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("New Note", systemImage: "square.and.pencil") { compose = scope.compose }
+        }
       }
     }
     .sheet(item: $compose) { c in NoteEditor(compose: c) }
+    .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
+      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.pairing?.hostId) else { return }
+      model.tab = .journal
+      compose = Compose(note: note)
+      JournalNotificationInbox.shared.entry = nil
+    }
     #if DEBUG
       .onAppear {
         // -RealRoute journal:all | journal:<space id> | note:<note id> | note:new
         guard let r = Fixtures.route else { return }
-        if r == "journal:all" { path = [.all] } else if r.hasPrefix("journal:") { path = [.space(String(r.dropFirst(8)))] }
+        if r == "journal:all" { scopeKey = "all" } else if r.hasPrefix("journal:") { scopeKey = "space:" + r.dropFirst(8) }
         if r == "note:new" { compose = Compose() } else if r.hasPrefix("note:"), let n = model.journal.note(String(r.dropFirst(5))) { compose = Compose(note: n) }
       }
     #endif
   }
-}
 
-func entries(_ n: Int) -> String { n == 1 ? "1 entry" : "\(n) entries" }
-
-/// The round + that starts a note.
-struct NewNoteButton: View {
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      Image(systemName: "plus")
-        .font(.title2.weight(.semibold))
-        .frame(width: 58, height: 58)
-    }
-    .buttonStyle(.glassProminent)
-    .buttonBorderShape(.circle)
-    .shadow(color: Theme.accent.opacity(0.3), radius: 12, y: 6)
-    .padding(.trailing, 20)
-    .padding(.bottom, 12)
-    .accessibilityLabel("New Note")
-  }
-}
-
-/// Notes written while the Mac was away.
-private struct OutboxBanner: View {
-  @Environment(AppModel.self) private var model
-
-  var body: some View {
-    let n = model.journal.outbox.count
-    HStack(spacing: 12) {
-      Image(systemName: model.journal.sending ? "arrow.up.circle" : "icloud.and.arrow.up")
-        .font(.title3)
-        .foregroundStyle(.tint)
-        .symbolEffect(.pulse, isActive: model.journal.sending)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(n == 1 ? "1 note is waiting for your Mac" : "\(n) notes are waiting for your Mac").font(.subheadline.weight(.semibold))
-        Text(model.journal.sending ? "Sending…" : "They go to \(model.macName) as soon as it is reachable.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      Spacer(minLength: 0)
-    }
-    .padding(14)
-    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-  }
-}
-
-/// Streak, entries and days this year.
-private struct InsightsCard: View {
-  @Environment(AppModel.self) private var model
-
-  var body: some View {
-    let store = model.journal
-    VStack(alignment: .leading, spacing: 10) {
-      SectionTitle(text: "Insights")
-      HStack(spacing: 0) {
-        stat(store.streak, store.streak == 1 ? "week" : "weeks", "Streak", "flame.fill", .orange)
-        Divider().frame(height: 44)
-        stat(store.entriesThisYear, store.entriesThisYear == 1 ? "entry" : "entries", "This year", "text.quote", Theme.accent)
-        Divider().frame(height: 44)
-        stat(store.daysThisYear, store.daysThisYear == 1 ? "day" : "days", "Journaled", "calendar", Theme.open)
-      }
-      .padding(.vertical, 16)
-      .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-    }
-  }
-
-  private func stat(_ n: Int, _ unit: String, _ label: String, _ icon: String, _ color: Color) -> some View {
-    VStack(spacing: 4) {
-      Label(label, systemImage: icon)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(color)
-      Text("\(n)")
-        .font(.system(size: 30, weight: .bold, design: .rounded))
-        .contentTransition(.numericText())
-      Text(unit).font(.caption).foregroundStyle(.secondary)
-    }
-    .frame(maxWidth: .infinity)
-  }
-}
-
-/// All Entries, each Space, Unsorted.
-private struct JournalsCard: View {
-  @Environment(AppModel.self) private var model
-
-  var body: some View {
-    let store = model.journal
-    let unsorted = store.notes.filter { $0.spaceId == nil && $0.placing != true }.count
-    VStack(spacing: 0) {
-      row(.all, icon: AnyView(Icon(symbol: "book.closed.fill", color: Theme.accent)), "All Entries", store.notes.count + store.outbox.count)
-      ForEach(model.visibleSpaces.filter { !$0.isOther }) { sp in
-        Divider().padding(.leading, 60)
-        row(.space(sp.id), icon: AnyView(SpaceMark(space: sp, size: 32)), sp.title, store.count(space: sp.id))
-      }
-      if unsorted > 0 {
-        Divider().padding(.leading, 60)
-        row(.unsorted, icon: AnyView(Icon(symbol: "tray.fill", color: .gray)), "Unsorted", unsorted)
-      }
-    }
-    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-  }
-
-  private func row(_ route: JRoute, icon: AnyView, _ title: String, _ count: Int) -> some View {
-    NavigationLink(value: route) {
-      HStack(spacing: 14) {
-        icon
-        Text(title).font(.body.weight(.medium))
-        Spacer()
-        Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 11)
-      .contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-  }
-
-  private struct Icon: View {
-    let symbol: String
-    let color: Color
-    var body: some View {
-      RoundedRectangle(cornerRadius: 9.6, style: .continuous)
-        .fill(color.gradient)
-        .frame(width: 32, height: 32)
-        .overlay { Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white) }
-    }
-  }
-}
-
-/// A Space's journal: all of it, General, then its projects with notes.
-private struct JournalSpaceView: View {
-  @Environment(AppModel.self) private var model
-  let spaceId: String
-  @Binding var compose: Compose?
-
-  var body: some View {
-    let space = model.space(spaceId)
-    let notes = model.journal.notes.filter { $0.spaceId == spaceId }
-    let general = notes.filter { $0.projectId == nil }.count
-    let projects = Dictionary(grouping: notes.compactMap(\.projectId)) { $0 }.map { ($0.key, $0.value.count) }
-      .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : model.projectTitle(space, $0.0) < model.projectTitle(space, $1.0) }
-    List {
-      Section {
-        link(.spaceAll(spaceId), "All Entries", notes.count, "book.closed")
-        if general > 0 { link(.project(space: spaceId, project: nil), "General", general, "square.dashed") }
-        ForEach(projects, id: \.0) { pid, n in link(.project(space: spaceId, project: pid), model.projectTitle(space, pid), n, "folder") }
-      }
-    }
-    .listStyle(.insetGrouped)
-    .overlay {
-      if notes.isEmpty {
-        ContentUnavailableView("No entries yet", systemImage: "book.closed", description: Text("Notes you write in \(space?.title ?? "this Space") show up here."))
-      }
-    }
-    .navigationTitle(space?.title ?? "AJournal")
-    .navigationSubtitle(entries(notes.count))
-    .overlay(alignment: .bottomTrailing) {
-      NewNoteButton { compose = Compose(place: .within(spaceId), lockedSpace: spaceId) }
-    }
-  }
-
-  private func link(_ route: JRoute, _ title: String, _ n: Int, _ icon: String) -> some View {
-    NavigationLink(value: route) {
-      HStack {
-        Label {
-          Text(title)
-        } icon: {
-          Image(systemName: icon).foregroundStyle(model.accent(spaceId))
-        }
-        Spacer()
-        Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
-      }
-    }
-  }
-}
-
-/// The notes of one journal, newest first, by month; searchable.
-private struct NoteList: View {
-  @Environment(AppModel.self) private var model
-  let route: JRoute
-  @Binding var compose: Compose?
-  @State private var query = ""
-
-  var body: some View {
-    let notes = filtered
-    let kept = route == .all && query.isEmpty ? model.journal.outbox : []
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
-        ForEach(kept) { k in KeptCard(kept: k) }
-        ForEach(months(notes), id: \.title) { month in
-          if !month.title.isEmpty {
-            Text(month.title)
-              .font(.title3.weight(.bold))
-              .padding(.horizontal, 4)
-              .padding(.top, 10)
-          }
-          ForEach(month.notes) { n in
-            NoteCard(note: n) { compose = Compose(note: n) }
-          }
-        }
-      }
-      .padding(.horizontal, 16)
-      .padding(.bottom, 96)
-      .animation(.snappy, value: notes.map(\.id))
-    }
-    .background(Color(.systemGroupedBackground))
-    .overlay {
-      if notes.isEmpty && kept.isEmpty {
-        if query.isEmpty {
-          ContentUnavailableView("No entries yet", systemImage: "book.closed", description: Text("Tap + to write the first one."))
-        } else {
-          ContentUnavailableView.search(text: query)
-        }
-      }
-    }
-    .searchable(text: $query, prompt: "Search entries")
-    .navigationTitle(title)
-    .navigationSubtitle(entries(notes.count + kept.count))
-    .overlay(alignment: .bottomTrailing) {
-      NewNoteButton { compose = newNote }
-    }
-  }
-
-  private var title: String {
-    switch route {
-    case .all: "All Entries"
+  private func title(_ scope: JScope) -> String {
+    switch scope {
+    case .all: "AJournal"
     case .unsorted: "Unsorted"
-    case .space(let s), .spaceAll(let s): model.space(s)?.title ?? "AJournal"
+    case .space(let s): model.space(s)?.title ?? "AJournal"
+    case .general(let s): "\(model.space(s)?.title ?? s) › General"
     case .project(let s, let p): model.projectTitle(model.space(s), p)
     }
   }
 
-  private var newNote: Compose {
-    switch route {
-    case .all, .unsorted: Compose()
-    case .space(let s), .spaceAll(let s): Compose(place: .within(s), lockedSpace: s)
-    case .project(let s, let p?): Compose(place: .project(s, p), lockedSpace: s)
-    case .project(let s, nil): Compose(place: .general(s), lockedSpace: s)
+  /// The list spans more than one place: a row says where its note is.
+  private func spans(_ scope: JScope) -> Bool {
+    switch scope {
+    case .all, .space: true
+    default: false
     }
   }
 
-  private var filtered: [Note] {
-    let all = model.journal.notes
-    let inRoute: [Note] =
-      switch route {
-      case .all: all
-      case .unsorted: all.filter { $0.spaceId == nil && $0.placing != true }
-      case .space(let s), .spaceAll(let s): all.filter { $0.spaceId == s }
-      case .project(let s, let p): all.filter { $0.spaceId == s && $0.projectId == p }
-      }
+  private func matches(_ n: Note) -> Bool {
     let words = query.lowercased().split(separator: " ").map(String.init)
-    guard !words.isEmpty else { return inRoute }
-    return inRoute.filter { n in
-      let hay = [n.title ?? "", n.text ?? "", (n.attachments ?? []).map(\.name).joined(separator: " ")].joined(separator: " ").lowercased()
-      return words.allSatisfy { hay.contains($0) }
-    }
+    guard !words.isEmpty else { return true }
+    let transcript = n.voices.flatMap { $0.voice?.passages ?? [] }.map(\.text).joined(separator: " ")
+    let hay = [n.title ?? "", n.topic ?? "", n.text ?? "", n.source?.quote ?? "", n.recording?.quote ?? "", transcript,
+               (n.attachments ?? []).map(\.name).joined(separator: " ")].joined(separator: " ").lowercased()
+    return words.allSatisfy { hay.contains($0) }
   }
 
-  /// Month groups; this month has no heading, another year's months carry the year.
-  private func months(_ notes: [Note]) -> [(title: String, notes: [Note])] {
+  /// Today, Yesterday, then each day ("Monday, December 8"; another year's with the year).
+  private func days(_ notes: [Note]) -> [(title: String, notes: [Note])] {
     let cal = Calendar.current
     var out: [(title: String, notes: [Note])] = []
     for n in notes {
-      let title: String =
-        cal.isDate(n.date, equalTo: .now, toGranularity: .month)
-        ? ""
-        : n.date.formatted(cal.isDate(n.date, equalTo: .now, toGranularity: .year) ? .dateTime.month(.wide) : .dateTime.month(.wide).year())
+      let title =
+        cal.isDateInToday(n.date) ? "Today"
+        : cal.isDateInYesterday(n.date) ? "Yesterday"
+        : n.date.formatted(cal.isDate(n.date, equalTo: .now, toGranularity: .year)
+          ? .dateTime.weekday(.wide).month(.wide).day() : .dateTime.month(.wide).day().year())
       if out.last?.title == title { out[out.count - 1].notes.append(n) } else { out.append((title, [n])) }
     }
     return out
   }
 }
 
-/// One note: title, words, photos, voice memos; when and where.
-struct NoteCard: View {
+func noteCount(_ n: Int) -> String { n == 1 ? "1 note" : "\(n) notes" }
+
+/// Which notes AJournal lists, in its title's menu: All Notes, each Space (all of it, General, its projects with
+/// notes), Unsorted; with counts.
+private struct ScopeMenu: View {
+  @Environment(AppModel.self) private var model
+  @Binding var scopeKey: String
+
+  var body: some View {
+    let notes = model.journal.notes
+    Button { scopeKey = JScope.all.key } label: { Label("All Notes · \(notes.count)", systemImage: "book.pages") }
+    ForEach(model.visibleSpaces.filter { !$0.isOther }) { sp in
+      let mine = notes.filter { $0.spaceId == sp.id }
+      Menu {
+        Button("All of \(sp.title) · \(mine.count)") { scopeKey = JScope.space(sp.id).key }
+        let general = mine.filter { $0.projectId == nil }.count
+        Button("General · \(general)") { scopeKey = JScope.general(sp.id).key }
+        ForEach(sp.projects ?? []) { p in
+          let n = mine.filter { $0.projectId == p.id }.count
+          if n > 0 { Button("\(p.title) · \(n)") { scopeKey = JScope.project(sp.id, p.id).key } }
+        }
+      } label: {
+        Label("\(sp.title) · \(mine.count)", systemImage: "square.stack.3d.up")
+      }
+    }
+    let unsorted = notes.filter { JScope.unsorted.contains($0) }.count
+    if unsorted > 0 { Button { scopeKey = JScope.unsorted.key } label: { Label("Unsorted · \(unsorted)", systemImage: "tray") } }
+  }
+}
+
+/// One note in the list: its title (or first line), two lines of it, then when, its reminder and what it carries;
+/// a picture's thumbnail at the side. Its menu: Open, Add to Chat, Remind Me, Copy, Move, Place, Delete.
+struct NoteRow: View {
   @Environment(AppModel.self) private var model
   let note: Note
+  var waiting = false
+  var showPlace = false
   let open: () -> Void
   @State private var confirmDelete = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if let t = note.title, !t.isEmpty {
-        Text(t).font(.headline)
-      }
-      if let text = note.text, !text.isEmpty {
-        Text(bulleted(text)).font(.body).lineLimit(8)
-      }
-      if !note.images.isEmpty { PhotoMosaic(noteId: note.id, images: note.images) }
-      ForEach(note.voices, id: \.name) { v in VoiceTile(noteId: note.id, name: v.name) }
-      HStack(spacing: 8) {
-        Text(note.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        Spacer(minLength: 6)
-        PlaceChip(spaceId: note.spaceId, projectId: note.projectId, placing: note.placing == true, auto: note.placedBy == "auto")
-          .layoutPriority(1)
-        Menu {
-          Button("Edit", systemImage: "pencil", action: open)
-          MoveMenu(note: note)
-          Button("Place Automatically", systemImage: "sparkles") { Task { await model.journal.placeAutomatically(note, api: model.api) } }
-            .disabled(note.placing == true || (note.text ?? "").isEmpty && (note.title ?? "").isEmpty)
-          Button("Copy Text", systemImage: "doc.on.doc") {
-            UIPasteboard.general.string = [note.title, note.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    let now = Date.now
+    let due = note.isDue(now)
+    Button(action: open) {
+      HStack(alignment: .top, spacing: 12) {
+        if due {
+          Image(systemName: "clock.fill").foregroundStyle(Theme.needs).font(.subheadline).padding(.top, 2)
+        }
+        VStack(alignment: .leading, spacing: 3) {
+          Text(headline).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+          if !preview.isEmpty {
+            Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
           }
-          Divider()
-          Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
-        } label: {
-          Image(systemName: "ellipsis")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: 30, height: 26)
-            .contentShape(.rect)
+          meta(now: now, due: due)
+        }
+        Spacer(minLength: 0)
+        if let image = note.images.first {
+          NoteImage(noteId: note.id, name: image.name)
+            .frame(width: 52, height: 52)
+            .clipShape(.rect(cornerRadius: 8))
         }
       }
+      .contentShape(.rect)
     }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-    .contentShape(.rect(cornerRadius: 22))
-    .onTapGesture(perform: open)
+    .buttonStyle(.plain)
+    .contextMenu { if !waiting { menu(due: due) } }
+    .swipeActions(edge: .leading) {
+      if due && !waiting {
+        Button("Done", systemImage: "checkmark") { remind(nil) }.tint(Theme.open)
+      }
+    }
+    .swipeActions(edge: .trailing) {
+      Button("Delete", systemImage: "trash") { confirmDelete = true }.tint(.red)
+    }
     .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
       Button("Delete", role: .destructive) { Task { await model.journal.delete(note, api: model.api) } }
     } message: {
@@ -394,37 +284,147 @@ struct NoteCard: View {
       Text(n > 0 ? "The note and its \(n) attachments will be gone from every device." : "The note will be gone from every device.")
     }
   }
-}
 
-/// A note kept on this iPhone until the Mac is reachable.
-private struct KeptCard: View {
-  @Environment(AppModel.self) private var model
-  let kept: JournalStore.Kept
+  private var lines: [String] {
+    (note.text ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+  }
 
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      if !kept.title.isEmpty { Text(kept.title).font(.headline) }
-      if !kept.text.isEmpty { Text(bulleted(kept.text)).lineLimit(8) }
-      HStack(spacing: 8) {
-        Image(systemName: "icloud.and.arrow.up").foregroundStyle(.tint)
-        Text("Waiting for your Mac").font(.caption.weight(.semibold)).foregroundStyle(.tint)
-        if !kept.files.isEmpty {
-          Text("· \(kept.files.count) files").font(.caption).foregroundStyle(.secondary)
-        }
-        Spacer()
-        Menu {
-          Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { model.journal.discard(kept) } }
-        } label: {
-          Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 30, height: 26)
-        }
+  private var headline: String {
+    if let t = note.title, !t.isEmpty { return t }
+    if let first = lines.first { return first }
+    if let q = note.source?.quote, !q.isEmpty { return "“\(q)”" }
+    if !note.voices.isEmpty { return "Voice recording" }
+    return "New Note"
+  }
+
+  private var preview: String {
+    let rest = note.title?.isEmpty == false ? lines : Array(lines.dropFirst())
+    if !rest.isEmpty { return rest.joined(separator: " ") }
+    if let q = note.source?.quote, !q.isEmpty, headline != "“\(q)”" { return "“\(q)”" }
+    return ""
+  }
+
+  @ViewBuilder private func meta(now: Date, due: Bool) -> some View {
+    let ideas = note.voices.compactMap(\.voice).filter { $0.kept != true && ($0.entries?.count ?? 0) > 1 }.first?.entries?.count
+    HStack(spacing: 8) {
+      if waiting {
+        Label("Waiting for your Mac", systemImage: "icloud.and.arrow.up").foregroundStyle(.tint)
+      } else if due, let at = note.remindAt {
+        Text("Reminder · \(whenLabel(at, now: now))").foregroundStyle(Theme.needs)
+      } else {
+        Text(note.date.formatted(date: .omitted, time: .shortened))
+        if let at = note.remindAt { Label(whenLabel(at, now: now), systemImage: "clock") }
       }
+      if note.source != nil { Image(systemName: "quote.opening").accessibilityLabel("Quote from a chat") }
+      if let ideas { Label("\(ideas) ideas", systemImage: "waveform").foregroundStyle(.tint) }
+      else if !note.voices.isEmpty { Image(systemName: "waveform").accessibilityLabel("Voice recording") }
+      if note.images.count > 1 { Label("\(note.images.count)", systemImage: "photo") }
+      let files = (note.attachments ?? []).filter { $0.kind == "file" }.count
+      if files > 0 { Label("\(files)", systemImage: "paperclip") }
+      if showPlace, let place = placeName { Text(place).lineLimit(1) }
     }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
-    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])) }
+    .labelStyle(TightLabel())
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .lineLimit(1)
+  }
+
+  private var placeName: String? {
+    if note.placing == true { return "Placing…" }
+    guard let sp = model.space(note.spaceId) else { return note.spaceId == nil ? "Unsorted" : nil }
+    return "\(sp.title) › \(note.projectId == nil ? "General" : model.projectTitle(sp, note.projectId))"
+  }
+
+  @ViewBuilder private func menu(due: Bool) -> some View {
+    Button("Open", systemImage: "doc.text", action: open)
+    Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
+    if due {
+      Button("Mark Done", systemImage: "checkmark") { remind(nil) }
+      Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
+    } else {
+      Menu("Remind Me", systemImage: "clock") { RemindPresets(current: note.remindAt) { remind($0) } }
+    }
+    Button("Copy Text", systemImage: "doc.on.doc") {
+      UIPasteboard.general.string = [note.title, note.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+    MoveMenu(note: note)
+    Button("Place Automatically", systemImage: "sparkles") { Task { await model.journal.placeAutomatically(note, api: model.api) } }
+      .disabled(note.placing == true || (note.text ?? "").isEmpty && (note.title ?? "").isEmpty)
+    Divider()
+    Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+  }
+
+  private func remind(_ at: Double?) {
+    Task { _ = await model.journal.remind(note, at: at, api: model.api) }
   }
 }
+
+/// An icon and a short text close together, for the row's meta line.
+private struct TightLabel: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 3) {
+      configuration.icon
+      configuration.title
+    }
+  }
+}
+
+// MARK: reminders
+
+/// Remind Me's times, as Mail offers them: in an hour, tonight (before 8 PM), tomorrow and next week at 9 AM.
+func remindPresets(_ now: Date = .now) -> [(label: String, at: Date)] {
+  let cal = Calendar.current
+  let day = cal.startOfDay(for: now)
+  let at = { (days: Int, hour: Int) in cal.date(byAdding: DateComponents(day: days, hour: hour), to: day) ?? now }
+  let weekday = cal.component(.weekday, from: now)  // Sunday 1 … Saturday 7
+  let toMonday = (9 - weekday) % 7 == 0 ? 7 : (9 - weekday) % 7
+  var out: [(String, Date)] = [("In 1 Hour", now.addingTimeInterval(3600))]
+  if cal.component(.hour, from: now) < 20 { out.append(("Tonight", at(0, 21))) }
+  out.append(("Tomorrow", at(1, 9)))
+  out.append(("Next Week", at(toMonday, 9)))
+  return out
+}
+
+/// "Today, 9:00 PM", "Tomorrow, 9:00 AM", "Mon, Dec 15, 9:00 AM".
+func whenLabel(_ ms: Double, now: Date = .now) -> String {
+  let d = Date(timeIntervalSince1970: ms / 1000)
+  let cal = Calendar.current
+  let time = d.formatted(date: .omitted, time: .shortened)
+  if cal.isDate(d, inSameDayAs: now) { return "Today, \(time)" }
+  if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: t) { return "Tomorrow, \(time)" }
+  if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "Yesterday, \(time)" }
+  let year = cal.component(.year, from: d) != cal.component(.year, from: now)
+  return d.formatted(year ? .dateTime.weekday(.abbreviated).month(.abbreviated).day().year() : .dateTime.weekday(.abbreviated).month(.abbreviated).day()) + ", \(time)"
+}
+
+/// The Remind Me menu's items: the presets with their times, a date of your own, Remove Reminder when one is set.
+struct RemindPresets: View {
+  let current: Double?
+  var pick: (() -> Void)?
+  let set: (Double?) -> Void
+
+  init(current: Double?, pick: (() -> Void)? = nil, set: @escaping (Double?) -> Void) {
+    (self.current, self.pick, self.set) = (current, pick, set)
+  }
+
+  var body: some View {
+    ForEach(remindPresets(), id: \.label) { p in
+      Button {
+        set(p.at.timeIntervalSince1970 * 1000)
+      } label: {
+        Text(p.label)
+        Text(p.at.formatted(Calendar.current.isDateInToday(p.at) ? .dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute()))
+      }
+    }
+    if let pick { Button("Pick a Date & Time…", systemImage: "calendar", action: pick) }
+    if current != nil {
+      Divider()
+      Button("Remove Reminder", systemImage: "bell.slash", role: .destructive) { set(nil) }
+    }
+  }
+}
+
+// MARK: shared pieces
 
 /// "- item" and "1. item" lines as list lines.
 func bulleted(_ text: String) -> String {
@@ -460,81 +460,6 @@ struct MoveMenu: View {
       _ = await model.journal.update(
         note, title: note.title ?? "", text: note.text ?? "", place: place, add: [], remove: [], api: model.api)
     }
-  }
-}
-
-/// Where a note is: "Northwind › atlas" with the Space's color; Auto's pick with a sparkle; a spinner while placing.
-struct PlaceChip: View {
-  @Environment(AppModel.self) private var model
-  let spaceId: String?
-  let projectId: String?
-  var placing = false
-  var auto = false
-
-  var body: some View {
-    HStack(spacing: 5) {
-      if placing {
-        ProgressView().controlSize(.mini)
-        Text("Placing…")
-      } else if let sp = model.space(spaceId) {
-        if auto { Image(systemName: "sparkles").font(.caption2) }
-        Circle().fill(model.accent(sp.id)).frame(width: 7, height: 7)
-        Text(projectId == nil ? "\(sp.title) › General" : "\(sp.title) › \(model.projectTitle(sp, projectId))")
-      } else {
-        Image(systemName: "tray")
-        Text("Unsorted")
-      }
-    }
-    .font(.caption.weight(.medium))
-    .foregroundStyle(.secondary)
-    .lineLimit(1)
-    .padding(.horizontal, 9)
-    .padding(.vertical, 4)
-    .background(.quaternary.opacity(0.6), in: .capsule)
-  }
-}
-
-/// Up to four photos: one wide, two side by side, or a grid with "+N" on the last.
-struct PhotoMosaic: View {
-  let noteId: String
-  let images: [Note.Attachment]
-
-  var body: some View {
-    let shown = Array(images.prefix(4))
-    let more = images.count - shown.count
-    Group {
-      switch shown.count {
-      case 1:
-        NoteImage(noteId: noteId, name: shown[0].name).frame(height: 220)
-      case 2:
-        HStack(spacing: 4) { ForEach(shown, id: \.name) { NoteImage(noteId: noteId, name: $0.name) } }.frame(height: 160)
-      case 3:
-        HStack(spacing: 4) {
-          NoteImage(noteId: noteId, name: shown[0].name)
-          VStack(spacing: 4) { ForEach(shown.dropFirst(), id: \.name) { NoteImage(noteId: noteId, name: $0.name) } }
-        }
-        .frame(height: 200)
-      default:
-        Grid(horizontalSpacing: 4, verticalSpacing: 4) {
-          GridRow {
-            NoteImage(noteId: noteId, name: shown[0].name)
-            NoteImage(noteId: noteId, name: shown[1].name)
-          }
-          GridRow {
-            NoteImage(noteId: noteId, name: shown[2].name)
-            NoteImage(noteId: noteId, name: shown[3].name)
-              .overlay {
-                if more > 0 {
-                  Rectangle().fill(.black.opacity(0.45))
-                  Text("+\(more)").font(.title2.weight(.bold)).foregroundStyle(.white)
-                }
-              }
-          }
-        }
-        .frame(height: 240)
-      }
-    }
-    .clipShape(.rect(cornerRadius: 14))
   }
 }
 

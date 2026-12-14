@@ -127,10 +127,10 @@ function groupCopies(space, dirs) {
 }
 
 // [{id, title, path, checkouts?, aliases?}] — non-hidden immediate subdirectories of root (the copies of one
-// repository as one project), merged with overrides, minus ignore.
-export function discoverProjects(space) {
+// repository as one project), merged with overrides, minus ignore. `force` skips the 10-second cache.
+export function discoverProjects(space, force = false) {
   const hit = projCache.get(space.id);
-  if (hit && Date.now() - hit.at < 10000) return hit.projects;
+  if (!force && hit && Date.now() - hit.at < 10000) return hit.projects;
   const out = new Map();
   if (space.root) {
     let entries = [];
@@ -163,6 +163,24 @@ export function discoverProjects(space) {
   return projects;
 }
 
+// Folder changes happen outside Real too. Keep this scan independent of slow agent commands, and its snapshot
+// separate from the discovery cache: an API request may read new projects before the next poll can announce them.
+export function startProjectPolling(onChange, intervalMs = 2000) {
+  const snapshot = () => JSON.stringify(loadSpaces().map(s => [s.id, s.title, s.root,
+    discoverProjects(s, true).slice().sort((a, b) => a.id.localeCompare(b.id)),
+  ]).sort((a, b) => a[0].localeCompare(b[0])));
+  let previous = snapshot();
+  const timer = setInterval(() => {
+    const next = snapshot();
+    if (next === previous) return;
+    previous = next;
+    onChange();
+  }, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
+// cwd → {spaceId, projectId}. Longest matching root wins; other folders of a Space map to Space level.
 // The repository a folder belongs to (its own or an enclosing copy's), cached: locate() runs for every chat on
 // every registry refresh.
 const repoCache = new Map(); // cwd -> {at, common}

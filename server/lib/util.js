@@ -165,7 +165,7 @@ export function saveState(state) {
 
 // Run a command without a shell; stdin is /dev/null unless `input` is given. On Windows the program is found by
 // launch.js (claude.exe, the script behind codex.cmd) and runs without a console window of its own.
-export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {}) {
+export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env, signal } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -174,6 +174,7 @@ export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {})
     try {
       const c = commandFor(cmd, args);
       child = spawn(c.file, c.args, {
+        signal,
         cwd,
         env: env || process.env,
         stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],

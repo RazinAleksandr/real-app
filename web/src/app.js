@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -170,8 +170,9 @@ async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
   closePalette(); // an open in-window palette would keep the focus away from the terminal
-  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
-  await jumpToAgent(agentId, draft);
+  if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
+  if (opts?.viewOnly) openAgent(agentId);
+  else await jumpToAgent(agentId, draft);
 }
 
 async function selectSpaceFromApp(spaceId) {
@@ -180,22 +181,40 @@ async function selectSpaceFromApp(spaceId) {
   if (getState().spaces.some((s) => s.id === spaceId)) selectSpace(spaceId);
 }
 
-// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
+// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed. A tapped
+// reminder with Real closed: /?note=<id> opens the note.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
+  const noteId = params.get('note');
+  if (noteId) {
+    params.delete('note');
+    history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
+    openNoteLink(noteId);
+  }
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
+  const viewOnly = params.get('viewOnly') === '1';
+  params.delete('viewOnly');
   params.delete('agent');
   params.delete('draft');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  jumpToAgent(agentId, draft);
+  openAgentFromApp(agentId, { draft, viewOnly });
 }
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
   whenBooted(() => jumpToAgent(agentId));
+}
+
+// A note from a notification (Real.app's, the phone's push, ?note=): the notes may not be loaded yet.
+export function openNoteLink(id) {
+  whenBooted(async () => {
+    if (!getState().notes.some((n) => n.id === id)) await loadNotes();
+    if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This note is no longer here.' });
+    openNote(id);
+  });
 }
 
 // Hooks the palette page sets (reset and focus when the panel is shown again).
@@ -308,6 +327,10 @@ export function initBridge({ page = 'main' } = {}) {
     },
     updateState(st) {
       whenBooted(() => updateState(st));
+    },
+    // A reminder's notification was clicked: its note, in the AJournal pane.
+    openNote(id) {
+      openNoteLink(id);
     },
     // The answer to pickFolder: { requestId, path } (path null when cancelled).
     folderPicked(result) {

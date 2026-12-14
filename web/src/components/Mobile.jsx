@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu,
+  setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, isDue, openNote,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -14,7 +14,7 @@ import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
-import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
+import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
@@ -62,8 +62,8 @@ function MobileScreen() {
   return <MobileHome />;
 }
 
-// AJournal from the home screen or a Space: always its home (Insights, the journals). Back goes from a project
-// to its Space, from a Space to the AJournal home, and from there to where it was opened.
+// AJournal from the home screen, a Space or a chat: the notes of that chat's project or that Space (else all of
+// them); Back goes to where it was opened.
 const openJournal = () => {
   setJournalAt(null);
   go({ screen: 'journal', journalFrom: getState().mobile.screen });
@@ -78,13 +78,42 @@ function JournalButton() {
 
 function MobileJournal() {
   const m = useApp((s) => s.mobile);
-  const at = useApp((s) => s.journalAt);
   const from = m.journalFrom && m.journalFrom !== 'journal' ? m.journalFrom : 'home';
   const exit = () => go({ screen: from === 'space' && !m.spaceId ? 'home' : from });
   return (
     <div className="m-screen m-journal">
-      {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onBack={exit} />}
+      <NotesList mobile onBack={exit} />
     </div>
+  );
+}
+
+// A note whose reminder has come, in Needs you: what it is, where, when it was due; a tap opens it (Done, Later).
+// With one Space's chip on (`inSpace`) the row names only the project, like the chats there.
+function ReminderRow({ note, now, spaces, inSpace }) {
+  const place = placeParts(note, spaces);
+  return (
+    <button
+      type="button"
+      className="m-row m-row-home m-reminder"
+      data-note={note.id}
+      onClick={() => openNote(note.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, noteMenuItems(note));
+      }}
+    >
+      <span className="m-reminder-mark">
+        <Icon name="clock" size={14} />
+      </span>
+      <div className="m-row-main">
+        <div className="m-row-line">
+          <span className="m-row-name">{summaryOf(note).title}</span>
+          <span className="m-row-time">{relTime(note.remindAt, now)}</span>
+        </div>
+        <div className="m-row-where">{inSpace && place.sp ? place.parts[1] : place.full}</div>
+        <div className="m-row-sub">Reminder · {whenLabel(note.remindAt, now)}</div>
+      </div>
+    </button>
   );
 }
 
@@ -200,6 +229,9 @@ function MobileHome() {
     setFilterState(id);
   };
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
+  // AJournal notes whose reminder has come wait in Needs you too, before the chats.
+  const due = useApp((s) => s.notes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
       const list = live.filter((a) => liveGroup(a) === key).sort(order);
@@ -242,14 +274,23 @@ function MobileHome() {
             })}
           </div>
         )}
+        {due.length > 0 && !groups.some((g) => g.key === 'needs') && (
+          <section className="m-group" data-group="needs">
+            <div className="m-section">
+              Needs you <span className="m-section-count">{due.length}</span>
+            </div>
+            {reminders}
+          </section>
+        )}
         {groups.map((g) => {
           const all = more[g.key] || g.items.length <= GROUP_LIMIT + 1;
           const shown = all ? g.items : g.items.slice(0, GROUP_LIMIT);
           return (
             <section key={g.key} className="m-group" data-group={g.key}>
               <div className="m-section">
-                {g.title} <span className="m-section-count">{g.key === 'asleep' ? '' : g.items.length}</span>
+                {g.title} <span className="m-section-count">{g.key === 'asleep' ? '' : g.items.length + (g.key === 'needs' ? due.length : 0)}</span>
               </div>
+              {g.key === 'needs' && reminders}
               {shown.map((a) => (
                 <AgentRow key={a.id} a={a} now={now} showSpace inSpace={!!sid} spaces={spaces} />
               ))}
@@ -261,7 +302,7 @@ function MobileHome() {
             </section>
           );
         })}
-        {!groups.length && <div className="pane-empty muted">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
+        {!groups.length && !due.length && <div className="pane-empty muted">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
         <div className="m-section m-section-add">
           Spaces
           <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={openNewSpaceScreen}>
@@ -271,7 +312,7 @@ function MobileHome() {
         {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
-            <button type="button" key={sp.id} className="m-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
+            <button type="button" key={sp.id} className="m-row m-space-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
               <span className="m-space-badge">{initials(sp.title)}</span>
               <div className="m-row-main">
                 <div className="m-row-line">
@@ -544,7 +585,7 @@ function MobileAgent({ id }) {
   const canTerm = !!agent?.attachable;
   const [mode, setMode] = useState('chat');
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
-  const chat = useChat(id, view === 'chat');
+  const chat = useChat(id, view === 'chat', agent?.status === 'working');
   const [text, setText] = useState('');
   const next = useApp((s) => nextWaiting(s.agents, id));
   useEffect(() => noteOpened(id), [id]);

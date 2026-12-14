@@ -58,7 +58,7 @@ protocol SpaceWindowsAPI: Sendable {
 }
 
 /// Stateless HTTP client for the Orbit API.
-final class OrbitClient: SpaceWindowsAPI {
+final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
     let endpoint: ServerEndpoint
     private let session: URLSession
 
@@ -91,6 +91,16 @@ final class OrbitClient: SpaceWindowsAPI {
                                  as: WindowsActionResult.self)
     }
 
+    /// `PATCH /api/notes/:id {remindAt}`: a note's reminder moved (ms) or taken off (nil: Done).
+    func remind(note id: String, at ms: Double?) async throws {
+        struct Ack: Decodable { let id: String }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let body = try JSONSerialization.data(withJSONObject: ["remindAt": ms.map { $0 as Any } ?? NSNull()])
+        _ = try await request("api/notes/\(path)", method: "PATCH", body: body, as: Ack.self)
+    }
+
     /// Raw GET, for checks of static files (self-test).
     func text(_ path: String) async throws -> (status: Int, body: String) {
         let (data, response) = try await load(URLRequest(url: endpoint.url(path), timeoutInterval: 5))
@@ -98,13 +108,13 @@ final class OrbitClient: SpaceWindowsAPI {
     }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", timeout: TimeInterval = 15,
-                                       as type: T.Type) async throws -> T {
+                                       body: Data? = nil, as type: T.Type) async throws -> T {
         var request = URLRequest(url: endpoint.url(path), timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = Data("{}".utf8)
+            request.httpBody = body ?? Data("{}".utf8)
         }
         let (data, response) = try await load(request)
         guard (200..<300).contains(response.statusCode) else {

@@ -30,6 +30,8 @@ and which one waits for you, and one click takes you into the real session. Each
 and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
 session that you can also open from a terminal.
 
+AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Add to <chat>** puts a note into the chat you are in.
+
 ## Install
 
 ```sh
@@ -74,7 +76,8 @@ the sidebar and the inbox show the same.
 
 Double-click a chat and its session opens at the question it is asking. It is the same session your terminal and
 VS Code see. Branch a chat to try another way without losing the first, or press <kbd>⌥</kbd> <kbd>Space</kbd> over
-any app, type the task, and Real suggests the chat that already has the context.
+any app, type the task, and Real suggests the chat that already has the context. <kbd>⌘</kbd> <kbd>K</kbd> finds a
+chat by its name or by anything said in it, older chats too, and shows the line that matched.
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="Double-clicking the dark-mode chat opens its Claude Code session with the question it asks"></p>
 
@@ -106,7 +109,7 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume
   when you open or message them.
 - Real for iPhone isn't in the App Store yet; until it is, build it from source ([ios/README.md](ios/README.md)) or
-  open Real in the phone's browser from the same QR code. It has no push notifications yet.
+  open Real in the phone's browser from the same QR code.
 - Building the Mac app from source needs `ctx`, whose sources aren't public yet. The server and the web UI build
   without it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
@@ -125,3 +128,5 @@ to [Discussions](https://github.com/RazinAleksandr/real-app/discussions); securi
 ([LinkedIn](https://www.linkedin.com/in/a-razin)).
 
 If Real saves you time, a star helps others find it. Questions and ideas: [Discussions](https://github.com/RazinAleksandr/real-app/discussions).
+
+A voice recording can become several entries. Review the proposed headlines, topics, text and timed excerpts, and confirm any matching project files before saving.

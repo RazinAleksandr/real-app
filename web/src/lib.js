@@ -37,6 +37,7 @@ export const STATUS_LABEL = {
   failed: 'Failed',
   live_elsewhere: 'Open in another terminal',
   dormant: 'Not running',
+  unknown: 'Activity unknown',
 };
 
 // What a status dot shows. "Open" means the process runs and waits: an idle background session, or a chat
@@ -44,6 +45,8 @@ export const STATUS_LABEL = {
 export function stateOf(a) {
   if (!a) return 'off';
   switch (a.status) {
+    case 'unknown':
+      return 'unknown';
     case 'working':
       return 'working';
     case 'needs_input':
@@ -65,10 +68,11 @@ export const STATE_LABEL = {
   open: 'Open (running, idle)',
   elsewhere: 'Open in another terminal (VS Code)',
   off: 'Not running',
+  unknown: 'Activity unknown',
 };
 export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
-export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
+export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, unknown: 5, dormant: 6 };
 
 // Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
 // pinned (pins from before pin times were kept come first, by name), then the most recent.
@@ -87,7 +91,7 @@ export function liveGroup(a) {
   const st = stateOf(a);
   if (st === 'needs_input') return 'needs';
   if (st === 'working') return 'working';
-  if (st === 'off') return 'asleep';
+  if (st === 'off' || st === 'unknown') return 'asleep';
   return 'open';
 }
 
