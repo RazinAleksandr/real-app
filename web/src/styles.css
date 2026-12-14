@@ -8302,7 +8302,7 @@ button.jn-place-btn:hover,
   color: var(--fg);
   animation: tour-card-in 0.22s ease-out;
 }
-.gs.mobile { left: 12px; right: 12px; width: auto; bottom: calc(12px + env(safe-area-inset-bottom)); border-radius: 16px; font-size: 14px; }
+.gs.mobile { left: 12px; right: 12px; width: auto; bottom: calc(86px + env(safe-area-inset-bottom)); border-radius: 16px; font-size: 14px; } /* above the tab bar */
 .gs-head { display: flex; align-items: center; padding: 6px 6px 4px 4px; }
 .gs-fold { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .gs-fold:hover { background: var(--bg-hover); }

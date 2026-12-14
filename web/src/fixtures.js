@@ -1948,6 +1948,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   return true;
 };
 
+// Test hook: where a chat is (its Space and project), so the phone-page checks can walk to it as a person does.
+globalThis.__orbitFixtureWhere = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? { spaceId: a.spaceId, projectId: a.projectId || null } : null;
+};
+
 // Test hook: a connection loses its activity source without claiming the answer finished.
 globalThis.__orbitFixtureUnknown = (name) => {
   const a = getDb().agents.find(x => x.name === name);

@@ -46,7 +46,7 @@ function target(step, st) {
   if (st.isMobile) {
     if (step === 'space') return rectOf([$('.m-new-space')]);
     if (step === 'chat') return rectOf([$('.m-new-chat-row')]) || rectOf([$('.m-project-row')]) || rectOf([$('.m-space-row')]);
-    if (step === 'map') return rectOf([$('.m-mode')]);
+    if (step === 'map') return rectOf([$('.m-tab[data-tab="map"]')]);
     return null;
   }
   if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]);
