@@ -41,6 +41,20 @@ export function readJob(id, configDir = null) {
   }
 }
 
+// What a background job is doing now, while it works: the `detail` line of its state file ("Running npm test",
+// "Reading src/app.ts"), or null. Claude Code writes a reply to the transcript only when a block of it is complete, so
+// this line is what a chat can show in between.
+export function jobActivity(id, configDir = null) {
+  if (!/^[0-9a-f]{8}$/.test(id || '')) return null;
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(configDir || CLAUDE_DIR, 'jobs', id, 'state.json'), 'utf8'));
+    const d = o.state === 'working' && typeof o.detail === 'string' ? o.detail.replace(/\s+/g, ' ').trim() : '';
+    return d ? (d.length > 140 ? d.slice(0, 139) + '…' : d) : null;
+  } catch {
+    return null;
+  }
+}
+
 // A job's options without its name (-n/--name), to start a session with them under another name.
 export function jobArgs(id, configDir = null) {
   const flags = readJob(id, configDir)?.respawnFlags;

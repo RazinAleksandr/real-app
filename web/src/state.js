@@ -220,7 +220,7 @@ export function inboxItems(s = state) {
 }
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
-  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, open: 0, total: 0 };
+  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
   for (const a of list) {
     if (a.archived) continue;
     c[a.status] = (c[a.status] || 0) + 1;
@@ -515,7 +515,11 @@ function startEvents() {
 
 // A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
 // on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
+let onAgentRenamed = () => {};
+export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
 export function renameAgent(from, to) {
+  ++agentListVersion;
+  onAgentRenamed(from, to);
   const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
   const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
   const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
@@ -524,14 +528,21 @@ export function renameAgent(from, to) {
   const recent = ls.get('recentChats', []);
   if (recent.includes(from)) ls.set('recentChats', recent.map(id));
   setState({
-    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
+    agents: state.agents.some(a => a.id === to) ? state.agents.filter(a => a.id !== from) : state.agents.map(a => a.id === from ? { ...a, id: to } : a),
     groups: fix(state.groups),
     screens,
     mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
   });
 }
 
+const notifiedTurns = new Set();
 function onNotify(msg) {
+  if (msg.turnId) {
+    const key = `${msg.agentId}:${msg.turnId}:${msg.kind}`;
+    if (notifiedTurns.has(key)) return;
+    notifiedTurns.add(key);
+    if (notifiedTurns.size > 256) notifiedTurns.delete(notifiedTurns.values().next().value);
+  }
   const a = agentById(msg.agentId);
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
@@ -1374,7 +1385,7 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account);
+        await api.trust(e.body.path, account, e.body.agent);
       } else if (isNotSignedIn(e)) {
         const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -1464,7 +1475,7 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
 
 export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId, agentById(id)?.account);
     upsertAgent(agent);
     return agent;
   } catch (e) {
@@ -1510,7 +1521,7 @@ export async function takeOverAgent(id, { open = true } = {}) {
   if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
-    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId, a?.account);
     upsertAgent(agent);
     if (open) openAgent(agent.id);
     toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
@@ -1569,7 +1580,7 @@ export function openBranchChat(agent) {
 }
 
 export async function branchChat(id, name) {
-  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId, agentById(id)?.account);
   upsertAgent(agent);
   openAgent(agent.id);
   return agent;
@@ -1655,7 +1666,7 @@ export async function assignProject(id, projectId) {
 
 // Type text into an agent through the server (resumes it when dormant); throws on failure.
 export function deliverText(id, text, submit = true) {
-  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId, agentById(id)?.account);
 }
 
 export async function sendToAgent(id, text, { submit = true } = {}) {

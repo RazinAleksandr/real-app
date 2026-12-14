@@ -3291,7 +3291,23 @@ button.c-branch-chip:hover {
   font-size: 12px;
   color: var(--fg-muted);
 }
+.c-working {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.c-live {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
 .c-typing {
+  flex: none;
   align-self: flex-start;
   display: flex;
   gap: 4px;
@@ -7642,6 +7658,8 @@ button.jn-place-btn:hover,
   min-height: 38px;
 }
 
+/* A missing activity source is neutral, never a successful completion. */
+.dot-unknown { background: var(--fg-faint); }
 /* ---- The first-run tour (components/Tour.jsx): a spotlight on the real control and a card beside it. ---- */
 :root,
 :root[data-theme='dark'] {
