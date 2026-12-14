@@ -287,6 +287,8 @@ the activity bar opens AJournal on the right, beside the chat.
   Notes, each Space and its projects, Unsorted.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
+- **Nothing you write is lost**: a note is kept as you type, so a reload, a closed window or quitting Real does not
+  lose it; the next start saves it and tells you (**Open** shows it).
 - **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
   picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
   go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like

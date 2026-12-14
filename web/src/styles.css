@@ -2183,7 +2183,7 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 .palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 350;
 }
 .palette {
   position: absolute;
@@ -2335,9 +2335,11 @@ mark.match {
 
 /* ---------------------------------------------------------------- overlays */
 
+/* Layers from the bottom: the open note full screen (.jn-sheet 200), a picture full size (.jn-viewer 300), Go to Chat
+   (350), a dialog (400), toasts (450), a menu (500). Whatever opens from the note stays above it. */
 .context-menu {
   position: fixed;
-  z-index: 60;
+  z-index: 500;
   min-width: 200px;
   background: var(--bg-menu);
   border: 1px solid var(--border-widget);
@@ -2384,7 +2386,7 @@ mark.match {
   position: fixed;
   right: 12px;
   bottom: 32px;
-  z-index: 70;
+  z-index: 450;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2501,7 +2503,7 @@ mark.match {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 400;
   background: rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: flex-start;

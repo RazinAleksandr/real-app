@@ -472,7 +472,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
   Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
   the Space it was opened from, with the menu "which notes" and the place on each row.
-- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
+- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
+  written is also kept on the device as it is typed (`orbit.noteDraft`, its words, once more on `pagehide`), so a
+  reload, a closed window or Quit loses nothing: the next start saves it and says so (Open). Its menus, dialogs and
+  toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
   (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the

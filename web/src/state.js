@@ -623,9 +623,35 @@ export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+    restoreNoteDraft();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
+}
+
+// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
+// the next start saves it (Open shows it). Its words only; a picture not saved yet stays where it came from.
+export function keepNoteDraft(draft) {
+  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
+  else {
+    try { localStorage.removeItem('orbit.noteDraft'); } catch { /* private mode */ }
+  }
+}
+let draftRestored = false;
+async function restoreNoteDraft() {
+  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  draftRestored = true;
+  const d = ls.get('noteDraft', null);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  if (!note) return; // kept for the next start
+  keepNoteDraft(null);
+  toast({
+    title: d.id ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    body: (note.title || note.text || '').slice(0, 80),
+    timeout: 8000,
+    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
 export function upsertNote(note) {

@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -1275,7 +1275,28 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   useEffect(() => () => {
     const l = latest.current;
     if (finished.current || !l.dirty || (l.note && !getState().notes.some((n) => n.id === l.note.id))) return;
-    saveNote(l.payload());
+    saveNote(l.payload()).then((r) => r && keepNoteDraft(null));
+  }, []);
+  // A reload, a closed window or Quit never reaches Back: the words are kept on this device as you type (and once more
+  // as the page goes), and saved at the next start (state.js restoreNoteDraft).
+  const keepDraft = () => {
+    const l = latest.current;
+    if (finished.current) return;
+    if (!l.dirty || l.empty) return keepNoteDraft(null);
+    const p = l.payload();
+    keepNoteDraft({ id: p.id || null, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
+  };
+  useEffect(() => {
+    const t = setTimeout(keepDraft, 250);
+    return () => clearTimeout(t);
+  }, [title, text, place]);
+  useEffect(() => {
+    window.addEventListener('pagehide', keepDraft);
+    window.addEventListener('beforeunload', keepDraft);
+    return () => {
+      window.removeEventListener('pagehide', keepDraft);
+      window.removeEventListener('beforeunload', keepDraft);
+    };
   }, []);
 
   // recording: a take to add (saved with the note); close: the note is done.
@@ -1283,6 +1304,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     if (busy) return null;
     if (!recording && (note ? !dirty : empty)) {
       finished.current = true;
+      keepNoteDraft(null);
       if (close) onClose();
       return note;
     }
@@ -1293,6 +1315,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     setBusy(false);
     if (!r) return null;
     finished.current = true;
+    keepNoteDraft(null);
     if (close) onClose();
     else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
     return r;
@@ -1381,7 +1404,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const [x, y] = at(e);
     const sel = ta.current && ta.current.selectionEnd > ta.current.selectionStart ? ta.current.value.slice(ta.current.selectionStart, ta.current.selectionEnd).trim() : null;
     if (!note) {
-      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), onClose()) }]);
+      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), keepNoteDraft(null), onClose()) }]);
       return;
     }
     openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));
