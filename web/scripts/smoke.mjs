@@ -4411,6 +4411,47 @@ try {
     }
   });
 
+  await check('narrow window: New chat with no first prompt in a Space whose Claude is signed out asks for the sign-in over the sheet, then opens the chat (no draft tab the narrow window cannot show)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    const creates = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').length);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.evaluate(() => {
+        window.__opened = [];
+        window.open = (u) => (window.__opened.push(u), null);
+      });
+      await m.click('.m-space-row:has-text("Northwind")');
+      await m.click('.m-project-row:has(.m-group-title:text-is("ledger"))');
+      await m.click('.m-project .m-new-chat-row');
+      await m.waitForSelector('.m-new-chat .nf-account.signed-out');
+      await m.click('.m-new-chat .btn.primary');
+      await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
+      const onTop = await m.locator('.sign-in .si-email').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      expect(onTop, 'the sign-in is under the New chat sheet');
+      expect((await creates()) === 1, `POST /api/agents before the sign-in: ${await creates()}`);
+      await m.fill('.si-email', 'me@northwind.example');
+      await m.click('.si-start');
+      await m.waitForSelector('.si-wait', { timeout: 3000 });
+      await m.click('.si-open');
+      await m.waitForSelector('.si-code input', { timeout: 4000 });
+      await m.fill('.si-code input', 'fixture-code-123');
+      await m.click('.si-code button[type="submit"]');
+      await m.waitForSelector('.sign-in', { state: 'detached', timeout: 6000 });
+      // the create was retried after the sign-in, and the new chat is open
+      await m.waitForSelector('.m-agent', { timeout: 4000 });
+      expect((await creates()) === 2, `POST /api/agents after the sign-in: ${await creates()}`);
+      expect((await m.locator('.m-new-chat').count()) === 0, 'the New chat sheet is still open');
+      expect((await m.locator('.m-agent .m-top').innerText()).includes('ledger'), 'the chat is not in ledger');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('narrow window: a Codex chat with no first message opens at once; its first message moves the open chat to the real id', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
     await ctx.addInitScript(appBridge);
@@ -4558,6 +4599,52 @@ try {
       await m.click('.m-top .m-back');
       await m.waitForSelector('.m-search-screen');
       expect((await m.locator('.m-tab-search[aria-selected="true"]').count()) === 1, 'Back from the chat left Search');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('narrow window: Search keeps its query, results and place when Back returns from a chat opened from it; picking the Search tab puts the cursor in its field, Back does not', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    const field = '.m-search-screen .m-find input';
+    const focused = () => m.evaluate((sel) => !!document.activeElement?.matches(sel), field);
+    const rows = () => m.locator('.m-search-screen .m-sw-found .m-row-name').allTextContents();
+    const top = () => m.locator('.m-search-screen .m-scroll').evaluate((el) => el.scrollTop);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-tab-search');
+      await m.waitForSelector(field);
+      await m.waitForFunction((sel) => document.activeElement?.matches(sel), field, { timeout: 2000 }).catch(() => {});
+      expect(await focused(), 'the Search tab did not put the cursor in its field');
+      await m.keyboard.type('northwind');
+      await m.waitForSelector('.m-search-screen .m-sw-found .m-row');
+      await m.waitForTimeout(500); // the chat search's answer joins the names
+      const before = await rows();
+      expect(before.length > 12, `results: ${before.length}`);
+      const row = m.locator('.m-search-screen .m-sw-found .m-row').nth(12);
+      await row.scrollIntoViewIfNeeded();
+      const at = await top();
+      expect(at > 100, `the list did not scroll: ${at}`);
+      const name = await row.locator('.m-row-name').innerText();
+      await row.click();
+      await m.waitForSelector(`.m-top .m-title-text:text-is("${name}")`);
+      await m.click('.m-top .m-back');
+      await m.waitForSelector(field);
+      expect((await m.inputValue(field)) === 'northwind', `the query after Back: "${await m.inputValue(field)}"`);
+      await m.waitForTimeout(500);
+      const after = await rows();
+      expect(after.join('|') === before.join('|'), `the results after Back: ${after.length}, were ${before.length}`);
+      expect(Math.abs((await top()) - at) < 2, `the list is at ${await top()} after Back, was at ${at}`);
+      expect(!(await focused()), 'Back put the cursor in the field');
+      // another tab, then Search again: the same query, and the cursor in the field
+      await m.click('.m-tab[data-tab="spaces"]');
+      await m.waitForSelector('.m-home');
+      await m.click('.m-tab-search');
+      await m.waitForFunction((sel) => document.activeElement?.matches(sel), field, { timeout: 2000 }).catch(() => {});
+      expect(await focused(), 'the Search tab did not put the cursor in its field the second time');
+      expect((await m.inputValue(field)) === 'northwind', `the query after another tab: "${await m.inputValue(field)}"`);
     } finally {
       await ctx.close();
     }
@@ -5216,7 +5303,7 @@ try {
         await name('Northwind Studio');
         await p.keyboard.press('Enter');
         await p.waitForSelector('.ns-dialog', { state: 'detached' });
-        await p.waitForSelector('.space-view .pane-title:text-is("Northwind Studio")');
+        await p.waitForSelector('.space-view .pane-title-text:text-is("Northwind Studio")');
         await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
         await p.waitForSelector('.tab.active:has-text("atlas-main")');
         await p.click('.ab-add');
@@ -5249,6 +5336,43 @@ try {
       await p.waitForSelector('.m-top:has-text("Northwind Studio")');
       await p.click('.m-top .m-back[aria-label="Back"]');
       await p.waitForSelector('.m-row-name:text-is("Northwind Studio")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('sidebar: a long Space name ends in "…" before the header\'s buttons', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const long = 'Northwind Studio Platform Migration and Billing Team';
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+      await p.click('.cm-item:has-text("Rename Space")');
+      await p.click('#ns-title-input');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.insertText(long);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      await p.waitForSelector(`.space-view .pane-title:has-text("${long}")`);
+      const g = await p.evaluate(() => {
+        const title = document.querySelector('.space-view .pane-header .pane-title');
+        const walk = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+        let n = walk.nextNode();
+        while (n && !n.data.includes('Northwind Studio')) n = walk.nextNode();
+        const el = n.parentElement;
+        const cs = getComputedStyle(el);
+        // "…" is drawn only by a block box that holds the text (a flex container's own text gets none)
+        return {
+          ellipsis: cs.textOverflow === 'ellipsis' && cs.overflow === 'hidden' && /^(block|inline-block|flow-root)$/.test(cs.display) && el.scrollWidth > el.clientWidth,
+          right: el.getBoundingClientRect().right,
+          buttons: document.querySelector('.space-view .pane-header .pane-actions').getBoundingClientRect().left,
+        };
+      });
+      expect(g.ellipsis, 'the long name is cut without "…"');
+      expect(g.right <= g.buttons, `the name runs under the buttons: ${g.right} > ${g.buttons}`);
     } finally {
       await ctx.close();
     }

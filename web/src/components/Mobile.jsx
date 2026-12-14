@@ -47,6 +47,7 @@ export function goTab(tab) {
   if (tab === from) {
     if (tab === 'spaces') go({ screen: 'home', spaceId: null, projectId: null });
     if (tab === 'journal') setJournalAt(null);
+    if (tab === 'search') go({ searchFocus: Date.now() });
     return;
   }
   const spacesAt = from === 'spaces' ? { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId, agentId: m.agentId } : m.spacesAt;
@@ -54,7 +55,7 @@ export function goTab(tab) {
     const at = spacesAt || { screen: 'home' };
     go({ screen: at.screen, spaceId: at.spaceId || null, projectId: at.projectId ?? null, agentId: at.agentId || null, spacesAt: null });
   } else {
-    go({ screen: tab, spacesAt, journalFrom: tab === 'journal' ? 'home' : m.journalFrom });
+    go({ screen: tab, spacesAt, journalFrom: tab === 'journal' ? 'home' : m.journalFrom, searchFocus: tab === 'search' ? Date.now() : null });
   }
 }
 

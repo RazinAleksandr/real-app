@@ -610,7 +610,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
   The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
-  in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
+  in the window until the first message starts the session. The narrow window has no tabs to keep a draft in: there
+  Create asks for the account's sign-in at once (the server's 401 `not_signed_in`), then starts the chat and opens it. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
@@ -869,7 +870,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *Tab bar* (the phone page and the narrow window, as the iPhone's): floating at the bottom, **Spaces** (badge: the
     chats that need input), **AJournal**, **Map**, and **Search** on its own (Go to Chat's lists on a screen of its own,
     without a chat: Needs you and Recent; typing searches the same way; a pick opens the chat and Back returns to
-    Search); not shown in a chat. Spaces keeps where it
+    Search with its query, results and place; picking the tab puts the cursor in its field); not shown in a chat. Spaces keeps where it
     was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
     have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
     (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.
