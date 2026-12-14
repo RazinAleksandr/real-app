@@ -2,7 +2,7 @@
 // How the server starts programs (lib/launch.js): node test/launch.mjs
 // On Windows: npm and pnpm shims, an .exe behind a shim, a JavaScript stand-in, a .cmd that is not a shim (never run),
 // and arguments that cmd.exe would read as commands reaching the program unchanged. On a Mac or Linux: names are
-// passed to spawn() as before.
+// passed to spawn() as before. Everywhere: the server's own short Codex launches go through it too.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-launch-'));
 const bin = path.join(tmp, 'bin');
 fs.mkdirSync(bin);
 process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
+process.env.ORBIT_CODEX_BIN = 'codex-rpc'; // the stand-in for the server's short `codex app-server` launches, below
 
 const { resolveCommand, shimTarget, clearCommandCache, IS_WINDOWS } = await import('../lib/launch.js');
 const { run } = await import('../lib/util.js');
@@ -100,6 +101,24 @@ if (IS_WINDOWS) {
   const missing = await run('not-installed-cli', []);
   check('a missing program: code -1 and ENOENT', missing.code === -1 && /ENOENT/.test(missing.stderr), JSON.stringify(missing));
 }
+
+// Voice notes are transcribed through a short `codex app-server` on stdio (lib/voice-codex-rpc.js). It starts like
+// every other Codex launch: on Windows through the npm shim. The stand-in answers each request with the arguments and
+// profile it was started with.
+const RPC = "#!/usr/bin/env node\nrequire('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); "
+  + "if (m.id != null) process.stdout.write(JSON.stringify({ id: m.id, result: { method: m.method, args: process.argv.slice(2), home: process.env.CODEX_HOME } }) + '\\n'); });\n";
+if (IS_WINDOWS) {
+  fs.mkdirSync(path.join(bin, 'node_modules', 'codex-rpc'), { recursive: true });
+  fs.writeFileSync(path.join(bin, 'node_modules', 'codex-rpc', 'cli.js'), RPC);
+  fs.writeFileSync(path.join(bin, 'codex-rpc.cmd'), '@ECHO off\r\n"%~dp0\\node_modules\\codex-rpc\\cli.js" %*\r\n');
+} else {
+  fs.writeFileSync(path.join(bin, 'codex-rpc'), RPC, { mode: 0o755 });
+}
+const { codexConnection } = await import('../lib/voice-codex-rpc.js');
+const voice = codexConnection(tmp, AbortSignal.timeout(15000));
+const heard = await voice.request('initialize', {}).catch((e) => ({ error: e.message }));
+voice.close();
+check('voice notes start `codex app-server` as Real starts Codex elsewhere', heard.method === 'initialize' && JSON.stringify(heard.args) === '["app-server","--listen","stdio://"]', JSON.stringify(heard));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 const passed = results.filter(Boolean).length;
