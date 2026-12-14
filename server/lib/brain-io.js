@@ -86,7 +86,9 @@ async function judgeCodex(account, prompt) {
 // A short git look at a folder: branch, uncommitted files, commits not pushed, this week's commits with their age.
 // null when it is no repository. Only reads (no fetch).
 export async function gitFacts(dir) {
-  const g = (args) => run('git', ['-C', dir, ...args], { timeout: 5000 });
+  // GIT_OPTIONAL_LOCKS=0: a background `git status` must not take the index lock an agent's own git command needs.
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+  const g = (args) => run('git', ['-C', dir, ...args], { timeout: 5000, env });
   const head = await g(['rev-parse', '--abbrev-ref', 'HEAD']);
   if (head.code !== 0) return null;
   const st = await g(['status', '--porcelain']);

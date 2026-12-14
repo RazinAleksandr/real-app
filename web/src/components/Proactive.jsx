@@ -248,7 +248,9 @@ function whereOf(mo, spaces) {
   const a = mo.agentId ? agentById(mo.agentId) : null;
   const space = spaces.find((sp) => sp.id === mo.spaceId);
   const project = mo.projectId ? projectTitle(space, mo.projectId) : 'General';
-  return { a, space, label: a ? `${a.name} · ${project}` : `New chat in ${project}` };
+  // the orb lists the moments of every Space: name the Space when there are several
+  const where = spaces.filter((sp) => !sp.virtual && sp.id !== 'other').length > 1 && space ? ` · ${space.title}` : '';
+  return { a, space, label: a ? `${a.name} · ${project}${where}` : `New chat in ${project}${where}` };
 }
 
 function laterMenu(e, mo) {
@@ -395,7 +397,7 @@ const rated = new Set(); // rate lines closed in this window
 
 // The moment of a chat, inside it: a card floating over the top right of the terminal (desktop) or above the phone's
 // chat; after a Yes, a line to rate it. The card counts as seen when it shows.
-export function ChatMoment({ agentId, mobile = false }) {
+export function ChatMoment({ agentId, mobile = false, inline = false }) {
   const mo = useApp((s) => momentOf(agentId, s));
   const recent = useApp((s) => (s.proactive?.moments || []).find((m) => m.agentId === agentId && m.status === 'accepted' && m.rating === undefined && Date.now() - (m.answeredAt || 0) < 2 * 3600e3 && !rated.has(m.id)) || null);
   const [, force] = useState(0);
@@ -404,14 +406,14 @@ export function ChatMoment({ agentId, mobile = false }) {
   }, [mo?.id]);
   if (mo && !hidden.has(mo.id)) {
     return (
-      <div className={cx('chat-moment', mobile && 'mobile')}>
+      <div className={cx('chat-moment', mobile && 'mobile', inline && 'inline')}>
         <MomentCard mo={mo} variant={mobile ? 'mobile' : 'chat'} onCollapse={() => { hidden.add(mo.id); force((x) => x + 1); }} />
       </div>
     );
   }
   if (mo) {
     return (
-      <button type="button" className={cx('chat-moment-pill', mobile && 'mobile')} onClick={() => { hidden.delete(mo.id); force((x) => x + 1); }} title={mo.title}>
+      <button type="button" className={cx('chat-moment-pill', mobile && 'mobile', inline && 'inline')} onClick={() => { hidden.delete(mo.id); force((x) => x + 1); }} title={mo.title}>
         <Orb state="has" size={10} /> {MOMENT_KIND[mo.kind]}
       </button>
     );
@@ -419,7 +421,7 @@ export function ChatMoment({ agentId, mobile = false }) {
   if (recent) {
     const close = () => { rated.add(recent.id); force((x) => x + 1); };
     return (
-      <div className={cx('chat-rate', mobile && 'mobile')}>
+      <div className={cx('chat-rate', mobile && 'mobile', inline && 'inline')}>
         <Orb state="quiet" size={10} />
         <span className="chat-rate-text">{ANSWER[recent.answer] || 'Yes'}: “{recent.title}”. How useful?</span>
         <Rating mo={recent} onDone={close} />

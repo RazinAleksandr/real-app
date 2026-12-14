@@ -70,7 +70,7 @@ fs.chmodSync(FAKE, 0o755);
 async function unitChecks() {
   process.env.ORBIT_HOME = UNIT_HOME;
   const B = await import('../lib/brain.js');
-  const { Brain, detect, gate, levelOf, spaceLevel, learn, decayed, reward, usefulness, inQuietHours, afterQuiet, bindMoments, buildPrompt, actionOf, LEVEL_RULES } = B;
+  const { Brain, detect, gate, levelOf, spaceLevel, learn, decayed, reward, usefulness, inQuietHours, afterQuiet, bindMoments, buildPrompt, actionOf, nameChats, LEVEL_RULES } = B;
   const levels = { spaces: { acme: 'light' }, projects: { 'acme/api': 'medium', 'acme/web': 'off', 'acme/lab': 'high' } };
   check('levels: a project\'s own level wins, else its Space\'s, else off; a Space looks as far as its highest project', levelOf(levels, 'acme', 'api') === 'medium' && levelOf(levels, 'acme', 'web') === 'off'
     && levelOf(levels, 'acme', 'docs') === 'light' && levelOf(levels, 'acme', null) === 'light' && levelOf(levels, 'other', 'x') === 'off' && spaceLevel(levels, 'acme') === 'high' && spaceLevel(levels, 'none') === 'off');
@@ -141,9 +141,12 @@ async function unitChecks() {
   // The recorded answer, bound to stand-in chats with its ids.
   const rchats = RECORDED.chats.map((c) => ({ agent: { ...c, spaceId: 'acme', lastActive: now - 86400e3 }, messages: [] }));
   const bound = bindMoments(RECORDED.answer, { space: { id: 'acme' }, chats: rchats, projectIds: ['api', 'web', 'docs'], now, model: 'haiku' });
-  check('the recorded answer: at most 3 read, each bound to its chat with its action and why; the owed one only typed',
-    bound.length === 3 && bound[0].agentId === RECORDED.chats[0].id && bound[0].action === 'send' && bound[0].why.startsWith('The agent left') && bound[1].kind === 'owed' && bound[1].action === 'draft' && bound[2].agentId === RECORDED.chats[2].id
+  check('the recorded answer: at most 3 read, each bound to its chat with its action and why; the owed ones only typed',
+    bound.length === 3 && bound[0].agentId === RECORDED.chats[0].id && bound[0].action === 'send' && bound[0].why.startsWith('The session hit') && bound[1].kind === 'owed' && bound[1].action === 'draft' && bound[2].agentId === RECORDED.chats[3].id && bound[2].action === 'draft'
     && bound.every((m) => m.basisActive === now - 86400e3 && m.status === 'pending'), JSON.stringify(bound.map((b) => [b.kind, b.agentId?.slice(0, 8), b.action])));
+  check('a chat id the judge let slip into a text the person reads becomes the chat\'s name',
+    nameChats(RECORDED.answer.silent_reason, rchats) === '“docs-guide” is working; the rest is done and merged.' && nameChats('ffffffff stays', rchats) === 'ffffffff stays'
+    && bindMoments({ moments: [{ kind: 'next_step', chat: 'a1b2c3d4', title: 'After a1b2c3d4', why: 'Same as d4e5f6a7', evidence: '', draft: 'Go on.', confidence: 0.5 }] }, { space: { id: 'acme' }, chats: rchats, projectIds: [], now })[0].why === 'Same as “release-notes”');
   const odd = bindMoments({ suggestions: [
     { kind: 'unfinished', chat: 'a1b2c3d4', project: 'x', title: 'One', body: 'b', evidence: 'q', draft: 'Go on', confidence: 0.7 },
     { kind: 'next_step', chat: 'a1b2c3d4', project: 'x', title: 'Two for the same chat', why: '', evidence: '', draft: 'More', confidence: 0.7 },

@@ -9003,6 +9003,21 @@ button.moment-title:hover {
   margin: 0 2px;
 }
 
+/* above a chat that is not running (its panel, not a terminal) */
+.chat-moment.inline,
+.chat-moment-pill.inline,
+.chat-rate.inline {
+  position: static;
+  align-self: flex-start;
+  width: min(700px, calc(100% - 80px));
+  margin: 20px 40px 0;
+  animation: none;
+}
+.chat-moment-pill.inline,
+.chat-rate.inline {
+  width: auto;
+}
+
 /* the phone: the card above the chat, the panel as a sheet */
 .chat-moment.mobile {
   position: static;

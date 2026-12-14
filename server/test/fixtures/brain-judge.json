@@ -1,17 +1,18 @@
 {
-  "about": "A judge's answer recorded from a live haiku run on a scratch copy of real chats, with every name, path and quote replaced by neutral ones (the Acme world). brain.mjs binds it to stand-in chats with the same ids.",
+  "about": "The shape of a judge's answer from a live haiku run on a scratch copy of real chats (15.12.2026: mostly decisions the person owes, drafted with a blank; one look left unchecked after a usage limit; a chat id slipped into silent_reason), with every name, number, path and quote replaced by neutral ones (the Acme world). brain.mjs binds it to stand-in chats with the same ids.",
   "chats": [
-    { "id": "a1b2c3d4-0000-4000-8000-000000000001", "short": "a1b2c3d4", "name": "api-retry", "projectId": "api", "status": "idle", "lastReply": "3 of 40 retry tests still fail on CI; I will look at the backoff later." },
-    { "id": "b2c3d4e5-0000-4000-8000-000000000002", "short": "b2c3d4e5", "name": "web-drop", "projectId": "web", "status": "idle", "lastReply": "The drop is fixed in the test build. Please check it by hand: drag a screenshot onto a chat." },
-    { "id": "c3d4e5f6-0000-4000-8000-000000000003", "short": "c3d4e5f6", "name": "docs-guide", "projectId": "docs", "status": "working", "lastReply": "Writing the guide section now." }
+    { "id": "a1b2c3d4-0000-4000-8000-000000000001", "short": "a1b2c3d4", "name": "api-load", "projectId": "api", "status": "idle", "lastReply": "Your Claude window closed after starting load test 4521 (staging, 2 workers, now PENDING)." },
+    { "id": "b2c3d4e5-0000-4000-8000-000000000002", "short": "b2c3d4e5", "name": "web-drop", "projectId": "web", "status": "idle", "lastReply": "The drop fix and its checks are done. I merge PR #12 into main only on your word." },
+    { "id": "c3d4e5f6-0000-4000-8000-000000000003", "short": "c3d4e5f6", "name": "docs-guide", "projectId": "docs", "status": "working", "lastReply": "Writing the guide section now." },
+    { "id": "d4e5f6a7-0000-4000-8000-000000000004", "short": "d4e5f6a7", "name": "release-notes", "projectId": "docs", "status": "idle", "lastReply": "Publish both? Or only one, or fix the wording first?" }
   ],
   "answer": {
     "moments": [
-      { "kind": "unfinished", "chat": "a1b2c3d4", "project": "api", "title": "Finish the failing retry tests", "why": "The agent left 3 of 40 retry tests failing a day ago and nobody came back to them.", "evidence": "3 of 40 retry tests still fail on CI; I will look at the backoff later.", "draft": "Pick up the 3 failing retry tests: find why they fail on CI, fix them and run the whole suite. Stop before pushing.", "confidence": 0.62 },
-      { "kind": "owed", "chat": "b2c3d4e5", "project": "web", "title": "Check the drop fix by hand", "why": "The agent asked for a manual check of the drop in the test build; no answer since.", "evidence": "Please check it by hand: drag a screenshot onto a chat.", "draft": "Checked the screenshot drop in the test build: …", "confidence": 0.55 },
-      { "kind": "next_step", "chat": "c3d4e5f6", "project": "docs", "title": "Proofread the guide", "why": "The guide is being written.", "evidence": "Writing the guide section now.", "draft": "Proofread the guide.", "confidence": 0.2 },
+      { "kind": "unfinished", "chat": "a1b2c3d4", "project": "api", "title": "Check load test 4521 on staging", "why": "The session hit its usage limit right after starting the test; nobody checked the result.", "evidence": "Your Claude window closed after starting load test 4521 (staging, 2 workers, now PENDING).", "draft": "Check the status of load test 4521 on staging and report the result. Do not start a new one.", "confidence": 0.35 },
+      { "kind": "owed", "chat": "b2c3d4e5", "project": "web", "title": "Decide: merge PR #12 into main", "why": "The agent finished the fix and its checks and waits for your yes; the PR has waited since Monday.", "evidence": "I merge PR #12 into main only on your word.", "draft": "Merge PR #12 (fix/screenshot-drop) into main? …", "confidence": 0.4 },
+      { "kind": "owed", "chat": "d4e5f6a7", "project": "docs", "title": "Decide which release notes to publish", "why": "The agent waits: publish both notes, one, or fix the wording first.", "evidence": "Publish both? Or only one, or fix the wording first?", "draft": "Publish both notes, only one, or fix the wording first? …", "confidence": 0.55 },
       { "kind": "idea", "chat": null, "project": "api", "title": "Measure the cold start of the API", "why": "Two chats this week guessed at the start time without measuring it.", "evidence": "probably the cold start", "draft": "Measure the cold start of the API on a clean build and tell me where the time goes.", "confidence": 0.35 }
     ],
-    "silent_reason": "The docs chat is working; the rest is done or recent."
+    "silent_reason": "c3d4e5f6 is working; the rest is done and merged."
   }
 }

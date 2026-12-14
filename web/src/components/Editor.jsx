@@ -501,10 +501,12 @@ export function AgentView({ id, active, mobile }) {
   const panel = !agent.attachable && agent.status === 'live_elsewhere' ? <LiveElsewherePanel agent={agent} />
     : !agent.attachable ? <DormantPanel agent={agent} /> : <TerminalView agent={agent} active={active} mobile={mobile} />;
   if (mobile) return panel;
+  // over a terminal the card floats (the terminal keeps its size); above a panel it takes its place in the flow
   return (
     <div className="agent-view">
+      {!agent.attachable && <ChatMoment agentId={agent.id} inline />}
       {panel}
-      <ChatMoment agentId={agent.id} />
+      {agent.attachable && <ChatMoment agentId={agent.id} />}
     </div>
   );
 }

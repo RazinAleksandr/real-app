@@ -246,6 +246,7 @@ export function buildPrompt({ space, chats, signals, facts = [], notes = [], rec
     '- A chat that is working, or idle and active in the last hour, is being handled: do not propose its own work. A chat in needs_input waits for the person.',
     '- Kinds: "owed" = the person owes a decision, an answer or a manual check that holds a chat up (the draft restates the question and leaves the answer as "…", e.g. "Checked the drop in the test build: …"; never answer or decide for them). "unfinished" = an agent stopped before done, or a task was left half-done and forgotten (a failing check, not verified, cut off by a limit or an error, an open TODO nobody came back to). "next_step" = the obvious next step after finished work, or a natural extension of it. "idea" = something new to start in a project, grounded in its chats, notes or commits, for a new chat (chat = null).',
     '- Drafts are short and self-contained, in the language the person writes in, as the person would write them. Never ask for an irreversible or outward action (push to main, release, deploy, delete, send, publish, pay): ask the agent to prepare it and stop for confirmation.',
+    '- Name chats by their names in every text (title, why, silent_reason); the ids are only for the "chat" field.',
     '- confidence = the probability the person answers Yes.',
     profile ? `\nWhat the person said about earlier moments (follow it):\n${profile}` : '',
     '',
@@ -273,10 +274,18 @@ export function actionOf(kind, draft) {
   return 'send';
 }
 
+// A chat id the judge let slip into a text the person reads → the chat's name.
+export function nameChats(text, chats) {
+  if (!text) return text;
+  const names = new Map(chats.map(({ agent: a }) => [(a.short || a.id.slice(0, 8)).toLowerCase(), a.name]));
+  return String(text).replace(/\b[0-9a-f]{8}\b/gi, (id) => (names.get(id.toLowerCase()) ? `“${names.get(id.toLowerCase())}”` : id));
+}
+
 // The judge's answer → moments bound to known chats and projects. Unknown chats are dropped; an idea never targets a
 // chat; one moment per chat.
 export function bindMoments(out, { space, chats, projectIds, now = Date.now(), model = null }) {
   const byShort = new Map(chats.map(({ agent: a }) => [(a.short || a.id.slice(0, 8)).toLowerCase(), a]));
+  const named = (t) => nameChats(t, chats);
   const res = [];
   const list = Array.isArray(out?.moments) ? out.moments : Array.isArray(out?.suggestions) ? out.suggestions : [];
   for (const x of list.slice(0, 3)) {
@@ -285,7 +294,7 @@ export function bindMoments(out, { space, chats, projectIds, now = Date.now(), m
     if (x.kind !== 'idea' && !agent) continue;
     if (agent && res.some((m) => m.agentId === agent.id)) continue;
     const projectId = agent ? agent.projectId || null : projectIds.includes(x.project) ? x.project : null;
-    const title = clip(x.title, 80);
+    const title = clip(named(x.title), 80);
     const draft = String(x.draft || '').trim();
     if (!title || !draft) continue;
     res.push({
@@ -296,7 +305,7 @@ export function bindMoments(out, { space, chats, projectIds, now = Date.now(), m
       kind: x.kind,
       action: actionOf(x.kind, draft),
       title,
-      why: clip(x.why ?? x.body, 200),
+      why: clip(named(x.why ?? x.body), 200),
       evidence: clip(x.evidence, 400),
       draft: draft.slice(0, 2000),
       confidence: Math.max(0, Math.min(1, Number(x.confidence) || 0)),
@@ -517,11 +526,11 @@ export class Brain extends EventEmitter {
     this.log({
       type: 'judge', spaceId, model: r.model, costUsd: r.costUsd ?? null, ms: r.ms ?? null, promptChars: prompt.length, chats: ctx.chats.length,
       signals: keys, moments: fresh.map((m) => ({ id: m.id, kind: m.kind, title: m.title, chat: m.agentId?.slice(0, 8) || null, confidence: m.confidence })),
-      silentReason: clip(r.out?.silent_reason, 300) || null,
+      silentReason: clip(nameChats(r.out?.silent_reason, ctx.chats), 300) || null,
     });
     this.moments.push(...fresh);
     await this.regate();
-    return { moments: fresh.map((m) => this.find(m.id)).filter(Boolean).map((m) => this.view(m)), costUsd: r.costUsd ?? null, model: r.model, silentReason: r.out?.silent_reason || null };
+    return { moments: fresh.map((m) => this.find(m.id)).filter(Boolean).map((m) => this.view(m)), costUsd: r.costUsd ?? null, model: r.model, silentReason: nameChats(r.out?.silent_reason, ctx.chats) || null };
   }
 
   // Every waiting moment through the gate (deliver, keep waiting, drop, or resolved because its chat moved on); a shown
