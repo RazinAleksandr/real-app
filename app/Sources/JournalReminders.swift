@@ -55,11 +55,13 @@ enum JournalReminders {
     static let done = "journal.done"
     static func identifier(_ id: String) -> String { "journal." + id }
 
-    static func register() {
+    /// Registers the reminders' category; `others` are the app's other categories (setNotificationCategories replaces
+    /// the whole set).
+    static func register(with others: [UNNotificationCategory] = []) {
         let actions = [UNNotificationAction(identifier: later, title: "Remind Me in 1 Hour"),
                        UNNotificationAction(identifier: done, title: "Done")]
         let c = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([c])
+        UNUserNotificationCenter.current().setNotificationCategories(Set([c] + others))
     }
 
     /// Asks once to show notifications (the iPhone, when the first reminder is set).

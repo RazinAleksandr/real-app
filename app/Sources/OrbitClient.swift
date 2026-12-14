@@ -99,6 +99,13 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
         let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
         let body = try JSONSerialization.data(withJSONObject: ["remindAt": ms.map { $0 as Any } ?? NSNull()])
         _ = try await request("api/notes/\(path)", method: "PATCH", body: body, as: Ack.self)
+    /// A suggestion's notification was closed unopened (the proactive brain learns from it).
+    func closeSuggestion(_ id: String) async throws {
+        struct Closed: Decodable { let id: String }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        _ = try await request("api/proactive/suggestions/\(path)/close", method: "POST", as: Closed.self)
     }
 
     /// Raw GET, for checks of static files (self-test).

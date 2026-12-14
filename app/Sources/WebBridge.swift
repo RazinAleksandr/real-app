@@ -100,6 +100,8 @@ struct BridgeCall: Equatable, Sendable {
     }
 
     static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+    /// A suggestion of the proactive brain was clicked: the page asks the server what to open.
+    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
