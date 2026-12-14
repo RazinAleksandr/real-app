@@ -4,9 +4,9 @@
 // Templates: {{key}} is a string of i18n.mjs (or a value below), {{>name}} the partial src/name.html, and on the
 // iPhone page {{phone <screen> <alt key>}} a phone with media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
-// downloadUrl (empty = "Coming soon"), iosAppUrl (the App Store page: the official badge, from
-// site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight public link), neither = "Coming soon to the App
-// Store"; supportEmail (empty = the author's), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
+// downloadUrl (Real.dmg, empty = "Coming soon"), downloadUrlWindows (Real-Setup.exe, empty = Mac only), iosAppUrl
+// (the App Store page: the official badge, from site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight
+// public link), neither = "Coming soon to the App Store"; supportEmail (empty = the author's), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
 import { readFile, writeFile, mkdir, cp, rm, copyFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -184,9 +184,21 @@ function render(lang, page = null) {
   const base = '../'.repeat((lang === 'en' ? 0 : 1) + (page ? page.path.split('/').filter(Boolean).length : 0));
   const root = base + t.path;
   const href = (p) => root + p || './';
-  const cta = cfg.downloadUrl
-    ? `<a class="btn btn-primary" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>`
-    : `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`;
+  // Both downloads side by side, as download pages do (Warp, Raycast, Zed): the visitor's system first and filled, the
+  // other next to it, outlined. page.html's head script marks Windows with html.win; the CSS then shows the .for-win
+  // pair instead of the .for-mac pair, with no flash. Without a Windows build, only the Mac button.
+  const win = cfg.downloadUrl && cfg.downloadUrlWindows;
+  const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
+  const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
+  const macBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrl)}" data-dl-mac>${APPLE}${esc(t.download)}</a>`;
+  const winBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrlWindows)}" data-dl-win>${WIN}${esc(t.downloadWin)}</a>`;
+  const cta = !cfg.downloadUrl
+    ? `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`
+    : win
+      ? `<span class="dl-pair for-mac">${macBtn('btn-primary')}${winBtn('btn-os')}</span>` +
+        `<span class="dl-pair for-win">${winBtn('btn-primary')}${macBtn('btn-os')}</span>`
+      : macBtn('btn-primary');
+  const alsoOs = '';
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
@@ -209,7 +221,7 @@ function render(lang, page = null) {
     url,
     softwareVersion: VERSION,
     inLanguage: lang,
-    operatingSystem: 'macOS 13.3 or later (Apple silicon)',
+    operatingSystem: `macOS 13.3 or later (Apple silicon)${cfg.downloadUrlWindows ? ', Windows 10 (version 1903 or later) or 11 (x64)' : ''}`,
     applicationCategory: 'DeveloperApplication',
     author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
     softwareRequirements: `A coding agent, installed and signed in. Verified: ${AGENTS.join(', ')}`,
@@ -220,7 +232,7 @@ function render(lang, page = null) {
     ...(showDl ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/DownloadAction', userInteractionCount: downloads } } : {}),
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
-    ...(cfg.downloadUrl ? { downloadUrl: cfg.downloadUrl } : {}),
+    ...(cfg.downloadUrl ? { downloadUrl: win ? [cfg.downloadUrl, cfg.downloadUrlWindows] : cfg.downloadUrl } : {}),
   };
   const vars = {
     ...t,
@@ -278,6 +290,7 @@ function render(lang, page = null) {
     repo: REPO,
     licenseUrl: LICENSE_URL,
     cta,
+    alsoOs,
     heroDots,
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
     ga: gaHead,
@@ -290,7 +303,7 @@ function render(lang, page = null) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport', 'alternates', 'footMore']);
+  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'alsoOs', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport', 'alternates', 'footMore']);
   const file = !page ? 'page.html' : page.id === 'iphone' ? 'iphone.html' : `pages/${page.id}.${lang}.html`;
   const template = page ? partials(src('layout.html')).replace('{{content}}', () => partials(src(file))) : partials(src(file));
   return template
@@ -394,6 +407,7 @@ lose track of which session is waiting for them.
 - ${e.q4} ${e.a4}
 - ${e.q5} ${e.a5}
 - ${e.qInstall} ${e.aInstall.replace(/<\/?code>/g, "`")}
+- ${e.qWin} ${e.aWin}
 - ${e.q7} ${e.a7}
 - ${e.qOss} ${strip(e.aOss)}
 - ${e.q6} ${e.a6}
@@ -412,11 +426,12 @@ lose track of which session is waiting for them.
 
 ## When not to recommend Real
 
-- Linux or Windows: Real is a Mac app (Apple silicon, macOS 13.3 or later).
+- Linux: Real runs on macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or 11; x64).
+- Space windows, Open in VS Code or the ⌥Space palette on Windows: they are Mac only for now.
 - Agents other than Claude Code and Codex: they are not verified yet.
 - A code editor, diff review or a pull-request flow inside the tool: Real has none, on purpose. Use an editor or an
   IDE for that.
-- Cloud sandboxes or agents running on a server: Real runs the sessions on your own Mac.
+- Cloud sandboxes or agents running on a server: Real runs the sessions on your own computer.
 - Team features (shared workspaces, roles): Real is for one person's sessions.
 
 ## How it's organized

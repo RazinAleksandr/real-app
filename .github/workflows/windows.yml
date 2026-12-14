@@ -1,6 +1,6 @@
 # Real for Windows (APP.md, "Windows"): the server's units on Windows, then the installer built from this commit,
-# installed silently, the installed app's self-test, a second start, an update over a running Real, and the
-# uninstaller. Every pull request into deploy or main and every push to deploy or main; the installer built for a
+# installed silently, its icon everywhere Windows shows it, the installed app's self-test, a second start, an update
+# over a running Real, and the uninstaller. Every pull request into deploy or main and every push to deploy or main; the installer built for a
 # push to main is the one app/release.sh attaches to the release.
 name: windows
 on:
@@ -71,7 +71,8 @@ jobs:
         shell: pwsh
         run: |
           $log = "$env:RUNNER_TEMP\install.log"
-          $p = Start-Process windows\build\Real-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          # With the desktop shortcut (an option, off by default), so its icon is checked too.
+          $p = Start-Process windows\build\Real-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=desktopicon', "/LOG=$log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log; throw "the installer exited with $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Real"
           "APP=$app" >> $env:GITHUB_ENV
@@ -80,11 +81,120 @@ jobs:
             if (-not (Test-Path "$app\$f")) { throw "missing after install: $f" }
           }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk")) { throw 'no Start menu shortcut' }
-          $version = Get-Content windows\build\version.txt
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Real.lnk")) { throw 'no desktop shortcut' }
+          $version = (Get-Content server\package.json -Raw | ConvertFrom-Json).version
+          # release.sh reads version.txt byte for byte: a line break after the version stops the release.
+          if ([IO.File]::ReadAllText("$PWD\windows\build\version.txt") -cne $version) { throw "windows/build/version.txt must hold exactly '$version'" }
           $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1'
           if ($key.DisplayVersion -ne $version) { throw "Apps & features lists version '$($key.DisplayVersion)', expected $version" }
           if ((& "$app\resources\node\node.exe" -v) -notmatch '^v22\.') { throw 'the bundled node does not run' }
           Write-Host "Real $version installed in $app"
+
+      - name: Icons (Real-Setup.exe, Real.exe, the uninstaller, the shortcuts, Apps & features)
+        shell: pwsh
+        run: |
+          # Every place Windows shows Real's icon must show Real.ico (windows/icon.ps1), frame for frame. The PNGs go to
+          # the `icons` artifact: each frame of Real.ico, what Windows extracts from each file, and the installer pictures.
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Namespace Win32 -Name Shell -MemberDefinition @'
+          [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+          public static extern int SHDefExtractIcon(string file, int index, uint flags, out IntPtr large, out IntPtr small, uint size);
+          [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+          '@
+          $out = "$env:RUNNER_TEMP\icons"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $ico = (Resolve-Path windows\obj\Real.ico).Path
+          $sizes = 16, 20, 24, 32, 40, 48, 64, 96, 128, 256
+          # Not `Diff`: that is an alias of Compare-Object, and an alias wins over a function.
+          function Measure-IconDifference($a, $b) {
+            if ($a.Width -ne $b.Width -or $a.Height -ne $b.Height) { return 999 }
+            $sum = 0; $step = if ($a.Width -ge 96) { 2 } else { 1 }; $n = 0
+            for ($y = 0; $y -lt $a.Height; $y += $step) {
+              for ($x = 0; $x -lt $a.Width; $x += $step) {
+                $p = $a.GetPixel($x, $y); $q = $b.GetPixel($x, $y); $n++
+                $sum += [Math]::Abs($p.R - $q.R) + [Math]::Abs($p.G - $q.G) + [Math]::Abs($p.B - $q.B) + [Math]::Abs($p.A - $q.A)
+              }
+            }
+            return $sum / ($n * 4)
+          }
+          $frames = @{}
+          foreach ($s in $sizes) {
+            if ($s -lt 256) { $frames[$s] = (New-Object System.Drawing.Icon $ico, $s, $s).ToBitmap() }
+          }
+          # The Icon class skips the 256 px frame (a PNG inside the .ico): read that one from the file itself.
+          $bytes = [IO.File]::ReadAllBytes($ico)
+          for ($i = 0; $i -lt [BitConverter]::ToUInt16($bytes, 4); $i++) {
+            $e = 6 + 16 * $i
+            if ($bytes[$e] -eq 0) {
+              $png = [IO.MemoryStream]::new($bytes, [int][BitConverter]::ToUInt32($bytes, $e + 12), [int][BitConverter]::ToUInt32($bytes, $e + 8))
+              $frames[256] = [System.Drawing.Bitmap]::new($png)
+            }
+          }
+          foreach ($s in $sizes) {
+            if (-not $frames[$s] -or $frames[$s].Width -ne $s) { throw "Real.ico has no $s px frame" }
+            $frames[$s].Save("$out\Real.ico-$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $failed = @()
+          $files = [ordered]@{
+            'Real-Setup.exe' = (Resolve-Path windows\build\Real-Setup.exe).Path
+            'Real.exe' = "$env:APP\Real.exe"
+            'uninstaller' = "$env:APP\unins000.exe"
+          }
+          foreach ($name in $files.Keys) {
+            foreach ($s in $sizes) {
+              $large = [IntPtr]::Zero; $small = [IntPtr]::Zero
+              $hr = [Win32.Shell]::SHDefExtractIcon($files[$name], 0, 0, [ref]$large, [ref]$small, [uint32]($s -bor (16 -shl 16)))
+              if ($hr -ne 0) { $failed += "$name has no icon ($hr)"; break }
+              $bmp = [System.Drawing.Icon]::FromHandle($large).ToBitmap()
+              [void][Win32.Shell]::DestroyIcon($large); [void][Win32.Shell]::DestroyIcon($small)
+              $bmp.Save("$out\$name-$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
+              $d = [double](Measure-IconDifference $bmp $frames[$s])
+              Write-Host ("{0,-15} {1,3} px: mean difference {2:F1}" -f $name, $s, $d)
+              if ($d -ge 3) { $failed += "$name at $s px is not Real.ico's frame (mean difference $([Math]::Round($d, 1)))" }
+            }
+          }
+          # As Explorer asks for a file's icon: the files above, both shortcuts, and the icon Apps & features lists.
+          $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1'
+          $listed = ($key.DisplayIcon -split ',')[0].Trim('"')
+          if ($listed -ne "$env:APP\Real.exe") { $failed += "Apps & features shows the icon of '$($key.DisplayIcon)'" }
+          $shell = New-Object -ComObject WScript.Shell
+          $links = [ordered]@{
+            'Start menu' = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk"
+            'desktop' = "$([Environment]::GetFolderPath('Desktop'))\Real.lnk"
+          }
+          foreach ($name in $links.Keys) {
+            $link = $shell.CreateShortcut($links[$name])
+            $icon = ($link.IconLocation -split ',')[0]
+            if ($link.TargetPath -ne "$env:APP\Real.exe" -or ($icon -and $icon -ne "$env:APP\Real.exe")) {
+              $failed += "the $name shortcut shows '$($link.IconLocation)' for '$($link.TargetPath)'"
+            }
+          }
+          # The shortcuts' own icon is checked above (they point at Real.exe): their picture is only saved, since how
+          # Windows draws a shortcut (with its arrow or not) is the shell's.
+          $associated = [ordered]@{}
+          foreach ($name in $files.Keys) { $associated[$name] = $files[$name] }
+          $associated['Apps & features'] = $listed
+          foreach ($name in $links.Keys) { $associated["$name shortcut"] = $links[$name] }
+          foreach ($name in $associated.Keys) {
+            $bmp = [System.Drawing.Icon]::ExtractAssociatedIcon($associated[$name]).ToBitmap()
+            $bmp.Save("$out\associated $name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $d = [double](Measure-IconDifference $bmp $frames[32])
+            Write-Host ("as Explorer shows {0}: mean difference {1:F1} from Real.ico's 32 px" -f $name, $d)
+            if ($name -notlike '*shortcut' -and $d -ge 3) { $failed += "Explorer shows another icon for $name (mean difference $([Math]::Round($d, 1)))" }
+          }
+          foreach ($bmp in Get-ChildItem windows\obj\wizard-*.bmp) {
+            $img = [System.Drawing.Image]::FromFile($bmp.FullName)
+            $img.Save("$out\$($bmp.BaseName).png", [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+          }
+          if ($failed) { $failed | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+          Write-Host "Real's icon everywhere: ok"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: icons
+          path: ${{ runner.temp }}/icons
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Self-test of the installed app
         shell: pwsh
@@ -149,6 +259,7 @@ jobs:
           if (Test-Path "$env:APP\Real.exe") { throw 'Real.exe is still there' }
           if (Test-Path "$env:APP\resources") { throw 'the bundled server is still there' }
           if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk") { throw 'the Start menu shortcut is still there' }
+          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Real.lnk") { throw 'the desktop shortcut is still there' }
           if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1') { throw 'still listed in Apps & features' }
           if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties.Name -contains 'Real') { throw 'Launch at Login is still set' }
           Write-Host 'uninstalled: ok'

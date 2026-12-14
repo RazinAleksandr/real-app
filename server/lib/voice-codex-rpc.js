@@ -2,13 +2,20 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { CODEX_BIN } from './util.js';
+import { commandFor } from './launch.js';
 const schema = { type: 'object', additionalProperties: false, required: ['heard', 'clips'], properties: {
   heard: { type: 'boolean' }, clips: { type: 'array', items: { type: 'string' } },
 } };
 
 export function codexConnection(cwd, signal) {
   signal.throwIfAborted();
-  const child = spawn(CODEX_BIN, ['app-server', '--listen', 'stdio://'], { cwd, stdio: ['pipe', 'pipe', 'ignore'], signal });
+  // Started through launch.js like every other Codex, without a console window: on Windows `codex` is an npm .cmd shim,
+  // which spawn() cannot run by itself. A missing Codex is left to spawn(), whose ENOENT error ends the requests below,
+  // so the callers move on to the next provider as before.
+  const args = ['app-server', '--listen', 'stdio://'];
+  let c;
+  try { c = commandFor(CODEX_BIN, args); } catch { c = { file: CODEX_BIN, args }; }
+  const child = spawn(c.file, c.args, { cwd, stdio: ['pipe', 'pipe', 'ignore'], signal, windowsHide: true });
   const lines = createInterface({ input: child.stdout });
   let sequence = 0, pending, turn, listener, final = '', closed = false;
   function fail() {
@@ -58,6 +65,12 @@ export function codexConnection(cwd, signal) {
           decoded.clips.some((t) => typeof t !== 'string')) throw new Error('Incomplete Codex audio transcript');
       return decoded.clips;
     },
-    close() { child.stdin.end(); child.kill(); lines.close(); },
+    // Resolves once Codex has exited, so nothing of it outlives the transcription (on Windows a running process also
+    // keeps its working folder busy).
+    close() {
+      const exited = child.exitCode != null || child.signalCode != null ? Promise.resolve() : new Promise((r) => child.once('close', r));
+      child.stdin.end(); child.kill(); lines.close();
+      return exited;
+    },
   };
 }

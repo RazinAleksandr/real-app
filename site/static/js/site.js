@@ -208,14 +208,15 @@
     document.querySelectorAll('[data-consent-open]').forEach((b) => b.addEventListener('click', open));
     if (!choice) setTimeout(open, 1500);
 
-    // the clicks that matter: download, demo (opened, watched to the end), source code, the iPhone app
+    // the clicks that matter: download (with its file, Real.dmg or Real-Setup.exe), demo (opened, watched to the end),
+    // source code, the iPhone app
     const repo = document.querySelector('.gh-link')?.href.replace(/\/$/, '');
     const where = (el) => (el.closest('.hero') ? 'hero' : el.closest('.end') ? 'end' : el.closest('.nav') ? 'nav' : el.closest('.foot') ? 'footer' : 'page');
     document.addEventListener('click', (e) => {
       const el = e.target.closest('a[href], [data-demo]');
       if (!el) return;
       if (el.matches('[data-demo]')) gtag('event', 'demo_open', { location: where(el) });
-      else if (el.href.includes('/releases/latest/download/')) gtag('event', 'download_click', { location: where(el) });
+      else if (el.href.includes('/releases/latest/download/')) gtag('event', 'download_click', { location: where(el), file: el.href.split('/').pop() });
       else if (repo && el.href.replace(/\/$/, '') === repo) gtag('event', 'source_click', { location: where(el) });
       else if (/apps\.apple\.com|testflight\.apple\.com/.test(el.href)) gtag('event', 'iphone_store_click', { location: where(el) });
     });
