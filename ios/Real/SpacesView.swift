@@ -22,7 +22,9 @@ struct SpacesTab: View {
           let home = ChatOrder.home(model.ordering.filter { space == nil || $0.spaceId == space })
           let first = (home.needs + home.working + home.open + home.recent).first?.id  // the tour's chat step
           if model.visibleSpaces.count > 1 { SpaceChips(selected: $filter, current: space) }
-          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil, first: first)
+          // AJournal notes whose reminder came wait here too, before the chats
+          let due = model.journal.due().filter { space == nil || $0.spaceId == space }
+          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil, first: first, reminders: due)
           group("Working", home.working, inSpace: space != nil, first: first)
           group("Open", home.open, inSpace: space != nil, first: first)
           group("Recent", home.recent, inSpace: space != nil, first: first)
@@ -77,11 +79,12 @@ struct SpacesTab: View {
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { MacMenu() }
       }
-      .onChange(of: model.opening) { _, id in
+      // initial: a chat opened from another tab before this one was first shown (Add to Chat, a note's Open Chat)
+      .onChange(of: model.opening, initial: true) { _, id in
         guard let id else { return }
         model.opening = nil
         model.tab = .spaces
-        path.append(.chat(id))
+        if path.last != .chat(id) { path.append(.chat(id)) }
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
@@ -102,15 +105,19 @@ struct SpacesTab: View {
   }
 
   /// One group of chats in a card; nothing when it is empty. `inSpace`: one Space's chip is on, so a row names only
-  /// the project. `first`: the chat on top of the home, which the tour points at.
-  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool, first: String?) -> some View {
-    if !chats.isEmpty {
+  /// the project. `first`: the chat on top of the home, which the tour points at; `reminders`: notes whose reminder came.
+  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool, first: String?, reminders: [Note] = []) -> some View {
+    if !chats.isEmpty || !reminders.isEmpty {
       let open = more.contains(title) || chats.count <= rows
       VStack(alignment: .leading, spacing: 10) {
         SectionTitle(text: title, color: color)
         VStack(spacing: 0) {
-          ForEach(Array((open ? chats : Array(chats.prefix(rows))).enumerated()), id: \.element.id) { i, a in
+          ForEach(Array(reminders.enumerated()), id: \.element.id) { i, n in
             if i > 0 { Divider().padding(.leading, 38) }
+            ReminderRow(note: n, inSpace: inSpace)
+          }
+          ForEach(Array((open ? chats : Array(chats.prefix(rows))).enumerated()), id: \.element.id) { i, a in
+            if i > 0 || !reminders.isEmpty { Divider().padding(.leading, 38) }
             NavigationLink(value: Route.chat(a.id)) { LiveRow(agent: model.current(a), inSpace: inSpace) }
               .buttonStyle(.plain)
               .tourTarget(.chat, a.id == first)
@@ -192,6 +199,73 @@ private struct SpaceChips: View {
 
 /// A live chat on the home: status, name and when; where it lives (only the project when one Space's chip is on);
 /// one line of what happened last.
+/// A note whose reminder came, in Needs you: what it is, where, when it was due. A tap opens it in AJournal; its menu
+/// and a swipe mark it Done or remind later.
+private struct ReminderRow: View {
+  @Environment(AppModel.self) private var model
+  let note: Note
+  var inSpace = false
+
+  var body: some View {
+    let space = model.space(note.spaceId)
+    Button {
+      model.tab = .journal
+      JournalNotificationInbox.shared.entry = note.id
+    } label: {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Image(systemName: "clock.fill")
+          .font(.caption)
+          .foregroundStyle(Theme.needs)
+          .frame(width: 9)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title).font(.body.weight(.semibold)).lineLimit(1)
+            Spacer(minLength: 8)
+            TimelineView(.everyMinute) { ctx in
+              Text(Theme.ago(note.remindAt.map { Date(timeIntervalSince1970: $0 / 1000) }, now: ctx.date))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+          }
+          if let space {
+            HStack(spacing: 5) {
+              if !inSpace { Circle().fill(model.accent(space.id)).frame(width: 6, height: 6) }
+              Text(inSpace ? model.projectTitle(space, note.projectId) : note.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, note.projectId))")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          }
+          Text("Reminder · " + (note.remindAt.map { whenLabel($0) } ?? ""))
+            .font(.subheadline)
+            .foregroundStyle(Theme.needs)
+            .lineLimit(1)
+        }
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 12)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .contextMenu {
+      Button("Mark Done", systemImage: "checkmark") { remind(nil) }
+      Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
+      Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
+    }
+    .accessibilityIdentifier("reminder-\(note.id)")
+  }
+
+  private var title: String {
+    if let t = note.title, !t.isEmpty { return t }
+    return (note.text ?? "").split(separator: "\n").first.map(String.init) ?? note.source?.quote ?? "Note"
+  }
+
+  private func remind(_ at: Double?) {
+    Task { _ = await model.journal.remind(note, at: at, api: model.api) }
+  }
+}
+
 private struct LiveRow: View {
   @Environment(AppModel.self) private var model
   let agent: Agent

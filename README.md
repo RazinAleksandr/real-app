@@ -30,6 +30,8 @@ and which one waits for you, and one click takes you into the real session. Each
 and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
 session that you can also open from a terminal.
 
+AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Add to <chat>** puts a note into the chat you are in.
+
 ## Install
 
 ```sh
@@ -118,3 +120,5 @@ to [Discussions](https://github.com/RazinAleksandr/real-app/discussions); securi
 ([LinkedIn](https://www.linkedin.com/in/a-razin)).
 
 If Real saves you time, a star helps others find it. Questions and ideas: [Discussions](https://github.com/RazinAleksandr/real-app/discussions).
+
+A voice recording can become several entries. Review the proposed headlines, topics, text and timed excerpts, and confirm any matching project files before saving.

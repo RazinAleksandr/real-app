@@ -200,7 +200,7 @@ export function branchSource(a, s = state) {
 export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
 
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
 }
 
 export function rememberHistoryAgent(agent) {
@@ -215,15 +215,20 @@ export function activeAgent(s = state) {
   const k = activeTabKey(s);
   return k && k.startsWith('agent:') ? agentById(k.slice(6), s) : null;
 }
-export function inboxItems(s = state) {
+// What needs you: chats that wait for an answer or finished a turn, and AJournal notes whose reminder has come (they
+// stay until Done or a snooze). `s` may be a part of the state ({ agents, done, notes }).
+export function inboxItems(s = state, now = Date.now()) {
   const items = [];
   for (const a of s.agents) {
     if (a.archived) continue;
     if (a.status === 'needs_input') items.push({ agent: a, kind: 'needs_input', ts: a.lastActive || 0 });
     else if (s.done[a.id]) items.push({ agent: a, kind: 'done', ts: s.done[a.id] });
   }
+  for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
+// A note's reminder has come: it is back in Needs you.
+export const isDue = (n, now = Date.now()) => !!n.remindAt && n.remindAt <= now;
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
@@ -512,6 +517,9 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'reminder' && msg.note) {
+        upsertNote(msg.note);
+        onReminder(msg.note);
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -583,6 +591,23 @@ function onNotify(msg) {
 
 // ------------------------------------------------------------------ journal
 
+// A note's reminder came (server 'reminder'): it is in Needs you now; a toast says so (Real.app and the phone also
+// get a notification), with the note one click away.
+function onReminder(note) {
+  const title = note.title || note.text.trim().split('\n')[0].slice(0, 80) || 'Note';
+  toast({
+    key: `reminder:${note.id}`,
+    kind: 'warn',
+    title: `Reminder: ${title}`,
+    body: note.title ? note.text : '',
+    timeout: 12000,
+    actions: [
+      { label: 'Open', run: () => openNote(note.id) },
+      { label: 'Done', run: () => remindNote(note.id, null) },
+    ],
+  });
+}
+
 // Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
 // them in step across the Mac and the phone.
 export async function loadNotes() {
@@ -594,25 +619,54 @@ export async function loadNotes() {
   }
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
-// AJournal always opens on its home.
+// AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
 export function toggleJournal(open = !state.journalOpen) {
-  setState({ journalOpen: open, journalAt: null, ...(open ? {} : { noteSheet: null }) });
+  setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
 }
+// Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
+// { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }
 // A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
-// that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
-// from Finder to attach (Real.app).
-export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
-  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+// that Space) or a place; fixed: 'space' or 'project' when the list it is written from settles that; paths: files
+// from Finder to attach (Real.app); source: the words of a chat it quotes ({ agentId, quote, messageId?, role? });
+// remind: show the date field of Remind Me; recording: the passage of an original recording to play.
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [], recording = null, source = null, remind = false } = {}) {
+  setState({ noteSheet: { id, place, fixed, paths, recording, source, remind, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+// A note from anywhere (Inbox, Home, a notification): in the AJournal panel on the Mac, its screen on the phone.
+export function openNote(id) {
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ id });
+}
+// Words of a chat to keep (⇧⌘J in the terminal, Remember This… in the Chat view): a new note in the chat's project
+// with the words as its quote; you add a title or your own words, Remind Me, then close it to save it.
+export function captureQuote({ agentId, quote, messageId = null, role = null }) {
+  const a = agentById(agentId);
+  const place = a && a.spaceId !== 'other' ? { spaceId: a.spaceId, projectId: a.projectId || null } : 'auto';
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ place, source: { agentId, quote, ...(messageId ? { messageId, role } : {}) } });
+}
+// Remind Me: the time the note comes back in Needs you (ms), or null to take the reminder off (Done).
+export async function remindNote(id, remindAt) {
+  try {
+    const n = await api.updateNote(id, { remindAt });
+    upsertNote(n);
+    return n;
+  } catch (e) {
+    errorToast(e, remindAt ? 'Could not set the reminder' : 'Could not clear the reminder');
+    return null;
+  }
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
@@ -639,14 +693,14 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }) {
   let note;
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, context: noteContext() });
+      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), context: noteContext() });
     } else {
-      const patch = { title, text };
+      const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
@@ -714,15 +768,6 @@ export function defaultNotePlace(s = state) {
   }
   if (!spaceId) return 'auto';
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
-}
-
-// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
-export function noteForChat(n, { withImages = false, s = state } = {}) {
-  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
-  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
-  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
-  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -947,6 +992,12 @@ export function openMapAt(spaceId = null, projectId = null) {
   }
   setState({ mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
   openTab('map');
+}
+
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
 }
 
 export function openAgent(id, opts = {}) {

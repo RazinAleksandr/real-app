@@ -1,5 +1,6 @@
 // Notifications from the Mac when a chat waits for an answer (or is done): ask once paired, register with Apple, hand
-// the Mac this phone's APNs token and key (RealKit Push.swift), and open the chat a notification is about on a tap.
+// the Mac this phone's APNs token and key (RealKit Push.swift), and open the chat a notification is about on a tap (the
+// token and the tap arrive in JournalNotificationDelegate, the app delegate).
 import RealKit
 import SwiftUI
 import UserNotifications
@@ -13,24 +14,6 @@ final class PushInbox {
   var chat: String?
 }
 
-/// The app delegate: Apple's device token, and what a tapped notification opens. Notifications show while the app is
-/// open too.
-final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-  func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-    UNUserNotificationCenter.current().delegate = self
-    return true
-  }
-  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-    PushInbox.shared.token = PushBox.hex(deviceToken)
-  }
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-    guard let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) else { return }
-    await MainActor.run { PushInbox.shared.chat = chat }
-  }
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-    [.banner, .list, .sound]
-  }
-}
 
 extension AppModel {
   /// Once paired and connected: iOS asks the user the first time; if notifications are allowed, register with Apple
