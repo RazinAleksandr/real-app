@@ -106,6 +106,27 @@ export function splitOlder(list, now = Date.now()) {
   return { shown, older: list.filter((a) => !keep.has(a)) };
 }
 
+// A Space's rows on the phone (the iPhone app's RealKit ChatOrder.spaceRows, the same cases in the web smoke test):
+// `projects` in the list's order (sortProjects), null for General; `chats` the Space's live chats. Active (`shown`):
+// the projects with a chat in the last 14 days, in their order; Older: the quiet ones and the ones without chats;
+// `general`: General has chats. When nothing moved lately, the 3 projects with the newest chats stay in `shown` and
+// `quiet` is set, so the section says Recent. `keep`: projects made on this screen, shown though they have no chats.
+export const QUIET_MS = 14 * 86400e3;
+export function spaceRows(projects, chats, now = Date.now(), keep = new Set()) {
+  const newest = new Map();
+  for (const a of chats) if (a.projectId) newest.set(a.projectId, Math.max(newest.get(a.projectId) ?? 0, a.lastActive || 0));
+  const ids = projects.filter((p) => p != null);
+  let shown = ids.filter((p) => keep.has(p) || (newest.has(p) && now - newest.get(p) <= QUIET_MS));
+  let quiet = false;
+  if (!shown.some((p) => newest.has(p))) {
+    const recent = ids.filter((p) => newest.has(p)).sort((x, y) => newest.get(y) - newest.get(x)).slice(0, 3);
+    shown = ids.filter((p) => shown.includes(p) || recent.includes(p));
+    quiet = recent.length > 0;
+  }
+  const out = new Set(shown);
+  return { shown, older: ids.filter((p) => !out.has(p)), general: projects.includes(null), quiet };
+}
+
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 

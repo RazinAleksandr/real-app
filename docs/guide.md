@@ -395,10 +395,12 @@ the activity bar opens AJournal on the right, beside the chat.
   Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
   themselves: `orbit notes`.
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
-- On the phone: the book icon (on the home screen or in a Space) opens AJournal on that Space's notes; the pencil
-  writes one, a tap opens one full screen. In a chat, the book button next to the input lists the notes of its project
-  and of its Space's General; a tap attaches one to your message, as a card above it (× takes it off). Recording needs
-  https (Tailscale); keyboard dictation works anywhere.
+- On the phone: the AJournal tab lists your notes under a large title, a card for each day; the filter button picks a
+  Space or a project, the pencil writes a note, a tap opens one full screen (Remind Me, More and Done at the top;
+  Attach, the mic and where it goes at the bottom). The book button at the top of a chat opens its project's notes. In
+  a chat, the book button next to the input lists the notes of its project and of its Space's General; a tap attaches
+  one to your message, as a card above it (× takes it off). Recording needs https (Tailscale); keyboard dictation
+  works anywhere.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 
@@ -565,17 +567,19 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
 ### In a phone's browser
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
-  chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). While a chat works, the dots in
-  Chat say what it does now ("Running npm test"). The same page shows in a Real
-  window narrower than 768 px.
+  chats, Map and AJournal, laid out as the iPhone app: large titles, lists on rounded cards, and a tab bar at the
+  bottom with **Spaces** (how many chats need you), **AJournal**, **Map** and **Search**. Each chat has two views:
+  **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C) and **Chat** (messages, steps and
+  questions you answer with a tap). A chat opens in Terminal, as on the iPhone; the view you pick last is kept for
+  the next chat. While a chat works, the dots in Chat say what it does now ("Running npm test"). The same page shows
+  in a Real window narrower than 768 px.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
   Research…) narrow the list to one Space and show how many of its chats need you (then a row names only the project);
   the phone remembers the chip.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
-- **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
+- **From chat to chat**: tap a chat's title (or **Search** in the tab bar, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
   opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
   every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
@@ -584,17 +588,22 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
   the message.
-- **A Space**: as on the iPhone, one row per project (its newest chat and when; amber: wait for you, blue: work; how
-  many chats), the project with the newest chat first (**↑↓** by *Projects*: Name or Chats; remembered on this
-  device), the ones without chats after them, dimmed, General last. Tap a project to open or fold it; it stays as you
-  left it. Pinned chats stand at the top of their project; chats asleep for more than 2 days wait behind *Show N older*.
+- **A Space**, as in the iPhone app: **Now** (the chats that wait for you, the longest waiting first, then the ones
+  that work), **Active** (the projects with a chat in the last 14 days; when none moved lately, **Recent**: the three
+  with the newest chats), **Older** (the quiet ones and the ones without chats, folded at first) and **General**. Tap a
+  section's title to fold or open it; the phone remembers. **Find a project** above them finds a project by its name.
+  A project's row has its newest chat and when, how many chats wait for you (amber) and work (blue), and how many it
+  has; the one with the newest chat comes first (**↑↓** next to *Active*: Name or Chats; remembered on this device).
+  Tap a project for its chats: **New chat** first, pinned chats on top, then the newest; chats asleep for more than 2
+  days wait behind *Show N older*.
 - **New Space** and **New project** work as in the sidebar: **+** next to Spaces on Home opens New Space (the folder
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
-  opens. **+** next to Projects in a Space puts a name field at the top; the new project shows open with a **New chat**
-  row. Projects without chats come after the others, folded; tap one to open it.
-- **New chat in a project**: tap **+** at the end of the project's row, or **New chat** at the top of an open project,
-  or touch and hold the project (right-click in a narrow window) and choose **New Chat in <project>**. The New chat
-  screen opens with that project chosen. General works the same, also in a Space with no chats yet.
+  opens. **+** next to *Active* in a Space puts a name field at the top; the new project stays in Active while you are
+  there; tap it for its **New chat** row. Projects without chats wait in *Older*.
+- **New chat in a project**: tap **+** at the end of the project's row, **New chat** at the top of its chats or the
+  pencil at the top, or touch and hold the project (right-click in a narrow window) and choose **New Chat in
+  <project>**. The New chat screen opens with that project chosen. The pencil at the top of a Space starts one in its
+  General, also in a Space with no chats yet.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same

@@ -12,6 +12,7 @@ import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent,
 import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
+import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
 
 const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
@@ -43,9 +44,11 @@ export function switchTo(id) {
   setState({ mobile: { ...getState().mobile, trail } });
 }
 
-// Back from a chat: the chat it was opened from, else its Space.
+// Back from a chat: the chat it was opened from, else the screen it was opened from (a list, its project, AJournal,
+// the Map), else its Space.
 export function backFromChat(agent) {
-  leave(getState().mobile.agentId);
+  const m = getState().mobile;
+  leave(m.agentId);
   const trail = trailOf();
   if (trail.length) {
     const prev = trail[trail.length - 1];
@@ -53,7 +56,8 @@ export function backFromChat(agent) {
     setState({ mobile: { ...getState().mobile, trail: trail.slice(0, -1) } });
     return;
   }
-  setState({ mobile: { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null } });
+  const to = m.back?.screen && m.back.screen !== 'agent' ? m.back : { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null };
+  setState({ mobile: { screen: to.screen, spaceId: to.spaceId || null, projectId: to.projectId ?? null, agentId: null, spacesAt: m.spacesAt } });
 }
 
 export const openSwitcher = (focus = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, nonce: Date.now() } } });
@@ -110,9 +114,13 @@ function Row({ a, hit, now, spaces, onPick, where = true }) {
   );
 }
 
-export function Switcher() {
-  const sw = useApp((s) => s.mobile.switcher);
-  const currentId = useApp((s) => (s.mobile.screen === 'agent' ? s.mobile.agentId : null));
+// The sheet over a chat, or (`tab`) the Search tab: the same lists on a screen of its own, with a large title, as the
+// iPhone's Search tab.
+const TAB = { focus: false, nonce: 0 };
+export function Switcher({ tab = false }) {
+  const sheet = useApp((s) => s.mobile.switcher);
+  const sw = tab ? TAB : sheet;
+  const currentId = useApp((s) => (!tab && s.mobile.screen === 'agent' ? s.mobile.agentId : null));
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
   const trail = useApp((s) => s.mobile.trail) || [];
@@ -122,6 +130,8 @@ export function Switcher() {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null); // the chat search's answer for { q }
   const input = useRef(null);
+  const scroll = useRef(null);
+  const scrolled = useScrolled(scroll);
   const text = q.trim();
   useEffect(() => {
     if (!sw || !text || !searchOn) return undefined;
@@ -142,11 +152,11 @@ export function Switcher() {
     if (sw?.focus) setTimeout(() => input.current?.focus(), 30);
   }, [sw?.nonce]);
   useEffect(() => {
-    if (!sw) return;
+    if (!sw || tab) return;
     const onKey = (e) => e.key === 'Escape' && closeSwitcher();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [!!sw]);
+  }, [!!sw, tab]);
   if (!sw) return null;
 
   const current = currentId ? agentById(currentId) : null;
@@ -193,54 +203,75 @@ export function Switcher() {
     if (recent.length) sections.push({ key: 'recent', title: 'Recent', items: recent });
   }
 
+  const field = (
+    <input
+      ref={input}
+      value={q}
+      onChange={(e) => setQ(e.target.value)}
+      onKeyDown={(e) => {
+        const first = sections[0]?.items[0];
+        if (e.key === 'Enter' && text && first) pick(first.id);
+      }}
+      placeholder="Search chats"
+      aria-label="Search chats"
+      autoCapitalize="off"
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="go"
+    />
+  );
+  const lists = (
+    <>
+      {back && (
+        <button type="button" className="m-row m-back-to" onClick={() => pick(back.id)}>
+          <Icon name="back" size={16} />
+          <div className="m-row-main">
+            <div className="m-row-line">
+              <span className="m-row-name">Back to {back.name}</span>
+            </div>
+          </div>
+          <StatusDot agent={back} />
+        </button>
+      )}
+      {sections.map((s) => (
+        <section key={s.key} className={cx('m-group', `m-sw-${s.key}`)}>
+          {s.title && <div className="m-section">{s.title}</div>}
+          {s.items.map((a) => (
+            <Row key={a.id} a={a} hit={s.key === 'found' ? hits.get(a.id) : null} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
+          ))}
+        </section>
+      ))}
+      {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
+    </>
+  );
+  if (tab) {
+    return (
+      <div className="m-screen m-search-screen">
+        <NavBar title="Search" large scrolled={scrolled} />
+        <div className="m-scroll" ref={scroll}>
+          <LargeTitle title="Search" />
+          <label className="m-find">
+            <Icon name="search" size={15} strokeWidth={1.5} />
+            {field}
+          </label>
+          {lists}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="m-switcher" role="dialog" aria-label="Go to Chat">
       <div className="m-switcher-top">
         <div className="m-search">
           <Icon name="search" size={15} />
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              const first = sections[0]?.items[0];
-              if (e.key === 'Enter' && text && first) pick(first.id);
-            }}
-            placeholder="Search chats"
-            aria-label="Search chats"
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-          />
+          {field}
         </div>
         <button type="button" className="m-switcher-cancel" onClick={closeSwitcher}>
           Cancel
         </button>
       </div>
-      <div className="m-scroll">
-        {back && (
-          <button type="button" className="m-row m-back-to" onClick={() => pick(back.id)}>
-            <Icon name="back" size={16} />
-            <div className="m-row-main">
-              <div className="m-row-line">
-                <span className="m-row-name">Back to {back.name}</span>
-              </div>
-            </div>
-            <StatusDot agent={back} />
-          </button>
-        )}
-        {sections.map((s) => (
-          <section key={s.key} className={cx('m-group', `m-sw-${s.key}`)}>
-            {s.title && <div className="m-section">{s.title}</div>}
-            {s.items.map((a) => (
-              <Row key={a.id} a={a} hit={s.key === 'found' ? hits.get(a.id) : null} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
-            ))}
-          </section>
-        ))}
-        {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
-      </div>
+      <div className="m-scroll">{lists}</div>
     </div>
   );
 }

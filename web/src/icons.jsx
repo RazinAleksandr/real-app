@@ -228,6 +228,12 @@ const P = {
   ),
   tool: <path d="M10 2.5a3.5 3.5 0 0 0-3.3 4.6L2.5 11.3l2.2 2.2 4.2-4.2A3.5 3.5 0 0 0 13.5 6l-2 .5-1.9-1.9.4-2.1Z" />,
   x: <path d="m4 4 8 8M12 4l-8 8" />,
+  // the narrow window's tab bar and toolbars (the iPhone app's Spaces, Map, compose, Which Notes, General)
+  layers: <path d="M8 2.5 14 5.5 8 8.5 2 5.5ZM2 8.25l6 3 6-3M2 11l6 3 6-3" />,
+  map: <path d="M2 4.25 6 2.5l4 1.75 4-1.75v9.25l-4 1.75-4-1.75-4 1.75ZM6 2.5v9.25M10 4.25v9.25" />,
+  compose: <path d="M7.5 3H3.5a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1v-4M11.5 2l2.5 2.5-5.5 5.5H6V7.5Z" />,
+  filter: <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" />,
+  tray: <path d="M2 9.5V13h12V9.5M2 9.5 3.5 3.5h9L14 9.5h-3.5a2.5 2.5 0 0 1-5 0Z" />,
   keyboard: (
     <>
       <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />

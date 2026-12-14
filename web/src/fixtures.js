@@ -2505,6 +2505,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   return true;
 };
 
+// Test hook: where a chat is (its Space and project), so the phone-page checks can walk to it as a person does.
+globalThis.__orbitFixtureWhere = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? { spaceId: a.spaceId, projectId: a.projectId || null } : null;
+};
+
 // The server sends the new list before the native terminal switch.
 globalThis.__orbitFixtureSwitch = (from, to) => {
   emitAgents();
