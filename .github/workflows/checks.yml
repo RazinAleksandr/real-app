@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in chat commands history-search history-memory registry topics usage journal files term-size branch noise relay spaces; do
+          for t in chat commands codex-events history-search history-memory registry topics usage journal files term-size branch noise relay spaces; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -107,9 +107,26 @@ jobs:
       - run: npm run relay-smoke
         working-directory: web
 
+  ios:
+    name: iOS (build, client checks)
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: swift run realkit-check && node scripts/e2e.mjs
+        working-directory: ios/RealKit
+      - run: brew install xcodegen
+      - run: xcodegen && xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios
+
   checks:
     if: always()
-    needs: [server, web, relay]
+    needs: [server, web, relay, ios]
     runs-on: ubuntu-latest
     steps:
       # A failed, timed-out or skipped job fails the pull request. Every portable job must run on Linux; Mac-only

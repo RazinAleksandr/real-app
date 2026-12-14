@@ -247,6 +247,7 @@ final class WebBridge {
 
 /// Forwards script messages to a bridge without retaining it, which breaks the cycle
 /// web view → configuration → user content controller → handler → bridge → web view.
+@MainActor
 private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: WebBridge?
 

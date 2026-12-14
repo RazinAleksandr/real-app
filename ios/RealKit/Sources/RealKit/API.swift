@@ -159,6 +159,13 @@ public struct MessagesPage: Decodable, Sendable {
   public let cursor: String?
   public let hasMore: Bool?
   public let reset: Bool?
+  /// What a working chat does now, between the blocks its transcript has ("Running npm test"); nil when it does not
+  /// say (idle, Codex).
+  public let live: Live?
+
+  public struct Live: Decodable, Sendable, Hashable {
+    public let detail: String?
+  }
 }
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).
@@ -276,6 +283,16 @@ public struct RealAPI {
 
   public func agents() async throws -> [Agent] { try await get("/api/agents") }
 
+  /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
+  public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {
+    try await call("POST", "/api/push/apns", json: ["token": token, "topic": topic, "sandbox": sandbox, "key": key.base64EncodedString()])
+  }
+  public func unregisterPush() async throws { try await call("DELETE", "/api/push/apns") }
+  /// A test notification to this phone; how many were sent.
+  public func testPush() async throws -> Int {
+    struct Sent: Decodable { let sent: Int }
+    return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
+  }
   /// The chat search (`POST /api/agents/search`): names and conversations of every chat on the Mac, older ones too,
   /// best first. `prefix`: the last word may be the start of a word, while typing.
   public func searchChats(_ q: String, includeOther: Bool = false, prefix: Bool = true) async throws -> [ChatHit] {

@@ -227,6 +227,16 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
+  let pushKey = Data(0..<32)
+  let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
+  let opened = try? PushBox.open(sealed, key: pushKey)
+  check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
+    "\(opened?.t ?? "nil")")
+  check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil) == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey) == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
@@ -523,6 +533,16 @@ func e2e(_ link: String) async {
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }
+  // Notifications: register a token and a key, then a test goes out (e2e.mjs: a stand-in Apple behind the relay)
+  do {
+    try await api.registerPush(token: String(repeating: "e2", count: 32), topic: "app.example.real", sandbox: true, key: Data((0..<32).map { _ in UInt8.random(in: 0...255) }))
+    let sent = try await api.testPush()
+    try await api.unregisterPush()
+    let none = try await api.testPush()
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", sent == 1 && none == 0, "sent \(sent), then \(none)")
+  } catch {
+    check("notifications: the phone registers, a test reaches Apple, turning them off stops them", false, "\(error)")
+  }
   c.stop()
 
   // the stored pairing works again (the app's next start)
@@ -541,6 +561,32 @@ func e2e(_ link: String) async {
   thief.stop()
 }
 
+/// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func chatTextChecks() {
+  let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
+  let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
+  check("a page says what a working chat does now", page?.live?.detail == "Running npm test" && idle != nil && idle?.live == nil)
+  let text = "Here is the plan: add a passkeys table, then register and verify with the server library."
+  let total = ChatText.revealDuration(text.count)
+  let half = ChatText.revealed(text, elapsed: total / 2)
+  check(
+    "a reply that arrives whole is typed out in whole words, then shown whole",
+    ChatText.revealed(text, elapsed: 0).isEmpty && text.hasPrefix(half) && half.count > 10 && half.count < text.count
+      && (half.last.map { !$0.isWhitespace } ?? false) && text[text.index(text.startIndex, offsetBy: half.count)].isWhitespace
+      && ChatText.revealed(text, elapsed: total) == text,
+    half)
+  check(
+    "a reply comes out at 40 characters a second at least, within half a second however long",
+    ChatText.revealDuration(4) == 0.1 && ChatText.revealDuration(300) == 0.5 && ChatText.revealDuration(20000) == 0.5)
+  check(
+    "only a lone new reply comes out as it arrives; a burst or a tool step shows whole",
+    ChatText.toReveal([.init(id: "r", revealable: true)]) == "r"
+      && ChatText.toReveal([.init(id: "a", revealable: true), .init(id: "b", revealable: true)]) == nil
+      && ChatText.toReveal([.init(id: "t", revealable: false)]) == nil && ChatText.toReveal([]) == nil)
+  let sel = ChatText.forSelection("Run this:\n\n```sh\nnpm test\n```\n\nThen **ship** it.\n")
+  check("Select Text offers the message without its code fences", sel == "Run this:\n\nnpm test\n\nThen **ship** it.", sel)
+}
+
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
@@ -549,6 +595,7 @@ do {
     try offline()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    chatTextChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

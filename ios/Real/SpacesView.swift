@@ -20,11 +20,12 @@ struct SpacesTab: View {
         VStack(alignment: .leading, spacing: 26) {
           let space = model.visibleSpaces.contains { $0.id == filter } ? filter : nil
           let home = ChatOrder.home(model.ordering.filter { space == nil || $0.spaceId == space })
+          let first = (home.needs + home.working + home.open + home.recent).first?.id  // the tour's chat step
           if model.visibleSpaces.count > 1 { SpaceChips(selected: $filter, current: space) }
-          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil)
-          group("Working", home.working, inSpace: space != nil)
-          group("Open", home.open, inSpace: space != nil)
-          group("Recent", home.recent, inSpace: space != nil)
+          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil, first: first)
+          group("Working", home.working, inSpace: space != nil, first: first)
+          group("Open", home.open, inSpace: space != nil, first: first)
+          group("Recent", home.recent, inSpace: space != nil, first: first)
           if !model.visibleSpaces.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
               HStack {
@@ -101,8 +102,8 @@ struct SpacesTab: View {
   }
 
   /// One group of chats in a card; nothing when it is empty. `inSpace`: one Space's chip is on, so a row names only
-  /// the project.
-  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool) -> some View {
+  /// the project. `first`: the chat on top of the home, which the tour points at.
+  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool, first: String?) -> some View {
     if !chats.isEmpty {
       let open = more.contains(title) || chats.count <= rows
       VStack(alignment: .leading, spacing: 10) {
@@ -112,6 +113,7 @@ struct SpacesTab: View {
             if i > 0 { Divider().padding(.leading, 38) }
             NavigationLink(value: Route.chat(a.id)) { LiveRow(agent: model.current(a), inSpace: inSpace) }
               .buttonStyle(.plain)
+              .tourTarget(.chat, a.id == first)
           }
           if !open {
             Divider().padding(.leading, 38)
