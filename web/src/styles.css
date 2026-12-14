@@ -4806,6 +4806,18 @@ button.c-branch-chip:hover {
 .pane-header .pane-title {
   display: flex;
   align-items: center;
+  min-width: 0;
+}
+/* a long Space name ends in "…" before the header's buttons */
+.pane-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-header .space-accent,
+.pane-header .pane-title-busy,
+.pane-header .pane-actions {
+  flex: none;
 }
 .root-mark {
   flex: none;

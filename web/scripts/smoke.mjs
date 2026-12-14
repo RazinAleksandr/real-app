@@ -4854,6 +4854,43 @@ try {
       await ctx.close();
     }
   });
+
+  await check('sidebar: a long Space name ends in "…" before the header\'s buttons', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const long = 'Northwind Studio Platform Migration and Billing Team';
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+      await p.click('.cm-item:has-text("Rename Space")');
+      await p.click('#ns-title-input');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.insertText(long);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      await p.waitForSelector(`.space-view .pane-title:has-text("${long}")`);
+      const g = await p.evaluate(() => {
+        const title = document.querySelector('.space-view .pane-header .pane-title');
+        const walk = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+        let n = walk.nextNode();
+        while (n && !n.data.includes('Northwind Studio')) n = walk.nextNode();
+        const el = n.parentElement;
+        const cs = getComputedStyle(el);
+        // "…" is drawn only by a block box that holds the text (a flex container's own text gets none)
+        return {
+          ellipsis: cs.textOverflow === 'ellipsis' && cs.overflow === 'hidden' && /^(block|inline-block|flow-root)$/.test(cs.display) && el.scrollWidth > el.clientWidth,
+          right: el.getBoundingClientRect().right,
+          buttons: document.querySelector('.space-view .pane-header .pane-actions').getBoundingClientRect().left,
+        };
+      });
+      expect(g.ellipsis, 'the long name is cut without "…"');
+      expect(g.right <= g.buttons, `the name runs under the buttons: ${g.right} > ${g.buttons}`);
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
   // In Real.app (stubbed bridge): Choose… asks the native folder picker, which answers with __pickAnswer.
