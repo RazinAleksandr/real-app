@@ -4,6 +4,7 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import UserNotifications
 import WebKit
 
 /// Runs one async job with the app's run loop going (WebKit needs it), then exits with its result.
@@ -45,6 +46,7 @@ final class SelfTest {
         await testBridgeRejectsForeignPages()
         testBridgeDoesNotRetain()
         await testSpaceController()
+        await testReminderActions()
         testDesktopsReadOnly()
         testHotKey()
         testLoginItem()
@@ -54,6 +56,25 @@ final class SelfTest {
         await testServer()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
         return failed == 0
+    }
+
+    /// Later and Done on a reminder notification change the note on the server; a click opens it.
+    private func testReminderActions() async {
+        section("Reminders")
+        final class FakeReminders: NoteRemindersAPI, @unchecked Sendable {
+            var calls: [(String, Double?)] = []
+            func remind(note id: String, at ms: Double?) async throws { calls.append((id, ms)) }
+        }
+        let api = FakeReminders()
+        let content = JournalReminders.content(NoteReminder(noteId: "n1", title: "Book the A100", text: "", due: 1))
+        let before = Date().timeIntervalSince1970 * 1000
+        let opened = await JournalReminders.respond(action: UNNotificationDefaultActionIdentifier, content: content, api: api)
+        let later = await JournalReminders.respond(action: JournalReminders.later, content: content, api: api)
+        let done = await JournalReminders.respond(action: JournalReminders.done, content: content, api: api)
+        let soon = api.calls.first?.1 ?? 0
+        check("a click opens the note; Later moves it an hour on; Done takes it off (on the server)",
+              opened == "n1" && later == nil && done == nil && api.calls.count == 2 && api.calls.allSatisfy { $0.0 == "n1" }
+              && abs(soon - before - 3_600_000) < 60_000 && api.calls[1].1 == nil, "\(api.calls)")
     }
 
     // MARK: Output
@@ -106,6 +127,18 @@ final class SelfTest {
         check("notify frame decodes", ServerEvent.decode(Data(notifyFrame.utf8))
               == .notify(AgentNotice(agentId: "a1", kind: .done, name: "fix", reply: "All green.")))
         check("unknown frame ignored", ServerEvent.decode(Data(#"{"type":"hello"}"#.utf8)) == nil)
+        let reminderFrame = #"{"type":"reminder","note":{"id":"n1","title":"Book the A100","text":"For the vocoder tests","remindAt":1700000000000,"reminded":1700000000000,"attachments":[]}}"#
+        let reminder = NoteReminder(noteId: "n1", title: "Book the A100", text: "For the vocoder tests", due: 1_700_000_000_000)
+        check("reminder frame decodes; the notification says the note (title, or its first line)",
+              ServerEvent.decode(Data(reminderFrame.utf8)) == .reminder(reminder)
+              && JournalReminders.content(reminder).title == "Book the A100" && JournalReminders.content(reminder).body == "For the vocoder tests"
+              && JournalReminders.content(reminder).categoryIdentifier == JournalReminders.category
+              && NoteReminder(noteId: "n2", title: "", text: "Ask the lab\nabout the node", due: 1).headline == "Ask the lab"
+              && JournalReminders.identifier("n1") == "journal.n1")
+        check("a note frame: a reminder still due keeps its notification, a done or deleted one withdraws it",
+              ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1","remindAt":5,"reminded":5}}"#.utf8)) == .note(id: "n1", due: true)
+              && ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1"}}"#.utf8)) == .note(id: "n1", due: false)
+              && ServerEvent.decode(Data(#"{"type":"note","id":"n1","deleted":true}"#.utf8)) == .note(id: "n1", due: false))
 
         // "done" notifications only after ≥ 20 s of work (the server's rule).
         let state = AppState()
@@ -181,6 +214,9 @@ final class SelfTest {
 
     private func testBridgeEncoding() {
         section("bridge messages")
+        check("opening a session from search preserves view-only mode",
+              BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
+              && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
@@ -199,6 +235,9 @@ final class SelfTest {
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)
+        check("a reminder opens its note; the old journalReminder message is gone (reminders live on the server)",
+              BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"]) == nil
+              && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#))
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)

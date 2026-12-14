@@ -37,7 +37,7 @@ const first = await readMessages(file, { limit: 50 });
 const roles = first.messages.map((m) => m.role).join(',');
 check('roles in order; meta, thinking and sidechain left out', roles === 'user,assistant,tool,tool,question', roles);
 const [, , bash, edit, q] = first.messages;
-check('tool titles + results (ok / error, output)', bash.tool.title === 'Run the tests' && bash.tool.status === 'ok' && bash.tool.output === 'all 9 pass' && edit.tool.title === '~/w/site/Header.tsx' && edit.tool.status === 'error',
+check('tool titles + results (ok / error, output)', bash.tool.title === 'Run the tests' && bash.tool.status === 'ok' && bash.tool.output === 'all 9 pass' && edit.tool.title === path.join('~', 'w', 'site', 'Header.tsx') && edit.tool.status === 'error',
   `${bash.tool.title}/${bash.tool.status} ${edit.tool.title}/${edit.tool.status}`);
 check('question card: header, text, options; not answered yet', q.question.header === 'Theme' && q.question.options.length === 2 && q.question.options[0].description === 'system' && !q.question.answered,
   JSON.stringify(q.question));
@@ -59,6 +59,10 @@ check('the line is read once complete', done.messages.length === 1 && done.messa
 
 const older = await readMessages(file, { before: first.messages[2].id, limit: 50 });
 check('before: older page, cursor null', older.messages.map((m) => m.role).join(',') === 'user,assistant' && older.cursor === null && !older.hasMore, `${older.messages.length} msgs hasMore=${older.hasMore}`);
+const anchor = await readMessages(file, { at: first.messages[1].id });
+check('exact turn is independent of page size, including a content block id', anchor.messages.length === 1 && anchor.messages[0].text === first.messages[1].text && anchor.cursor === null);
+const absent = await readMessages(file, { at: 'm9999999' });
+check('missing turn does not open a different message', !absent.messages.length);
 const reset = await readMessages(file, { after: String(10 ** 9) });
 check('cursor past the end → reset with the newest page', reset.reset === true && reset.messages.length > 0);
 const none = await readMessages(path.join(dir, 'missing.jsonl'), {});

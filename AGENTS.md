@@ -95,6 +95,7 @@ or `git stash pop`.
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | always | `cd web && npm run build && npm run smoke` |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
+| Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 
 - **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
@@ -166,6 +167,13 @@ or `git stash pop`.
   native shell through `window.webkit.messageHandlers` (`BridgeMessage` in `WebBridge.swift`), and the shell answers
   through `window.orbitApp.*`. A new bridge message is added on both sides, in APP.md and in both tests.
 
+### Windows app (`windows/`)
+
+- C# for .NET Framework 4.8 (every supported Windows has it), built with `dotnet build` by `build.ps1`; one package,
+  Microsoft.Web.WebView2. JSON through `JavaScriptSerializer`, no other libraries.
+- The installer is `windows/installer/Real.iss` (Inno Setup 6). Its `AppId` never changes.
+- Native behaviour gets a check in `SelfTest.cs`; the `windows` workflow runs it on the installed app.
+
 ### Native app (`app/`)
 
 - Swift, built with plain `swiftc` by `build.sh` (no Xcode project): a WKWebView shell that bundles Node, the server,
@@ -192,7 +200,7 @@ or `git stash pop`.
 | Change | Update |
 |---|---|
 | API, data model, server behaviour, UI behaviour | SPEC.md |
-| Native shell, bridge, signing, updates | APP.md |
+| Native shell (Mac or Windows), bridge, signing, updates, installer | APP.md |
 | Anything the user sees or does | docs/guide.md |
 | A feature worth announcing, install steps | README.md, README.ru.md, README.zh-CN.md (all three) |
 | The website's text | `site/src/i18n.mjs` (English and Russian); Privacy and Support in `site/src/pages/` |

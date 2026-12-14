@@ -302,8 +302,7 @@ class CodexRuntime extends PtyRuntime {
             if (notice) this.emit('notice', { ...notice, agentId: proc.id, prompt: proc.info.lastPrompt || null, reply: proc.info.lastReply || null });
           }
         }, () => { if (proc?.activity && proc.alive) { proc.activity.status = 'unknown'; this.emit('activity', proc); } });
-        const remote = ['--remote', `unix://${gateway.socket}`];
-        proc = this.spawn([...remote, ...(id ? ['resume'] : []), ...launchArgs, ...BASE_ARGS, '-C', cwd, ...(id ? [id] : []), ...promptArgs(prompt || '')], { cwd, home });
+        proc = this.spawn([...gateway.remote.args, ...(id ? ['resume'] : []), ...launchArgs, ...BASE_ARGS, '-C', cwd, ...(id ? [id] : []), ...promptArgs(prompt || '')], { cwd, home, env: gateway.remote.env });
         Object.assign(proc, { backend, gateway, failStartup: () => resolveBound(null), startedAt: Date.now(), info: { userCount: 0, lastPrompt: prompt?.slice(0, 4000) || null } });
         this.starting.add(proc);
         const outcome = await Promise.race([bound, proc.ready.then(ok => ok && !proc.expired ? bound : null), new Promise(resolve => { timer = setTimeout(() => resolve(null), 30000); })]);

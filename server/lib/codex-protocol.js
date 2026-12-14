@@ -3,10 +3,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import crypto from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import WebSocket, { WebSocketServer } from 'ws';
 import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, run, sleep } from './util.js';
+import { commandFor } from './launch.js';
 
 // Only the root turn can finish a chat. Idle/error snapshots may precede its terminal event.
 export class CodexActivity {
@@ -54,9 +56,30 @@ async function supported() {
   }).catch(e => { versionCheck = null; throw e; });
   return versionCheck;
 }
-function connect(socket) {
+// Windows has no Unix socket Node can use (a path there is a named pipe, which Codex does not listen on), so Real and
+// Codex talk over loopback TCP, and a random token per backend and per terminal (Codex's capability token, and Real's
+// own check in the gateway) keeps other programs on the computer out. ORBIT_CODEX_TCP=1 picks it elsewhere, for tests.
+const TCP = process.platform === 'win32' || !!process.env.ORBIT_CODEX_TCP;
+const TOKEN_ENV = 'REAL_CODEX_TOKEN';
+const newToken = () => crypto.randomBytes(32).toString('hex');
+const sameToken = (header, token) => {
+  const a = Buffer.from(String(header || '')), b = Buffer.from(`Bearer ${token}`);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+function freePort() {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket('ws://localhost', { createConnection: () => net.createConnection(socket), handshakeTimeout: 2000, perMessageDeflate: false });
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+// `to` is a backend's endpoint: {socket} (a Unix socket) or {port, token} (loopback TCP).
+function connect(to) {
+  return new Promise((resolve, reject) => {
+    const options = { handshakeTimeout: 2000, perMessageDeflate: false };
+    const ws = to.socket
+      ? new WebSocket('ws://localhost', { ...options, createConnection: () => net.createConnection(to.socket) })
+      : new WebSocket(`ws://127.0.0.1:${to.port}`, { ...options, headers: { Authorization: `Bearer ${to.token}` } });
     ws.once('open', () => resolve(ws));
     ws.once('error', reject);
   });
@@ -66,14 +89,24 @@ class Backend {
   async start() {
     await supported();
     this.dir = await fs.mkdtemp(path.join(os.tmpdir(), 'real-cx-'));
-    this.socket = path.join(this.dir, 'rpc');
-    this.proc = spawn(CODEX_BIN, ['app-server', '--listen', `unix://${this.socket}`], { cwd: this.cwd, env: codexEnv(this.home), stdio: 'ignore' });
+    let listen;
+    if (TCP) {
+      const file = path.join(this.dir, 'token');
+      this.endpoint = { port: await freePort(), token: newToken() };
+      await fs.writeFile(file, this.endpoint.token, { mode: 0o600 });
+      listen = ['--listen', `ws://127.0.0.1:${this.endpoint.port}`, '--ws-auth', 'capability-token', '--ws-token-file', file];
+    } else {
+      this.endpoint = { socket: path.join(this.dir, 'rpc') };
+      listen = ['--listen', `unix://${this.endpoint.socket}`];
+    }
+    const c = commandFor(CODEX_BIN, ['app-server', ...listen]);
+    this.proc = spawn(c.file, c.args, { cwd: this.cwd, env: codexEnv(this.home), stdio: 'ignore', windowsHide: true });
     let error;
     this.proc.on('error', e => { error = e; });
     this.proc.once('exit', () => this.close());
     for (let n = 0; n < 100; n++) {
       if (error || this.closed) throw error || new Error('Codex app-server exited');
-      try { this.control = await connect(this.socket); break; } catch { await sleep(50); }
+      try { this.control = await connect(this.endpoint); break; } catch { await sleep(50); }
     }
     if (!this.control) throw new Error('Codex app-server did not start');
     this.control.on('message', data => {
@@ -127,14 +160,16 @@ export function closeCodexBackends() { for (const b of [...pools.values()]) b.cl
 // `developerInstructions` (the Space brief) goes into the TUI's thread/start, thread/resume and thread/fork unless the
 // request sets its own; Codex records them in the thread once and again only when they change.
 export async function terminalGateway(backend, { developerInstructions = null } = {}, observe, disconnected) {
-  const socket = path.join(backend.dir, `t${++backend.seq}`);
+  const socket = TCP ? null : path.join(backend.dir, `t${++backend.seq}`);
+  const token = TCP ? newToken() : null;
   const http = createServer();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const peers = new Set();
   let closed = false;
   http.on('upgrade', async (req, stream, head) => {
+    if (token && !sameToken(req.headers.authorization, token)) { stream.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
     let upstream;
-    try { upstream = await connect(backend.socket); } catch { stream.destroy(); return; }
+    try { upstream = await connect(backend.endpoint); } catch { stream.destroy(); return; }
     if (closed || stream.destroyed) { upstream.terminate(); stream.destroy(); return; }
     wss.handleUpgrade(req, stream, head, client => {
       for (const ws of [client, upstream]) { peers.add(ws); backend.peers.add(ws); }
@@ -168,7 +203,11 @@ export async function terminalGateway(backend, { developerInstructions = null } 
       for (const ws of [client, upstream]) { ws.on('error', drop); ws.on('close', drop); }
     });
   });
-  await new Promise((resolve, reject) => { http.once('error', reject); http.listen(socket, resolve); });
-  await fs.chmod(socket, 0o600);
-  return { socket, close() { closed = true; for (const ws of peers) { backend.peers.delete(ws); ws.terminate(); } peers.clear(); wss.close(); http.close(); fs.unlink(socket).catch(() => {}); } };
+  await new Promise((resolve, reject) => { http.once('error', reject); TCP ? http.listen(0, '127.0.0.1', resolve) : http.listen(socket, resolve); });
+  if (socket) await fs.chmod(socket, 0o600);
+  // How the native terminal reaches the gateway: its --remote arguments and the environment they need.
+  const remote = TCP
+    ? { args: ['--remote', `ws://127.0.0.1:${http.address().port}`, '--remote-auth-token-env', TOKEN_ENV], env: { [TOKEN_ENV]: token } }
+    : { args: ['--remote', `unix://${socket}`], env: {} };
+  return { remote, close() { closed = true; for (const ws of peers) { backend.peers.delete(ws); ws.terminate(); } peers.clear(); wss.close(); http.close(); if (socket) fs.unlink(socket).catch(() => {}); } };
 }

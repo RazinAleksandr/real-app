@@ -17,6 +17,8 @@ function ContextMenuInner({ menu }) {
   const items = menu.items.filter(Boolean);
   const actionable = items.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
   const [sel, setSel] = useState(-1);
+  // Icons, when any item has one: a column of them, the labels aligned after it (as macOS draws a menu).
+  const hasIcons = items.some((it) => it.icon);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -76,7 +78,7 @@ function ContextMenuInner({ menu }) {
             type="button"
             role="menuitem"
             key={i}
-            className={cx('cm-item', sel === i && 'sel')}
+            className={cx('cm-item', sel === i && 'sel', it.danger && 'danger')}
             disabled={it.disabled}
             title={it.hint}
             onMouseEnter={() => setSel(i)}
@@ -84,6 +86,7 @@ function ContextMenuInner({ menu }) {
           >
             <span>
               {'checked' in it && <span className="cm-check">{it.checked ? '✓' : ''}</span>}
+              {hasIcons && (it.icon ? <Icon name={it.icon} size={14} className="cm-icon" /> : <span className="cm-icon-gap" />)}
               {it.label}
             </span>
             {it.kbd && <span className="cm-kbd">{it.kbd}</span>}
