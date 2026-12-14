@@ -35,6 +35,7 @@ struct ChatView: View {
   @State private var viewing: FileLink?
   /// A message opened by Select Text.
   @State private var selecting: SelectableMessage?
+  @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -118,10 +119,25 @@ struct ChatView: View {
         .presentationDetents([.medium, .large])
     }
     .sheet(item: $viewing) { FileViewer(link: $0) }
+    // Remember This: a new note in the chat's project keeping the message's words
+    .sheet(item: $remember) { m in
+      NoteEditor(compose: Compose(
+        place: NotePlace(spaceId: agent?.spaceId == "other" ? nil : agent?.spaceId, projectId: agent?.projectId),
+        source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""),
+        chat: agent))
+    }
+    // Add to Chat: the note goes into this chat's message (the Notes sheet closes if a note opened from it was added)
+    .task(id: model.pendingNotes[agentId]?.id) {
+      if let n = model.pendingNotes.removeValue(forKey: agentId) {
+        addNotes([n])
+        showNotes = false
+        focused = true
+      }
+    }
     .sheet(isPresented: $showNotes) {
       if let agent {
-        NotesForChat(agent: agent) { line in
-          draft = draft.isEmpty ? line : draft + "\n\n" + line
+        NotesForChat(agent: agent) { notes in
+          addNotes(notes)
           showNotes = false
           focused = true
         }
@@ -155,6 +171,7 @@ struct ChatView: View {
         attached = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
           .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatAttachment(name: n, thumb: $0, path: n) } }
         if let f = Fixtures.chatFile { attached.append(ChatAttachment(name: f, thumb: nil, path: f)) }
+        addNotes(model.journal.notes.filter { Fixtures.chatNotes.contains($0.id) })
       }
       // the app preview (ios/AppStore/preview.mjs): a tap on the open question's option, or the draft sent
       .task {
@@ -258,14 +275,14 @@ struct ChatView: View {
     let text = m.text ?? ""
     if m.role == "user" {
       UserBubble(text: text)
-        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting))
+        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting, remember: { remember = m }))
     } else {
       AgentText(text: text, agentId: agentId, typed: chat.fresh.contains(m.id)) {
         chat.revealed(m.id)
       } onFile: {
         viewing = $0
       }
-      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting))
+      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting, remember: { remember = m }))
     }
   }
 
@@ -449,7 +466,7 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending) { return }
+    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true) { return }
     Task {
       if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: model.api)) {
         draft = text
@@ -485,6 +502,35 @@ struct ChatView: View {
       }
       let image = ChatAttachment.mime(url.lastPathComponent).hasPrefix("image/") ? UIImage(data: data) : nil
       add(ChatAttachment(name: url.lastPathComponent, thumb: image), data: data)
+    }
+  }
+
+  /// Notes from the Journal, each a card above the field until the Mac has written its file (its path then), as the
+  /// Mac's Add to chat (web Journal.jsx); a note already there is not added twice.
+  private func addNotes(_ notes: [Note]) {
+    for n in notes where !attached.contains(where: { $0.note?.id == n.id }) && attached.count < ChatAttachment.most {
+      let item = ChatAttachment.note(n, demo: model.isDemo)
+      let id = item.id
+      withAnimation(.snappy) { attached.append(item) }
+      if let first = n.images.first {
+        Task {
+          let thumb = await NoteFiles.shared.image(n.id, first.name, api: model.api)
+          if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].thumb = thumb }
+        }
+      }
+      guard !model.isDemo, let api = model.api else { continue }
+      Task {
+        do {
+          let file = try await api.noteForChat(n.id)
+          if let k = attached.firstIndex(where: { $0.id == id }) {
+            attached[k].path = file.path
+            attached[k].note?.chatPath = file.chatPath
+          }
+        } catch {
+          if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].failed = true }
+          chat.error = "Couldn’t get “\(item.name)” from the Mac. Remove it and try again."
+        }
+      }
     }
   }
 
@@ -738,12 +784,14 @@ private struct Composer: View {
   }
 }
 
-/// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap adds the note to the message
-/// being written; nothing is sent until you tap send.
+/// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap attaches the note to the
+/// message being written, as a card above it; nothing is sent until you tap send.
+/// The notes of the chat's project: a tap adds one to the message; touch and hold opens it (Add to This Chat first).
 private struct NotesForChat: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
-  let add: (String) -> Void
+  let add: ([Note]) -> Void
+  @State private var opened: Compose?
 
   var body: some View {
     let space = model.space(agent.spaceId)
@@ -757,7 +805,7 @@ private struct NotesForChat: View {
         ForEach(groups, id: \.0) { title, notes in
           Section {
             ForEach(notes) { n in
-              Button { add(Self.line(n, space: space, model: model)) } label: {
+              Button { add([n]) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                   if let t = n.title, !t.isEmpty { Text(t).font(.body.weight(.semibold)) }
                   if let text = n.text, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
@@ -765,12 +813,16 @@ private struct NotesForChat: View {
                 }
                 .foregroundStyle(.primary)
               }
+              .contextMenu {
+                Button("Add to This Chat", systemImage: "text.bubble") { add([n]) }
+                Button("Open", systemImage: "doc.text") { opened = Compose(note: n, chat: agent) }
+              }
             }
           } header: {
             HStack {
               Text(title)
               Spacer()
-              Button("Add All") { add(notes.map { Self.line($0, space: space, model: model) }.joined(separator: "\n\n")) }
+              Button("Add All") { add(notes) }
                 .font(.caption.weight(.semibold))
                 .textCase(nil)
             }
@@ -785,17 +837,7 @@ private struct NotesForChat: View {
       .navigationTitle("Notes")
       .navigationSubtitle("Nothing is sent until you tap send")
       .navigationBarTitleDisplayMode(.inline)
+      .sheet(item: $opened) { NoteEditor(compose: $0) }
     }
-  }
-
-  /// The words a note adds to a message (web Chat.jsx), with where its files are on the Mac.
-  static func line(_ n: Note, space: Space?, model: AppModel) -> String {
-    let place = n.projectId == nil ? "\(space?.title ?? "") › General" : "\(space?.title ?? "") › \(model.projectTitle(space, n.projectId))"
-    var out = "[Journal note · \(n.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) · \(place)]"
-    if let t = n.title, !t.isEmpty { out += "\n" + t }
-    if let text = n.text, !text.isEmpty { out += "\n" + text }
-    let files = (n.attachments ?? []).map(\.name)
-    if !files.isEmpty { out += "\nAttached: " + files.joined(separator: ", ") }
-    return out
   }
 }

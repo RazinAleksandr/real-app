@@ -134,7 +134,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.reminders = client
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -192,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func serverReachable() {
+        if !hasReachedServer { Task { [client] in await JournalReminders.migrate(client) } }
         hasReachedServer = true
         mainWindow.loadAppIfNeeded()
         palette.preload()
@@ -247,6 +253,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .reminder(let reminder):
+            notifications.post(reminder)
+        case .note(let id, let due):
+            if !due { notifications.withdraw(noteId: id) }
         }
     }
 

@@ -95,9 +95,13 @@ which the existing `ctx` tool already handles.
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
-- `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
-  of date and place, for agents and `grep`) and its attachments; `journal/examples.json`: the last 40 notes the user
-  moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off.
+- `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (the note as Markdown for agents
+  and `grep`: its title as the heading, then "Journal note · date", its place, its text and its attachments by path),
+  `excerpts/<hash>.md` (parts of it attached to chats on their own: the words, where they come from and the whole
+  note's path) and its attachments; `journal/examples.json`: the last 40 notes the user
+  moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off. A note's
+  reminder (`remindAt`) is kept there too: when it comes the server marks it `reminded` and sends a `reminder` event
+  (once; one that came while the server was off is sent when it starts).
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
   SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
   token), created, lastSeen, push?: {token, topic, sandbox, key}}` (`push`: the Real iPhone app's notifications, see
@@ -186,10 +190,12 @@ and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are 
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
 work whether or not LAN remote is on.
 
-Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
-every subscription, and the same notification to every Real iPhone app that registered for it (APNs through the
-relay, "iPhone app notifications"), while remote or the relay is on, if nobody has touched the Mac for 2 minutes
-(`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends regardless.
+Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) and when a note's reminder comes
+(`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
+Web Push to every subscription, and a chat's notification to every Real iPhone app that registered for it (APNs
+through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself), while remote or the relay
+is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends
+regardless.
 
 | Method | Path | Body / query | Result |
 |---|---|---|---|
@@ -211,10 +217,16 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
-| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path}]}` |
-| POST | `/api/notes` | `{title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?}` | `Note`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some text: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
-| GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place` |
+| GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
+| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}}`. `q` also searches a note's quote and what its recordings said |
+| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
+| GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?, remindAt?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place`. `remindAt`: a new time (Later) or `null` (Done, Remove Reminder); either clears `reminded`. 400 `bad_reminder` |
+| GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Add to Chat…, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices) |
+| POST | `/api/notes/:id/work` | `{agentId}` | `Note` with `work: {agentId, at}`: the page attached the note to that chat's message (nothing is sent). An unknown chat → 400 `bad_chat` |
+| POST | `/api/notes/:id/suggested-files` | `{path}` | `Note`: attaches one of the project files its recording mentions (`suggestedFiles`), copied. A repeat returns the existing attachment; a file not suggested → 400 `bad_voice_topic`, one that changed into a link → 409 `voice_file_changed` |
+| POST · DELETE | `/api/notes/:id/voice` | POST `{name}` \| `{name, entries: [{id, title, topic, text, files, selectedProjectFiles?}]}` \| `{name, keep: true}` · DELETE `?name=` | `Note` (the one with the recording). `{name}`: transcribe the recording (again: one not transcribed, stopped or failed; the words heard are kept). `entries`: Split, each chosen idea a note with its part of the audio (`excerpt.m4a`, `recording`), the files the speaker asked for and the mentioned project files as `suggestedFiles`; the idea with the note's own id fills this note (offered only for a blank note); safe to retry. `keep`: Keep One Note; a blank note takes a headline and every idea's words. Both answer the offer (`voice.kept`). DELETE: Stop transcribing (`voice.status: "stopped"`). 400 `bad_voice_topic`, 409 `voice_busy` (a split being saved), 409 `voice_file_changed` |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
+| POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
 | POST | `/api/notes/:id/files?name=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`) |
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
@@ -299,7 +311,8 @@ WebSocket:
   Server→client frames are raw output. Closing the socket kills only the attach PTY.
 - `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
   and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
-  `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted.
+  `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
+  `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
   `{"type":"agent_renamed","from","to"}` when the native Codex terminal switches threads (`/new`, `/resume`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
   shows `from` (a tab, the open chat, Back, Recent) to `to` and renames it in its list until the next `agents`.
   `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
@@ -434,10 +447,86 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
+- **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
+  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
+  (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
+  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
+  order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
+  is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
+  project, by project the same way. Each group stands apart: its head is a band of its own that stays on top while
+  its notes scroll (a project's under its Space's), its notes sit inside a line of the Space's colour (amber for
+  Reminders), and a gap parts one Space from the next. The chevron folds a Space or a project (only the chevron),
+  kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
+  all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
+  to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
+  right (the time today, then Yesterday, the weekday, the date) and, before it, small marks for what the note holds (a
+  quote, a recording, pictures (none when the row shows a thumbnail), files); then one line of text; then, only when
+  there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
+  holds notes from more than one place or is a search. Search looks in every note (its words, quote and transcripts).
+  A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
+  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
+  the Space it was opened from, with the menu "which notes" and the place on each row.
+- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
+  (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
+  Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
+  (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the
+  title and the text; then its attachments in one list: pictures (a click shows them full size), recordings and files
+  (the project files a recording mentions as dashed "+ name" chips: a click attaches one). Files are added with
+  Attach (Picture…, File…, Voice Recording), dropped on the note or pasted. New Note → Discard Note in More. At the
+  foot (the Mac), **Add to <chat in focus>** with ▾ for Add to Another Chat…; with no chat in focus, Add to Chat….
+- **Voice** is recorded in the note: the mic (or Attach › Voice Recording) shows a bar at the foot (a blue dot, the
+  time, the level, Cancel, Done; Esc cancels, after 30 s with a question). Done saves the note with the recording, which
+  is transcribed at once (Stop; Transcribe again). Its card plays it; Transcript folds out its timed passages (a click
+  plays from there); Add Transcript to Note copies the words into the text. A recording with several ideas offers them
+  in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes
+  makes a note of each, Keep One Note leaves it whole. A blank note takes the first idea ("this note"), or all of them
+  with Keep One Note; with one idea it is filled in at once. A note made from an idea says "Part of a longer
+  recording" (Open It).
+- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (before 8 PM), Tomorrow, Next Week, Pick
+  a Date & Time… (a field in the note), Remove Reminder. When it comes the note is in Needs you (Inbox, Home, the
+  phone's home) and at the top of AJournal until Done; Later sets another time.
+- **Remember This** (⇧⌘J on a terminal selection, Ctrl+Shift+J elsewhere; the Chat view's menu on a message): a new
+  note in the chat's project with the words as its quote; you add a title or words, Remind Me, and close it to keep
+  it (Discard Note in More drops it). Nothing is saved without a selection.
+- **Add to <chat>**: the note goes into that chat's message as an attachment (nothing is sent), and the note records
+  where it went. On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
+  button on hover, the row's menu, or a row dragged into a chat's terminal or Chat view. **Add to Another Chat…**
+  (**Add to Chat…** with no chat in focus, and on the phone) lists the chats: the ones of the note's project Real
+  matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);
+  a new chat gets the note in its first message. On the iPhone a note opened from a chat (Remember This, or touch and
+  hold in the chat's Notes) has **Add to This Chat** first.
+- **Menus** (every context menu): rounded and opaque (no words under it show through), a grey rounded highlight inset
+  in the menu, an icon column when any item has one, keys on the right, a destructive item last in red. A selection in
+  the terminal or the Chat view: Copy (⌘C) and Remember This… (⇧⌘J). A link in the terminal opens on the left button
+  only, so a right-click's release over it does not open it under its menu. On the Map a chat's tooltip hides while
+  its menu is open.
+- Voice attachments carry `voice.status` (queued, processing, publishing, ready, stopped, error), timed `passages`, the
+  recording's `title` and its ideas (`entries`, each with `spokenFiles` and `projectFiles`). FFmpeg normalizes the
+  recording on the Mac. Real first tries Codex Voice over WebRTC with an ephemeral thread and the signed-in ChatGPT
+  account. It then tries a Codex model advertising audio input, the configured OpenAI file transcription API, and
+  local Whisper. Hosted transcription sends audio clips and keeps their original time offsets. The default Codex
+  account or Claude Code receives numbered passages and the names of the original attachments. A retry reuses the
+  saved transcript. Queued and interrupted jobs resume after a server restart. Notes recorded with the earlier Record
+  ideas button (`dictation`) load as ordinary notes.
+- For each idea, the Mac matches spoken words to filenames in the note's project. A filename the speaker asks to
+  attach, and only one file has it, is copied to that idea's note; others are suggestions. A note made from an idea
+  has a `topic` label, a `recording` reference (original note ID, filename, time range in seconds, quotation), its
+  own AAC excerpt and its files. The transcript and topic labels are searchable.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
   Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
   Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map
   when a new group is created.
+  **Notes into a chat** (`web/src/attachments.js`): a note goes into a chat's message as a file, the way a picture is
+  dropped on a terminal: `POST /api/notes/:id/for-chat` writes it, and the reference is `@~/…/journal/<id>/note.md` in
+  Claude Code (which reads the file into the message as it is sent, as `@file`) or the path in Codex (which reads it
+  itself), followed by the note's pictures as paths (`[Image #1]`); voice notes and other files are listed in the
+  file. Words selected in an entry (a button over them, or Add Selection to … in its menu; in the open entry, its ⋯)
+  go in the same way as `excerpts/<hash>.md`. Nothing is sent. The terminal gets each reference as its own bracketed
+  paste, with a space after a note's (it closes Claude Code's `@` file list). Where a note's reference shows in the
+  terminal (the message being written or the conversation), an xterm decoration covers its cells with a chip: the
+  journal icon and the note's title, or the selected words and the note's title; a reference broken over two rows
+  gets a chip on each part; with the cursor inside it, or in the alternate screen, the path shows as it is. The text
+  under the chip is unchanged, so editing, copying and sending see the path.
   **File links** (`web/src/filelinks.js`): a path on screen (the terminal, through an xterm link provider; the Chat
   view's messages, inline code and code blocks too) becomes a link once `POST /api/agents/:id/paths` says it is a file
   or a folder. Relative paths are looked for from the chat's folder, then its project's, then its Space's root, so
@@ -505,7 +594,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   one login in several organizations or teams gets an account for each, the organization chosen on the sign-in page. A
   signed-out card's *Sign in* opens the sign-in dialog for that account (its first Space's, or none). The page reloads
   when a sign-in closes or an account comes or goes.
-- **Inbox**: agents with `needs_input` or just `done`, sorted by time; click to jump. A toast appears on each `notify` event.
+- **Inbox**: agents with `needs_input` or just `done`, and notes whose reminder came (a clock, the tag "reminder", the
+  note's place and when), sorted by time; click to jump (a note opens in AJournal). A toast appears on each `notify`
+  event and each `reminder` (Open, Done). Home's **Needs you** and the phone's have the same reminders.
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
@@ -526,11 +617,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
   send, open in VS Code, or read-only, which disables the composer with `reason`). A Terminal | Chat switch keeps the xterm
   (with its own key row and input) for attachable chats: a chat opens in Terminal, as on the iPhone, and the last pick
-  is kept for the next chat (`localStorage` `orbit.chatMode`); a chat that is not attachable shows Chat. Finder files dropped on the chat view (Real.app, `data-path-drop`)
-  and images or copied files pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted
-  paths; a drop elsewhere on a narrow window's chat screen goes to its terminal, or to the Chat view's message when that
-  view is open. A drop is taken by the chat under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
-  (`localStorage` `orbit.chatDraft.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
+  is kept for the next chat (`localStorage` `orbit.chatMode`); a chat that is not attachable shows Chat. Finder files
+  dropped on the chat view (Real.app, `data-path-drop`)
+  and images or copied files pasted into its composer (saved with `POST /api/uploads`) are attachments, as are AJournal
+  notes (the book button, or Add to chat in AJournal): cards in a row above the message (a picture's preview, else an
+  icon, a name and a line such as "Note · 2 images"; × takes one off). Send puts their references before the words
+  (after a leading `/command` or `$skill`, which must stay first): a file's path as a shell word, a note as described
+  under "Notes into a chat"; Send works with attachments and no words. In the bubbles, references at the start of a
+  user message (and a note's anywhere) show as small chips; `[Image #1]` too. A drop elsewhere on a narrow window's
+  chat screen goes to its terminal, or to the Chat view's message when that view is open. A drop is taken by the chat
+  under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
+  (`localStorage` `orbit.chatDraft.<id>`, and the attachments in `orbit.chatAttach.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
   `<pasted_content id="…">` tags without the tags (also for `lastPrompt`).
   Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
@@ -702,6 +799,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
   **Copy** (the Markdown), **Select Text** (a sheet with a read-only text view: any part can be selected; inline
   Markdown as fonts, code fences dropped) and **Share**.
+  Photos, files and AJournal notes (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
+  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
+  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
+  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
+  `splitMessage`).
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a

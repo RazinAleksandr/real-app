@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -21,7 +21,7 @@ import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
-import { JournalHome, JournalView, NoteSheet } from './Journal.jsx';
+import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
@@ -137,12 +137,11 @@ const openJournal = () => {
 
 function MobileJournal() {
   const m = useApp((s) => s.mobile);
-  const at = useApp((s) => s.journalAt);
-  const from = m.journalFrom && m.journalFrom !== 'journal' ? m.journalFrom : 'home';
-  const exit = () => go({ screen: from === 'space' && !m.spaceId ? 'home' : from });
+  // a tab of its own; from a chat's AJournal button (that chat's project's notes) Back returns to the chat
+  const back = m.journalFrom === 'agent' && m.agentId ? () => go({ screen: 'agent' }) : null;
   return (
     <div className="m-screen m-journal">
-      {at ? <JournalView key={JSON.stringify(at)} at={at} onBack={() => setJournalAt(null)} /> : <JournalHome onOpen={setJournalAt} onBack={exit} />}
+      <NotesList mobile onBack={back} />
     </div>
   );
 }
@@ -202,6 +201,28 @@ function Place({ space, projectId, inSpace }) {
       {!inSpace && <span className="m-space-dot" style={{ background: spaceAccent(spaces, space.id, theme) }} />}
       {inSpace ? projectTitle(space, projectId) || 'General' : `${space.title}${projectId ? ` › ${projectTitle(space, projectId)}` : ''}`}
     </div>
+  );
+}
+
+// A note whose reminder has come, in Needs you: what it is, where, when it was due; a tap opens it (Done, Later).
+// With one Space's chip on (`inSpace`) the row names only the project, like the chats there.
+function ReminderRow({ note, now, spaces, inSpace }) {
+  const place = placeParts(note, spaces);
+  const { tapped, props } = useHold(() => noteMenuItems(note));
+  return (
+    <button type="button" className="m-row m-row-home m-reminder" data-note={note.id} onClick={() => tapped() && openNote(note.id)} {...props}>
+      <span className="m-reminder-mark">
+        <Icon name="clock" size={14} />
+      </span>
+      <div className="m-row-main">
+        <div className="m-row-line">
+          <span className="m-row-name">{summaryOf(note).title}</span>
+          <span className="m-row-time">{relTime(note.remindAt, now)}</span>
+        </div>
+        <div className="m-row-where">{inSpace && place.sp ? place.parts[1] : place.full}</div>
+        <div className="m-row-sub">Reminder · {whenLabel(note.remindAt, now)}</div>
+      </div>
+    </button>
   );
 }
 
@@ -278,6 +299,10 @@ function MobileHome() {
     setFilterState(id);
   };
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
+  // AJournal notes whose reminder has come wait in Needs you too, before the chats.
+  const notes = useApp((s) => s.notes);
+  const due = notes.filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
       const list = live.filter((a) => liveGroup(a) === key).sort(order);
@@ -319,6 +344,12 @@ function MobileHome() {
             })}
           </div>
         )}
+        {due.length > 0 && !groups.some((g) => g.key === 'needs') && (
+          <section className="m-group" data-group="needs">
+            <h2 className="m-section">Needs you</h2>
+            <div className="m-card">{reminders}</div>
+          </section>
+        )}
         {groups.map((g) => {
           const all = more[g.key] || g.items.length <= GROUP_LIMIT;
           const shown = all ? g.items : g.items.slice(0, GROUP_LIMIT);
@@ -326,6 +357,7 @@ function MobileHome() {
             <section key={g.key} className="m-group" data-group={g.key}>
               <h2 className="m-section">{g.title}</h2>
               <div className="m-card">
+                {g.key === 'needs' && reminders}
                 {shown.map((a) => (
                   <AgentRow key={a.id} a={a} now={now} place="full" inSpace={!!sid} spaces={spaces} />
                 ))}
@@ -338,7 +370,7 @@ function MobileHome() {
             </section>
           );
         })}
-        {!groups.length && <div className="m-empty">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
+        {!groups.length && !due.length && <div className="m-empty">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
         <section className="m-spaces">
           <h2 className="m-section m-section-add">
             Spaces

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
-import { pastedFiles, quotePath, uploadName } from '../terminals.js';
+import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
+import { pastedFiles, uploadName } from '../terminals.js';
+import { noteItems, messageWith, isImagePath } from '../attachments.js';
+import { AttachTray, SentText } from './Attachments.jsx';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
@@ -276,6 +278,22 @@ function saveDraft(id, text) {
     else localStorage.removeItem(draftKey(id));
   } catch {}
 }
+// …and what is attached to it (a pasted picture's preview lives only as long as the page).
+const attachKey = (id) => `orbit.chatAttach.${id}`;
+function readAttached(id) {
+  try {
+    const list = JSON.parse(localStorage.getItem(attachKey(id)) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function saveAttached(id, items) {
+  try {
+    if (items.length) localStorage.setItem(attachKey(id), JSON.stringify(items.map(({ thumb, ...it }) => (thumb && !thumb.startsWith('blob:') ? { ...it, thumb } : it))));
+    else localStorage.removeItem(attachKey(id));
+  } catch {}
+}
 
 // "/" in the message: the chat's commands and skills, narrowed as you type (the iPhone's SlashList). Names that start
 // with the query (or a plugin's name part does), then names that contain it, then, from three letters on, the ones
@@ -376,37 +394,56 @@ export function ChatView({ agent, chat }) {
   const [notesOpen, setNotesOpen] = useState(false);
   const notesFor = useNotesFor(agent);
   const root = useRef(null);
-  // Files into the message as their paths, after the text, as the terminal takes them (Claude Code and Codex attach
-  // an image path): dropped from Finder on the chat in Real.app (terminals.js dropPaths → 'orbit-paths'), or an
-  // image pasted with ⌘V, saved on the Mac first.
-  const addPaths = (paths) => {
-    setText((t) => [t.trimEnd(), ...paths.map(quotePath)].filter(Boolean).join(' ') + ' ');
+  // Attachments (attachments.js), shown as cards above the message and sent as paths before its words, as the
+  // terminal takes them: pictures and files dropped from Finder on the chat in Real.app (terminals.js dropPaths →
+  // 'orbit-paths') or pasted with ⌘V (saved on the Mac first), and AJournal notes (the Notes button, or Add to chat in
+  // AJournal → 'orbit-attach').
+  const [attached, setAttached] = useState(() => readAttached(id));
+  useEffect(() => saveAttached(id, attached), [id, attached]);
+  const attach = (items) => {
+    setAttached((cur) => [...cur, ...items.filter((it) => !cur.some((c) => c.key === it.key))]);
     setTimeout(() => input.current?.focus(), 50);
   };
+  const detach = (key) => setAttached((cur) => cur.filter((it) => it.key !== key));
+  const fileItem = (path, file = null) => ({
+    kind: isImagePath(path) ? 'image' : 'file',
+    key: `file:${path}`,
+    path,
+    name: path.split('/').pop(),
+    thumb: file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+  });
+  const addPaths = (paths) => attach(paths.map((p) => fileItem(p)));
   useEffect(() => {
     const el = root.current;
     const onPaths = (e) => addPaths(e.detail);
+    const onAttach = (e) => attach(e.detail);
     el.addEventListener('orbit-paths', onPaths);
-    return () => el.removeEventListener('orbit-paths', onPaths);
+    el.addEventListener('orbit-attach', onAttach);
+    return () => {
+      el.removeEventListener('orbit-paths', onPaths);
+      el.removeEventListener('orbit-attach', onAttach);
+    };
   }, []);
   const onPaste = async (e) => {
     const files = pastedFiles(e.clipboardData);
     if (!files.length) return;
     e.preventDefault();
     try {
-      const paths = [];
-      for (const f of files) paths.push((await uploadFile(f, uploadName(f))).path);
-      addPaths(paths);
+      const items = [];
+      for (const f of files) items.push(fileItem((await uploadFile(f, uploadName(f))).path, f));
+      attach(items);
     } catch (err) {
       errorToast(err, files.length > 1 ? 'Could not attach the files' : 'Could not attach the file');
     }
   };
-  // Notes into the message, after what is typed (the text and the paths of its files, which the agent can open).
-  const addNotes = (list) => {
+  // Notes into the message as attachments: each one's file and its pictures.
+  const addNotes = async (list) => {
     setNotesOpen(false);
-    const block = list.map((n) => noteForChat(n, { withImages: true })).join('\n\n');
-    setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${block}` : block));
-    setTimeout(() => input.current?.focus(), 50);
+    try {
+      attach(await noteItems(list));
+    } catch (err) {
+      errorToast(err, list.length > 1 ? 'Could not attach the notes' : 'Could not attach the note');
+    }
   };
 
   // "/" (or "$" for a Codex skill) while the message is still a bare name: the list of commands and skills
@@ -498,9 +535,12 @@ export function ChatView({ agent, chat }) {
   };
 
   const submit = async () => {
-    const t = canonical(text.replace(/\s+$/, ''), commands);
-    if (!t.trim() || readOnly) return;
+    const words = canonical(text.replace(/\s+$/, ''), commands);
+    if ((!words.trim() && !attached.length) || readOnly) return;
+    const t = messageWith(attached, words, agent.agentKind);
+    const sentWith = attached;
     setText('');
+    setAttached([]);
     setError(null);
     near.current = true;
     const pid = chat.addPending(t);
@@ -510,7 +550,8 @@ export function ChatView({ agent, chat }) {
       chat.pollNow();
     } catch (e) {
       chat.updatePending(pid, null);
-      setText((cur) => cur || t);
+      setText((cur) => cur || words);
+      setAttached((cur) => (cur.length ? cur : sentWith));
       if (!e.cancelled) setError(sendError(e));
     }
   };
@@ -559,6 +600,17 @@ export function ChatView({ agent, chat }) {
       )}
     </div>
   );
+  const remember = (e, m) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const selection = window.getSelection();
+    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+      { separator: true },
+      { label: 'Remember This…', icon: 'journal', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) },
+    ]);
+  };
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
@@ -573,13 +625,15 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user">
-          <div className="c-bubble">{it.msg.text}</div>
+        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
+          <div className="c-bubble">
+            <SentText text={it.msg.text} />
+          </div>
         </div>,
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant">
+        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
@@ -602,7 +656,20 @@ export function ChatView({ agent, chat }) {
   }
 
   return (
-    <div className="c-chat" ref={root} data-path-drop>
+    <div
+      className="c-chat"
+      ref={root}
+      data-path-drop
+      data-chat={id}
+      // A note dragged from AJournal goes into this chat's message (Journal.jsx adds it).
+      onDragOver={(e) => e.dataTransfer.types.includes('application/x-real-note') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+      onDrop={(e) => {
+        const noteId = e.dataTransfer.getData('application/x-real-note');
+        if (!noteId) return;
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('orbit-note-drop', { detail: { noteId, agentId: id } }));
+      }}
+    >
       <div className="c-list-wrap">
         <div className="c-list" ref={list} onScroll={onScroll}>
           {chat.hasMore && (
@@ -629,7 +696,9 @@ export function ChatView({ agent, chat }) {
           {branchMark && cut === -1 && branchMark}
           {chat.pending.map((p) => (
             <div key={p.id} className="c-user pending">
-              <div className="c-bubble">{p.text}</div>
+              <div className="c-bubble">
+                <SentText text={p.text} />
+              </div>
               {p.sending && <div className="c-sending">Sending…</div>}
             </div>
           ))}
@@ -682,6 +751,7 @@ export function ChatView({ agent, chat }) {
           </div>
         )}
         {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
+        {!readOnly && <AttachTray items={attached} onRemove={detach} />}
         <div className="c-input-row">
           <button
             type="button"
@@ -699,7 +769,7 @@ export function ChatView({ agent, chat }) {
             type="button"
             className={cx('c-notes', notesFor > 0 && 'has')}
             aria-label={`Notes${notesFor ? ` (${notesFor})` : ''}`}
-            title="Add notes from your Journal to the message"
+            title="Attach notes from AJournal to the message"
             disabled={readOnly}
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => setNotesOpen(true)}
@@ -738,7 +808,7 @@ export function ChatView({ agent, chat }) {
             autoComplete="off"
             enterKeyHint="enter"
           />
-          <button type="submit" className="c-send" aria-label="Send" disabled={readOnly || !text.trim()} onPointerDown={(e) => e.preventDefault()}>
+          <button type="submit" className="c-send" aria-label="Send" disabled={readOnly || (!text.trim() && !attached.length)} onPointerDown={(e) => e.preventDefault()}>
             <Icon name="arrowUp" size={18} strokeWidth={2} />
           </button>
         </div>

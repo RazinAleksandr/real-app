@@ -29,6 +29,7 @@ export function TitleBar() {
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const remote = useApp((s) => s.remote);
   const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
@@ -36,7 +37,7 @@ export function StatusBar() {
   const events = useApp((s) => s.events);
   const agent = useApp(activeAgent);
   const c = counts(agents);
-  const inbox = inboxItems({ agents, done }).length;
+  const inbox = inboxItems({ agents, done, notes }).length;
 
   return (
     <footer className={cx('statusbar', fixtures && 'fixtures')}>

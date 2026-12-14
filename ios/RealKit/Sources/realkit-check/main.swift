@@ -240,6 +240,26 @@ func offline() throws {
 }
 
 // File links in a chat's messages: the rules of web/src/filelinks.js
+func attachmentChecks() {
+  typealias M = MessageAttachments
+  let home = "/Users/dev/.config/orbit/journal/k3x9/note.md"
+  check("a note in a message: @~/… for Claude Code, the path for Codex; quoted when it has spaces",
+    M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: false) == "@~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/.config/orbit/journal/k3x9/note.md", path: home, codex: true) == "~/.config/orbit/journal/k3x9/note.md"
+      && M.noteWord(chatPath: "~/My Real/journal/k3x9/note.md", path: "/Users/dev/My Real/journal/k3x9/note.md", codex: false)
+        == "@\"/Users/dev/My Real/journal/k3x9/note.md\"")
+  let sent = M.split("@~/.config/orbit/journal/k3x9/note.md /Users/dev/.config/orbit/journal/k3x9/sketch.png [Image #2]"
+    + " '/Users/dev/.config/orbit/uploads/my report.pdf' Compare these")
+  check("a sent message: its note (with its own picture), [Image #2] and an uploaded file as chips, then the words",
+    sent.chips == [.note(id: "k3x9", excerpt: false, images: 1), .image("Image #2"), .file("my report.pdf")]
+      && sent.parts == [.text("Compare these")], "\(sent)")
+  let inline = M.split("Look at ~/.config/orbit/journal/k3x9/excerpts/0a1b2c3d4e5f.md first")
+  check("a note's words later in the message are a chip there; other words stay text",
+    inline.chips.isEmpty && inline.parts == [.text("Look at "), .note(id: "k3x9", excerpt: true), .text(" first")], "\(inline)")
+  check("a path that is no picture or upload ends the chips", M.split("src/app.js is slow").chips.isEmpty
+    && M.split("[Image #1]Why").chips == [.image("Image #1")] && M.split("[Image #1]Why").parts == [.text("Why")])
+}
+
 func fileLinkChecks() {
   let texts = { (s: String) in FileLinks.findPaths(s).map(\.text) }
   check("file links: a path with \"/\", a file name with an extension, :line; no URL, www., glob or punctuation",
@@ -411,7 +431,29 @@ func e2e(_ link: String) async {
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
     let written = Date(timeIntervalSinceNow: -3 * 86400).timeIntervalSince1970 * 1000
-    let note = try await api.createNote(["title": "Phone note", "text": "written offline", "createdAt": written])
+    let id = UUID().uuidString
+    let source = Note.Source(agentId: "sample-chat", messageId: "m16", role: "user", quote: "written offline")
+    let capture: [String: Any] = ["id": id, "source": source.body, "title": "Phone note", "text": source.quote, "createdAt": written]
+    let note = try await api.createNote(capture)
+    let again = try await api.createNote(capture)
+    let saved = try await api.notes().filter { $0.id == id }
+    let plan = try await api.workPlan(id)
+    check("offline replay through the relay keeps one note with its quote; Add to Chat lists matches, nothing sent",
+      note.id == id && again.id == id && saved.count == 1 && saved[0].source == source && saved[0].work == nil && plan.matches.allSatisfy { !$0.isEmpty })
+    // Remember This from a terminal selection: a quote with no message id.
+    let selection = try await api.createNote(["source": Note.Source(agentId: "sample-chat", quote: "two lines\nkept").body, "text": ""])
+    let due = Date(timeIntervalSinceNow: 3600).timeIntervalSince1970 * 1000
+    let reminded = try await api.remind(selection.id, at: due)
+    let done = try await api.remind(selection.id, at: nil)
+    var badTime = ""
+    do { _ = try await api.updateNote(selection.id, ["remindAt": "soon"]) } catch let e as APIError { badTime = e.code ?? "" }
+    check("Remember This without a message id; Remind Me sets and Done clears the time; a bad time is refused",
+      selection.source?.messageId == nil && selection.source?.quote == "two lines\nkept" && abs((reminded.remindAt ?? 0) - due) < 1 && done.remindAt == nil
+        && badTime == "bad_reminder", "\(reminded.remindAt ?? 0) \(done.remindAt ?? 0) \(badTime)")
+    var badChat = ""
+    do { _ = try await api.handoff(selection.id, to: "no-such-chat") } catch let e as APIError { badChat = e.code ?? "" }
+    check("Add to Chat to a chat that is not there is refused", badChat == "bad_chat", badChat)
+    try await api.deleteNote(selection.id)
     let photo = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x80, 0x81, 0xFE, 0x00, 0xFF, 0xD9])
     let withFile = try await api.addFile(note.id, name: "photo-1.jpg", data: photo, mime: "image/jpeg")
     let back = try await api.file(note.id, "photo-1.jpg")
@@ -419,6 +461,14 @@ func e2e(_ link: String) async {
       "Journal through the session: a kept note keeps its time; a photo goes up as bytes and comes back the same",
       abs(note.createdAt - written) < 1 && withFile.images.first?.name == "photo-1.jpg" && back == photo,
       "\(withFile.attachments?.map(\.name) ?? []) \(back.count) bytes")
+    // Into a chat: the note's file, then words of it as a file of their own; Claude Code takes the ~ path.
+    let file = try await api.noteForChat(note.id)
+    let part = try await api.noteForChat(note.id, text: "written")
+    check(
+      "Journal into a chat: the note's file and a part of it, by paths a chat reads",
+      file.path.hasSuffix("/journal/\(note.id)/note.md") && file.chatPath.hasPrefix("~/") && file.excerpt == false
+        && part.path.contains("/journal/\(note.id)/excerpts/") && part.excerpt == true,
+      "\(file.chatPath) \(part.chatPath)")
     try await api.deleteNote(note.id)
   } catch {
     check("Journal through the session", false, "\(error)")
@@ -593,6 +643,7 @@ do {
     await e2e(args[2])
   } else {
     try offline()
+    attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
     chatTextChecks()

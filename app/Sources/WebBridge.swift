@@ -99,6 +99,8 @@ struct BridgeCall: Equatable, Sendable {
         return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
     }
 
+    static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
     }

@@ -119,14 +119,16 @@ export async function uploadFile(blob, name) {
 }
 
 // A note's attachment (Journal): the body is the file → the note with it.
-export async function uploadNoteFile(noteId, blob, name) {
+export async function uploadNoteFile(noteId, blob, name, signal) {
   const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
   if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
   const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method: 'POST', headers, body: blob });
+    res = RELAY_MODE
+      ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'POST', headers, body: blob, signal });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -178,10 +180,20 @@ export const api = {
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  // Add to Chat: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
+  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
+  journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
+  // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }
+  // keeps it one note; DELETE stops the transcription.
+  voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
+  stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
+  attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
+  // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
+  noteForChat: (id, text) => request('POST', `/api/notes/${encodeURIComponent(id)}/for-chat`, text == null ? {} : { text }),
   importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
