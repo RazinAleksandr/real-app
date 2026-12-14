@@ -65,6 +65,12 @@ export function codexConnection(cwd, signal) {
           decoded.clips.some((t) => typeof t !== 'string')) throw new Error('Incomplete Codex audio transcript');
       return decoded.clips;
     },
-    close() { child.stdin.end(); child.kill(); lines.close(); },
+    // Resolves once Codex has exited, so nothing of it outlives the transcription (on Windows a running process also
+    // keeps its working folder busy).
+    close() {
+      const exited = child.exitCode != null || child.signalCode != null ? Promise.resolve() : new Promise((r) => child.once('close', r));
+      child.stdin.end(); child.kill(); lines.close();
+      return exited;
+    },
   };
 }
