@@ -19,8 +19,9 @@ export async function fileHolders(file) {
 
 // The Codex process among them: its program (or the script node runs) is called codex. Never a `tail -f` or an editor
 // that happens to have the file open.
-export async function codexHolder(file) {
+export async function codexHolder(file, ignore = () => false) {
   for (const pid of await fileHolders(file)) {
+    if (ignore(pid)) continue;
     const r = await run('ps', ['-o', 'args=', '-p', String(pid)], { timeout: 3000 });
     const [prog, script] = r.stdout.trim().split(/\s+/);
     const base = (x) => path.basename(x || '');
@@ -70,4 +71,10 @@ export async function endProcess(pid, waitMs = 6000) {
     try { fs.writeFileSync(`/dev/${tty}`, TERMINAL_RESET); } catch { /* the terminal closed with it */ }
   }
   return { ok: gone, tty };
+}
+
+// A shared app-server may own many rollouts. Taking one chat over must never kill it.
+export async function isSharedCodexBackend(pid) {
+  const r = await run('ps', ['-o', 'args=', '-p', String(pid)], { timeout: 3000 });
+  return /(?:^|\s)app-server(?:\s|$)/.test(r.stdout);
 }
