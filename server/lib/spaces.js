@@ -126,10 +126,10 @@ function groupCopies(space, dirs) {
 }
 
 // [{id, title, path, checkouts?, aliases?}] — non-hidden immediate subdirectories of root (the copies of one
-// repository as one project), merged with overrides, minus ignore.
-export function discoverProjects(space) {
+// repository as one project), merged with overrides, minus ignore. `force` skips the 10-second cache.
+export function discoverProjects(space, force = false) {
   const hit = projCache.get(space.id);
-  if (hit && Date.now() - hit.at < 10000) return hit.projects;
+  if (!force && hit && Date.now() - hit.at < 10000) return hit.projects;
   const out = new Map();
   if (space.root) {
     let entries = [];
@@ -162,6 +162,24 @@ export function discoverProjects(space) {
   return projects;
 }
 
+// Folder changes happen outside Real too. Keep this scan independent of slow agent commands, and its snapshot
+// separate from the discovery cache: an API request may read new projects before the next poll can announce them.
+export function startProjectPolling(onChange, intervalMs = 2000) {
+  const snapshot = () => JSON.stringify(loadSpaces().map(s => [s.id, s.title, s.root,
+    discoverProjects(s, true).slice().sort((a, b) => a.id.localeCompare(b.id)),
+  ]).sort((a, b) => a[0].localeCompare(b[0])));
+  let previous = snapshot();
+  const timer = setInterval(() => {
+    const next = snapshot();
+    if (next === previous) return;
+    previous = next;
+    onChange();
+  }, intervalMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
+// cwd → {spaceId, projectId}. Longest matching root wins; other folders of a Space map to Space level.
 // The repository a folder belongs to (its own or an enclosing copy's), cached: locate() runs for every chat on
 // every registry refresh.
 const repoCache = new Map(); // cwd -> {at, common}
@@ -234,6 +252,19 @@ export function findProject(space, projectIdOrTitle) {
   const list = discoverProjects(space);
   return list.find((p) => p.id === projectIdOrTitle) || list.find((p) => p.id.toLowerCase() === q || p.title.toLowerCase() === q)
     || list.find((p) => p.aliases?.includes(projectIdOrTitle)) || null;
+}
+
+// What a chat Real starts is told about its Space, so it keeps a project's things in the project's folder (asked to
+// clone and branch from the Space root, agents put the copies at the Space level otherwise). Passed at launch
+// (Claude's system prompt, Codex's developer instructions), never as a file in the user's folders. Null outside a
+// Space with a folder.
+export function spaceBrief(space, project) {
+  if (!space?.root || space.id === OTHER_SPACE) return null;
+  return `You are working in a Real Space "${space.title}" (${space.root}): an area of the user's work. Each `
+    + 'first-level folder of the Space is a project. Keep everything that belongs to a project (copies of its '
+    + 'repository, branches, data, notes) inside that project\'s folder; do not create new folders at the Space '
+    + 'level unless the user asks.'
+    + (project?.path ? ` This chat belongs to project ${project.title} (${project.path}).` : '');
 }
 
 // ---- create and remove (the New Space dialog, the Projects "+") ---------------------------------------------------
