@@ -459,7 +459,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent opens as a **chat** (`web/src/components/Chat.jsx`),
+- **Mobile** (< 768px): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
+  Space → a project → the chat. A chat has a **Chat** view (`web/src/components/Chat.jsx`),
   built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
   for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
   sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
@@ -472,8 +473,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
   the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
-  send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
-  (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
+  send, open in VS Code, or read-only, which disables the composer with `reason`). A Terminal | Chat switch keeps the xterm
+  (with its own key row and input) for attachable chats: a chat opens in Terminal, as on the iPhone, and the last pick
+  is kept for the next chat (`localStorage` `orbit.chatMode`); a chat that is not attachable shows Chat. Finder files dropped on the chat view (Real.app, `data-path-drop`)
   and images or copied files pasted into its composer (saved with `POST /api/uploads`) go into the message as quoted
   paths; a drop elsewhere on a narrow window's chat screen goes to its terminal, or to the Chat view's message when that
   view is open. A drop is taken by the chat under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
@@ -500,23 +502,33 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *A project's row* (phone, narrow window, iPhone app): the name (semibold; dimmed without chats), under it the newest
     chat and its age ("atlas-main · 2m"); on the right an amber count of chats that need input and a blue one of chats
     that work (each only when > 0), the number of live chats in grey, and a chevron that turns when the project is open.
-    Its chats follow it, indented.
-  - *Folding*: a tap on a project's row folds it. Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
-    so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
-  - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
+    Its chats follow it, indented. On the phone page and in the narrow window it starts with a folder (a tray for
+    General), and a tap opens the project's chats on a screen of its own (*A project's screen* below).
+  - *Folding*: on the phone page and in the narrow window a Space's sections (Now, Active, Older) fold by a tap on
+    their header, kept on the device (`localStorage` `orbit.spaceFolds`: `<space>/<section>` tokens, listed = folded
+    for Now and Active, = open for Older, which starts folded). In the sidebar a tap on a project's row folds it (the
+    `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`). New activity does not unfold either.
+  - *Tab bar* (the phone page and the narrow window, as the iPhone's): floating at the bottom, **Spaces** (badge: the
+    chats that need input), **AJournal**, **Map**, and **Search** on its own; not shown in a chat. Spaces keeps where it
+    was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
+    have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
+    (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.
+  - *Home* (`MobileHome`): the large title **Real** with "N working · N waiting", a pencil (New chat in the chip's Space,
+    else the first one). Chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
     an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
     is on), the last reply or prompt (green "Finished ·" after a
-    `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
+    `done` notify, until the chat is opened), age. Then the Space cards (initials on the Space's colour, chats ·
+    projects, the counts, its newest chat), then This device (push for a phone's browser; not in Real.app, whose narrow window
     shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
-    title (its name with a chevron), the search button on Home, touch and hold on a chat's Back, or ⌘K (also the
+    title (its name with a chevron), the Search tab, touch and hold on a chat's Back, or ⌘K (also the
     app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
     its project shows them, **Needs you** (the longest waiting first), **Recent** (the last 8 opened on this device,
@@ -524,7 +536,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     word against the Space, project and chat name (2), failing that also the prompt and reply (1) — `matchChat()`, the
     iPhone's `ChatOrder.match` — best first, then newest, up to 50; Enter opens the first. A pick opens on top of the
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
-    before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
+    before, then to the screen the first one was opened from (`mobile.back`: its project, a Space or Home). Next to the
+    Terminal | Chat switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
   - *New Space* (decided 2026-12-10, simplified the same day to match the desktop): a **+** in the header of Home's
     Spaces section (with no Spaces, a New Space button in the empty Home) opens a sheet: **Name**, **Folder**. The
@@ -534,21 +547,29 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is empty. **Create** posts
     `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with `exists`, also **Open
     <Space>**). On success the new Space opens, and nothing else.
-  - *New project*: a Space's screen has a **Projects** header with a **+** (when the Space has a root). It puts a name
-    field at the top of Projects, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
+  - *New project*: Active's header in a Space has ↑↓ and a **+** (when the Space has a root). The **+** puts a name
+    field at the top of Active, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
     {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
-    the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
-    projects also shows a **New project** row under the header.
-  - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
-    `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
-    it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
-  - *New chat in a project* (the web phone page and the narrow window): an open project (and General) starts with a
-    **New chat** row above its chats; its row ends with a **+** (as in the sidebar), which does not fold it; a long
-    press on the row (a right click in the narrow window) opens its menu: **New Chat in <project>**, Expand / Collapse,
-    Show on Map, Copy Path. Each opens the New chat screen with that project (General: none) chosen. General stands
-    there without chats too (folded), so a new Space's first chat can start in it. Not in Other (`space.virtual`).
+    the project stays in Active while the screen is open; nothing opens. A Space with a root and no projects also shows
+    a **New project** row in Active.
+  - *A Space's screen* (`MobileSpace`): the large title (the Space, its folder under it), a pencil (New chat in General),
+    Show on Map, and … (Rename Space…). **Find a project** filters by name (every word, `matchChat`), over Active, Older
+    and General ("No projects match" when none). Without a query: **Now** (its chats that need input, the longest
+    waiting first, then the working ones, newest first; each names its project), **Active**, **Older** and **General**
+    by `spaceRows()` in `lib.js` (the same cases as the iPhone's `ChatOrder.spaceRows`, checked in the web smoke test):
+    Active holds the projects, in the order of *Projects* above, with a chat active in the last 14 days, and the ones
+    made on this screen; when none has one, the three with the newest chats, titled **Recent**. Older holds the rest
+    (the quiet ones, then the empty ones A–Z). General shows when it has chats. There is no "Show N empty projects".
+  - *A project's screen* (`MobileProject`): the large title (the project or General, the Space under it), a pencil,
+    then **New chat** and the chats in *Chat order*; Back returns to the Space.
+  - *New chat in a project* (the web phone page and the narrow window): a project's screen (and General's) starts with
+    a **New chat** row, and its pencil does the same; its row in the Space ends with a **+** (as in the sidebar); a long
+    press on the row (a right click in the narrow window) opens its menu: **New Chat in <project>**, Show on Map, Copy
+    Path. Each opens the New chat screen with that project (General: none) chosen. A Space's pencil starts a chat in
+    its General, so a new Space's first chat can start there. Not in Other (`space.virtual`).
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
-    `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
+    `NewChatScreen`: the sidebar's New chat form as a screen of its own, with a Space picker when there are several)
+    and `MobileSpace` / `MobileProject` in `Mobile.jsx`; the folder
     rule is `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen
     opens. While a list is held (`useStableGroups`), a new project's group still shows at once in its place.
   - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)
