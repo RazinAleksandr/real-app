@@ -19,6 +19,7 @@ const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('codex-cli 0.172.0'); process.exit(0); }
 if (args[0] === 'app-server' && args.includes('--listen')) {
+  if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
   await (await import('./fake-codex-protocol.mjs')).server();
   await new Promise(() => {});
 }

@@ -176,6 +176,16 @@ async function main() {
   const protocol = () => fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x[0] === 'protocol');
   check('… and the app-server gets it in thread/start (a TUI on --remote does not pass -c on)', protocol().some(([, method, text]) => method === 'thread/start' && text === said), JSON.stringify(protocol()).slice(0, 200));
   check('Codex is started with the Space brief (developer_instructions), naming its project', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.endsWith(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}).`), JSON.stringify(launches().at(-1)));
+  // As on Windows (ORBIT_CODEX_TCP=1 here): Codex and its terminal on loopback TCP, each behind its own token.
+  if (process.env.ORBIT_CODEX_TCP) {
+    const backend = fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((x) => x[0] === 'app-server') || [];
+    const term = launches().at(-1) || [];
+    const listen = backend[backend.indexOf('--listen') + 1] || '';
+    const remote = term[term.indexOf('--remote') + 1] || '';
+    check('over TCP: the app-server listens on 127.0.0.1 with a capability token; the terminal reaches Real with its own', /^ws:\/\/127\.0\.0\.1:\d+$/.test(listen) && backend.includes('capability-token') && /^ws:\/\/127\.0\.0\.1:\d+$/.test(remote) && term.includes('--remote-auth-token-env'), `${listen} ${remote}`);
+    const refused = (url) => new Promise((resolve) => { const ws = new WebSocket(url); ws.once('open', () => { ws.close(); resolve(false); }); ws.once('error', () => resolve(true)); });
+    check('… a program without the token gets into neither', (await refused(listen)) && (await refused(remote)), `${listen} ${remote}`);
+  }
   // The protocol publishes the thread before the first prompt persists its journal.
   const rollouts = await waitFor(() => {
     const dir = path.join(home, 'sessions');

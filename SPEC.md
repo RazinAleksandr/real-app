@@ -357,6 +357,9 @@ up to `end_byte_offset` in a previous segment of the same thread and account. A 
 Its direct parent comes from `forkedFromId` or `forked_from_id`, even when the history points to a segment.
 Before sending input, Real waits for the Codex prompt and 700 ms of quiet text. Cursor redraws do not restart the wait.
 The shared backend starts lazily and exits after its last Real session. Stopping a chat interrupts only that thread.
+Real talks to it, and its native terminals talk to Real, over Unix sockets in a private temporary folder; on Windows,
+where Node has no Unix sockets, over `ws://127.0.0.1:<port>` with a random token each (Codex's capability token for the
+backend, a bearer token Real checks for each terminal); `ORBIT_CODEX_TCP=1` picks that elsewhere, for tests.
 Real refuses to kill an external shared backend (`409 shared_codex_backend`); close that chat in its original terminal.
 Old Codex versions return `400 codex_update_required`. Resume still checks the rollout owner (409
 `live_elsewhere` with `pid`) while a `codex` process holds the rollout open, so a chat idle in another terminal is never
