@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node index.js",
     "smoke": "node test/smoke.mjs",
-    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true"
+    "postinstall": "node -e \"for (const d of ['darwin-arm64', 'darwin-x64']) try { require('fs').chmodSync('node_modules/node-pty/prebuilds/' + d + '/spawn-helper', 0o755) } catch {}\""
   },
   "engines": {
     "node": ">=20"

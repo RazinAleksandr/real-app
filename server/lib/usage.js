@@ -13,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { commandFor } from './launch.js';
+import { realPath, renameReplacing } from './util.js';
 
 const DAY_MS = 86400e3;
 const KEEP_DAYS = 8;
@@ -295,7 +297,8 @@ export function probeClaude({ bin, env, cwd, timeoutMs = PROBE_TIMEOUT_MS }) {
       '--setting-sources', 'project', '--no-session-persistence', '--strict-mcp-config'];
     let child;
     try {
-      child = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const c = commandFor(bin, args);
+      child = spawn(c.file, c.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       reject(e);
       return;
@@ -379,11 +382,11 @@ export class Usage {
     const roots = new Map(); // real path -> kind (Claude history is shared: each folder once)
     for (const a of this.o.claudeAccounts()) {
       const dir = this.o.claudeProjectsDir(a.configDir);
-      try { roots.set(fs.realpathSync(dir), { kind: 'claude' }); } catch { /* none yet */ }
+      try { roots.set(realPath(dir), { kind: 'claude' }); } catch { /* none yet */ }
     }
     for (const a of this.o.codexAccounts()) {
       const dir = this.o.codexSessionsDir(a.configDir);
-      try { roots.set(fs.realpathSync(dir), { kind: 'codex', account: a.id }); } catch { /* none yet */ }
+      try { roots.set(realPath(dir), { kind: 'codex', account: a.id }); } catch { /* none yet */ }
     }
     const seen = new Set();
     let changed = false;
@@ -413,7 +416,7 @@ export class Usage {
       try {
         fs.mkdirSync(path.dirname(this.o.cacheFile), { recursive: true });
         fs.writeFileSync(`${this.o.cacheFile}.tmp`, JSON.stringify(this.cache));
-        fs.renameSync(`${this.o.cacheFile}.tmp`, this.o.cacheFile);
+        renameReplacing(`${this.o.cacheFile}.tmp`, this.o.cacheFile);
       } catch { /* kept in memory */ }
     }
     this.scannedAt = Date.now();
