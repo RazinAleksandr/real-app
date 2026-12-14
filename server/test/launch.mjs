@@ -124,7 +124,8 @@ const heard = await voice.request('initialize', {}).catch((e) => ({ error: e.mes
 voice.close();
 check('voice notes start `codex app-server` as Real starts Codex elsewhere', heard.method === 'initialize' && JSON.stringify(heard.args) === '["app-server","--listen","stdio://"]', JSON.stringify(heard));
 
-fs.rmSync(tmp, { recursive: true, force: true });
+// The stand-in Codex was just told to stop; on Windows it can still hold the folder for a moment (EBUSY), so retry.
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);
