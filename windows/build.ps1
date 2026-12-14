@@ -237,5 +237,6 @@ $info = (Get-Item $setup).VersionInfo
 if ("$($info.ProductVersion)".Trim() -ne $Version -or "$($info.ProductName)".Trim() -ne 'Real') { Die "Real-Setup.exe says '$($info.ProductName) $($info.ProductVersion)'" }
 $sha = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path "$setup.sha256" -Value "$sha  Real-Setup.exe" -Encoding ascii
-Set-Content -Path (Join-Path $Build 'version.txt') -Value $Version -Encoding ascii
+# The version alone, without a line break: release.sh compares it with server/package.json's as it is.
+Set-Content -Path (Join-Path $Build 'version.txt') -Value $Version -Encoding ascii -NoNewline
 Step "Built $setup ($([Math]::Round((Get-Item $setup).Length / 1MB, 1)) MB, SHA-256 $sha)"

@@ -49,7 +49,8 @@ run_id=$(gh run list --workflow windows.yml --commit "$(git rev-parse HEAD)" --s
 [[ -n $run_id ]] || die "no successful 'windows' run for $(git rev-parse --short HEAD) yet: wait for it (gh run list --workflow windows.yml --branch main) and run release.sh again"
 gh run download "$run_id" -n Real-Setup -D "$WIN_DIR" || die "could not download the Real-Setup artifact of run $run_id"
 SETUP=$WIN_DIR/Real-Setup.exe
-[[ -f $SETUP && $(<"$WIN_DIR/version.txt") == "$VERSION" ]] || die "the Windows installer of run $run_id is not version $VERSION"
+# version.txt is written on Windows: a CR before the end of the line is not part of the version.
+[[ -f $SETUP && $(tr -d '\r\n' <"$WIN_DIR/version.txt") == "$VERSION" ]] || die "the Windows installer of run $run_id is not version $VERSION"
 [[ $(shasum -a 256 "$SETUP" | cut -d' ' -f1) == $(cut -d' ' -f1 <"$SETUP.sha256") ]] || die "Real-Setup.exe does not match its SHA-256"
 
 step "Installing server and web dependencies from the lockfiles, building the web UI"
