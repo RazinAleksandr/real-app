@@ -453,7 +453,7 @@ the activity bar opens AJournal on the right, beside the chat.
   opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
   every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
   longest for you. Back returns to the chat before; touch and hold Back for the
-  list.
+  list. Back from a chat you found in **Search** returns to your search as you left it.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
   the message.

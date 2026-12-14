@@ -667,7 +667,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *Tab bar* (the phone page and the narrow window, as the iPhone's): floating at the bottom, **Spaces** (badge: the
     chats that need input), **AJournal**, **Map**, and **Search** on its own (Go to Chat's lists on a screen of its own,
     without a chat: Needs you and Recent; typing searches the same way; a pick opens the chat and Back returns to
-    Search); not shown in a chat. Spaces keeps where it
+    Search with its query, results and place; picking the tab puts the cursor in its field); not shown in a chat. Spaces keeps where it
     was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
     have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
     (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.

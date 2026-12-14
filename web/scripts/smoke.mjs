@@ -4206,6 +4206,52 @@ try {
     }
   });
 
+  await check('narrow window: Search keeps its query, results and place when Back returns from a chat opened from it; picking the Search tab puts the cursor in its field, Back does not', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    const field = '.m-search-screen .m-find input';
+    const focused = () => m.evaluate((sel) => !!document.activeElement?.matches(sel), field);
+    const rows = () => m.locator('.m-search-screen .m-sw-found .m-row-name').allTextContents();
+    const top = () => m.locator('.m-search-screen .m-scroll').evaluate((el) => el.scrollTop);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-tab-search');
+      await m.waitForSelector(field);
+      await m.waitForFunction((sel) => document.activeElement?.matches(sel), field, { timeout: 2000 }).catch(() => {});
+      expect(await focused(), 'the Search tab did not put the cursor in its field');
+      await m.keyboard.type('northwind');
+      await m.waitForSelector('.m-search-screen .m-sw-found .m-row');
+      await m.waitForTimeout(500); // the chat search's answer joins the names
+      const before = await rows();
+      expect(before.length > 12, `results: ${before.length}`);
+      const row = m.locator('.m-search-screen .m-sw-found .m-row').nth(12);
+      await row.scrollIntoViewIfNeeded();
+      const at = await top();
+      expect(at > 100, `the list did not scroll: ${at}`);
+      const name = await row.locator('.m-row-name').innerText();
+      await row.click();
+      await m.waitForSelector(`.m-top .m-title-text:text-is("${name}")`);
+      await m.click('.m-top .m-back');
+      await m.waitForSelector(field);
+      expect((await m.inputValue(field)) === 'northwind', `the query after Back: "${await m.inputValue(field)}"`);
+      await m.waitForTimeout(500);
+      const after = await rows();
+      expect(after.join('|') === before.join('|'), `the results after Back: ${after.length}, were ${before.length}`);
+      expect(Math.abs((await top()) - at) < 2, `the list is at ${await top()} after Back, was at ${at}`);
+      expect(!(await focused()), 'Back put the cursor in the field');
+      // another tab, then Search again: the same query, and the cursor in the field
+      await m.click('.m-tab[data-tab="spaces"]');
+      await m.waitForSelector('.m-home');
+      await m.click('.m-tab-search');
+      await m.waitForFunction((sel) => document.activeElement?.matches(sel), field, { timeout: 2000 }).catch(() => {});
+      expect(await focused(), 'the Search tab did not put the cursor in its field the second time');
+      expect((await m.inputValue(field)) === 'northwind', `the query after another tab: "${await m.inputValue(field)}"`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
     const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });
     const m = await ctx.newPage();
