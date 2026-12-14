@@ -5,6 +5,15 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.9.1 — 2026-12-14
+
+### Fixed
+
+- **Voice notes work on Windows.** Recording into a note now transcribes through Codex there too; in 0.9.0 the
+  transcription did not start on Windows.
+- **Real's icon on Windows is sharp at every size.** The taskbar, Explorer, Start, the installer and Apps & features
+  show a clear R. at small sizes, and the installer's last page shows Real's icon.
+
 ## 0.9.0 — 2026-12-14
 
 ### New
