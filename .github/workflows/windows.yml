@@ -119,7 +119,19 @@ jobs:
           }
           $frames = @{}
           foreach ($s in $sizes) {
-            $frames[$s] = (New-Object System.Drawing.Icon $ico, $s, $s).ToBitmap()
+            if ($s -lt 256) { $frames[$s] = (New-Object System.Drawing.Icon $ico, $s, $s).ToBitmap() }
+          }
+          # The Icon class skips the 256 px frame (a PNG inside the .ico): read that one from the file itself.
+          $bytes = [IO.File]::ReadAllBytes($ico)
+          for ($i = 0; $i -lt [BitConverter]::ToUInt16($bytes, 4); $i++) {
+            $e = 6 + 16 * $i
+            if ($bytes[$e] -eq 0) {
+              $png = [IO.MemoryStream]::new($bytes, [int][BitConverter]::ToUInt32($bytes, $e + 12), [int][BitConverter]::ToUInt32($bytes, $e + 8))
+              $frames[256] = [System.Drawing.Bitmap]::new($png)
+            }
+          }
+          foreach ($s in $sizes) {
+            if (-not $frames[$s] -or $frames[$s].Width -ne $s) { throw "Real.ico has no $s px frame" }
             $frames[$s].Save("$out\Real.ico-$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
           }
           $failed = @()
