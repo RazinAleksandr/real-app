@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed,
 } from '../state.js';
 import { api, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -337,16 +337,18 @@ async function openSourceChat(note) {
 export function noteMenuItems(note, part = null, { open = true } = {}) {
   const a = chatInFocus();
   const due = isDue(note);
+  // On hold (features.journalActions): Add to Chat and reminders.
+  const held = featureOn('journalActions');
   // what the note says: a note that is only a quote copies, and is placed by, its quote
   const words = [note.title, note.text, note.source?.quote].map((x) => x?.trim()).filter(Boolean).join('\n\n');
   return [
     open && { label: 'Open', icon: 'journal', run: () => openNoteSheet({ id: note.id }) },
     a && part && { label: `Add Selection to ${a.name}`, icon: 'chatAdd', run: () => addNotesToChat([note], part) },
-    a && !part && { label: `Add to ${a.name}`, icon: 'chatAdd', run: () => addToChat(note, a) },
-    { label: a ? 'Add to Another Chat…' : 'Add to Chat…', icon: a ? 'chat' : 'chatAdd', run: () => chooseChat(note, a) },
+    held && a && !part && { label: `Add to ${a.name}`, icon: 'chatAdd', run: () => addToChat(note, a) },
+    held && { label: a ? 'Add to Another Chat…' : 'Add to Chat…', icon: a ? 'chat' : 'chatAdd', run: () => chooseChat(note, a) },
     { separator: true },
     due && { label: 'Mark Done', icon: 'check', run: () => remindNote(note.id, null) },
-    {
+    held && {
       icon: 'clock',
       label: due ? 'Remind Me Later…' : note.remindAt ? 'Change Reminder…' : 'Remind Me…',
       run: () => {
@@ -1059,6 +1061,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const [removed, setRemoved] = useState([]);
   const [remindAt, setRemindAt] = useState(null); // a new note's reminder, set when it is saved
   const [picking, setPicking] = useState(!!sheet.remind);
+  const held = useApp((s) => featureOn('journalActions', s)); // Remind Me is on hold
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [openImage, viewer] = useImageViewer();
@@ -1274,18 +1277,20 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         <header className="jn-ed-head m-top">
           <span className="jn-m-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New Note'}</span>
           {busy && <Spinner size={11} />}
-          <button
-            type="button"
-            className={cx('jn-m-btn', reminder && 'on', due && 'due')}
-            aria-label="Remind Me"
-            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
-            onClick={(e) => {
-              const [x, y] = at(e);
-              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
-            }}
-          >
-            <Icon name="clock" size={18} />
-          </button>
+          {held && (
+            <button
+              type="button"
+              className={cx('jn-m-btn', reminder && 'on', due && 'due')}
+              aria-label="Remind Me"
+              title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
+              onClick={(e) => {
+                const [x, y] = at(e);
+                remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+              }}
+            >
+              <Icon name="clock" size={18} />
+            </button>
+          )}
           <button type="button" className="jn-m-btn" aria-label="More" title="More" onClick={moreMenu}>
             <Icon name="more" size={18} />
           </button>
@@ -1301,18 +1306,20 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
           <PlaceMenu place={place} note={note} onPick={setPlace} />
           <span className="jn-grow" />
           {busy && <Spinner size={11} />}
-          <button
-            type="button"
-            className={cx('icon-btn', reminder && 'on', due && 'due')}
-            aria-label="Remind Me"
-            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
-            onClick={(e) => {
-              const [x, y] = at(e);
-              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
-            }}
-          >
-            <Icon name="clock" size={mobile ? 18 : 15} />
-          </button>
+          {held && (
+            <button
+              type="button"
+              className={cx('icon-btn', reminder && 'on', due && 'due')}
+              aria-label="Remind Me"
+              title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
+              onClick={(e) => {
+                const [x, y] = at(e);
+                remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+              }}
+            >
+              <Icon name="clock" size={mobile ? 18 : 15} />
+            </button>
+          )}
           <button type="button" className="icon-btn" aria-label="Attach" title="Attach a picture, a file or a recording" onMouseDown={keep} onClick={attachMenu}>
             <Icon name="paperclip" size={mobile ? 18 : 15} />
           </button>
@@ -1336,7 +1343,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         <div className="jn-ed-meta">
           {!mobile && <span className="jn-ed-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New note'}</span>}
           <span className="jn-grow" />
-          {reminder && !due && (
+          {held && reminder && !due && (
             <span className="jn-remind-chip">
               <button
                 type="button"
@@ -1487,7 +1494,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
           </section>
         )}
       </div>
-      {!mobile && !rec.recording && !empty && <AddToChatBar onAdd={addTo} />}
+      {held && !mobile && !rec.recording && !empty && <AddToChatBar onAdd={addTo} />}
       {rec.recording && <RecorderBar rec={rec} onCancel={cancelRecording} onDone={() => rec.stop()} />}
       {mobile && !rec.recording && (
         <footer className="jn-m-foot">
@@ -1777,6 +1784,7 @@ function writtenWhen(ms, now) {
 // A row's quick action (the IDE): Add to <the chat in focus>, or choose one.
 function AddHover({ note }) {
   const a = useApp((s) => chatInFocus(s));
+  if (!featureOn('journalActions')) return null; // Add to Chat is on hold in the test build
   return (
     <button
       type="button"
@@ -1816,7 +1824,7 @@ function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = tr
   return (
     <div className="jn-nr-meta">
       {time && <span className="jn-nr-time">{timeOf(note.createdAt)}</span>}
-      {note.remindAt && <ReminderTag note={note} now={now} />}
+      {note.remindAt && featureOn('journalActions') && <ReminderTag note={note} now={now} />}
       {working && (
         <span className="jn-nr-mark">
           <Spinner size={9} /> Transcribing
@@ -1914,8 +1922,9 @@ function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
       </div>
     );
   }
-  // The IDE: a note can be dragged into a chat (its terminal or its Chat view), and added to the chat in focus.
-  Object.assign(props, {
+  // The IDE: a note can be dragged into a chat (its terminal or its Chat view), and added to the chat in focus (on hold
+  // in the test build).
+  if (featureOn('journalActions')) Object.assign(props, {
     draggable: true,
     onDragStart: (e) => {
       e.dataTransfer.setData(NOTE_DND, note.id);
@@ -1951,6 +1960,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   useApp((s) => s.notes);
   useApp((s) => s.spaces);
   useApp(hereKey);
+  useApp((s) => featureOn('journalActions', s)); // reminders on hold: the list regroups when the features arrive
   const theme = useApp((s) => s.resolvedTheme);
   const loaded = useApp((s) => s.notesLoaded);
   const folded = useApp((s) => s.collapsed); // folded project groups, as in the sidebar

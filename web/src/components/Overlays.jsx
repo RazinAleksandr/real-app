@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
-import { cx, shortPath, fuzzyScore } from '../lib.js';
+import { cx, shortPath, fuzzyScore, windowsNeed } from '../lib.js';
+import { needWindow, isApp } from '../app.js';
 import { Spinner } from './common.jsx';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
@@ -220,6 +221,51 @@ function RenameChatDialog({ dialog }) {
   );
 }
 
+// After Close: the windows it left open because they have unsaved changes. The list follows the Space, so a window
+// closed here or in its editor leaves it; the dialog closes itself when none is left.
+function NeedYouDialog({ dialog }) {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === dialog.spaceId));
+  const need = windowsNeed(space);
+  const [busy, setBusy] = useState(null);
+  const doneRef = useRef(null);
+  useEffect(() => { doneRef.current?.focus(); }, []);
+  useEffect(() => { if (!need.length) resolveDialog(false); }, [need.length]);
+  if (!space || !need.length) return null;
+  const run = async (folder, action) => {
+    setBusy(`${folder}:${action}`);
+    await needWindow(space.id, folder, action);
+    setBusy(null);
+  };
+  const files = (n) => (n.files.length ? `${n.files.length === 1 ? '1 unsaved file' : `${n.files.length} unsaved files`}: ${n.files.slice(0, 3).join(', ')}${n.files.length > 3 ? ', …' : ''}` : n.reason || 'Unsaved changes');
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)} onKeyDown={(e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); resolveDialog(false); }
+    }}>
+      <div className="modal need-dialog" role="dialog" aria-modal="true" aria-labelledby="need-title">
+        <h3 id="need-title">{space.title}: {need.length === 1 ? '1 window needs you' : `${need.length} windows need you`}</h3>
+        <p className="muted">The other windows are saved and closed. {need.length === 1 ? 'This one has' : 'These have'} unsaved changes, so Real left {need.length === 1 ? 'it' : 'them'} open.</p>
+        {need.map((n) => (
+          <div key={n.folder} className="need-row">
+            <Icon name="code" size={16} className="need-icon" />
+            <div className="need-text">
+              <div className="need-title">{n.app} · {n.title}</div>
+              <div className="need-files">{files(n)}</div>
+            </div>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => run(n.folder, 'show')}>Show</button>
+            <button type="button" className="btn primary" disabled={!!busy} onClick={() => run(n.folder, 'save')}>
+              {busy === `${n.folder}:save` ? <Spinner size={10} /> : null}Save All and Close
+            </button>
+          </div>
+        ))}
+        <div className="need-foot">
+          <span className="need-hint">{isApp() ? `${need.length === 1 ? 'Its desktop stays' : 'Their desktops stay'} until ${need.length === 1 ? 'it closes' : 'they close'}.` : ''}</span>
+          <button type="button" className="btn" ref={doneRef} onClick={() => resolveDialog(false)}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Modal dialog: 409 {error:"untrusted"} (trust the folder, then the caller retries) or a yes/no question.
 export function Dialog() {
   const dialog = useApp((s) => s.dialog);
@@ -231,6 +277,7 @@ export function Dialog() {
   }, [dialog]);
   if (!dialog) return null;
   if (dialog.kind === 'rename' || dialog.kind === 'branch') return <RenameChatDialog key={`${dialog.kind}:${dialog.id}`} dialog={dialog} />;
+  if (dialog.kind === 'need') return <NeedYouDialog key={`need:${dialog.spaceId}`} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();

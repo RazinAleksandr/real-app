@@ -80,7 +80,9 @@ jobs:
             if (-not (Test-Path "$app\$f")) { throw "missing after install: $f" }
           }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk")) { throw 'no Start menu shortcut' }
-          $version = Get-Content windows\build\version.txt
+          $version = (Get-Content server\package.json -Raw | ConvertFrom-Json).version
+          # release.sh reads version.txt byte for byte: a line break after the version stops the release.
+          if ([IO.File]::ReadAllText("$PWD\windows\build\version.txt") -cne $version) { throw "windows/build/version.txt must hold exactly '$version'" }
           $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1'
           if ($key.DisplayVersion -ne $version) { throw "Apps & features lists version '$($key.DisplayVersion)', expected $version" }
           if ((& "$app\resources\node\node.exe" -v) -notmatch '^v22\.') { throw 'the bundled node does not run' }

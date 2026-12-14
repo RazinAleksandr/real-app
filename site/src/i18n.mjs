@@ -5,9 +5,9 @@ export default {
     lang: 'en',
     locale: 'en_US',
     path: '',
-    title: 'Real — the open-source IDE for coding agents on Mac',
+    title: 'Real — the agentic IDE for Claude Code and Codex (Mac + iPhone)',
     description:
-      'Real is a free, open-source macOS app for running many coding agents at once: Claude Code and Codex. Group them by Space and project, see who is working or needs you, and jump in with ⌥Space.',
+      'Run Claude Code and Codex agents side by side. A live Map shows who is working and who needs you; answer from your Mac or iPhone. Free and open source.',
     ogTitle: 'Real — stop reading code. Talk to your agents.',
     skip: 'Skip to content',
     navFeatures: 'Features',
@@ -23,10 +23,10 @@ export default {
     watchLong: 'Watch the 40-second demo',
     download: 'Download for macOS',
     soon: 'Coming soon for macOS',
-    eyebrow: '<b>Open source</b> · the IDE for coding agents',
+    eyebrow: '<b>Open source</b> · the agentic IDE for <span class="nw">Claude Code and Codex</span>',
     h1: 'Stop <span class="nw">reading code.</span><br>Talk to your agents.',
     lede:
-      'A Mac app for Claude Code and Codex. Your chats are sorted into Spaces and projects, shown on a live Map, and backed by AJournal, the notes your agents can read. Real for iPhone shows the same chats.',
+      'Run Claude Code and Codex agents side by side. See on a live Map who is working and who needs you, and answer from your Mac or iPhone. Spaces keep dozens of chats in order; AJournal gives your agents notes they\u00a0can\u00a0read.',
     facts: 'Free and open source (MIT) · macOS 13.3 or later on Apple silicon · iPhone app for iOS 26',
     devNote: 'Real is in active development. Ideas, bugs, wishes: {email}',
     heroAlt:
@@ -260,9 +260,9 @@ export default {
     lang: 'ru',
     locale: 'ru_RU',
     path: 'ru/',
-    title: 'Real — open-source IDE для coding-агентов на Mac',
+    title: 'Real — agentic IDE для Claude Code и Codex (Mac + iPhone)',
     description:
-      'Real — бесплатное приложение для macOS с открытым кодом, где одновременно работают много coding-агентов: Claude Code и Codex. Пространства и проекты, видно, кто работает и кто ждёт вас, переход в нужный чат по ⌥Space.',
+      'Агенты Claude Code и Codex бок о бок: на живой карте Map видно, кто работает, а кто ждёт вас, и ответить можно с Mac или iPhone. Бесплатно, открытый код.',
     ogTitle: 'Real — хватит читать код. Говорите с агентами.',
     skip: 'К содержимому',
     navFeatures: 'Возможности',
@@ -278,10 +278,10 @@ export default {
     watchLong: 'Смотреть демо (40 секунд)',
     download: 'Скачать для macOS',
     soon: 'Скоро для macOS',
-    eyebrow: '<b>Open source</b> · IDE для coding-агентов',
+    eyebrow: '<b>Open source</b> · agentic IDE для <span class="nw">Claude Code и Codex</span>',
     h1: 'Хватит <span class="nw">читать код.</span><br>Говорите <span class="nw">с агентами.</span>',
     lede:
-      'Приложение для Mac, где работают Claude Code и Codex. Чаты разложены по пространствам и проектам, видны на живой карте, а в AJournal лежат заметки, которые агенты могут прочитать. Real для iPhone показывает те же чаты.',
+      'Запускайте агентов Claude Code и\u00a0Codex бок о\u00a0бок. На живой карте Map видно, кто работает, а\u00a0кто ждёт вас, и\u00a0ответить можно с\u00a0Mac или iPhone. Spaces держат в\u00a0порядке десятки чатов, а\u00a0в\u00a0AJournal — заметки, которые агенты читают.',
     facts: 'Бесплатно, открытый код (MIT) · macOS 13.3 или новее на Apple silicon · приложение для iPhone на iOS 26',
     devNote: 'Real активно развивается. Идеи, баги, пожелания: {email}',
     heroAlt:

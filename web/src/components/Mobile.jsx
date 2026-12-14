@@ -7,7 +7,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -300,8 +301,7 @@ function MobileHome() {
   };
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
   // AJournal notes whose reminder has come wait in Needs you too, before the chats.
-  const notes = useApp((s) => s.notes);
-  const due = notes.filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const due = useApp(reminderNotes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
   const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
@@ -398,6 +398,7 @@ function MobileHome() {
 
 // A Space on Home: its mark in its colour, how many chats and projects, who waits and works, and its latest chat.
 function SpaceCard({ space, spaces, agents, now, theme }) {
+  const machines = useApp((s) => s.machines);
   const chats = agents.filter((a) => a.spaceId === space.id && !a.archived);
   const projects = new Set([...space.projects.map((p) => p.id), ...chats.map((a) => a.projectId).filter(Boolean)]).size;
   const latest = chats.reduce((n, a) => ((a.lastActive || 0) > (n?.lastActive || 0) ? a : n), null);
@@ -416,7 +417,10 @@ function SpaceCard({ space, spaces, agents, now, theme }) {
           <div className="m-row-line">
             <span className="m-row-name">{space.title}</span>
           </div>
-          <div className="m-row-sub">{projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}</div>
+          <div className="m-row-sub">
+            {projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}
+            {space.machine && ` · ${machineLine(machineFor(space, { machines }))}`}
+          </div>
         </div>
         <GroupCounts list={chats} />
         <Icon name="chevronRight" size={14} className="m-chev" strokeWidth={1.8} />
