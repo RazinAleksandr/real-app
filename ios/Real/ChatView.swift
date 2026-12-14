@@ -283,7 +283,9 @@ struct ChatView: View {
 
   private var transcript: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 18) {
+      // A plain stack: a lazy one, anchored at the bottom, guessed the heights of rows not yet drawn and could open a
+      // long chat scrolled past its end, the whole screen empty. A page is 60 messages, so drawing them all is cheap.
+      VStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
           Button("Earlier messages") { Task { await chat.loadOlder(model.api) } }
             .buttonStyle(.glass)
