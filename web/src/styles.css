@@ -5376,17 +5376,51 @@ button.crumb:hover {
   display: flex;
   position: relative;
 }
+/* its controls as on the iPhone: All › Space › Project on a glass capsule, the time window a capsule menu on the right */
 .map-view.mobile .map-top {
   top: 8px;
-  left: 8px;
-  right: 8px;
-  gap: 6px;
+  left: 12px;
+  right: 12px;
+  gap: 8px;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+.map-view.mobile :is(.map-crumbs, .map-tools) {
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 19px;
+  background: var(--m-glass);
+  border: 0.5px solid var(--m-glass-border);
+  box-shadow: var(--m-glass-shadow);
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
 }
 .map-view.mobile .map-tools {
+  flex: none;
   margin-left: 0;
+  padding: 0;
 }
-.map-view.mobile .chip {
-  padding: 0 7px;
+.map-view.mobile .crumb {
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 15px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.map-view.mobile .crumb.current {
+  color: var(--fg-strong);
+}
+.map-range-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg-strong);
 }
 .map-view.mobile .ml-space {
   font-size: 12px;

@@ -222,6 +222,13 @@ const P = {
   compose: <path d="M7.5 3H3.5a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1v-4M11.5 2l2.5 2.5-5.5 5.5H6V7.5Z" />,
   filter: <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" />,
   tray: <path d="M2 9.5V13h12V9.5M2 9.5 3.5 3.5h9L14 9.5h-3.5a2.5 2.5 0 0 1-5 0Z" />,
+  // the Map's time window (the same clock as a reminder's)
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </>
+  ),
   keyboard: (
     <>
       <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />

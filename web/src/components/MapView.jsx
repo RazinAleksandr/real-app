@@ -35,6 +35,8 @@ const RANGES = [
   ['month', 'Month', 'Active in the last 30 days'],
   ['all', 'All', "Everything in the server's active window"],
 ];
+// the narrow window and the phone: one menu for the time window, named as on the iPhone
+const RANGE_TITLES = { today: 'Today', week: '7 days', month: '30 days', all: 'All time' };
 
 function inRange(a, range, now) {
   if (range === 'all' || a.pinned || a.status === 'working' || a.status === 'needs_input') return true;
@@ -1037,6 +1039,7 @@ export default function MapView({ visible, mobile = false }) {
       <div className="map-top">
         <nav className="map-crumbs" aria-label="Map location">
           <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} onClick={() => fitAll(true)}>
+            {mobile && <Icon name="grid" size={14} />}
             All
           </button>
           {crumbSpace && (
@@ -1088,13 +1091,31 @@ export default function MapView({ visible, mobile = false }) {
               {q && <span className="map-search-count">{matchCount}</span>}
             </div>
           )}
-          <div className="chips" role="radiogroup" aria-label="Time window">
-            {RANGES.map(([k, l, t]) => (
-              <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
-                {l}
-              </button>
-            ))}
-            {!mobile && (
+          {mobile ? (
+            <button
+              type="button"
+              className="map-range-menu"
+              aria-haspopup="menu"
+              title="Time window"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openContextMenu(
+                  r.right - 160,
+                  r.bottom + 4,
+                  RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                );
+              }}
+            >
+              <Icon name="clock" size={14} />
+              {RANGE_TITLES[range]}
+            </button>
+          ) : (
+            <div className="chips" role="radiogroup" aria-label="Time window">
+              {RANGES.map(([k, l, t]) => (
+                <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
+                  {l}
+                </button>
+              ))}
               <button
                 type="button"
                 className={cx('chip', 'chip-older', showAll && 'on')}
@@ -1104,9 +1125,9 @@ export default function MapView({ visible, mobile = false }) {
               >
                 + older
               </button>
-            )}
-          </div>
-          <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />
+            </div>
+          )}
+          {!mobile && <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />}
         </div>
       </div>
 

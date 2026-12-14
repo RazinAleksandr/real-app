@@ -1657,7 +1657,7 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
-  await check('mobile: Map, tap a region to zoom, tap a chat for the sheet', async () => {
+  await check('mobile: Map, tap a region to zoom, tap a chat for the sheet; the time window is one menu, as on the iPhone (All time, Today, 7 days, 30 days)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
     const m = await ctx.newPage();
     m.on('pageerror', (e) => errors.push(e.message));
@@ -1673,6 +1673,13 @@ try {
     const p = await m.evaluate(() => window.__orbitMap.point(window.__orbitMap.idOf('atlas-main')));
     await m.touchscreen.tap(p.x, p.y);
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
+    expect((await m.locator('.map-view.mobile .chips').count()) === 0, 'the narrow Map shows the time chips');
+    expect((await m.innerText('.map-range-menu')).trim() === 'All time', `time window: ${await m.innerText('.map-range-menu')}`);
+    await m.click('.map-range-menu');
+    const items = (await m.locator('.context-menu .cm-item').allTextContents()).map((t) => t.replace('✓', '').trim());
+    expect(items.join() === 'Today,7 days,30 days,All time', `menu: ${items}`);
+    await m.click('.context-menu .cm-item:has-text("7 days")');
+    await m.waitForFunction(() => document.querySelector('.map-range-menu')?.innerText.trim() === '7 days');
     await ctx.close();
   });
   await check('Remote panel: Use from anywhere (relay) shows the one-time QR, paired phones, Remove; the local network stays folded', async () => {
