@@ -5025,9 +5025,13 @@ try {
     ({ ctx, g } = await open({ width: 390, height: 844 }));
     try {
       await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
-      await check('tour, narrow window: three steps from + next to Spaces; Skip Tour leaves the list (0 of 3)', async () => {
+      await check('tour, narrow window: three steps from + next to Spaces, scrolled into view above the tab bar when Home is long; Skip Tour leaves the list (0 of 3)', async () => {
         await card(g, 'Pick the folder you work in');
         expect(/1 of 3/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 3');
+        await g.waitForFunction(() => {
+          const plus = document.querySelector('.m-new-space')?.getBoundingClientRect();
+          return plus && plus.top >= 0 && plus.bottom <= document.querySelector('.m-tabbar').getBoundingClientRect().top;
+        }, null, { timeout: 4000 });
         await g.click('.tour-skip');
         await g.waitForSelector('.gs.mobile');
         expect(/0 of 3/.test(await g.locator('.gs-count').innerText()), 'not 0 of 3');
@@ -5225,8 +5229,7 @@ try {
     watch(p);
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
-      await p.click('.m-row:has-text("atlas-evals")');
+      await phoneChat(p, 'Northwind', 'atlas-evals');
       const bubble = p.locator('.c-bubble').first();
       await bubble.waitFor();
       const quote = (await bubble.innerText()).trim();
