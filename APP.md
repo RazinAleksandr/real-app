@@ -281,7 +281,8 @@ On Windows the server finds programs itself (`server/lib/launch.js`): `spawn()` 
 `claude` may be an `.exe` and `codex` an npm `.cmd` shim. A shim is run as the program or script it starts, never
 through `cmd.exe` (a prompt in an argument could break out of its quoting); a `.cmd` that is not an npm, pnpm or Yarn
 shim is not run at all. Folders shared between accounts are junctions, files are symbolic links or copies, and files
-are replaced with retries while another process holds them.
+are replaced with retries while another process holds them. Codex's app-server and its native terminals connect to Real over
+loopback TCP with a random token each, because Node on Windows has no Unix sockets (SPEC.md, Codex).
 
 **Bridge.** The page posts with `window.chrome.webview.postMessage(msg)`; the shell calls `window.orbitApp.X(…)` with
 `ExecuteScriptAsync`, and only after `ready` (calls made before wait for it). Only the server's origin

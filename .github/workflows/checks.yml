@@ -82,7 +82,8 @@ jobs:
         run: ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex" node test/share-codex.mjs
       - name: node test/codex.mjs, test/remote.mjs (macOS)
         working-directory: server
-        run: node test/codex.mjs && node test/remote.mjs
+        # codex.mjs twice: over Unix sockets, and over loopback TCP with tokens as on Windows.
+        run: node test/codex.mjs && ORBIT_CODEX_TCP=1 node test/codex.mjs && node test/remote.mjs
 
   relay:
     name: relay (phone through the relay)
