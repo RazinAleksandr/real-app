@@ -4013,6 +4013,47 @@ try {
     }
   });
 
+  await check('narrow window: New chat with no first prompt in a Space whose Claude is signed out asks for the sign-in over the sheet, then opens the chat (no draft tab the narrow window cannot show)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    const creates = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').length);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.evaluate(() => {
+        window.__opened = [];
+        window.open = (u) => (window.__opened.push(u), null);
+      });
+      await m.click('.m-space-row:has-text("Northwind")');
+      await m.click('.m-project-row:has(.m-group-title:text-is("ledger"))');
+      await m.click('.m-project .m-new-chat-row');
+      await m.waitForSelector('.m-new-chat .nf-account.signed-out');
+      await m.click('.m-new-chat .btn.primary');
+      await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
+      const onTop = await m.locator('.sign-in .si-email').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      });
+      expect(onTop, 'the sign-in is under the New chat sheet');
+      expect((await creates()) === 1, `POST /api/agents before the sign-in: ${await creates()}`);
+      await m.fill('.si-email', 'me@northwind.example');
+      await m.click('.si-start');
+      await m.waitForSelector('.si-wait', { timeout: 3000 });
+      await m.click('.si-open');
+      await m.waitForSelector('.si-code input', { timeout: 4000 });
+      await m.fill('.si-code input', 'fixture-code-123');
+      await m.click('.si-code button[type="submit"]');
+      await m.waitForSelector('.sign-in', { state: 'detached', timeout: 6000 });
+      // the create was retried after the sign-in, and the new chat is open
+      await m.waitForSelector('.m-agent', { timeout: 4000 });
+      expect((await creates()) === 2, `POST /api/agents after the sign-in: ${await creates()}`);
+      expect((await m.locator('.m-new-chat').count()) === 0, 'the New chat sheet is still open');
+      expect((await m.locator('.m-agent .m-top').innerText()).includes('ledger'), 'the chat is not in ledger');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('narrow window: a Codex chat with no first message opens at once; its first message moves the open chat to the real id', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, colorScheme: 'dark' });
     await ctx.addInitScript(appBridge);
