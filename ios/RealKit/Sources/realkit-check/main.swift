@@ -196,6 +196,17 @@ func offline() throws {
   check("search: Space, project and chat together", ChatOrder.match("northwind atlas pass", names: ["Northwind", "atlas", "atlas-passkeys"], text: []) == 2)
   check("search: the prompt when the names miss, nothing when a word is missing",
     ChatOrder.match("webauthn", names: ["Northwind"], text: ["add WebAuthn"]) == 1 && ChatOrder.match("atlas zzz", names: ["atlas"], text: []) == 0)
+  do {
+    let json = #"{"results":[{"agent":{"id":"a1","name":"atlas-пароль","status":"idle"},"nameRanges":[[6,12]],"snippet":{"text":"👋 the пароль reset","ranges":[[7,13]],"role":"user","at":1}}],"indexing":null}"#
+    let hit = try JSONDecoder().decode(ChatSearch.self, from: Data(json.utf8)).results[0]
+    let bold = { (a: AttributedString) in a.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.map { String(a[$0.range].characters) } }
+    check("chat search: a hit decodes; matched words in bold by the Mac's UTF-16 ranges (Cyrillic, emoji)",
+      bold(Matched.text(hit.agent.name ?? "", hit.nameRanges)) == ["пароль"] && bold(Matched.text(hit.snippet!.text, hit.snippet!.ranges)) == ["пароль"]
+        && String(Matched.text("x", [[0, 9]]).characters) == "x",
+      "\(bold(Matched.text(hit.snippet!.text, hit.snippet!.ranges)))")
+  } catch {
+    check("chat search: a hit decodes", false, "\(error)")
+  }
   // New Space from the phone: the folder it suggests, and where chats outside every Space ran
   check("New Space: the folder name from the Space's name", NewSpace.slug("Side Project!") == "side-project" && NewSpace.slug("Ünïcode 2") == "u-ni-code-2")
   check("New Space: in the folder most Spaces sit in", NewSpace.folder(for: "Acme Corp", roots: ["/Users/dev/work/northwind", "/Users/dev/work/fabrikam", "/Users/dev/projects"]) == "~/work/acme-corp",
@@ -389,6 +400,13 @@ func e2e(_ link: String) async {
       String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
+  }
+  do {
+    let hits = try await api.searchChats("e2e-te", includeOther: true) // as the app asks: its chat is outside every Space
+    check("chat search through the session: a chat found by the start of its name", hits.first?.agent.name == "e2e-term",
+      "\(hits.map { $0.agent.name ?? $0.agent.id })")
+  } catch {
+    check("chat search through the session", false, "\(error)")
   }
   // The Journal as the app uses it: a note kept on the phone (its own time), a photo's bytes up and back down.
   do {
