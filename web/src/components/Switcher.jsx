@@ -40,9 +40,11 @@ export function switchTo(id) {
   setState({ mobile: { ...getState().mobile, trail } });
 }
 
-// Back from a chat: the chat it was opened from, else its Space.
+// Back from a chat: the chat it was opened from, else the screen it was opened from (a list, its project, AJournal,
+// the Map), else its Space.
 export function backFromChat(agent) {
-  leave(getState().mobile.agentId);
+  const m = getState().mobile;
+  leave(m.agentId);
   const trail = trailOf();
   if (trail.length) {
     const prev = trail[trail.length - 1];
@@ -50,7 +52,8 @@ export function backFromChat(agent) {
     setState({ mobile: { ...getState().mobile, trail: trail.slice(0, -1) } });
     return;
   }
-  setState({ mobile: { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null } });
+  const to = m.back?.screen && m.back.screen !== 'agent' ? m.back : { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null };
+  setState({ mobile: { screen: to.screen, spaceId: to.spaceId || null, projectId: to.projectId ?? null, agentId: null, spacesAt: m.spacesAt } });
 }
 
 export const openSwitcher = (focus = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, nonce: Date.now() } } });

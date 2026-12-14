@@ -950,7 +950,11 @@ export function openAgent(id, opts = {}) {
     saveSelected(a.spaceId);
   }
   if (state.isMobile) {
-    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || state.mobile.spaceId, agentId: id } });
+    // Back returns to the screen the chat was opened from (a list, a project, AJournal, the Map); chats opened from a
+    // chat keep that one's way back (Switcher.jsx trail)
+    const m = state.mobile;
+    const back = m.screen === 'agent' ? m.back : { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId };
+    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || m.spaceId, agentId: id, back, spacesAt: m.spacesAt } });
     if (state.done[id]) {
       const done = { ...state.done };
       delete done[id];
