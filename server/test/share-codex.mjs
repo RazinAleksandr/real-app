@@ -12,6 +12,10 @@ process.env.ORBIT_HOME = path.join(temp, 'orbit');
 process.env.ORBIT_CONTEXTS_FILE = path.join(temp, 'contexts.json');
 process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1/v1';
 process.env.OTEL_SDK_DISABLED = 'true';
+// Nothing leaves the computer: Codex's model list and plugin sync fail at once on a closed loopback port. Over the real
+// network a slow chatgpt.com held thread/resume past the test's timeout on CI.
+process.env.HTTPS_PROXY = process.env.HTTP_PROXY = 'http://127.0.0.1:1';
+process.env.NO_PROXY = '127.0.0.1,localhost';
 delete process.env.OPENAI_API_KEY;
 delete process.env.CODEX_API_KEY;
 const { independentCodexHistory, packCodexPrefixes } = await import('../lib/share-codex-history.js');
@@ -43,7 +47,7 @@ async function checkRemotePermissions(home, cwd, id) {
       : new WebSocket(remote, { headers: { Authorization: 'Bearer ' + env[tokenEnv] } });
     await once(client, 'open');
     async function request(seq, method, params) {
-      const signal = AbortSignal.timeout(10000);
+      const signal = AbortSignal.timeout(30000);
       client.send(JSON.stringify({id:seq, method, params}));
       for (;;) {
         const [bytes] = await once(client, 'message', { signal });
