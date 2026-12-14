@@ -2,7 +2,8 @@
 // copies of one Git repository (a clone and its worktrees) counted as one project.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, run, writeJsonAtomic } from './util.js';
+import { CONTEXTS_FILE, CTX_BIN, HOME, HttpError, expandHome, isUnder, readJson, realPath, run, writeJsonAtomic } from './util.js';
+import { hasCtx } from './host.js';
 
 export const OTHER_SPACE = 'other';
 
@@ -48,7 +49,7 @@ const projCache = new Map(); // spaceId -> {at, projects}
 // the repository; a worktree's `.git` file says `gitdir: <repo>/worktrees/<name>`, whose `commondir` leads back.
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const real = (p) => { try { return realPath(p); } catch { return path.resolve(p); } };
 
 // The branch a HEAD file names (`ref: refs/heads/x` → x), or its commit for a detached HEAD.
 function headBranch(gitdir) {
@@ -336,7 +337,9 @@ export function createSpace({ title, root } = {}) {
   const raw = readContexts();
   title = spaceTitle(title, raw);
   const where = String(root || '').trim();
-  if (!where || !(where.startsWith('/') || where === '~' || where.startsWith('~/')))
+  // A full path (C:\work\acme on Windows), or one in the home folder (~/work/acme; ~\work\acme on Windows too).
+  const full = path.isAbsolute(where) && (process.platform !== 'win32' || /^([a-z]:[\\/]|\\\\)/i.test(where));
+  if (!where || !(full || where === '~' || where.startsWith('~/') || (process.platform === 'win32' && where.startsWith('~\\'))))
     throw new HttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
   const dir = expandHome(where);
   if (dir === path.parse(dir).root || dir === HOME || isUnder(HOME, dir))
@@ -409,6 +412,7 @@ async function fetchWindows() {
 
 // Cached for 5 s; a stale value is returned while a refresh runs in the background.
 export async function getWindows() {
+  if (!hasCtx()) return null; // no window state off the Mac
   const age = Date.now() - winCache.at;
   if (winCache.map && age < 5000) return winCache.map;
   if (!winCache.pending) {

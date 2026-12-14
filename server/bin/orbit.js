@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { commandFor } from '../lib/launch.js';
 
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
@@ -151,7 +152,8 @@ async function main() {
   if (cmd === 'tail') {
     if (!pos[0]) die('usage: orbit tail <name|id>');
     const a = await resolveAgent(pos[0]);
-    const child = spawn('claude', ['logs', a.short], { stdio: 'inherit' });
+    const c = commandFor(process.env.ORBIT_CLAUDE_BIN || 'claude', ['logs', a.short]);
+    const child = spawn(c.file, c.args, { stdio: 'inherit' });
     child.on('exit', (code) => process.exit(code ?? 0));
     return;
   }

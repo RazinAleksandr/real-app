@@ -14,6 +14,8 @@ function check(name, ok, evidence = '') {
 }
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-usage-'));
+// The server keys its cache by the resolved path; on Windows that also expands 8.3 names (RUNNER~1).
+const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const claudeDir = path.join(T, 'claude');
 const projects = path.join(claudeDir, 'projects', '-Users-dev-acme');
 const codexHome = path.join(T, 'codex');
@@ -110,7 +112,7 @@ try {
     Math.abs(acme.today.cost - todayCost) < 1e-9, `${acme.today.cost} vs ${todayCost}`);
   check('… a dated model id uses its base price; a model without a price is counted apart (subagent transcripts too)',
     acme.today.unpricedTokens === 10 && acme.today.models.some((m) => m.model === 'claude-test-20260101' && m.cost > 0), JSON.stringify(acme.today.models));
-  check('… the chat\'s folder is read for the account lookup', u.cache.files[fs.realpathSync(transcript)]?.cwd === '/Users/dev/acme');
+  check('… the chat\'s folder is read for the account lookup', u.cache.files[realpath(transcript)]?.cwd === '/Users/dev/acme');
   check('… the week includes earlier days, today does not', Math.abs(acme.week.cost - (todayCost + (5000 * 2 + 5000 * 10) / 1e6)) < 1e-9, `${acme.week.cost}`);
   check('Claude limits from get_usage: 5 hours, week and a model-scoped week; plan',
     acme.limits.fiveHour?.pct === 12.6 && acme.limits.week?.pct === 20.4 && acme.limits.more[0]?.label === 'Opus this week' && acme.plan === 'max',
@@ -138,12 +140,12 @@ try {
   fs.appendFileSync(transcript, `${half.slice(40)}\n`);
   const r3 = await u.report({ refresh: true });
   check('… and counted once complete (only the new bytes are read)', Math.abs(r3.accounts[0].today.cost - (todayCost + 2)) < 1e-9
-    && u.cache.files[fs.realpathSync(transcript)].offset > sizeBefore, `${r3.accounts[0].today.cost}`);
+    && u.cache.files[realpath(transcript)].offset > sizeBefore, `${r3.accounts[0].today.cost}`);
 
   // A new server reads nothing it has read before: totals come from usage-cache.json.
   const again = make();
   await again.report();
-  const entry = again.cache.files[fs.realpathSync(transcript)];
+  const entry = again.cache.files[realpath(transcript)];
   check('the totals are kept in usage-cache.json: a restart reads no file again', entry && entry.offset === fs.statSync(transcript).size
     && Math.abs((await again.report()).accounts[0].today.cost - (todayCost + 2)) < 1e-9, `${entry?.offset}/${fs.statSync(transcript).size}`);
   const cached = fs.readFileSync(cacheFile, 'utf8');
@@ -180,7 +182,9 @@ try {
       && card.parts?.map((x) => `${x.path}=${x.today.cost.toFixed(4)}`).join(' ') === `~/.claude=${(todayCost + 2).toFixed(4)} ~/.claude-accounts/api=1.0000`,
     `${card.today.cost} ${JSON.stringify(card.parts)}`);
 } finally {
-  fs.rmSync(T, { recursive: true, force: true });
+  // A probe's stand-in may still be running in its folder; Windows keeps that folder busy until it exits. The async
+  // rm retries a busy folder (rmSync does not).
+  await fs.promises.rm(T, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }
 
 const passed = results.filter(Boolean).length;

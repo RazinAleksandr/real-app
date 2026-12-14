@@ -46,6 +46,13 @@ installed and signed in ([Codex](https://github.com/openai/codex) too, if you us
 pick a folder you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that
 ran there show up in them.
 
+**Windows** (10 version 1903 or later, or 11; x64): download **Real-Setup.exe** from the
+[latest release](https://github.com/RazinAleksandr/real-app/releases/latest) and run it. It installs Real for your
+user, without administrator rights, and Real updates itself. The installer is not code-signed yet, so Windows may show
+"Windows protected your PC" the first time: choose **More info**, then **Run anyway**. You need
+[Claude Code for Windows](https://docs.anthropic.com/en/docs/claude-code) installed and signed in (Codex too, if
+you use it).
+
 ## How it works
 
 ### Spaces, projects, chats
@@ -94,7 +101,8 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 
 ## Limits
 
-- Mac only, Apple silicon, macOS 13.3 or later.
+- Mac (Apple silicon, macOS 13.3 or later) and Windows (10 version 1903 or later, or 11; x64). On Windows there are
+  no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel.
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
   quits (they resume when you open them).
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.

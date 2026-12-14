@@ -9,10 +9,14 @@ import {
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
 
-const handler = () => window.webkit?.messageHandlers?.orbit || null;
+// Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
+const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
 
-// Running inside Orbit.app's WKWebView.
+// Running inside Real.app or Real for Windows.
 export const isApp = () => !!handler();
+
+// The app the page runs in: 'mac', 'windows', or null in a browser.
+export const appHost = () => (window.webkit?.messageHandlers?.orbit ? 'mac' : window.chrome?.webview ? 'windows' : null);
 
 // Web → native. Returns false when there is no bridge (browser).
 export function post(type, payload = {}) {
@@ -251,14 +255,14 @@ function updateState(st) {
       kind: 'info',
       title: `Real ${st.version} is available`,
       body: `${summary ? `${summary[0].toUpperCase()}${summary.slice(1)}. ` : ''}${
-        st.canInstall ? 'Real downloads it, checks its signature, then asks to restart.' : 'Download it from the release page.'}`,
+        st.canInstall ? `Real downloads it, checks ${appHost() === 'windows' ? 'it' : 'its signature'}, then asks to restart.` : 'Download it from the release page.'}`,
       actions: st.canInstall
         ? [{ label: 'Update', run: () => updateApp('download') }, notes]
         : [{ label: 'Release page', run: () => updateApp('notes') }, ...(summary ? [notes] : [])],
       timeout: 0,
     });
   } else if (st.phase === 'downloading') {
-    toast({ key, kind: 'info', spinner: true, title: `Downloading Real ${st.version}…`, body: 'Then its signature is checked.', timeout: 0 });
+    toast({ key, kind: 'info', spinner: true, title: `Downloading Real ${st.version}…`, body: appHost() === 'windows' ? 'Then it is checked.' : 'Then its signature is checked.', timeout: 0 });
   } else if (st.phase === 'ready') {
     toast({
       key,
@@ -333,6 +337,16 @@ export function initBridge({ page = 'main' } = {}) {
       folderPicked(result);
     },
   };
+  // Real for Windows draws its title bar in the page's theme (dark or light).
+  if (appHost() === 'windows') {
+    let dark = null;
+    const sendTheme = () => {
+      const now = getState().resolvedTheme === 'dark';
+      if (now !== dark) post('theme', { dark: (dark = now) });
+    };
+    sendTheme();
+    subscribeState(sendTheme);
+  }
   whenBooted(() => {
     post('ready');
     openFromUrl();
