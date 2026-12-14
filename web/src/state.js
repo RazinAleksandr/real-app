@@ -1305,6 +1305,19 @@ export function defaultRunIn(spaceId, s = state) {
 export function rememberRunIn(spaceId, runIn) {
   ls.set('runIn', { ...ls.get('runIn', {}), [spaceId]: runIn });
 }
+// A project kept in Git: where its last new chat ran (a copy's path, 'project' or 'root') if that is still there,
+// else its main copy, so the agent reads the repository's AGENTS.md and CLAUDE.md.
+export function defaultRunInCopy(space, project) {
+  const copies = project?.checkouts || [];
+  if (!copies.length) return null;
+  const last = ls.get('runInCopy', {})[`${space.id}/${project.id}`];
+  return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
+}
+// New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
+export const inspectFolder = (path) => api.inspectFolder(path);
+export function rememberRunInCopy(space, project, value) {
+  ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
+}
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
 export function defaultAgentKind(spaceId) {
@@ -1426,8 +1439,13 @@ export async function sendChatDraft(key) {
 }
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, agentKind = 'claude', account, persistEmpty }) {
-  const body = { spaceId, projectId, runIn: projectId && runIn !== 'root' ? 'project' : 'root' };
+// runIn: 'root', 'project' or 'checkout' (with `checkout`, a copy's path); none for a project: the server's default
+// (its main copy when it is in Git, else its folder).
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty }) {
+  const body = { spaceId, projectId };
+  if (!projectId || runIn === 'root') body.runIn = 'root';
+  else if (runIn === 'checkout' && checkout) Object.assign(body, { runIn, checkout });
+  else if (runIn) body.runIn = 'project';
   if (name) body.name = name;
   if (prompt) body.prompt = prompt;
   if (persistEmpty) body.persistEmpty = true;
