@@ -373,6 +373,7 @@ the picture to a chat or keep it as a note.
 - Agents use boards too: `orbit board "Voice latency"` prints its words, arrows and the path of its picture;
   `orbit sticky "Voice latency" "Try int8" --to "TTS vocoder"` adds a sticky note joined to the box that says
   *TTS vocoder*. An open board shows it at once.
+- A board saves itself as you draw, also when you reload the page or close the window right after a change.
 - Boards live in `~/.config/orbit/boards`, one folder per board: `board.excalidraw` (opens in excalidraw.com),
   `board.png` and `board.md`. The board is on the Mac's window for now, not on the phone.
 

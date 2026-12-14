@@ -16,7 +16,7 @@ import {
   STROKES, FILLS, STICKY, FONT_SIZES, SHAPES, LINEAR, LINE_HEIGHT, newElement, bump, bounds, unionBounds, hits, reroute, setLinearPoints,
   bindTarget, bindEnd, fitText, layoutLabel, relabel, labelOf, isSticky, fontCss, newId, outline,
 } from '../board.js';
-import { cx, isMac, projectTitle } from '../lib.js';
+import { cx, isMac, projectTitle, store } from '../lib.js';
 import { Spinner } from './common.jsx';
 
 const TOOLS = [
@@ -189,13 +189,15 @@ async function pasteIntoChat(a, text, paths) {
 function BoardEditor({ board, initial, spaceId }) {
   const spaces = useApp((s) => s.spaces);
   const dark = useApp((s) => s.resolvedTheme === 'dark');
+  // what this page drew just before it was left (a reload, a closed window) and the server never got
+  const [draft] = useState(() => takeDraft(board.id, initial.rev));
   const fixOnLoad = useRef(false); // the drawing came laid out by someone else (an agent, Excalidraw): save our layout
   const [els, setEls] = useState(() => {
-    const r = settle(initial.scene.elements);
-    fixOnLoad.current = r.moved;
+    const r = settle((draft?.scene || initial.scene).elements);
+    fixOnLoad.current = r.moved || !!draft;
     return r.list;
   });
-  const files = useRef({ ...(initial.scene.files || {}) });
+  const files = useRef({ ...(initial.scene.files || {}), ...(draft?.scene.files || {}) });
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [tool, setTool] = useState('select');
   const [sel, setSel] = useState(() => new Set());
@@ -214,7 +216,7 @@ function BoardEditor({ board, initial, spaceId }) {
   live.current = { els, view, sel, tool, editing };
   const space = useRef(false); // Space held: the view moves
   const pointer = useRef(null); // the last pointer position, in scene units (paste goes there)
-  const save = useRef({ timer: null, imageTimer: null, rev: initial.rev, dirty: false, imageDirty: false, loaded: false });
+  const save = useRef({ timer: null, imageTimer: null, rev: initial.rev, dirty: false, inflight: false, imageDirty: false, loaded: false, redraw: !!draft });
 
   // ---- view ----
   const toScene = useCallback((cx_, cy_) => {
@@ -274,19 +276,43 @@ function BoardEditor({ board, initial, spaceId }) {
     const keep = Object.fromEntries(Object.entries(files.current).filter(([k]) => used.has(k)));
     return { type: 'excalidraw', version: 2, source: 'real', elements: list, appState: { viewBackgroundColor: '#ffffff' }, files: keep };
   };
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (opts) => {
     const st = save.current;
     clearTimeout(st.timer);
     if (!st.dirty) return;
     st.dirty = false;
+    st.inflight = true;
     try {
-      const b = await saveBoardScene(board.id, sceneOf());
+      const b = await saveBoardScene(board.id, sceneOf(), opts);
       if (b) st.rev = b.rev;
+      if (!st.dirty) dropDraft(board.id);
     } catch (e) {
       st.dirty = true;
       errorToast(e, 'Could not save the board');
+    } finally {
+      st.inflight = false;
     }
   }, [board.id]);
+  // Leaving the page (⌘R, a closed window, another app in front) does not wait for the pause in the edits: the
+  // drawing goes at once, with keepalive so a reload does not cancel it, and a copy stays in this browser in case it
+  // never arrives (too big for keepalive, the server away); the next load takes the copy if the server has nothing newer.
+  useEffect(() => {
+    const leave = () => {
+      const st = save.current;
+      if (!st.dirty && !st.inflight) return;
+      keepDraft(board.id, st.rev, sceneOf());
+      flush({ keepalive: true });
+    };
+    const hidden = () => document.visibilityState === 'hidden' && leave();
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', leave);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('beforeunload', leave);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [flush, board.id]);
   const drawImage = useCallback(async () => {
     const st = save.current;
     if (!st.imageDirty || !ink.current) return;
@@ -1209,6 +1235,27 @@ function BoardEditor({ board, initial, spaceId }) {
       </div>
     </div>
   );
+}
+
+// A board's drawing kept in this browser when the page was left before the server had it, with the rev it was drawn
+// on. It is taken back only while the server's board is still at that rev: a newer one (the save arrived, or someone
+// else saved since) wins, and the copy goes.
+const draftKey = (id) => `boardDraft.${id}`;
+function keepDraft(id, rev, scene) {
+  store.set(draftKey(id), { rev, scene, at: Date.now() });
+}
+function dropDraft(id) {
+  try {
+    localStorage.removeItem(`orbit.${draftKey(id)}`);
+  } catch {
+    /* private mode */
+  }
+}
+function takeDraft(id, rev) {
+  const d = store.get(draftKey(id), null);
+  if (d && d.rev === rev && Array.isArray(d.scene?.elements)) return d;
+  if (d) dropDraft(id);
+  return null;
 }
 
 // A drawing from elsewhere laid out as this page draws it: labels wrapped and centred in their shapes, arrows on the

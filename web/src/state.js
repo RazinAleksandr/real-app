@@ -686,9 +686,9 @@ export async function createBoard({ title, spaceId = null, projectId = null, sce
   openBoard(b.id, state.selectedSpaceId);
   return b;
 }
-// The drawing, saved after each change (Board.jsx waits for a pause in the edits).
-export async function saveBoardScene(id, scene) {
-  const b = await api.updateBoard(id, { scene, by: BOARD_CLIENT });
+// The drawing, saved after each change (Board.jsx waits for a pause in the edits; keepalive when the page is left).
+export async function saveBoardScene(id, scene, opts) {
+  const b = await api.updateBoard(id, { scene, by: BOARD_CLIENT }, opts);
   upsertBoard({ ...b, by: BOARD_CLIENT, sceneChanged: true });
   return b;
 }

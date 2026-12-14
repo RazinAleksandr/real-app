@@ -65,7 +65,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(method, path, body) {
+// keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
+// bigger body goes as usual (the board keeps a copy of it for the next load).
+export async function request(method, path, body, { keepalive = false } = {}) {
   if (fixtures) {
     try {
       return await fixtureRequest(method, path, body);
@@ -77,25 +79,26 @@ export async function request(method, path, body) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers['x-orbit-token'] = token;
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
   let res;
   try {
     res = RELAY_MODE
-      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
+      : await fetch(path, { method, headers, body: data, keepalive: keepalive && (data?.length || 0) < 60000 });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
-  let data = null;
+  let out = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      out = JSON.parse(text);
     } catch {
-      data = { message: text.slice(0, 300) };
+      out = { message: text.slice(0, 300) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, out, `${res.status} ${res.statusText}`);
+  return out;
 }
 
 // A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
@@ -200,7 +203,7 @@ export const api = {
   boards: () => request('GET', '/api/boards'),
   board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
   createBoard: (body) => request('POST', '/api/boards', body),
-  updateBoard: (id, patch) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch),
+  updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
   deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {

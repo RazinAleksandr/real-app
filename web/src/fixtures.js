@@ -1114,7 +1114,8 @@ const BOARD_DIR = `${HOME}/.config/orbit/boards`;
 let boardSeq = 0;
 const newBoardId = () => `mf${(Date.now() + boardSeq++).toString(36)}fx`;
 
-// A small sketch: what a researcher draws to find where a voice agent loses its time, and a launch retro.
+// A small sketch: what a researcher draws to find where a voice agent loses its time, and a launch retro. Their ids stay
+// the same on every load, as a server's do, so a reload finds what the page kept for a board.
 function buildBoards(d) {
   const has = (id) => d.spaces.some((sp) => sp.id === id);
   const place = (spaceId, projectId) => (has(spaceId) ? { spaceId, projectId } : { spaceId: d.spaces.find((sp) => sp.id !== 'other')?.id || null, projectId: null });
@@ -1171,7 +1172,7 @@ function buildBoards(d) {
     retro.push(...els);
   };
   const now = Date.now();
-  const voice = { id: newBoardId(), title: 'Voice latency', ...place('research', 'voice-agents'), createdAt: now - 3 * DAY, updatedAt: now - 2 * HOUR, rev: 12, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
+  const voice = { id: 'mfvoicefx', title: 'Voice latency', ...place('research', 'voice-agents'), createdAt: now - 3 * DAY, updatedAt: now - 2 * HOUR, rev: 12, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
   els.length = 0;
   text(0, -80, 'Atlas launch retro', 32);
   const retroTitle = [...els];
@@ -1179,7 +1180,7 @@ function buildBoards(d) {
   rbox(230, 0, 'Dashboards ready on day one', '#b2f2bb');
   rbox(0, 150, 'Eval set was stale by launch week', '#ffc9c9');
   rbox(230, 150, 'Too many flags left on after GA', '#ffc9c9');
-  const atlas = { id: newBoardId(), title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
+  const atlas = { id: 'mfatlasfx', title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
   return [voice, atlas];
 }
 function boardsDb(d) {

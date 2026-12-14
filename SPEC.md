@@ -603,7 +603,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
     `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
   - Saving: the scene 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both when
-    the tab closes.
+    the tab closes. Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window,
+    another app in front) sends the scene at once with `keepalive` (up to 64 KB; a bigger one goes as a plain request)
+    and keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the scene and the `rev` it was drawn on). The next load
+    takes the copy (and saves it) only while the server's board is still at that `rev`; otherwise the copy goes.
   - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a
     pasted picture), into the input of the chat on screen beside the board, else of a chat picked from the open tabs
     and the Space's recent chats. The chat opens beside the board; the text says the board's name and the path of its

@@ -5312,6 +5312,51 @@ try {
       await ctx.close();
     }
   }
+  // Board: what is drawn just before a reload (⌘R) or a closed window is kept, though saves wait for a pause in the edits.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      const open = async () => {
+        await b.waitForSelector('.activity-bar');
+        await b.click('.ab-space[data-space="research"]');
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      };
+      const ids = () => b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id));
+      const three = async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await ids());
+        await b.mouse.click(ui.x + 900, ui.y + 600); // the canvas takes the keys
+        for (const x of [150, 330, 510]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + x, ui.y + 620);
+        }
+        return (await ids()).filter((id) => !before.has(id));
+      };
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await open();
+      await check('Board: three shapes, then ⌘R at once: the board comes back with them', async () => {
+        const added = await three();
+        expect(added.length === 3, `drawn: ${added.length} of 3`);
+        await b.reload();
+        await open();
+        const now = new Set(await ids());
+        expect(added.every((id) => now.has(id)), `after the reload ${added.filter((id) => now.has(id)).length} of 3 shapes are there`);
+      });
+      await check('Board: leaving the page (pagehide) saves the drawing at once, not after the pause', async () => {
+        await b.waitForTimeout(1000); // the save of the restored drawing is done
+        const added = await three();
+        await b.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await b.waitForTimeout(150);
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved at once: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
