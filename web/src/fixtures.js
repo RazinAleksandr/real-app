@@ -840,10 +840,19 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };

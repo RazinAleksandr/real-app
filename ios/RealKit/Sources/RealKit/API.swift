@@ -124,6 +124,13 @@ public struct MessagesPage: Decodable, Sendable {
   public let cursor: String?
   public let hasMore: Bool?
   public let reset: Bool?
+  /// What a working chat does now, between the blocks its transcript has ("Running npm test"); nil when it does not
+  /// say (idle, Codex).
+  public let live: Live?
+
+  public struct Live: Decodable, Sendable, Hashable {
+    public let detail: String?
+  }
 }
 
 /// A Journal note (server lib/journal.js): words and files, placed in a Space and project (or none: Unsorted).

@@ -204,7 +204,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown and HTML viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
 | POST | `/api/files/vscode` | `{path, line?, col?}` | `{ok}`: `code --goto path:line:col` (VS Code opens it in the window that has its folder). Loopback only: 403 `local_only`; the same Space check as `/api/files`; 400 `no_vscode` |
 | GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
-| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
+| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
@@ -326,14 +326,39 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
-  Under the folder: "The folder that holds your projects, not a repository itself." and, 250 ms after typing stops,
+  Under the folder: "The folder that holds your projects." and, 250 ms after typing stops,
   `GET /api/folder`: a warning (amber) when it is a repository ("… is a Git repository: its folders (src, docs) would
   become projects. Pick the folder that holds it.") or holds copies ("The folders in … are copies of one repository.
   Pick the folder above it, …"), a grey note naming the copies that show as one project. The narrow window's New
-  Space says the same. The intro (dialog, *Start with a Space*, narrow window) ends "One folder per product: keep its
-  repository and worktrees in it."
+  Space says the same. The intro (dialog, *Start with a Space*, narrow window) says what a Space and a project are and
+  never mentions Git.
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
+- **Getting started** (`tour.js`, `components/Tour.jsx`): one record of the steps done and how they are shown, two
+  views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
+  Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
+  is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
+  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser; done when the palette or the ⌥Space
+  panel opens, which the panel reports through `localStorage`). The narrow window has three: Space, Chat, Map. A step
+  is checked off by doing it, whichever view is on (or none).
+  - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
+    on its own). A spotlight on the real control and a card beside it (kicker, "n of 5" — "5 of 5 · optional" on ⌥Space —, one or two lines, a bar per step, Skip Tour; Done on the last);
+    no Next button. The dim does not block: a click outside the spotlight and the card, Esc (when no dialog, form,
+    terminal or field wants it) or Skip Tour hands over to the checklist. Dialogs, menus and the palette hide it while
+    open. Spotlight and card move with a short transition, none with Reduce Motion.
+  - **Checklist** *Get started*: after the tour is cut short or ends with steps left. At the foot of the sidebar (next to
+    the activity bar when the sidebar is hidden; over the bottom in the narrow window): "N of 5" with a bar, every step,
+    the next one with its line, its button (New Space…, New Chat, Sign In…, Open Map, Try It) and Show Me (the
+    spotlight from that step). The header folds it; × closes it. It stays until every step but the optional one is
+    done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
+    tour, its bars and the list count the same steps.
+  - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
+    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them. Show checklist always
+    shows the list, unfolded: after ×, after the tour, or with every step done ("5 of 5", nothing left to do). A list
+    opened with its steps done already stays until ×; it goes by itself only when its last step is done while it is on
+    screen.
+  - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
+    fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
@@ -440,8 +465,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
   "N steps"; questions as a card whose options send "↓ × n, Enter" (`submit:false`), answered once a later user message exists.
   It opens at the bottom, follows new messages while the reader is there (else a "Latest" pill), loads older pages with
-  `before`, and polls `after=<cursor>` every 1.5 s while visible (`reset` replaces the list; a known id replaces in place).
-  A typing indicator shows while the chat works, an amber banner while it needs input. The composer (a textarea: one line
+  `before`, and polls `after=<cursor>` every 1.5 s while visible, 0.7 s while the chat works (`reset` replaces the list; a known id
+  replaces in place). A typing indicator shows while the chat works, with `live.detail` beside it, an amber banner while it needs input. The composer (a textarea: one line
   when empty, growing to 6 lines, only then scrolling — its height counts the border, so it never overflows by a few
   pixels; Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
@@ -589,6 +614,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
   start with the text first; a tap fills in "/name ", nothing is sent until Send.
+  The Chat view polls every 0.7 s while the chat works (else 1.5 s). Under the last message, the typing dots and
+  `live.detail` ("Running npm test"). The agent's newest message, when it arrives alone while the view is open, comes
+  out in whole words at 40 characters a second or faster, within 0.5 s, as Happy and Telegram show a reply arriving
+  (`RealKit/ChatText`; not with Reduce Motion; history and several rows at once show whole), then whole with its file
+  links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
+  **Copy** (the Markdown), **Select Text** (a sheet with a read-only text view: any part can be selected; inline
+  Markdown as fonts, code fences dropped) and **Share**.
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
