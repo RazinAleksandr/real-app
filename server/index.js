@@ -13,7 +13,7 @@ import { Registry } from './lib/registry.js';
 import { Agents, trustFolder } from './lib/agents.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -149,7 +149,7 @@ function spaceAccount(spaceId, kind = 'claude') {
 function spacesPayload(windows) {
   const listed = registry.list().filter((a) => !a.archived);
   const out = loadSpaces().map((s) => {
-    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, agentCount: 0, lastActive: null }]));
+    const projects = new Map(discoverProjects(s).map((p) => [p.id, { id: p.id, title: p.title, path: p.path, ...(p.checkouts && { checkouts: p.checkouts }), agentCount: 0, lastActive: null }]));
     for (const a of listed) {
       if (a.spaceId !== s.id || !a.projectId) continue;
       let p = projects.get(a.projectId);
@@ -290,6 +290,7 @@ async function api(req, res, url, auth = {}) {
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
   if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
@@ -322,7 +323,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     return agents.create({
-      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn,
+      spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
       agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
     });
   }
@@ -455,7 +456,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
-    return trustFolder(b.path, b.account || null);
+    return trustFolder(b.path, b.account || null, b.agentKind);
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }
@@ -566,6 +567,10 @@ function broadcast(msg) {
 }
 
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+const stopProjectPolling = startProjectPolling(() => {
+  broadcast({ type: 'spaces' });
+  registry.refresh(true).catch(() => {});
+});
 journal.on('note', (note) => broadcast({ type: 'note', note }));
 journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
@@ -584,13 +589,16 @@ codexRuntime.on('exit', (proc) => {
   registry.refresh().catch(() => {});
 });
 // A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+codexRuntime.on('activity', proc => registry.updateCodex(proc));
+codexRuntime.on('notice', ev => registry.notifyCodex(ev));
 codexRuntime.on('renamed', ({ from, to }) => {
   registry.moveFlags(from, to);
+  registry.updateCodex();
   broadcast({ type: 'agent_renamed', from, to });
   registry.refresh(true).catch(() => {});
 });
 registry.on('notify', (ev) => {
-  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
+  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
@@ -774,6 +782,7 @@ if (config.remote.enabled) {
 }
 
 function shutdown() {
+  stopProjectPolling();
   registry.stop();
   flushCache();
   flushTopics();

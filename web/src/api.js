@@ -187,6 +187,7 @@ export const api = {
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
   createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
+  inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
@@ -225,7 +226,7 @@ export const api = {
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
   pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
-  trust: (path, account) => request('POST', '/api/trust', account ? { path, account } : { path }),
+  trust: (path, account, agentKind) => request('POST', '/api/trust', { path, account, agentKind }),
   starStatus: () => request('GET', '/api/star'),
   // Limits (5 hours, week) and usage per account; refresh asks the agents again now
   usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),

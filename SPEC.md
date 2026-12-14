@@ -72,8 +72,23 @@ which the existing `ctx` tool already handles.
   }}}
   ```
   **Projects** are auto-discovered as the non-hidden immediate subdirectories of `root`, merged with `projects` overrides.
+  The server rescans them every 2 seconds, independently of agent scans. Creating, cloning, renaming or removing a
+  folder outside Real updates open clients through a `spaces` event; hidden and ignored folders stay excluded.
+  Only changes to the discovered list (ids, titles or paths) or its Space send an event, not edits inside a project.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+
+  **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
+  `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
+  `X/commondir` leads to the shared one. Root folders with one shared git folder are one project, named after the
+  clone (the folder whose `.git` is that folder), else the copy on the repository's default branch (its `HEAD`), else
+  the first by name; a root folder that holds a bare repository (`api/.git`, its worktrees inside) is itself the
+  project. The project gets `checkouts: [{path, branch, main}]`: the main copy first (the clone, else the copy on the
+  default branch), then the worktrees `<common>/worktrees/*/gitdir` lists that still exist, by path; copies in a
+  hidden folder (`.claude/worktrees/`, `~/.codex/worktrees/`) are left out of it. The other folders' names become its
+  `aliases`: a `projectSet` or override that names one means the project (`projectIdIn`), so a chat moved there before
+  stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
+  to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
   `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
@@ -124,7 +139,7 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
                                     // its own) and nothing older is left to load, at the end when none is yet. A branch
                                     // of a branch names its own parent only
             account: string|null, configDir: string|null,  // the account whose background service knows it; null = plain history
-            status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant",
+            status: "working"|"needs_input"|"idle"|"failed"|"live_elsewhere"|"dormant"|"unknown",
             attachable: boolean,      // true when it is a running background session
             job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
                                       // compaction or /branch gives the job a new session); null unless attachable
@@ -179,7 +194,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex writes its session (rollout, and so its id) only with the first message, so a Codex chat with no `prompt` runs at once under a stand-in id `codex-new-<uuid>` (`status:"idle"`, `attachable:true`; the terminal and send work, `/messages` is empty); when the rollout appears it takes the real id: `/ws/events` sends `agent_renamed`, then the list. Closed before a first message, it is gone (no rollout, its name dropped). `persistEmpty:true` instead creates a named, persistent empty thread (`codex app-server`) and opens it under its real id at once; it stays when closed before a first message, so the New chat forms do not send it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
@@ -204,6 +219,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
+| GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>` |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
@@ -242,24 +258,46 @@ refuses full access and exits at once. Real then starts it once more without tha
 when that works, keeps doing so for that Codex account until the server restarts. A new Codex chat that exits before it
 writes its session fails with 500 `create_failed` (Codex's output in `output`). Viewers share that PTY (a new one gets the output so far, then sets the size);
 closing every view leaves it running; it ends with the server, and opening or messaging it again runs
-`codex resume <id> [prompt]`. Chats, names, status and replies come from `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl`
+`codex resume <id> [prompt]`. Imported history comes from `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl`
 and `session_index.jsonl` of every Codex account (sub-agent and `codex exec` sessions are left out). Status: working /
-needs_input / idle from the last turn events while the server runs it; `live_elsewhere` when a turn is open in a file
-written in the last 3 minutes (another terminal: Real does not type into it); else `dormant`. Resume refuses (409
+needs_input / idle from app-server events while Real runs it. Only a successful root `turn/completed` produces a
+Finished notification, deduplicated by `turnId`. An early idle snapshot, child turn, interruption, failure, stale scan
+or lost connection cannot produce Finished. Lost connections and imported external history have `unknown` activity.
+Active metadata comes from protocol events; bounded rollout reads are for imported history, not live status.
+The shared backend starts lazily and exits after its last Real session. Stopping a chat interrupts only that thread.
+Real refuses to kill an external shared backend (`409 shared_codex_backend`); close that chat in its original terminal.
+Old Codex versions return `400 codex_update_required`. Resume still checks the rollout owner (409
 `live_elsewhere` with `pid`) while a `codex` process holds the rollout open, so a chat idle in another terminal is never
 started twice; Move here takes it over. Open in VS Code: 400.
 Every `claude` call runs with the account's environment: create and resume use the Space's account, while stop and
 attach use the account that runs the session.
 
+**The Space brief** (`spaceBrief` in `spaces.js`): every chat Real starts, resumes or branches in a Space with a folder
+is told, at launch, how the Space is laid out: "You are working in a Real Space "<title>" (<root>): an area of the
+user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
+its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
+unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
+so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
+Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
+and resume (Codex writes them into the rollout once, and again only when they change); its TUI on `--remote` does not
+pass `-c` to the app-server, so the gateway sets `developerInstructions` in the TUI's `thread/start`, `thread/resume`
+and `thread/fork`. Left out when `claudeArgs`
+set a system prompt (`--append-system-prompt[-file]`, `--system-prompt[-file]`) or the Codex account's `config.toml`
+sets `developer_instructions` (an override would replace them). Checked live (Claude Code 2.1.346, codex-cli
+0.155.1): asked from the Space root to clone a repository and set up `main` and `deploy`, both agents put the copies
+at the Space level without it and in the project's folder with it.
+
 WebSocket:
+- `/ws/events` sends `{"type":"spaces"}` when Spaces or their discovered projects change. Clients reload
+  `GET /api/spaces`; the discovery cache is already fresh when the event is sent.
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
   Server→client frames are raw output. Closing the socket kills only the attach PTY.
 - `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
-  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done.
+  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted.
-  `{"type":"agent_renamed","from","to"}` when a Codex chat started with no message gets its real id (`from` is its
-  `codex-new-<uuid>`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
+  `{"type":"agent_renamed","from","to"}` when the native Codex terminal switches threads (`/new`, `/resume`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
   shows `from` (a tab, the open chat, Back, Recent) to `to` and renames it in its list until the next `agents`.
   `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
   outside Real (Claude's `/login` in a chat signs in the chat's folder, for every Space and chat on it).
@@ -288,6 +326,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
+  Under the folder: "The folder that holds your projects, not a repository itself." and, 250 ms after typing stops,
+  `GET /api/folder`: a warning (amber) when it is a repository ("… is a Git repository: its folders (src, docs) would
+  become projects. Pick the folder that holds it.") or holds copies ("The folders in … are copies of one repository.
+  Pick the folder above it, …"), a grey note naming the copies that show as one project. The narrow window's New
+  Space says the same. The intro (dialog, *Start with a Space*, narrow window) ends "One folder per product: keep its
+  repository and worktrees in it."
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
@@ -310,7 +354,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
-  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. With more than one
+  `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
+  `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the
+  branch as the hint), then *project folder* when that is not one of them, then *Space root*, and sends
+  `runIn:"checkout", checkout`. Default: the choice last made in this project (`runInCopy` in localStorage) while it
+  still exists, else the main copy. Codex outside the copies: a line "Codex won't read the repository's AGENTS.md
+  here. Run it in a copy." With more than one
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
   The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
@@ -503,7 +552,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
   `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
-  demo, with the server's messages (`AppModel.demoCheck`). New chat needs no first message for Claude Code or Codex;
+  demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
+  them ("atlas-main · main", the main one first), *Project folder* when that is not one, *Space folder*; the default is
+  the choice last made in that project (`UserDefaults` `newChatRunIn.<space>/<project>`), else the main copy; it sends
+  `runIn:"checkout", checkout`, and the footer says what the agent reads there. New chat needs no first message for Claude Code or Codex;
   a refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex chat
   started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
   follows; the demo does the same with its own Codex chats.
@@ -564,3 +616,5 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 ## Non-goals for v1
 
 Multi-machine federation (later through Remote Control or a second Orbit server). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
+
+Codex folder trust uses the same explicit confirmation as Claude. A pre-thread trust prompt returns 409 `untrusted` with `agent:"codex"`; `POST /api/trust` with `agentKind:"codex"` writes trust through Codex config/value/write for the selected account.

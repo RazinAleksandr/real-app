@@ -37,9 +37,21 @@ public struct Project: Codable, Identifiable, Sendable, Hashable {
   public let title: String
   public let agentCount: Int?
   public let lastActive: Double?
+  /// Its folder on the Mac.
+  public let path: String?
+  /// A project in Git: the copies of its repository (clone, worktrees), the main one first. A new chat runs in one.
+  public let checkouts: [Checkout]?
 
-  public init(id: String, title: String, agentCount: Int?, lastActive: Double?) {
-    (self.id, self.title, self.agentCount, self.lastActive) = (id, title, agentCount, lastActive)
+  public init(id: String, title: String, agentCount: Int?, lastActive: Double?, path: String? = nil, checkouts: [Checkout]? = nil) {
+    (self.id, self.title, self.agentCount, self.lastActive, self.path, self.checkouts) = (id, title, agentCount, lastActive, path, checkouts)
+  }
+
+  public struct Checkout: Codable, Sendable, Hashable {
+    public let path: String
+    public let branch: String?
+    public let main: Bool?
+    /// The copy's folder name (atlas-main).
+    public var name: String { path.split(separator: "/").last.map(String.init) ?? path }
   }
 }
 

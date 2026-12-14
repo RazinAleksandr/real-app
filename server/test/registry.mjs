@@ -153,6 +153,23 @@ assert.equal(restored.get(SID).name, 'Evaluation notes');
 assert.equal(restored.get(codexId).name, 'Rollout notes');
 assert.equal(restored.get(codexId).lastPrompt, rollout.lastPrompt);
 console.log('PASS rename updates open clients, preserves session identity and history, rejects collisions and persists for Claude and Codex');
+// The copies of one repository are one project: a chat in a worktree belongs to it, and a chat the user moved to a
+// copy's folder name before (projectSet) stays in the project that copy is part of now. Nothing is lost.
+{
+  const work = path.join(tmp, 'work');
+  const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', '-c', 'init.defaultBranch=main', ...args], { cwd });
+  fs.mkdirSync(path.join(work, 'web'), { recursive: true });
+  git(path.join(work, 'web'), 'init', '-q');
+  git(path.join(work, 'web'), 'commit', '-q', '--allow-empty', '-m', 'init');
+  git(path.join(work, 'web'), 'worktree', 'add', '-q', '-b', 'feat', '../web-feat');
+  fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, JSON.stringify({ contexts: { co: { title: 'Copies', folders: [work] } } }));
+  fs.utimesSync(process.env.ORBIT_CONTEXTS_FILE, new Date(), new Date(Date.now() + 5000));
+  const inCopy = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: path.join(work, 'web-feat') })]);
+  const moved = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: work })], [], { [SID]: { projectSet: 'web-feat' } });
+  const ok = inCopy?.projectId === 'web' && inCopy.spaceId === 'co' && moved?.projectId === 'web' && moved.projectSource === 'manual';
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} a chat in a worktree belongs to the grouped project; one moved to a copy's old id stays with it: ${inCopy?.projectId} ${moved?.projectId}`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length + 1 - failed}/${cases.length + 1}`);
+console.log(`${cases.length + 2 - failed}/${cases.length + 2}`);
 process.exit(failed ? 1 : 0);
