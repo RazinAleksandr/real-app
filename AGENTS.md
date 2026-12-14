@@ -54,7 +54,11 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   branch from `main`. Check first with `git log --first-parent origin/deploy..origin/main` that each listed merge's
   branch is in `deploy`; one that is not is merged into `deploy` normally before.
 - **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
-  its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
+  its CI passes against the current `main`. The owner's word names the pull request after testing it: a question
+  about status is not one, and an earlier "merge everything" covers only the pull requests that were ready then.
+  **Green means every check ran and passed, `checks` included** (server units, web, relay, scan): a pull request that
+  shows only `scan` (✓ 1/1) has not been tested. Changing a pull request's base does not rerun CI; merge `origin/main`
+  into the branch and push, so it runs against `main`. A conflict is solved on the branch by merging `origin/main` into it, not
   `deploy`. `hold` pull requests are not merged.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
   bumped on a `chore/release-x.y.z` branch from `main` (`server/package.json`, `web/package.json`, both lockfiles and
