@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard,
   machineFor, machineLine, openConnectServer, openConnectPhone,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
@@ -23,6 +23,7 @@ export default function ActivityBar() {
   // On a server remote access is always on (the only way in): the mark shows the phone relay instead.
   const remoteOn = useApp((s) => (hostCaps.lan ? !!s.remote?.enabled : !!s.relay?.enabled));
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
+  const boardActive = useApp((s) => activeTabKey(s) === 'board');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
@@ -137,6 +138,9 @@ export default function ActivityBar() {
         </button>
         <button type="button" className={cx('ab-item ab-map', mapActive && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />
+        </button>
+        <button type="button" className={cx('ab-item ab-board', boardActive && 'active-tab')} title="Board: sketch with boxes, arrows and sticky notes, then hand it to a chat" onClick={() => openBoard()}>
+          <Icon name="board" size={22} strokeWidth={1.1} />
         </button>
         <button
           type="button"

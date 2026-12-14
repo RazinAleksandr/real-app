@@ -137,6 +137,28 @@ export async function uploadNoteFile(noteId, blob, name, signal) {
   return data;
 }
 
+// A board's picture (PNG), drawn by the page for agents and the board list (server lib/boards.js).
+export async function uploadBoardImage(id, blob) {
+  const path = `/api/boards/${encodeURIComponent(id)}/image`;
+  if (fixtures) return request('PUT', path, { size: blob.size, blob });
+  const headers = { accept: 'application/json', 'content-type': 'image/png' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = RELAY_MODE
+      ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'PUT', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+// Sent with each board save: a page tells its own saves from another window's, the phone's or an agent's in the
+// 'board' events.
+export const BOARD_CLIENT = Math.random().toString(36).slice(2, 10);
+
 // The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
 export function noteFileUrl(note, att) {
   if (att.url) return att.url; // fixtures: an object URL
@@ -180,6 +202,12 @@ export const api = {
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
+  // Boards: whiteboards in Space → project (server lib/boards.js)
+  boards: () => request('GET', '/api/boards'),
+  board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
+  createBoard: (body) => request('POST', '/api/boards', body),
+  updateBoard: (id, patch) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch),
+  deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();
