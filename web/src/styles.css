@@ -4448,9 +4448,9 @@ button.c-branch-chip:hover {
   min-width: 0;
   max-height: 148px; /* 6 lines; Chat.jsx COMPOSER_MAX */
   resize: none;
-  padding: 8px 16px;
-  border-radius: 20px;
-  border: 0.5px solid transparent;
+  padding: 7px 16px;
+  border-radius: 19px;
+  border: 1px solid transparent;
   background: var(--m-fill);
   color: var(--fg-strong);
   font: inherit;
@@ -6630,6 +6630,7 @@ button.jn-place:hover {
   width: 58px;
   height: 58px;
   right: 20px;
+  bottom: calc(92px + env(safe-area-inset-bottom)); /* above the tab bar */
 }
 
 /* a note full screen, sliding up */

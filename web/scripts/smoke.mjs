@@ -1811,6 +1811,7 @@ try {
         await m.waitForSelector('.m-term .xterm-rows');
         await m.click('.m-seg-btn:has-text("Chat")');
         await m.reload();
+        await phoneChat(m, 'Acme', 'dark-mode', 'terminal'); // opened again after a reload: in the Chat view now
         await m.waitForSelector('.m-seg-btn.on:has-text("Chat")');
         expect((await m.locator('.c-user .c-bubble').first().innerText()) === 'Add a dark mode toggle to the header', 'user bubble');
         expect((await m.locator('.m-term, .xterm-rows').count()) === 0, 'the terminal is shown after Chat was picked');
@@ -2803,7 +2804,7 @@ try {
       expect(/ \/Users\/dev\/\.config\/orbit\/uploads\/\S+\/pasted-\S+\.png $/.test(v), `composer after ⌘V: ${JSON.stringify(v)}`);
       // Terminal view: dropped on the key row (not the terminal itself), still into this chat's terminal
       await p.click('.m-seg-btn:has-text("Terminal")');
-      await p.waitForFunction(() => document.querySelector('.m-term .xterm-rows')?.textContent.includes('Welcome'));
+      await p.waitForFunction(() => document.querySelector('.m-term .xterm-rows')?.textContent.includes('cwd: ')); // the banner's last line: its first may be above the rows shown
       await drop('.m-keys', ['/Users/dev/term.png']);
       await p.waitForFunction(() => (globalThis.__orbitFakePastes || []).some((x) => x.text === '/Users/dev/term.png'), null, { timeout: 3000 })
         .catch(async () => expect(false, `terminal pastes: ${JSON.stringify(await p.evaluate(() => globalThis.__orbitFakePastes))}`));
