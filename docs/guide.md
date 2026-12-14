@@ -275,7 +275,8 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
-the activity bar opens AJournal on the right, beside the chat.
+the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: Enter opens a note, Esc closes
+it, ⌘J again goes back to where you were.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
@@ -319,7 +320,7 @@ the activity bar opens AJournal on the right, beside the chat.
   on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then
   reads the transcript to find the ideas. Project filename matching happens on the Mac.
 - **Remind Me** (the clock in a note, or a note's menu): In 1 Hour, Tonight, Tomorrow, Next Week, or Pick a Date &
-  Time…. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
+  Time…. After midnight and before 5 AM, Tomorrow means this morning. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
   on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
   **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
   note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
@@ -328,7 +329,8 @@ the activity bar opens AJournal on the right, beside the chat.
   chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
 - **Add to <chat>**: with a chat open, the blue button at the foot of a note (or the button on a note's row when you
   point at it, or its menu) puts the note into that chat's message as an attachment. You can also drag a note from the
-  list into the chat. Nothing is sent: add your words and press Enter. The note then says where it went (**Open
+  list into the chat. Nothing is sent: add your words and press Enter. A note already in the message is not added
+  twice. The note then says where it went (**Open
   Chat**). **Add to Another Chat…** (the ▾ by the button, or the menu) picks another chat: the ones of the note's
   project come first, then **New Chat in <project>…**. On the iPhone a note opened from a chat has **Add to This Chat**
   first in its menu.

@@ -2393,6 +2393,24 @@ mark.match {
   width: 380px;
   max-width: calc(100vw - 24px);
 }
+/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone at
+   the top, as iOS drops a banner, clear of the tab bar and the message field. */
+.app.journal-open .toasts {
+  right: calc(360px + 12px);
+}
+@media (max-width: 980px) {
+  .app.journal-open .toasts {
+    right: calc(320px + 12px);
+  }
+}
+.app.mobile .toasts {
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  bottom: auto;
+  left: 12px;
+  right: 12px;
+  width: auto;
+  max-width: none;
+}
 .toast {
   display: flex;
   gap: 10px;
@@ -5546,6 +5564,9 @@ html.palette-page #root {
 
 /* AJournal is a pane like the others: the pane head, a list of notes by day, the open note over the list. Theme
    tokens only; amber is a reminder that has come (it needs you), blue a recording being made or transcribed. */
+.jn-editor:focus {
+  outline: none; /* it holds the keyboard for Esc and Tab; the note itself shows it is open */
+}
 .journal-panel {
   position: relative;
   width: 360px;

@@ -15,7 +15,7 @@ import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
 import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
-import { noteItems, excerptItem, messageWith } from '../attachments.js';
+import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -118,11 +118,19 @@ export async function addNotesToChat(notes, part = null, a = activeAgent()) {
   }
   const composer = [...document.querySelectorAll('.c-chat[data-chat]')].find((el) => el.dataset.chat === a.id);
   const s = peekSession(a.id);
-  if (composer) composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: items }));
-  else if (s && s.container && s.status === 'open') s.pasteAttachments(items);
+  let added = items;
+  if (composer) {
+    const there = readAttached(a.id);
+    added = items.filter((it) => !there.some((c) => c.key === it.key));
+    composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: added }));
+  } else if (s && s.container && s.status === 'open') {
+    added = s.newAttachments(items);
+    s.pasteAttachments(added);
+  }
   else jumpToAgent(a.id, '', items);
   const what = part ? 'Selection' : notes.length === 1 ? 'Note' : `${notes.length} notes`;
-  toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
+  if (!added.length) toast({ title: `Already in the message to ${a.name}`, body: 'It is attached once; press Enter to send it.', timeout: 3500 });
+  else toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
   return true;
 }
 
@@ -201,15 +209,17 @@ function SelectionAttach() {
 
 // ------------------------------------------------------------------ reminders
 
-// Remind Me: the times Mail offers (in an hour, tonight, tomorrow morning, next week), at 9 AM like Reminders.
+// Remind Me: the times Mail offers (in an hour, tonight, tomorrow morning, next week), at 9 AM like Reminders. Before
+// 5 AM the night is still yesterday's (as Things counts it): Tomorrow is this morning, and Tonight is gone.
 export function remindPresets(now = Date.now()) {
   const d = new Date(now);
+  const night = d.getHours() < 5;
   const at = (days, h) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, 0, 0, 0).getTime();
   const toMonday = (8 - d.getDay()) % 7 || 7;
   return [
     { label: 'In 1 Hour', at: now + 3600e3 },
-    d.getHours() < 20 && { label: 'Tonight', at: at(0, 21) },
-    { label: 'Tomorrow', at: at(1, 9) },
+    !night && d.getHours() < 20 && { label: 'Tonight', at: at(0, 21) },
+    { label: 'Tomorrow', at: at(night ? 0 : 1, 9) },
     { label: 'Next Week', at: at(toMonday, 9) },
   ].filter(Boolean);
 }
@@ -1243,8 +1253,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const rec = useRecorder((file) => save({ recording: file, close: closing.current }));
 
   useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
+  // A new note: the cursor in its words. An open one takes the keyboard without a cursor (Esc closes it, Tab goes on).
   useEffect(() => {
     if (!note) ta.current?.focus();
+    else if (!mobile) root.current?.focus({ preventScroll: true });
   }, []);
   useLayoutEffect(() => {
     const el = ta.current;
@@ -1416,6 +1428,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   return (
     <div
       ref={root}
+      tabIndex={-1}
       data-path-drop=""
       className={cx('jn-editor', over && 'over')}
       onKeyDown={onKey}
@@ -1668,6 +1681,19 @@ export function NoteSheet({ inPanel = false }) {
   useEffect(() => {
     if (gone) closeNoteSheet(); // deleted on another device
   }, [gone]);
+  // Closed from the keyboard, the keyboard goes back to the note in the list (else the list's first note).
+  const shown = useRef(null);
+  useEffect(() => {
+    if (sheet) shown.current = sheet.id || '';
+    else if (shown.current != null && inPanel) {
+      const id = shown.current;
+      shown.current = null;
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      const pane = document.querySelector('.journal-panel');
+      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex]'))?.focus({ preventScroll: true });
+    }
+  }, [sheet]);
   if (!sheet || gone) return null;
   return (
     <div className={cx('jn-sheet', inPanel && 'in-panel')} role="dialog" aria-label={note ? 'Note' : 'New note'}>

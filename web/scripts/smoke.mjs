@@ -513,6 +513,9 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-row');
       await change(m, other);
+      // On the phone toasts drop from the top, clear of the tab bar and the message field.
+      const box = await m.locator('.toast:has-text("Northwind: Claude account is now Other Org")').boundingBox({ timeout: 4000 });
+      expect(box && box.y < 120, `the phone toast at ${box?.y}`);
       await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     } finally {
@@ -3540,6 +3543,18 @@ try {
       await p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length > n, before);
       const all3 = await handoffs();
       expect(all3.length === 3 && new Set(all3).size === 1, `handoffs: ${all3}`);
+      // Its toast stays clear of the note's Add to bar (beside the pane, not over it).
+      await p.waitForSelector('.toast:has-text("attached to atlas-evals")');
+      const clear = await p.evaluate(() => {
+        const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.jn-sheet .jn-add-bar').getBoundingClientRect();
+        return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+      });
+      expect(clear, 'the toast covers Add to atlas-evals');
+      // Again, while it is still in the message: not attached twice; the toast says it is there.
+      const once = await pasted();
+      await p.click('.jn-sheet .jn-add-main');
+      await p.waitForSelector('.toast:has-text("Already in the message to atlas-evals")');
+      expect((await pasted()) === once, 'the note was attached twice');
       await p.waitForSelector('.jn-sheet .jn-title-input');
       expect((await p.locator('.jn-sheet .jn-remind-chip').count()) === 1, 'its reminder as a chip');
       // A selection in the note attaches on its own (an excerpt).
@@ -5080,9 +5095,13 @@ try {
       await p.click('.context-menu .cm-item:has-text("In 1 Hour")');
       await p.waitForFunction((n) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH').length > n, patches);
       const due = (await reqs('PATCH', '^/api/notes/')).pop().body.remindAt;
-      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) + 200); // just past it: the toast is still up
+      // Up to a second before it (the pages' 30 s clocks tick), then just past it, between ticks: the list moves the note
+      // into Reminders at once, with the toast and the Inbox, not at the next tick.
+      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) - 1000);
+      await p.clock.fastForward(1200);
       await p.waitForSelector('.toast:has-text("Reminder: Eval drop: rerun first")', { timeout: 4000 });
       await p.waitForSelector('.inbox-item.inbox-reminder:has-text("Eval drop")');
+      await p.waitForSelector('.journal-panel .jn-group.due .jn-entry:has-text("Eval drop")', { timeout: 1500 });
       await p.click('.toast:has-text("Reminder: Eval drop") button:has-text("Done")');
       await p.waitForSelector('.inbox-item.inbox-reminder', { state: 'detached' });
 
@@ -5134,6 +5153,92 @@ try {
       await ctx.close();
     }
   });
+  await check('Notes in a chat\'s message stay chips when the terminal reflows (the sidebar hidden and shown, the window resized), never raw paths', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyK');
+      await p.keyboard.type('atlas-evals');
+      await p.waitForSelector('.palette .pal-item');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      for (const t of ['Eval drop', 'Atlas launch retro']) {
+        await p.hover(`.journal-panel .jn-entry:has-text("${t}")`);
+        await p.click(`.journal-panel .jn-entry:has-text("${t}") .jn-row-add`);
+        await p.waitForFunction((t) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length >= t, t === 'Eval drop' ? 1 : 2);
+      }
+      // After the reflow has settled (the chat redraws its screen a moment after a resize), the chips are there.
+      const chipped = async () => (await p.waitForTimeout(700), p.waitForFunction(() => {
+        const refs = ((document.querySelector('.xterm-rows')?.textContent || '').match(/@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md/g) || []).length;
+        const chips = [...document.querySelectorAll('.term-chip')].filter((el) => el.getBoundingClientRect().width > 0 && el.querySelector('.term-chip-in:not(.tail)')).length;
+        return refs === 2 && chips === 2;
+      }, null, { timeout: 1500 }));
+      await chipped();
+      for (const width of [1100, 1270, 1440]) {
+        await p.keyboard.press('Meta+KeyB');
+        await chipped();
+        await p.setViewportSize({ width, height: 900 });
+        await chipped();
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Remind Me after midnight: at 1:13 AM on a Tuesday, Tomorrow is this morning at 9 (not Wednesday) and Tonight is not offered', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.clock.install({ time: new Date(2026, 11, 15, 1, 13) });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
+      await p.click('.jn-sheet button[aria-label="Remind Me"]');
+      const items = await p.locator('.context-menu .cm-item').allTextContents();
+      const tomorrow = items.find((t) => t.startsWith('Tomorrow'));
+      expect(tomorrow && /9:00/.test(tomorrow) && !/Wed/.test(tomorrow), `Tomorrow: ${tomorrow}`);
+      expect(!items.some((t) => t.startsWith('Tonight')), `menu: ${items}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal from the keyboard: ⌘J takes the keyboard to the first note; Enter opens it with the keyboard in it; Esc closes it back to its row; ⌘J closes the pane and gives the keyboard back', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.locator('.sidebar input[placeholder^="Filter"]').focus();
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForFunction(() => document.activeElement?.matches('.journal-panel .jn-entry'));
+      const id = await p.evaluate(() => document.activeElement.dataset.note);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.jn-sheet[aria-label="Note"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction((id) => document.activeElement?.dataset.note === id, id);
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel', { state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.matches('.sidebar input[placeholder^="Filter"]'));
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('AJournal: a note being written survives a reload, a closed window or Quit (kept on this device as it is typed, saved at the next start); so does an edit not saved yet', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
     const p = await ctx.newPage();
@@ -5154,7 +5259,7 @@ try {
       await p.waitForSelector('.journal-panel .jn-entry:has-text("Order the spare vocoder board")');
       // An edit not saved yet: kept the same way, saved into the note.
       await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
-      await p.locator('.jn-sheet .jn-text').press('End');
+      await p.locator('.jn-sheet .jn-text').evaluate((el) => (el.focus(), el.setSelectionRange(el.value.length, el.value.length)));
       await p.keyboard.type(' Also book the room.');
       await p.waitForTimeout(400);
       await p.reload();

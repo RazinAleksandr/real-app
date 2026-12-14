@@ -454,7 +454,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
 - **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
-  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
+  the right of the editor, like the Inbox. Opened, it takes the keyboard (the open note, else the first note: Enter
+  opens it with the keyboard in it, Esc closes it back to its row); closed, the keyboard goes back where it was. Toasts
+  stand beside the pane, never over its Add to; on the phone they drop from the top, clear of the tab bar and the
+  message field. Its parts: its head (AJournal, Search, New Note, Close), **which notes** as segments
   (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
   selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
   order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
@@ -490,15 +493,19 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes
   makes a note of each, Keep One Note leaves it whole. A blank note takes the first idea ("this note"), or all of them
   with Keep One Note; with one idea it is filled in at once. A note made from an idea says "Part of a longer
-  recording" (Open It).
-- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (before 8 PM), Tomorrow, Next Week, Pick
-  a Date & Time… (a field in the note), Remove Reminder. When it comes the note is in Needs you (Inbox, Home, the
-  phone's home) and at the top of AJournal until Done; Later sets another time.
+  recording" (Open It), and keeps when it was said (the recording's start plus the passage's place in it), not when it
+  was split.
+- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (5 AM to 8 PM), Tomorrow (9 AM; before
+  5 AM the night is still yesterday's, so this morning), Next Week, Pick a Date & Time… (a field in the note), Remove
+  Reminder. When it comes the note is in Needs you (Inbox, Home, the phone's home) and at the top of AJournal until
+  Done, all at once with the toast (the server's `reminded` counts as due); Later sets another time.
 - **Remember This** (⇧⌘J on a terminal selection, Ctrl+Shift+J elsewhere; the Chat view's menu on a message): a new
   note in the chat's project with the words as its quote; you add a title or words, Remind Me, and close it to keep
   it (Discard Note in More drops it). Nothing is saved without a selection.
 - **Add to <chat>**: the note goes into that chat's message as an attachment (nothing is sent), and the note records
-  where it went. On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
+  where it went. A note already in the message is not added again ("Already in the message to <chat>"): the Chat
+  view's attachments, or in the terminal a reference pasted since the last Enter that is still on the input rows. Its
+  chip is drawn again when the terminal reflows (a resize, the sidebar). On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
   button on hover, the row's menu, or a row dragged into a chat's terminal or Chat view. **Add to Another Chat…**
   (**Add to Chat…** with no chat in focus, and on the phone) lists the chats: the ones of the note's project Real
   matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);

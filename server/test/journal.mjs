@@ -322,7 +322,13 @@ async function unitChecks() {
     voiceJournal.notes.has(recording.id) && !voiceJournal.notes.has(garden.id) && split.title === selected.title && split.topic === 'Billing' &&
     split.recording.noteId === recording.id && split.recording.quote === 'Attach the invoice PDF.' && split.projectId === 'alpha' &&
     fs.readFileSync(voiceJournal.filePath(bill.id, 'excerpt.m4a').file, 'utf8') === 'audio 0 to 4' && fs.readFileSync(voiceJournal.filePath(bill.id, 'invoice.pdf').file, 'utf8') === 'project version one');
+  const memo = voiceJournal.require(recording.id).attachments.find((f) => f.name === 'memo.wav');
+  const savedAt = Date.now() - 2 * 3600e3;
+  memo.addedAt = savedAt; // recorded two hours ago, split now
   await accept(garden);
+  const gardenAt = voiceJournal.require(garden.id).createdAt;
+  check('voice: a split idea keeps when it was said (the recording\'s time, and 5 s into the 8 s memo), not when it was split',
+    Math.abs(gardenAt - (savedAt - 8000 + 5000)) < 1000, new Date(gardenAt).toISOString());
   check('voice: a later topic gets only its passage and confirmed files', voiceJournal.require(garden.id).attachments.length === 1 && voice().entries.every((e) => e.saved) &&
     fs.readFileSync(voiceJournal.filePath(garden.id, 'excerpt.m4a').file, 'utf8') === 'audio 5 to 8');
 

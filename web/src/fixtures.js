@@ -1236,8 +1236,10 @@ function notesRoute(d, method, path, q, body) {
           attachAsked(n, entry.requests);
         } else {
           const now = Date.now();
+          // When it was said, as lib/journal-voice.js keeps it: the recording's start plus the passage's place in it.
+          const said = Math.min(now, Math.round((file.addedAt || n.createdAt) - (v.passages.at(-1)?.end || 0) * 1000 + from.start * 1000));
           const child = {
-            id: entry.id, ...fields, createdAt: now, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            id: entry.id, ...fields, createdAt: said, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
             recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
             attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
           };

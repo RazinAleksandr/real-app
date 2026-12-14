@@ -314,6 +314,10 @@ export class JournalVoice {
             if (this.file(id, name)?.voice?.key !== voice.key) throw invalid('The original recording was removed.');
             const parent = this.journal.require(id);
             const now = Date.now();
+            // The idea keeps when it was said: the recording began its length before it was saved, and this passage
+            // came that far into it (so split ideas also keep the order they were said in).
+            const began = (this.file(id, name)?.addedAt || parent.createdAt) - (voice.passages.at(-1)?.end || 0) * 1000;
+            const said = Math.min(now, Math.round(began + recording.start * 1000));
             const attachments = [{ name: clip, mime: 'audio/mp4', kind: 'audio', size: fs.statSync(path.join(stage, clip)).size, addedAt: now, excerpt: true }];
             for (const file of entry.files) {
               const att = parent.attachments.find((f) => f.name === file && f.kind !== 'audio');
@@ -328,7 +332,7 @@ export class JournalVoice {
               attachments.push({ name, mime, kind: mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file', size, addedAt: now, projectPath: rel });
             }
             this.journal.save({ id: entry.id, title: entry.title, text: entry.text, topic: entry.topic, recording, attachments, ...suggestedFiles,
-              spaceId: parent.spaceId, projectId: parent.projectId, placedBy: parent.placedBy, placing: false, createdAt: now, updatedAt: now }, stage);
+              spaceId: parent.spaceId, projectId: parent.projectId, placedBy: parent.placedBy, placing: false, createdAt: said, updatedAt: now }, stage);
           } finally { fs.rmSync(stage, { recursive: true, force: true }); }
         }
         await this.attachAsked(entry.id, entry, voice.scope);
