@@ -142,12 +142,12 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
-/// A suggestion of the proactive brain that passed its gate: a notification whose click
-/// asks the page what to open (a chat with a draft, or the New chat form).
+/// A moment of the proactive layer that its level lets interrupt: a notification whose click opens the moment's
+/// chat with its card (the page asks the server where it is). `why` is the line under the title.
 struct SuggestionNotice: Decodable, Sendable, Equatable {
     let id: String
     let title: String
-    let body: String?
+    let why: String?
 }
 
 enum ServerEvent: Sendable, Equatable {

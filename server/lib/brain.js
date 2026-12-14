@@ -1,41 +1,54 @@
-// The proactive brain. It watches the chats of the Spaces and
-// projects where it is switched on and now and then suggests one thing worth the user's attention; a click opens the
-// right chat with a draft, never sends it. Five layers, only one of them calls a model:
-//   1. detector (no model): signals from the chat list (a chat waiting for an answer, a failed chat, a finished turn);
+// The proactive layer. Where the user turned it on, it watches the chats of a Space and now and then finds a moment:
+// a chat that looks forgotten or left half-done, the next step after finished work, or a new idea for a project. A
+// moment belongs to its target, an existing chat (its card shows inside that chat) or a project (a new chat there),
+// and the user answers it there: Yes, Later or No. Nothing reaches a chat without the Yes. Five layers, only one calls
+// a model:
+//   1. detector (no model): signals from the chat list: a chat waiting for an answer for an hour, a failed chat, a
+//      finished turn, a chat gone quiet on an open question or a limit, the first look of the day (High);
 //   2. judge (one haiku call per Space, `claude -p` with the Space's account and every hook off; `codex exec
-//      --ephemeral` when the Space only has Codex), run after the signals settle, at most one per Space at a time;
-//   3. gate (no model): level, quiet hours, a daily cap and a gap, repeats within 3 days, the account's 5-hour window,
-//      and what the user's reactions taught it (a Beta per kind of suggestion);
-//   4. delivery: an event the server broadcasts (Real.app posts a macOS notification) and a phone push;
-//   5. memory: ORBIT_HOME/brain/ (suggestions with their outcomes, learning, the user's words about noise, a log of
-//      every decision with its reason).
-// It only reads: no chat is started, resumed or typed into by the brain.
+//      --ephemeral` when the Space only has Codex), after the signals settle, at most one per Space at a time and a
+//      number a day per level;
+//   3. gate (no model): level, quiet hours, a daily cap, repeats, a chat that moved on, the user's "no" and what the
+//      answers taught it; a notification only for the kinds the level lets interrupt, with a gap between them;
+//   4. delivery: the list of moments every window shows (the orb, the card in the chat); a notification on the Mac and
+//      the phone where the level says;
+//   5. memory: ORBIT_HOME/brain/ (moments with their answers, learning, the day's looks and cost, the user's words
+//      about noise, a log of every decision with its reason).
+// It only reads: the brain starts, resumes or types into no chat. The Yes is the user's: the server sends a moment's
+// draft into its chat then (index.js), and only then.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { HttpError, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 
-export const LEVELS = ['off', 'light', 'medium'];
-// What each level lets through. Numbers are the ones from the research (CHI 2025: a moderate assistant preferred by
-// 90 %, a frequent one by 47 %); the week of dogfooding will tune them.
-export const LEVEL_RULES = {
-  light: { kinds: ['owed', 'unfinished'], perDay: 2, gapMs: 4 * 3600e3 },
-  medium: { kinds: ['owed', 'unfinished', 'next_step', 'idea'], perDay: 3, gapMs: 2 * 3600e3 },
-};
+export const LEVELS = ['off', 'light', 'medium', 'high'];
 export const KINDS = ['owed', 'unfinished', 'next_step', 'idea'];
-const TTL_MS = 3 * 86400e3; // a suggestion not delivered by then, or delivered and not opened, is stale
-const DISMISS_QUIET_MS = 14 * 86400e3; // the same suggestion does not come back for two weeks after "no"
-const OWED_AFTER_MS = 15 * 60e3; // a chat that waits for an answer this long is a signal
+// What each level does. perDay: moments shown a day in a Space; looksPerDay: judge calls a day in a Space; notify: the
+// kinds that may interrupt with a notification (ideas never do), at most one per gapMs. The numbers follow the research
+// (CHI 2025: a moderate assistant preferred by 90 %, a frequent one by 47 %) and are tuned by use.
+export const LEVEL_RULES = {
+  light: { kinds: ['owed', 'unfinished'], perDay: 2, looksPerDay: 4, notify: [], gapMs: 4 * 3600e3 },
+  medium: { kinds: ['owed', 'unfinished', 'next_step'], perDay: 4, looksPerDay: 8, notify: ['owed'], gapMs: 2 * 3600e3 },
+  high: { kinds: KINDS, perDay: 8, looksPerDay: 16, notify: ['owed', 'unfinished', 'next_step'], gapMs: 45 * 60e3, dailyLook: true },
+};
+const TTL_MS = 3 * 86400e3; // a moment nobody answered for 3 days is stale
+const DISMISS_QUIET_MS = 14 * 86400e3; // after "no" the same moment does not come back for two weeks
+const WAITING_AFTER_MS = 60 * 60e3; // a chat that waits for an answer this long may be forgotten (Needs you shows it before)
 const DONE_MIN_WORK_MS = 2 * 60e3; // a finished turn counts only after real work
+const QUIET_CHAT_MS = 18 * 3600e3; // a chat silent this long on an open question…
+const QUIET_CHAT_MAX_MS = 10 * 86400e3; // …but not older than this
+const MOVED_ON_MS = 5000; // the target chat was active this much after the look: the moment is handled
 const DEBOUNCE_MS = 3 * 60e3; // the judge runs once the signals of a Space settle…
 const MAX_WAIT_MS = 30 * 60e3; // …but no later than this after the first one
 const MIN_JUDGE_GAP_MS = 20 * 60e3; // and not more often than this per Space
-const BUDGET_PCT = 80; // above this share of the 5-hour window the brain stays silent
-const QUIET = { from: 22, to: 9 }; // local hours: deliver nothing, keep it for the morning
-const HALF_LIFE_DAYS = 21; // what the reactions taught fades with this half-life
+const BUDGET_PCT = 80; // above this share of the 5-hour window the judge stays silent
+export const DEFAULT_QUIET = { from: 22, to: 9 }; // local hours: show and look at nothing, keep it for the morning
+const HALF_LIFE_DAYS = 21; // what the answers taught fades with this half-life
 const PRIOR = { a: 3, b: 3 };
-const LEARNED_FLOOR = 0.2; // a kind whose sampled usefulness is below this is not shown this time
+// An agent's last words that leave something open: a question to the person, work not verified, a failing check.
+const OPEN_LOOP = /\?\s*$|\b(todo|next step|not (yet )?(verified|tested|checked)|still (fail|failing|broken)|left to do|remaining|follow[- ]?up|should i|shall i|want me to|do you want)\b|не провер|осталось|не сделан|пада[юе]т|хочешь|сделать ли|дальше можно/i;
+const LIMIT_HIT = /usage limit|rate limit|limit reached|hit (the|your) limit|limit (will )?resets?|5-hour limit|weekly limit/i;
 
 // ------------------------------------------------------------------ levels
 
@@ -47,10 +60,34 @@ export function levelOf(levels, spaceId, projectId) {
   return LEVELS.includes(lv) ? lv : 'off';
 }
 
-export function spaceIsOn(levels, spaceId) {
-  if (levels?.spaces?.[spaceId] && levels.spaces[spaceId] !== 'off') return true;
-  return Object.entries(levels?.projects || {}).some(([k, v]) => k.startsWith(`${spaceId}/`) && v !== 'off');
+// The highest level anywhere in a Space (its own or a project's): what its judge may look for.
+export function spaceLevel(levels, spaceId) {
+  const all = [levels?.spaces?.[spaceId], ...Object.entries(levels?.projects || {}).filter(([k]) => k.startsWith(`${spaceId}/`)).map(([, v]) => v)];
+  return LEVELS[Math.max(0, ...all.map((v) => LEVELS.indexOf(v)))];
 }
+
+// ------------------------------------------------------------------ quiet hours
+
+export function inQuietHours(t, quiet = DEFAULT_QUIET) {
+  if (!quiet) return false;
+  const h = new Date(t).getHours();
+  return quiet.from > quiet.to ? h >= quiet.from || h < quiet.to : h >= quiet.from && h < quiet.to;
+}
+
+// The first moment after the quiet hours that contain `t` (t itself when it is outside them).
+export function afterQuiet(t, quiet = DEFAULT_QUIET) {
+  if (!inQuietHours(t, quiet)) return t;
+  const d = new Date(t);
+  if (d.getHours() >= quiet.to) d.setDate(d.getDate() + 1);
+  d.setHours(quiet.to, 0, 0, 0);
+  return d.getTime();
+}
+
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const dayKey = (t) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 // ------------------------------------------------------------------ 1. detector
 
@@ -61,13 +98,14 @@ export function detect(agents, { levels, now = Date.now(), done = new Map() } = 
   for (const a of agents) {
     if (a.archived || levelOf(levels, a.spaceId, a.projectId) === 'off') continue;
     const base = { agentId: a.id, spaceId: a.spaceId, projectId: a.projectId || null, name: a.name };
-    if (a.status === 'needs_input' && now - (a.lastActive || now) >= OWED_AFTER_MS) {
-      out.push({ ...base, signal: 'waiting', key: `waiting:${a.id}:${a.lastActive}` });
-    }
+    const idle = now - (a.lastActive || now);
+    if (a.status === 'needs_input' && idle >= WAITING_AFTER_MS) out.push({ ...base, signal: 'waiting', key: `waiting:${a.id}:${a.lastActive}` });
     if (a.status === 'failed') out.push({ ...base, signal: 'failed', key: `failed:${a.id}:${a.lastActive}` });
     const d = done.get(a.id);
-    if (d && d.workedMs >= DONE_MIN_WORK_MS && a.status !== 'working') {
-      out.push({ ...base, signal: 'finished', key: `finished:${a.id}:${d.at}` });
+    if (d && d.workedMs >= DONE_MIN_WORK_MS && a.status !== 'working') out.push({ ...base, signal: 'finished', key: `finished:${a.id}:${d.at}` });
+    if (a.status !== 'working' && a.status !== 'needs_input' && a.lastReply) {
+      if (LIMIT_HIT.test(a.lastReply)) out.push({ ...base, signal: 'limit', key: `limit:${a.id}:${a.lastActive}` });
+      else if (idle >= QUIET_CHAT_MS && idle <= QUIET_CHAT_MAX_MS && OPEN_LOOP.test(a.lastReply)) out.push({ ...base, signal: 'quiet', key: `quiet:${a.id}:${a.lastActive}` });
     }
   }
   return out;
@@ -75,41 +113,46 @@ export function detect(agents, { levels, now = Date.now(), done = new Map() } = 
 
 // ------------------------------------------------------------------ 3. gate
 
-const localHour = (t) => new Date(t).getHours();
-export function inQuietHours(t, quiet = QUIET) {
-  const h = localHour(t);
-  return quiet.from > quiet.to ? h >= quiet.from || h < quiet.to : h >= quiet.from && h < quiet.to;
+// A Beta(a, b) entry's mean and how much evidence it holds beyond the prior.
+export function usefulness(entry, now = Date.now()) {
+  const d = decayed(entry, now);
+  return { mean: d.a / (d.a + d.b), n: d.a + d.b - PRIOR.a - PRIOR.b };
 }
-const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
-// One decision for one suggestion: {decision: 'deliver'|'defer'|'drop', reason}. `history` is every suggestion the
-// brain kept; `agent` the target chat now (or null); `usedPct` the account's 5-hour window; `sample(kind)` a draw
-// from what the reactions taught (1 = useful).
-export function gate(s, { levels, history = [], agent = null, usedPct = null, now = Date.now(), sample = () => 1, quiet = QUIET } = {}) {
-  const level = levelOf(levels, s.spaceId, s.projectId);
+// One decision for one pending moment: {decision: 'deliver'|'defer'|'drop'|'resolve', reason, notify}. `history`: every
+// moment the brain kept; `agent`: the target chat now (or null); `learned(kind)`: {mean, n} of what the answers taught;
+// `muted`: kinds the user said no to in this Space.
+export function gate(m, { levels, history = [], agent = null, now = Date.now(), quiet = DEFAULT_QUIET, learned = () => ({ mean: 0.5, n: 0 }), muted = [] } = {}) {
+  const level = levelOf(levels, m.spaceId, m.projectId);
   if (level === 'off') return { decision: 'drop', reason: 'level_off' };
   const rules = LEVEL_RULES[level];
-  if (!rules.kinds.includes(s.kind)) return { decision: 'drop', reason: `kind_not_in_${level}` };
-  if (now - s.createdAt > TTL_MS) return { decision: 'drop', reason: 'expired' };
-  if (s.agentId && !agent) return { decision: 'drop', reason: 'chat_gone' };
-  if (agent && (agent.archived || agent.status === 'working')) return { decision: 'drop', reason: agent.archived ? 'chat_archived' : 'chat_working' };
-  const others = history.filter((h) => h.id !== s.id && h.key === s.key);
-  if (others.some((h) => h.status === 'dismissed' && now - (h.dismissedAt || h.createdAt) < DISMISS_QUIET_MS)) return { decision: 'drop', reason: 'dismissed_before' };
-  if (others.some((h) => ['delivered', 'opened'].includes(h.status) && now - (h.deliveredAt || h.createdAt) < TTL_MS)) return { decision: 'drop', reason: 'repeat' };
-  if (usedPct !== null && usedPct > BUDGET_PCT) return { decision: 'drop', reason: `budget_${Math.round(usedPct)}pct` };
-  if (sample(s.kind) < LEARNED_FLOOR) return { decision: 'drop', reason: 'learned_not_useful' };
+  if (!rules.kinds.includes(m.kind)) return { decision: 'drop', reason: `kind_not_in_${level}` };
+  if (muted.includes(m.kind)) return { decision: 'drop', reason: 'kind_muted' };
+  if (now - Math.max(m.createdAt, m.snoozedUntil || 0) > TTL_MS) return { decision: 'drop', reason: 'expired' };
+  if (m.agentId && !agent) return { decision: 'drop', reason: 'chat_gone' };
+  if (agent?.archived) return { decision: 'drop', reason: 'chat_archived' };
+  if (agent && m.basisActive && (agent.lastActive || 0) > m.basisActive + MOVED_ON_MS) return { decision: 'resolve', reason: 'chat_moved_on' };
+  const others = history.filter((h) => h.id !== m.id && h.key === m.key);
+  if (others.some((h) => h.status === 'dismissed' && now - (h.answeredAt || h.createdAt) < DISMISS_QUIET_MS)) return { decision: 'drop', reason: 'dismissed_before' };
+  if (others.some((h) => ['shown', 'snoozed', 'accepted'].includes(h.status) && now - (h.shownAt || h.createdAt) < TTL_MS)) return { decision: 'drop', reason: 'repeat' };
+  const taught = learned(m.kind);
+  if (taught.n >= 6 && taught.mean < 0.15) return { decision: 'drop', reason: 'learned_not_useful' };
+  if (agent?.status === 'working') return { decision: 'defer', reason: 'chat_working' };
   if (inQuietHours(now, quiet)) return { decision: 'defer', reason: 'quiet_hours' };
-  const delivered = history.filter((h) => h.spaceId === s.spaceId && h.deliveredAt);
-  if (delivered.filter((h) => sameDay(h.deliveredAt, now)).length >= rules.perDay) return { decision: 'defer', reason: 'daily_cap' };
-  const last = Math.max(0, ...delivered.map((h) => h.deliveredAt));
-  if (now - last < rules.gapMs) return { decision: 'defer', reason: 'gap' };
-  return { decision: 'deliver', reason: 'ok' };
+  const shown = history.filter((h) => h.spaceId === m.spaceId && h.shownAt && h.id !== m.id);
+  if (shown.filter((h) => sameDay(h.shownAt, now)).length >= rules.perDay) return { decision: 'defer', reason: 'daily_cap' };
+  // A notification interrupts: only the kinds the level names, never a kind the answers call weak, one per gap.
+  let notify = rules.notify.includes(m.kind) && !(taught.n >= 4 && taught.mean < 0.35);
+  if (notify) {
+    const last = Math.max(0, ...shown.filter((h) => h.notified).map((h) => h.shownAt));
+    if (now - last < rules.gapMs) notify = false;
+  }
+  return { decision: 'deliver', reason: 'ok', notify };
 }
 
 // ------------------------------------------------------------------ 5. learning
 
-// Beta(a, b) per Space and kind: a = useful, b = not. Opened or rated 4–5 counts as useful; dismissed, ignored or rated
-// 0–1 as not; 2–3 as half of each. Counts fade toward the prior with a 3-week half-life.
+// Beta(a, b) per Space and kind: a = useful, b = not. Counts fade toward the prior with a 3-week half-life.
 export function decayed(entry, now = Date.now()) {
   if (!entry) return { ...PRIOR, at: now };
   const days = Math.max(0, (now - (entry.at || now)) / 86400e3);
@@ -117,13 +160,12 @@ export function decayed(entry, now = Date.now()) {
   return { a: PRIOR.a + (entry.a - PRIOR.a) * f, b: PRIOR.b + (entry.b - PRIOR.b) * f, at: now };
 }
 
+// What an answer says about a kind (1 = useful). A rating says more than the answer: 4–5 useful, 0–1 not, 2–3 half.
+// "Already done" blames the facts more than the kind; Later is relevant but not now; an unanswered moment the user saw
+// is a weak no, one never seen says nothing; a notification closed unopened is a weak "not now".
 export function reward(outcome, rating) {
   if (rating !== undefined && rating !== null) return rating >= 4 ? 1 : rating <= 1 ? 0 : 0.5;
-  if (outcome === 'opened') return 1;
-  if (outcome === 'dismissed' || outcome === 'ignored') return 0;
-  // The notification swiped away unopened: a weak "not now", not a "no".
-  if (outcome === 'closed') return 0.25;
-  return null;
+  return { accepted: 1, later: 0.5, done_already: 0.3, closed: 0.25, ignored_seen: 0.2, not_useful: 0, muted: 0 }[outcome] ?? null;
 }
 
 export function learn(entry, r, now = Date.now()) {
@@ -131,37 +173,12 @@ export function learn(entry, r, now = Date.now()) {
   return { a: e.a + r, b: e.b + (1 - r), at: now };
 }
 
-// A draw from Beta(a, b) (Marsaglia–Tsang gammas). `rand` for tests.
-export function sampleBeta(a, b, rand = Math.random) {
-  const gamma = (k) => {
-    if (k < 1) return gamma(k + 1) * rand() ** (1 / k);
-    const d = k - 1 / 3;
-    const c = 1 / Math.sqrt(9 * d);
-    for (;;) {
-      let x;
-      let v;
-      do {
-        const u1 = rand() || 1e-12;
-        const u2 = rand();
-        x = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-        v = 1 + c * x;
-      } while (v <= 0);
-      v = v * v * v;
-      const u = rand();
-      if (u < 1 - 0.0331 * x ** 4 || Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
-    }
-  };
-  const x = gamma(a);
-  const y = gamma(b);
-  return x / (x + y);
-}
-
 // ------------------------------------------------------------------ 2. the judge's prompt and answer
 
 export const JUDGE_SCHEMA = {
   type: 'object',
   properties: {
-    suggestions: {
+    moments: {
       type: 'array',
       maxItems: 3,
       items: {
@@ -170,18 +187,18 @@ export const JUDGE_SCHEMA = {
           kind: { type: 'string', enum: KINDS },
           chat: { type: ['string', 'null'], description: 'id8 of the target chat; null for kind "idea" (a new chat)' },
           project: { type: ['string', 'null'], description: 'project id of the target; null = the Space\'s General' },
-          title: { type: 'string', description: 'notification title, at most 60 characters, in the user\'s language' },
-          body: { type: 'string', description: 'why now, at most 140 characters, in the user\'s language' },
+          title: { type: 'string', description: 'what to do, a short imperative, at most 60 characters, in the language the person writes in' },
+          why: { type: 'string', description: 'what you noticed and why now, one sentence, at most 140 characters, same language' },
           evidence: { type: 'string', description: 'an exact quote from the digest that justifies it' },
-          draft: { type: 'string', description: 'the text the user would type to the agent; for "owed" it restates the question and never answers it' },
+          draft: { type: 'string', description: 'the message to the agent, as the person would write it; for "owed" it restates the question and leaves the answer as "…"' },
           confidence: { type: 'number', minimum: 0, maximum: 1 },
         },
-        required: ['kind', 'chat', 'project', 'title', 'body', 'evidence', 'draft', 'confidence'],
+        required: ['kind', 'chat', 'project', 'title', 'why', 'evidence', 'draft', 'confidence'],
       },
     },
-    silent_reason: { type: 'string', description: 'why nothing (else) is worth interrupting for, one sentence' },
+    silent_reason: { type: 'string', description: 'why nothing (else) is worth the person\'s attention, one sentence' },
   },
-  required: ['suggestions', 'silent_reason'],
+  required: ['moments', 'silent_reason'],
 };
 
 const clip = (s, n) => {
@@ -189,10 +206,19 @@ const clip = (s, n) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 const ago = (ms) => (ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : ms < 86400e3 ? `${(ms / 3600e3).toFixed(1)} h` : `${(ms / 86400e3).toFixed(1)} d`);
+const SIGNAL_TEXT = {
+  waiting: 'has waited for the person\'s answer an hour or more',
+  failed: 'failed',
+  finished: 'finished a turn of real work',
+  limit: 'stopped on a usage limit',
+  quiet: 'went quiet on an open question or unverified work',
+  daily: 'the first look of the day',
+};
 
 // The digest of one Space for the judge. `chats`: [{agent, messages: [{role, text}]}]; `facts`: [{projectId, branch,
-// dirty, commits: [subject]}]; `notes`: [{title, text, projectId}]; `recent`: the brain's own recent suggestions.
-export function buildPrompt({ space, chats, signals, facts = [], notes = [], recent = [], profile = '', now = Date.now() }) {
+// dirty, ahead, commits: [subject]}]; `notes`: [{title, text, projectId, remindAt?, ageMs?}]; `recent`: the brain's own
+// recent moments with their answers; `kinds`: what this Space's level lets through.
+export function buildPrompt({ space, chats, signals, facts = [], notes = [], recent = [], profile = '', kinds = KINDS, now = Date.now() }) {
   const lines = [];
   for (const { agent: a, messages } of chats) {
     const flags = [a.status, a.branchOf ? `continues ${String(a.branchOf).slice(0, 8)}` : null].filter(Boolean).join(', ');
@@ -203,23 +229,24 @@ export function buildPrompt({ space, chats, signals, facts = [], notes = [], rec
     if (reply) lines.push(`- agent's last reply (end): ${clip(reply.text.slice(-900), 900)}`);
     lines.push('');
   }
-  const factLines = facts.map((f) => `- ${f.projectId || 'General'}: branch ${f.branch || '?'}, ${f.dirty} uncommitted file(s); commits this week: ${f.commits.length ? f.commits.map((c) => clip(c, 80)).join(' · ') : 'none'}`);
-  const noteLines = notes.map((n) => `- [${n.projectId || 'General'}] ${clip(n.title || '', 60)}: ${clip(n.text, 200)}`);
-  const recentLines = recent.map((r) => `- ${new Date(r.createdAt).toISOString().slice(0, 16)} ${r.kind} "${clip(r.title, 60)}" → ${r.status}${r.rating !== undefined ? `, rated ${r.rating}` : ''}`);
-  const sigLines = signals.map((s) => `- ${s.signal}: chat ${s.agentId.slice(0, 8)} (${clip(s.name, 50)})`);
+  const factLines = facts.map((f) => `- ${f.projectId || 'General'}: branch ${f.branch || '?'}, ${f.dirty} uncommitted file(s)${f.ahead ? `, ${f.ahead} commit(s) not pushed` : ''}; commits this week: ${f.commits.length ? f.commits.map((c) => clip(c, 90)).join(' · ') : 'none'}`);
+  const noteLines = notes.map((n) => `- [${n.projectId || 'General'}]${n.remindAt ? ` (reminder ${n.remindAt <= now ? 'came' : 'set'} ${new Date(n.remindAt).toISOString().slice(0, 16)})` : ''}${n.ageMs ? ` ${ago(n.ageMs)} old` : ''} ${clip(n.title || '', 60)}: ${clip(n.text, 200)}`);
+  const recentLines = recent.map((r) => `- ${new Date(r.createdAt).toISOString().slice(0, 16)} ${r.kind} "${clip(r.title, 60)}" → ${r.status}${r.answer ? ` (${r.answer})` : ''}${r.rating !== undefined ? `, rated ${r.rating}` : ''}`);
+  const sigLines = signals.map((s) => (s.agentId ? `- chat ${s.agentId.slice(0, 8)} (${clip(s.name, 50)}) ${SIGNAL_TEXT[s.signal] || s.signal}` : `- ${SIGNAL_TEXT[s.signal] || s.signal}`));
   return [
     'You are the proactive layer of Real, an app where one person works with coding agents only through chats (Space → Project → Chat).',
     `Below is everything recent in the Space "${space.title}". Now is ${new Date(now).toString()}.`,
-    'Decide whether anything is worth interrupting the person for. Each suggestion becomes a notification; a click opens the target chat with your draft typed in, and the person decides whether to send it.',
+    'Find the moments worth the person\'s attention. Each moment is shown as a card inside its target chat (or, for an idea, in its project) with Yes / Later / No. On Yes your draft is sent to that chat as the person\'s message; for "owed" it is only typed in, for the person to finish.',
     '',
     'Rules:',
-    '- Zero suggestions is a good and common answer. Interrupt only when the value clearly beats the cost of breaking focus. At most 3.',
-    '- Ground each suggestion in the digest: quote the exact words. Check the facts (commits, later chats, continuations, your own recent suggestions) for signs it is already done, in progress or already suggested; if so, drop it.',
-    '- A chat that is working, or idle and active in the last hour, is being handled: do not suggest its own work. A chat in needs_input waits for the person: that is not handled, and a "waiting" signal means it has waited 15 minutes or more.',
-    '- Kinds: "owed" = the person owes a decision, an answer or a manual check that blocks a chat (the draft is the start of the person\'s reply to the agent with the answer left as "…", e.g. "Checked the screenshot drop in the test build: …"; never answer or decide for them). "unfinished" = an agent stopped before done (a failing check, not verified, cut off by a limit or an error). "next_step" = the obvious next step after finished work. "idea" = a new experiment or improvement grounded in a project, for a new chat (chat = null).',
-    '- Drafts are in the person\'s language, short and self-contained, as the person would write them. Never ask for an irreversible or outward action (push to main, release, deploy, delete, send, publish, pay): ask the agent to prepare it and stop for confirmation.',
-    '- confidence = the probability the person rates it 4–5 out of 5.',
-    profile ? `\nWhat the person said about earlier suggestions (follow it):\n${profile}` : '',
+    '- Zero moments is a good and common answer. Propose one only when it clearly helps the person. At most 3, at most one per chat.',
+    `- Kinds allowed in this Space now: ${kinds.join(', ')}. Propose no other kind.`,
+    '- Ground each moment in the digest: quote the exact words. Check the facts (commits, later chats, continuations, notes, your own recent moments and how they were answered) for signs it is already done, in progress or already proposed; if so, drop it.',
+    '- A chat that is working, or idle and active in the last hour, is being handled: do not propose its own work. A chat in needs_input waits for the person.',
+    '- Kinds: "owed" = the person owes a decision, an answer or a manual check that holds a chat up (the draft restates the question and leaves the answer as "…", e.g. "Checked the drop in the test build: …"; never answer or decide for them). "unfinished" = an agent stopped before done, or a task was left half-done and forgotten (a failing check, not verified, cut off by a limit or an error, an open TODO nobody came back to). "next_step" = the obvious next step after finished work, or a natural extension of it. "idea" = something new to start in a project, grounded in its chats, notes or commits, for a new chat (chat = null).',
+    '- Drafts are short and self-contained, in the language the person writes in, as the person would write them. Never ask for an irreversible or outward action (push to main, release, deploy, delete, send, publish, pay): ask the agent to prepare it and stop for confirmation.',
+    '- confidence = the probability the person answers Yes.',
+    profile ? `\nWhat the person said about earlier moments (follow it):\n${profile}` : '',
     '',
     'NEW SIGNALS',
     ...(sigLines.length ? sigLines : ['- none (a periodic look)']),
@@ -232,20 +259,30 @@ export function buildPrompt({ space, chats, signals, facts = [], notes = [], rec
     'JOURNAL NOTES',
     ...(noteLines.length ? noteLines : ['- none']),
     '',
-    'YOUR RECENT SUGGESTIONS',
+    'YOUR RECENT MOMENTS',
     ...(recentLines.length ? recentLines : ['- none']),
   ].join('\n');
 }
 
-// The judge's answer → suggestions bound to known chats and projects. Unknown chats are dropped; an "idea" never
-// targets a chat.
-export function bindSuggestions(out, { space, chats, projectIds, now = Date.now(), model = null }) {
+// What the Yes does with a moment: an idea opens a new chat in its project; "owed", or any draft with a blank for the
+// person ("…"), is only typed in; the rest is sent to the chat.
+export function actionOf(kind, draft) {
+  if (kind === 'idea') return 'new_chat';
+  if (kind === 'owed' || /…|\.\.\.\s*$/.test(draft)) return 'draft';
+  return 'send';
+}
+
+// The judge's answer → moments bound to known chats and projects. Unknown chats are dropped; an idea never targets a
+// chat; one moment per chat.
+export function bindMoments(out, { space, chats, projectIds, now = Date.now(), model = null }) {
   const byShort = new Map(chats.map(({ agent: a }) => [(a.short || a.id.slice(0, 8)).toLowerCase(), a]));
   const res = [];
-  for (const x of Array.isArray(out?.suggestions) ? out.suggestions.slice(0, 3) : []) {
+  const list = Array.isArray(out?.moments) ? out.moments : Array.isArray(out?.suggestions) ? out.suggestions : [];
+  for (const x of list.slice(0, 3)) {
     if (!KINDS.includes(x.kind)) continue;
     const agent = x.kind === 'idea' ? null : byShort.get(String(x.chat || '').slice(0, 8).toLowerCase());
     if (x.kind !== 'idea' && !agent) continue;
+    if (agent && res.some((m) => m.agentId === agent.id)) continue;
     const projectId = agent ? agent.projectId || null : projectIds.includes(x.project) ? x.project : null;
     const title = clip(x.title, 80);
     const draft = String(x.draft || '').trim();
@@ -256,12 +293,14 @@ export function bindSuggestions(out, { space, chats, projectIds, now = Date.now(
       projectId,
       agentId: agent ? agent.id : null,
       kind: x.kind,
+      action: actionOf(x.kind, draft),
       title,
-      body: clip(x.body, 200),
+      why: clip(x.why ?? x.body, 200),
       evidence: clip(x.evidence, 400),
       draft: draft.slice(0, 2000),
       confidence: Math.max(0, Math.min(1, Number(x.confidence) || 0)),
       key: agent ? `${x.kind}:${agent.id}` : `${x.kind}:${space.id}/${projectId || ''}:${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`,
+      basisActive: agent ? agent.lastActive || 0 : null,
       createdAt: now,
       status: 'pending',
       model,
@@ -270,44 +309,92 @@ export function bindSuggestions(out, { space, chats, projectIds, now = Date.now(
   return res;
 }
 
+// Moments kept by the first brain (suggestions.json, before moments) in today's words.
+function migrate(old) {
+  const status = { delivered: 'shown', opened: 'accepted', closed: 'shown', ignored: 'expired' };
+  return old.map((s) => ({
+    ...s,
+    status: status[s.status] || s.status,
+    why: s.why ?? s.body ?? '',
+    action: s.action || actionOf(s.kind, s.draft || ''),
+    shownAt: s.shownAt ?? s.deliveredAt,
+    answeredAt: s.answeredAt ?? s.dismissedAt ?? s.openedAt,
+  }));
+}
+
 // ------------------------------------------------------------------ the brain
 
 export class Brain extends EventEmitter {
-  // deps: registry (list(), get(id), on('agents'|'notify')), state + saveState (levels live in state.proactive),
-  // judge({space, prompt}) → {out, model, costUsd, ms} | {skip: reason}, usedPct(space) → number|null,
-  // context(space, agents) → {chats, facts, notes}, now(), home (ORBIT_HOME), random.
-  constructor({ registry, state, saveState, judge, usedPct = async () => null, context, now = () => Date.now(), home = ORBIT_HOME, random = Math.random, enabled = () => true }) {
+  // deps: registry (list(), get(id), on('agents'|'notify')), state + saveState (levels and quiet hours live in
+  // state.proactive), judge({space, prompt}) → {out, model, costUsd, ms} | {skip: reason}, usedPct(space) →
+  // number|null, context(space, agents) → {chats, facts, notes, projectIds}, now(), home (ORBIT_HOME), enabled().
+  constructor({ registry, state, saveState, judge, usedPct = async () => null, context, now = () => Date.now(), home = ORBIT_HOME, enabled = () => true }) {
     super();
-    Object.assign(this, { registry, state, saveState, judge, usedPct, context, now, random, enabled });
+    Object.assign(this, { registry, state, saveState, judge, usedPct, context, now, enabled });
     this.dir = path.join(home, 'brain');
-    this.file = path.join(this.dir, 'suggestions.json');
+    this.file = path.join(this.dir, 'moments.json');
     this.learnFile = path.join(this.dir, 'learning.json');
+    this.dayFile = path.join(this.dir, 'today.json');
     this.logFile = path.join(this.dir, 'log.jsonl');
-    this.suggestions = readJson(this.file, []);
-    if (!Array.isArray(this.suggestions)) this.suggestions = [];
+    let moments = readJson(this.file, null);
+    if (!Array.isArray(moments)) {
+      const old = readJson(path.join(this.dir, 'suggestions.json'), []);
+      moments = Array.isArray(old) ? migrate(old) : [];
+    }
+    this.moments = moments;
     this.learning = readJson(this.learnFile, {});
-    this.seen = new Set(); // signal keys already handled
+    this.day = readJson(this.dayFile, { date: '', spaces: {} });
+    this.handled = new Set(); // signal keys already handled
     this.done = new Map(); // agentId → {at, workedMs}: finished turns from the registry
     this.pending = new Map(); // spaceId → {signals, first, timer}
     this.running = new Map(); // spaceId → promise of the judge
     this.lastJudge = new Map(); // spaceId → time
-    this.state.proactive ||= { spaces: {}, projects: {} };
+    this.state.proactive ||= {};
+    this.state.proactive.spaces ||= {};
+    this.state.proactive.projects ||= {};
+    this.state.proactive.muted ||= {};
   }
 
   get levels() {
     return this.state.proactive;
   }
 
+  get quiet() {
+    const q = this.state.proactive.quiet;
+    return q === null ? null : q && Number.isInteger(q.from) && Number.isInteger(q.to) ? q : DEFAULT_QUIET;
+  }
+
+  // The settings every window shows: levels, muted kinds and quiet hours.
+  settings() {
+    const { spaces, projects, muted } = this.levels;
+    return { spaces, projects, muted, quiet: this.quiet };
+  }
+
+  // A Space's or a project's level. A project's `null` follows its Space again.
   setLevel({ spaceId, projectId = null, level }) {
     if (!spaceId || typeof spaceId !== 'string') throw new HttpError(400, { error: 'bad_space', message: 'Choose a Space.' });
-    if (!LEVELS.includes(level)) throw new HttpError(400, { error: 'bad_level', message: `Level is one of ${LEVELS.join(', ')}.` });
+    if (!(LEVELS.includes(level) || (projectId && level === null))) throw new HttpError(400, { error: 'bad_level', message: `Level is one of ${LEVELS.join(', ')}.` });
     const lv = this.levels;
-    if (projectId) lv.projects[`${spaceId}/${projectId}`] = level;
+    if (projectId && level === null) delete lv.projects[`${spaceId}/${projectId}`];
+    else if (projectId) lv.projects[`${spaceId}/${projectId}`] = level;
     else lv.spaces[spaceId] = level;
     this.saveState(this.state);
     this.log({ type: 'level', spaceId, projectId, level });
-    this.emit('levels', lv);
-    return lv;
+    this.changed();
+    this.regate().catch((e) => console.error('[orbit] brain:', e.message));
+    return this.settings();
+  }
+
+  // Quiet hours: {from, to} (whole local hours), or null for none.
+  setQuiet(quiet) {
+    const ok = quiet === null || (quiet && [quiet.from, quiet.to].every((h) => Number.isInteger(h) && h >= 0 && h <= 23) && quiet.from !== quiet.to);
+    if (!ok) throw new HttpError(400, { error: 'bad_quiet', message: 'Quiet hours are two different whole hours from 0 to 23, or none.' });
+    this.state.proactive.quiet = quiet === null ? null : { from: quiet.from, to: quiet.to };
+    this.saveState(this.state);
+    this.log({ type: 'quiet', quiet: this.state.proactive.quiet });
+    this.changed();
+    this.regate().catch((e) => console.error('[orbit] brain:', e.message));
+    return this.settings();
   }
 
   // ---- events from the registry
@@ -332,13 +419,21 @@ export class Brain extends EventEmitter {
     this.pending.clear();
   }
 
-  // New signals start (or extend) a Space's wait for the judge; waiting suggestions get another look at the gate.
+  // New signals start (or extend) a Space's wait for the judge; waiting moments get another look at the gate.
   tick() {
     if (!this.enabled()) return;
     const now = this.now();
-    const signals = detect(this.registry.list(), { levels: this.levels, now, done: this.done }).filter((s) => !this.seen.has(s.key));
+    const agents = this.registry.list();
+    const signals = detect(agents, { levels: this.levels, now, done: this.done }).filter((s) => !this.handled.has(s.key));
+    // High: one look a day without a signal, once the Space has been in use today and the quiet hours are over.
+    for (const spaceId of new Set(agents.map((a) => a.spaceId))) {
+      if (!LEVEL_RULES[spaceLevel(this.levels, spaceId)]?.dailyLook || inQuietHours(now, this.quiet)) continue;
+      const usedToday = agents.some((a) => a.spaceId === spaceId && !a.archived && a.lastActive && sameDay(a.lastActive, now));
+      const key = `daily:${spaceId}:${dayKey(now)}`;
+      if (usedToday && !this.handled.has(key) && !this.looks(spaceId).looks) signals.push({ spaceId, signal: 'daily', key });
+    }
     for (const s of signals) {
-      this.seen.add(s.key);
+      this.handled.add(s.key);
       this.schedule(s.spaceId, [s]);
     }
     this.regate().catch((e) => console.error('[orbit] brain:', e.message));
@@ -353,7 +448,8 @@ export class Brain extends EventEmitter {
     }
     p.signals.push(...signals);
     clearTimeout(p.timer);
-    const wait = Math.min(DEBOUNCE_MS, Math.max(0, p.first + MAX_WAIT_MS - now));
+    // In the quiet hours the look waits for the morning.
+    const wait = Math.max(Math.min(DEBOUNCE_MS, Math.max(0, p.first + MAX_WAIT_MS - now)), afterQuiet(now, this.quiet) - now);
     p.timer = setTimeout(() => {
       this.pending.delete(spaceId);
       this.run(spaceId, { signals: p.signals }).catch((e) => console.error('[orbit] brain:', e.message));
@@ -361,161 +457,276 @@ export class Brain extends EventEmitter {
     p.timer.unref?.();
   }
 
-  // ---- one judge run for a Space: digest → model → suggestions → gate
+  // The day's looks and their cost per Space (what the popover shows and the cap counts).
+  looks(spaceId) {
+    if (this.day.date !== dayKey(this.now())) this.day = { date: dayKey(this.now()), spaces: {} };
+    return spaceId ? this.day.spaces[spaceId] || { looks: 0, costUsd: 0 } : this.day;
+  }
+
+  countLook(spaceId, costUsd) {
+    const d = this.looks();
+    const s = (d.spaces[spaceId] ||= { looks: 0, costUsd: 0 });
+    s.looks += 1;
+    s.costUsd = Number((s.costUsd + (Number(costUsd) || 0)).toFixed(5));
+    fs.mkdirSync(this.dir, { recursive: true });
+    writeJsonAtomic(this.dayFile, d);
+  }
+
+  // ---- one judge run for a Space: digest → model → moments → gate
 
   async run(spaceId, { signals = [], force = false } = {}) {
     if (this.running.has(spaceId)) return this.running.get(spaceId);
     const p = this._run(spaceId, { signals, force }).finally(() => this.running.delete(spaceId));
     this.running.set(spaceId, p);
+    this.changed();
     return p;
   }
 
   async _run(spaceId, { signals, force }) {
     const now = this.now();
+    const keys = signals.map((s) => s.key);
+    const skip = (reason) => {
+      this.log({ type: 'skip', spaceId, reason, signals: keys });
+      return { skipped: reason, moments: [] };
+    };
     if (!force && now - (this.lastJudge.get(spaceId) || 0) < MIN_JUDGE_GAP_MS) {
       // too soon after the last look: try again when the gap is over
       const left = MIN_JUDGE_GAP_MS - (now - this.lastJudge.get(spaceId));
-      this.log({ type: 'skip', spaceId, reason: 'judge_gap', signals: signals.map((s) => s.key) });
       setTimeout(() => this.schedule(spaceId, signals), left).unref?.();
-      return { skipped: 'judge_gap', suggestions: [] };
+      return skip('judge_gap');
     }
+    const level = spaceLevel(this.levels, spaceId);
     const agents = this.registry.list({ space: spaceId });
-    const space = { id: spaceId, title: agents[0]?.spaceTitle || spaceId };
     const inScope = agents.filter((a) => !a.archived && levelOf(this.levels, spaceId, a.projectId) !== 'off');
-    if (!force && !inScope.length) return { skipped: 'nothing_on', suggestions: [] };
+    if (!force && (level === 'off' || !inScope.length)) return skip('nothing_on');
+    if (!force && this.looks(spaceId).looks >= LEVEL_RULES[level].looksPerDay) return skip('looks_per_day');
     const used = await this.usedPct(spaceId).catch(() => null);
-    if (used !== null && used > BUDGET_PCT) {
-      this.log({ type: 'skip', spaceId, reason: `budget_${Math.round(used)}pct`, signals: signals.map((s) => s.key) });
-      return { skipped: 'budget', suggestions: [] };
-    }
+    if (used !== null && used > BUDGET_PCT) return skip(`budget_${Math.round(used)}pct`);
     this.lastJudge.set(spaceId, now);
-    const ctx = await this.context(spaceId, inScope);
+    const space = { id: spaceId, title: agents[0]?.spaceTitle || spaceId };
+    const ctx = await this.context(spaceId, force && !inScope.length ? agents.filter((a) => !a.archived) : inScope);
     Object.assign(space, ctx.space || {});
-    const recent = this.suggestions.filter((s) => s.spaceId === spaceId && now - s.createdAt < 14 * 86400e3 && s.status !== 'dropped').slice(-12);
-    const prompt = buildPrompt({ space, chats: ctx.chats, signals, facts: ctx.facts, notes: ctx.notes, recent, profile: this.profile(spaceId), now });
+    const recent = this.moments.filter((m) => m.spaceId === spaceId && now - m.createdAt < 14 * 86400e3 && m.status !== 'dropped').slice(-12);
+    const kinds = level === 'off' ? KINDS : LEVEL_RULES[level].kinds;
+    const prompt = buildPrompt({ space, chats: ctx.chats, signals, facts: ctx.facts, notes: ctx.notes, recent, profile: this.profile(spaceId), kinds, now });
     const r = await this.judge({ space, prompt });
-    if (r.skip) {
-      this.log({ type: 'skip', spaceId, reason: r.skip, signals: signals.map((s) => s.key) });
-      return { skipped: r.skip, suggestions: [] };
-    }
-    const fresh = bindSuggestions(r.out, { space, chats: ctx.chats, projectIds: ctx.projectIds || [], now, model: r.model });
+    if (r.skip) return skip(r.skip);
+    this.countLook(spaceId, r.costUsd);
+    const fresh = bindMoments(r.out, { space, chats: ctx.chats, projectIds: ctx.projectIds || [], now, model: r.model });
     this.log({
       type: 'judge', spaceId, model: r.model, costUsd: r.costUsd ?? null, ms: r.ms ?? null, promptChars: prompt.length, chats: ctx.chats.length,
-      signals: signals.map((s) => s.key), suggestions: fresh.map((s) => ({ id: s.id, kind: s.kind, title: s.title, chat: s.agentId?.slice(0, 8) || null, confidence: s.confidence })),
+      signals: keys, moments: fresh.map((m) => ({ id: m.id, kind: m.kind, title: m.title, chat: m.agentId?.slice(0, 8) || null, confidence: m.confidence })),
       silentReason: clip(r.out?.silent_reason, 300) || null,
     });
-    this.suggestions.push(...fresh);
+    this.moments.push(...fresh);
     await this.regate();
-    return { suggestions: fresh.map((s) => this.find(s.id)).filter(Boolean).map((s) => this.view(s)), costUsd: r.costUsd ?? null, model: r.model, silentReason: r.out?.silent_reason || null };
+    return { moments: fresh.map((m) => this.find(m.id)).filter(Boolean).map((m) => this.view(m)), costUsd: r.costUsd ?? null, model: r.model, silentReason: r.out?.silent_reason || null };
   }
 
-  // Every pending suggestion through the gate: deliver, keep waiting, or drop.
+  // Every waiting moment through the gate (deliver, keep waiting, drop, or resolved because its chat moved on); a shown
+  // or snoozed one whose chat moved on is resolved too, and one nobody answered for 3 days expires.
   async regate() {
     const now = this.now();
-    const pending = this.suggestions.filter((s) => s.status === 'pending');
-    // delivered and never opened for 3 days: the user ignored it
-    for (const s of this.suggestions.filter((x) => x.status === 'delivered' && now - x.deliveredAt > TTL_MS)) this.outcome(s, 'ignored');
-    if (!pending.length) return this.persist();
-    const usedBySpace = new Map();
-    for (const s of pending.sort((a, b) => b.confidence - a.confidence)) {
-      if (!usedBySpace.has(s.spaceId)) usedBySpace.set(s.spaceId, await this.usedPct(s.spaceId).catch(() => null));
-      const agent = s.agentId ? this.registry.get(s.agentId) : null;
-      const d = gate(s, {
-        levels: this.levels, history: this.suggestions, agent, usedPct: usedBySpace.get(s.spaceId), now,
-        sample: (kind) => {
-          const e = decayed(this.learning[`${s.spaceId}/${kind}`], now);
-          return sampleBeta(e.a, e.b, this.random);
-        },
-      });
-      if (d.decision === 'defer') {
-        if (s.deferReason !== d.reason) this.log({ type: 'gate', id: s.id, decision: 'defer', reason: d.reason });
-        s.deferReason = d.reason;
-        continue;
+    let dirty = false;
+    for (const m of this.moments) {
+      if (m.status === 'snoozed' && now >= (m.snoozedUntil || 0)) {
+        m.status = 'pending';
+        delete m.shownAt;
+        delete m.notified;
+        dirty = true;
       }
-      this.log({ type: 'gate', id: s.id, decision: d.decision, reason: d.reason, title: s.title });
-      if (d.decision === 'drop') {
-        s.status = 'dropped';
-        s.dropReason = d.reason;
-      } else {
-        s.status = 'delivered';
-        s.deliveredAt = now;
-        delete s.deferReason;
-        this.emit('suggestion', this.view(s));
+      if (m.status === 'shown' || m.status === 'snoozed') {
+        const agent = m.agentId ? this.registry.get(m.agentId) : null;
+        let end = null;
+        if (m.agentId && (!agent || agent.archived)) end = ['resolved', agent ? 'chat_archived' : 'chat_gone'];
+        else if (agent && m.basisActive && (agent.lastActive || 0) > m.basisActive + MOVED_ON_MS) end = ['resolved', 'chat_moved_on'];
+        else if (m.status === 'shown' && now - m.shownAt > TTL_MS) end = ['expired', 'unanswered', m.seenAt ? 'ignored_seen' : null];
+        if (end) {
+          this.close(m, ...end);
+          dirty = true;
+        }
       }
     }
-    this.persist();
+    const waiting = this.moments.filter((m) => m.status === 'pending').sort((a, b) => b.confidence - a.confidence);
+    for (const m of waiting) {
+      const agent = m.agentId ? this.registry.get(m.agentId) : null;
+      const d = gate(m, {
+        levels: this.levels, history: this.moments, agent, now, quiet: this.quiet,
+        learned: (kind) => usefulness(this.learning[`${m.spaceId}/${kind}`], now),
+        muted: this.levels.muted[m.spaceId] || [],
+      });
+      if (d.decision === 'defer') {
+        if (m.waiting !== d.reason) this.log({ type: 'gate', id: m.id, decision: 'defer', reason: d.reason });
+        m.waiting = d.reason;
+        continue;
+      }
+      dirty = true;
+      this.log({ type: 'gate', id: m.id, decision: d.decision, reason: d.reason, title: m.title, notify: d.notify || false });
+      delete m.waiting;
+      if (d.decision === 'drop') this.close(m, 'dropped', d.reason);
+      else if (d.decision === 'resolve') this.close(m, 'resolved', d.reason);
+      else {
+        m.status = 'shown';
+        m.shownAt = now;
+        m.notified = !!d.notify;
+        if (d.notify) this.emit('notify', this.view(m));
+      }
+    }
+    if (dirty) {
+      this.persist();
+      this.changed();
+    }
   }
 
-  // ---- outcomes and feedback
+  // A moment leaves the list: answered, resolved, expired or dropped. `taught`: what it says about its kind.
+  close(m, status, reason, taught = null) {
+    m.status = status;
+    m.closedReason = reason;
+    if (!m.answeredAt && ['resolved', 'expired'].includes(status)) m.answeredAt = this.now();
+    if (taught && m.rating === undefined) this.teach(m, reward(taught));
+    if (status !== 'dropped') this.log({ type: 'outcome', id: m.id, outcome: status, reason, kind: m.kind });
+  }
+
+  // ---- the user's answers
 
   find(id) {
-    return this.suggestions.find((s) => s.id === id) || null;
+    return this.moments.find((m) => m.id === id) || null;
   }
 
   get(id) {
-    const s = this.find(id);
-    if (!s) throw new HttpError(404, { error: 'not_found', message: 'That suggestion is gone.' });
-    return s;
+    const m = this.find(id);
+    if (!m) throw new HttpError(404, { error: 'not_found', message: 'That moment is gone.' });
+    return m;
   }
 
-  // The click: what to open. A chat suggestion opens that chat with the draft typed; an idea opens the New chat form
-  // in its project with the draft as the first prompt. Nothing is sent.
-  open(id) {
-    const s = this.get(id);
-    if (s.status !== 'opened') this.outcome(s, 'opened');
-    const agent = s.agentId ? this.registry.get(s.agentId) : null;
-    const action = agent ? 'chat' : 'new_chat';
-    return { action, agentId: agent?.id || null, spaceId: s.spaceId, projectId: s.projectId, draft: s.draft, name: s.kind === 'idea' ? s.title : null, suggestion: this.view(s) };
+  // What Yes would do now. A "send" is typed only (draft) when the chat waits on a question of its own (needs_input:
+  // the text would answer it) and refused while the chat works. `edit`: the user wants to change it first.
+  plan(id, { edit = false } = {}) {
+    const m = this.get(id);
+    if (!['shown', 'snoozed', 'pending'].includes(m.status)) throw new HttpError(409, { error: 'answered', message: 'This moment was already answered.' });
+    const agent = m.agentId ? this.registry.get(m.agentId) : null;
+    if (m.agentId && !agent) throw new HttpError(409, { error: 'chat_gone', message: 'That chat is gone.' });
+    let action = m.action || actionOf(m.kind, m.draft);
+    if (action === 'send' && (edit || agent?.status === 'needs_input')) action = 'draft';
+    if (action === 'send' && agent?.status === 'working') {
+      throw new HttpError(409, { error: 'chat_working', message: `${agent.name} is working now. Answer when it stops, or choose Edit First.` });
+    }
+    return { action, agentId: agent?.id || null, spaceId: m.spaceId, projectId: m.projectId, draft: m.draft, name: m.kind === 'idea' ? m.title : null, moment: this.view(m) };
   }
 
-  dismiss(id, { reason } = {}) {
-    const s = this.get(id);
-    if (s.status === 'dismissed') return this.view(s);
-    s.dismissedAt = this.now();
-    this.outcome(s, 'dismissed');
-    if (reason) this.addToProfile(s.spaceId, `Dismissed "${clip(s.title, 60)}" (${s.kind}): ${clip(reason, 200)}`);
-    return this.view(s);
+  // Yes. `via`: what happened (sent, draft, new_chat).
+  accept(id, { via } = {}) {
+    const m = this.get(id);
+    m.answeredAt = this.now();
+    m.answer = via || 'yes';
+    this.close(m, 'accepted', 'yes', 'accepted');
+    this.persist();
+    this.changed();
+    return this.view(m);
   }
 
-  // The notification was closed without opening it (Real.app's dismiss action).
-  close(id) {
-    const s = this.get(id);
-    if (s.status === 'delivered') this.outcome(s, 'closed');
-    return this.view(s);
+  // Later: back at `until` (ms), by default in 3 hours and never inside the quiet hours.
+  later(id, { until } = {}) {
+    const m = this.get(id);
+    if (!['shown', 'pending', 'snoozed'].includes(m.status)) throw new HttpError(409, { error: 'answered', message: 'This moment was already answered.' });
+    const now = this.now();
+    const t = Number(until);
+    if (until !== undefined && until !== null && !(Number.isFinite(t) && t > now && t < now + 30 * 86400e3)) {
+      throw new HttpError(400, { error: 'bad_time', message: 'Later is a time within the next 30 days.' });
+    }
+    m.status = 'snoozed';
+    m.snoozedUntil = afterQuiet(until ? t : now + 3 * 3600e3, this.quiet);
+    m.snoozes = (m.snoozes || 0) + 1;
+    if (m.rating === undefined) this.teach(m, reward('later'));
+    this.log({ type: 'outcome', id: m.id, outcome: 'later', until: m.snoozedUntil, kind: m.kind });
+    this.persist();
+    this.changed();
+    return this.view(m);
+  }
+
+  // No. reason: 'done' (it was already done), 'not_useful', 'mute' (no more of this kind in this Space); `comment`
+  // goes to the Space's profile the judge reads.
+  dismiss(id, { reason = 'not_useful', comment } = {}) {
+    const m = this.get(id);
+    if (m.status === 'dismissed') return this.view(m);
+    if (!['done', 'not_useful', 'mute'].includes(reason)) throw new HttpError(400, { error: 'bad_reason', message: 'No is done, not_useful or mute.' });
+    m.answeredAt = this.now();
+    m.answer = reason;
+    this.close(m, 'dismissed', reason, { done: 'done_already', not_useful: 'not_useful', mute: 'muted' }[reason]);
+    const what = `"${clip(m.title, 60)}" (${m.kind})`;
+    if (reason === 'done') this.addToProfile(m.spaceId, `${what} was already done: check commits and later chats harder before proposing.`);
+    if (reason === 'mute') {
+      const muted = (this.levels.muted[m.spaceId] ||= []);
+      if (!muted.includes(m.kind)) muted.push(m.kind);
+      this.saveState(this.state);
+      this.addToProfile(m.spaceId, `No more "${m.kind}" moments in this Space.`);
+    }
+    if (comment && String(comment).trim()) {
+      m.comment = clip(comment, 1000);
+      this.addToProfile(m.spaceId, `No to ${what}: ${clip(comment, 300)}`);
+    }
+    this.persist();
+    this.changed();
+    return this.view(m);
+  }
+
+  // A muted kind comes back (the popover lists them).
+  unmute(spaceId, kind) {
+    const muted = this.levels.muted[spaceId] || [];
+    this.levels.muted[spaceId] = muted.filter((k) => k !== kind);
+    this.saveState(this.state);
+    this.log({ type: 'unmute', spaceId, kind });
+    this.changed();
+    return this.settings();
+  }
+
+  // The card was on screen (in its chat or the list): an unanswered moment the user saw is a weak no when it expires.
+  seen(id) {
+    const m = this.get(id);
+    if (!m.seenAt) {
+      m.seenAt = this.now();
+      this.persist();
+    }
+    return this.view(m);
+  }
+
+  // Its notification was closed without opening it (Real.app's dismiss action).
+  closed(id) {
+    const m = this.get(id);
+    if (m.status === 'shown' && !m.closedAt) {
+      m.closedAt = this.now();
+      if (m.rating === undefined) this.teach(m, reward('closed'));
+      this.log({ type: 'outcome', id: m.id, outcome: 'notification_closed', kind: m.kind });
+      this.persist();
+    }
+    return this.view(m);
   }
 
   feedback(id, { rating, comment } = {}) {
-    const s = this.get(id);
+    const m = this.get(id);
     const n = Number(rating);
     if (rating !== undefined && rating !== null && !(Number.isInteger(n) && n >= 0 && n <= 5)) {
       throw new HttpError(400, { error: 'bad_rating', message: 'A rating is a whole number from 0 to 5.' });
     }
     if (rating !== undefined && rating !== null) {
-      s.rating = n;
-      this.teach(s, reward(null, n));
+      m.rating = n;
+      this.teach(m, reward(null, n));
     }
     if (comment && String(comment).trim()) {
-      s.comment = clip(comment, 1000);
-      this.addToProfile(s.spaceId, `About "${clip(s.title, 60)}" (${s.kind}${s.rating !== undefined ? `, rated ${s.rating}/5` : ''}): ${clip(comment, 300)}`);
+      m.comment = clip(comment, 1000);
+      this.addToProfile(m.spaceId, `About "${clip(m.title, 60)}" (${m.kind}${m.rating !== undefined ? `, rated ${m.rating}/5` : ''}): ${clip(comment, 300)}`);
     }
-    this.log({ type: 'feedback', id, rating: s.rating ?? null, comment: s.comment || null });
+    this.log({ type: 'feedback', id, rating: m.rating ?? null, comment: m.comment || null });
     this.persist();
-    return this.view(s);
+    this.changed();
+    return this.view(m);
   }
 
-  outcome(s, outcome) {
-    s.status = outcome;
-    if (outcome === 'opened') s.openedAt = this.now();
-    this.log({ type: 'outcome', id: s.id, outcome, kind: s.kind });
-    // A rating says more than the implicit signal: learn from the signal only while there is none.
-    if (s.rating === undefined) this.teach(s, reward(outcome));
-    this.persist();
-  }
-
-  teach(s, r) {
+  teach(m, r) {
     if (r === null || r === undefined) return;
-    const k = `${s.spaceId}/${s.kind}`;
+    const k = `${m.spaceId}/${m.kind}`;
     this.learning[k] = learn(this.learning[k], r, this.now());
+    fs.mkdirSync(this.dir, { recursive: true });
     writeJsonAtomic(this.learnFile, this.learning);
   }
 
@@ -539,27 +750,44 @@ export class Brain extends EventEmitter {
 
   // ---- views and files
 
-  view(s) {
-    const { key, deferReason, ...rest } = s;
-    return { ...rest, ...(deferReason ? { waiting: deferReason } : {}) };
+  view(m) {
+    const { key, basisActive, ...rest } = m;
+    return rest;
   }
 
+  // The moments every window shows: waiting for an answer (shown), back later (snoozed), and the last week's answered
+  // ones (for a rating). Newest first.
   list({ space } = {}) {
-    return this.suggestions.filter((s) => !space || s.spaceId === space).slice(-50).reverse().map((s) => this.view(s));
+    const now = this.now();
+    return this.moments
+      .filter((m) => (!space || m.spaceId === space) && (['shown', 'snoozed'].includes(m.status) || (['accepted', 'dismissed', 'resolved', 'expired'].includes(m.status) && now - (m.answeredAt || m.createdAt) < 7 * 86400e3)))
+      .slice(-60).reverse().map((m) => this.view(m));
+  }
+
+  // The whole picture for a window: settings, moments, the day's looks and cost, whether a look runs now.
+  snapshot({ space } = {}) {
+    return { ...this.settings(), moments: this.list({ space }), today: this.looks(), looking: [...this.running.keys()], learned: this.learned() };
   }
 
   learned() {
     const now = this.now();
     return Object.fromEntries(Object.entries(this.learning).map(([k, e]) => {
-      const d = decayed(e, now);
-      return [k, { useful: Number((d.a / (d.a + d.b)).toFixed(2)), n: Number((d.a + d.b - PRIOR.a - PRIOR.b).toFixed(1)) }];
+      const u = usefulness(e, now);
+      return [k, { useful: Number(u.mean.toFixed(2)), n: Number(u.n.toFixed(1)) }];
     }));
+  }
+
+  // Something every window shows changed: one event, the windows ask again (debounced).
+  changed() {
+    clearTimeout(this.changeTimer);
+    this.changeTimer = setTimeout(() => this.emit('changed'), 50);
+    this.changeTimer.unref?.();
   }
 
   persist() {
     fs.mkdirSync(this.dir, { recursive: true });
-    if (this.suggestions.length > 500) this.suggestions.splice(0, this.suggestions.length - 500);
-    writeJsonAtomic(this.file, this.suggestions);
+    if (this.moments.length > 500) this.moments.splice(0, this.moments.length - 500);
+    writeJsonAtomic(this.file, this.moments);
   }
 
   log(entry) {

@@ -1,0 +1,17 @@
+{
+  "about": "A judge's answer recorded from a live haiku run on a scratch copy of real chats, with every name, path and quote replaced by neutral ones (the Acme world). brain.mjs binds it to stand-in chats with the same ids.",
+  "chats": [
+    { "id": "a1b2c3d4-0000-4000-8000-000000000001", "short": "a1b2c3d4", "name": "api-retry", "projectId": "api", "status": "idle", "lastReply": "3 of 40 retry tests still fail on CI; I will look at the backoff later." },
+    { "id": "b2c3d4e5-0000-4000-8000-000000000002", "short": "b2c3d4e5", "name": "web-drop", "projectId": "web", "status": "idle", "lastReply": "The drop is fixed in the test build. Please check it by hand: drag a screenshot onto a chat." },
+    { "id": "c3d4e5f6-0000-4000-8000-000000000003", "short": "c3d4e5f6", "name": "docs-guide", "projectId": "docs", "status": "working", "lastReply": "Writing the guide section now." }
+  ],
+  "answer": {
+    "moments": [
+      { "kind": "unfinished", "chat": "a1b2c3d4", "project": "api", "title": "Finish the failing retry tests", "why": "The agent left 3 of 40 retry tests failing a day ago and nobody came back to them.", "evidence": "3 of 40 retry tests still fail on CI; I will look at the backoff later.", "draft": "Pick up the 3 failing retry tests: find why they fail on CI, fix them and run the whole suite. Stop before pushing.", "confidence": 0.62 },
+      { "kind": "owed", "chat": "b2c3d4e5", "project": "web", "title": "Check the drop fix by hand", "why": "The agent asked for a manual check of the drop in the test build; no answer since.", "evidence": "Please check it by hand: drag a screenshot onto a chat.", "draft": "Checked the screenshot drop in the test build: …", "confidence": 0.55 },
+      { "kind": "next_step", "chat": "c3d4e5f6", "project": "docs", "title": "Proofread the guide", "why": "The guide is being written.", "evidence": "Writing the guide section now.", "draft": "Proofread the guide.", "confidence": 0.2 },
+      { "kind": "idea", "chat": null, "project": "api", "title": "Measure the cold start of the API", "why": "Two chats this week guessed at the start time without measuring it.", "evidence": "probably the cold start", "draft": "Measure the cold start of the API on a clean build and tell me where the time goes.", "confidence": 0.35 }
+    ],
+    "silent_reason": "The docs chat is working; the rest is done or recent."
+  }
+}

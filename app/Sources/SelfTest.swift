@@ -139,9 +139,9 @@ final class SelfTest {
               ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1","remindAt":5,"reminded":5}}"#.utf8)) == .note(id: "n1", due: true)
               && ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1"}}"#.utf8)) == .note(id: "n1", due: false)
               && ServerEvent.decode(Data(#"{"type":"note","id":"n1","deleted":true}"#.utf8)) == .note(id: "n1", due: false))
-        let suggestionFrame = #"{"type":"suggestion","suggestion":{"id":"s1","title":"Finish the retry","body":"It stopped","kind":"unfinished"}}"#
-        check("proactive: a suggestion frame decodes; its click calls orbitApp.openSuggestion",
-              ServerEvent.decode(Data(suggestionFrame.utf8)) == .suggestion(SuggestionNotice(id: "s1", title: "Finish the retry", body: "It stopped"))
+        let suggestionFrame = #"{"type":"suggestion","suggestion":{"id":"s1","title":"Finish the retry","why":"It stopped","kind":"unfinished"}}"#
+        check("proactive: a moment's notification frame decodes; its click calls orbitApp.openSuggestion",
+              ServerEvent.decode(Data(suggestionFrame.utf8)) == .suggestion(SuggestionNotice(id: "s1", title: "Finish the retry", why: "It stopped"))
               && BridgeCall.openSuggestion("s1").script.hasSuffix(#"openSuggestion("s1")"#))
 
         // "done" notifications only after ≥ 20 s of work (the server's rule).

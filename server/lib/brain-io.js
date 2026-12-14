@@ -1,5 +1,6 @@
-// What the proactive brain (lib/brain.js) needs from the machine: the judge (one model call through the user's own
-// CLI, with the Space's account) and the digest of a Space (recent turns of its chats, git facts, Journal notes).
+// What the proactive layer (lib/brain.js) needs from the machine: the judge (one model call through the user's own
+// CLI, with the Space's account) and the digest of a Space (recent turns of its chats, git facts, AJournal notes and
+// their reminders).
 // Kept apart from brain.js so its tests run on a stand-in judge and context.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,16 +83,19 @@ async function judgeCodex(account, prompt) {
   return { out, model: model || 'codex', costUsd: null, ms: Date.now() - t0 };
 }
 
-// A short git look at a folder: branch, uncommitted files, this week's commit subjects. null when it is no repository.
-async function gitFacts(dir) {
+// A short git look at a folder: branch, uncommitted files, commits not pushed, this week's commits with their age.
+// null when it is no repository. Only reads (no fetch).
+export async function gitFacts(dir) {
   const g = (args) => run('git', ['-C', dir, ...args], { timeout: 5000 });
   const head = await g(['rev-parse', '--abbrev-ref', 'HEAD']);
   if (head.code !== 0) return null;
   const st = await g(['status', '--porcelain']);
-  const log = await g(['log', '--since=7.days', '--format=%s', '-n', '8']);
+  const log = await g(['log', '--since=7.days', '--format=%ar: %s', '-n', '8']);
+  const ahead = await g(['rev-list', '--count', '@{upstream}..HEAD']);
   return {
     branch: head.stdout.trim(),
     dirty: st.stdout.split('\n').filter(Boolean).length,
+    ahead: ahead.code === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
     commits: log.stdout.split('\n').map((s) => s.trim()).filter(Boolean),
   };
 }
@@ -123,12 +127,14 @@ export function makeContext({ registry, journal }) {
       const f = await gitFacts(dir).catch(() => null);
       if (f) facts.push({ projectId: pid, ...f });
     }
+    // AJournal: the notes of these projects, those with a reminder first (a reminder that came is something owed).
     let notes = [];
     try {
-      notes = journal.list({ spaceId, limit: 30 }).notes
+      notes = journal.list({ spaceId, limit: 40 }).notes
         .filter((n) => scopeProjects.includes(n.projectId || null))
-        .slice(0, 10)
-        .map((n) => ({ title: n.title, text: n.text, projectId: n.projectId || null }));
+        .sort((x, y) => (y.remindAt ? 1 : 0) - (x.remindAt ? 1 : 0))
+        .slice(0, 12)
+        .map((n) => ({ title: n.title, text: n.text, projectId: n.projectId || null, remindAt: n.remindAt || null, ageMs: n.createdAt ? now - n.createdAt : null }));
     } catch {}
     return { space: { title: sp?.title || spaceId }, chats, facts, notes, projectIds: projects.map((p) => p.id) };
   };
