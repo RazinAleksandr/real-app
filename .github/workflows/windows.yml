@@ -105,7 +105,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $ico = (Resolve-Path windows\obj\Real.ico).Path
           $sizes = 16, 20, 24, 32, 40, 48, 64, 96, 128, 256
-          function Diff($a, $b) {
+          # Not `Diff`: that is an alias of Compare-Object, and an alias wins over a function.
+          function Measure-IconDifference($a, $b) {
             if ($a.Width -ne $b.Width -or $a.Height -ne $b.Height) { return 999 }
             $sum = 0; $step = if ($a.Width -ge 96) { 2 } else { 1 }; $n = 0
             for ($y = 0; $y -lt $a.Height; $y += $step) {
@@ -135,7 +136,7 @@ jobs:
               $bmp = [System.Drawing.Icon]::FromHandle($large).ToBitmap()
               [void][Win32.Shell]::DestroyIcon($large); [void][Win32.Shell]::DestroyIcon($small)
               $bmp.Save("$out\$name-$s.png", [System.Drawing.Imaging.ImageFormat]::Png)
-              $d = Diff $bmp $frames[$s]
+              $d = [double](Measure-IconDifference $bmp $frames[$s])
               Write-Host ("{0,-15} {1,3} px: mean difference {2:F1}" -f $name, $s, $d)
               if ($d -ge 3) { $failed += "$name at $s px is not Real.ico's frame (mean difference $([Math]::Round($d, 1)))" }
             }
@@ -165,7 +166,7 @@ jobs:
           foreach ($name in $associated.Keys) {
             $bmp = [System.Drawing.Icon]::ExtractAssociatedIcon($associated[$name]).ToBitmap()
             $bmp.Save("$out\associated $name.png", [System.Drawing.Imaging.ImageFormat]::Png)
-            $d = Diff $bmp $frames[32]
+            $d = [double](Measure-IconDifference $bmp $frames[32])
             Write-Host ("as Explorer shows {0}: mean difference {1:F1} from Real.ico's 32 px" -f $name, $d)
             if ($name -notlike '*shortcut' -and $d -ge 3) { $failed += "Explorer shows another icon for $name (mean difference $([Math]::Round($d, 1)))" }
           }
