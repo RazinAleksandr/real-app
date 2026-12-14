@@ -117,83 +117,9 @@ Copy-Item (Join-Path $Root 'web\dist') "$Res\web" -Recurse -Force
 
 # ---- the app --------------------------------------------------------------------------------------------------------
 
-Step 'Making the icon'
-Add-Type -AssemblyName System.Drawing
+Step 'Making the icon and the installer pictures'
+& (Join-Path $Win 'icon.ps1') -Out (Join-Path $Win 'obj')
 $ico = Join-Path $Win 'obj\Real.ico'
-New-Item -ItemType Directory -Force -Path (Split-Path $ico) | Out-Null
-$src = [System.Drawing.Bitmap]::FromFile((Join-Path $Root 'web\public\icon-512.png'))
-try {
-  # The Mac icon has a margin around its rounded square; Windows icons fill their square, so crop to it.
-  $minX = $src.Width; $minY = $src.Height; $maxX = 0; $maxY = 0
-  for ($y = 0; $y -lt $src.Height; $y += 2) {
-    for ($x = 0; $x -lt $src.Width; $x += 2) {
-      if ($src.GetPixel($x, $y).A -gt 24) {
-        if ($x -lt $minX) { $minX = $x }; if ($x -gt $maxX) { $maxX = $x }
-        if ($y -lt $minY) { $minY = $y }; if ($y -gt $maxY) { $maxY = $y }
-      }
-    }
-  }
-  $side = [Math]::Max($maxX - $minX, $maxY - $minY) + 4
-  $crop = New-Object System.Drawing.Rectangle ([int](($minX + $maxX - $side) / 2)), ([int](($minY + $maxY - $side) / 2)), $side, $side
-  $frames = @()
-  foreach ($size in 16, 20, 24, 32, 40, 48, 64, 128, 256) {
-    $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
-    $g.DrawImage($src, (New-Object System.Drawing.Rectangle 0, 0, $size, $size), $crop, [System.Drawing.GraphicsUnit]::Pixel)
-    $g.Dispose()
-    $ms = New-Object System.IO.MemoryStream
-    if ($size -ge 256) {
-      $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-    } else {
-      # Smaller frames as 32-bit bitmaps (BITMAPINFOHEADER, rows bottom-up, then an empty AND mask): .NET Framework's
-      # Icon class, which draws the window and notification-area icons, reads those everywhere.
-      $bw = New-Object System.IO.BinaryWriter $ms
-      $maskRow = [int][Math]::Ceiling($size / 32) * 4
-      $bw.Write([UInt32]40); $bw.Write([Int32]$size); $bw.Write([Int32]($size * 2)); $bw.Write([UInt16]1); $bw.Write([UInt16]32)
-      $bw.Write([UInt32]0); $bw.Write([UInt32]($size * $size * 4 + $maskRow * $size)); $bw.Write([Int32]0); $bw.Write([Int32]0)
-      $bw.Write([UInt32]0); $bw.Write([UInt32]0)
-      for ($y = $size - 1; $y -ge 0; $y--) {
-        for ($x = 0; $x -lt $size; $x++) {
-          $c = $bmp.GetPixel($x, $y)
-          $bw.Write([Byte]$c.B); $bw.Write([Byte]$c.G); $bw.Write([Byte]$c.R); $bw.Write([Byte]$c.A)
-        }
-      }
-      $bw.Write((New-Object byte[] ($maskRow * $size)))
-      $bw.Flush()
-    }
-    $bmp.Dispose()
-    $frames += , @($size, $ms.ToArray())
-  }
-  # The .ico: ICONDIR, one ICONDIRENTRY per frame, then the frames.
-  $fs = [System.IO.File]::Create($ico)
-  $w = New-Object System.IO.BinaryWriter $fs
-  $w.Write([UInt16]0); $w.Write([UInt16]1); $w.Write([UInt16]$frames.Count)
-  $offset = 6 + 16 * $frames.Count
-  foreach ($f in $frames) {
-    $s = $f[0]; if ($s -ge 256) { $s = 0 }
-    $w.Write([Byte]$s); $w.Write([Byte]$s); $w.Write([Byte]0); $w.Write([Byte]0)
-    $w.Write([UInt16]1); $w.Write([UInt16]32); $w.Write([UInt32]$f[1].Length); $w.Write([UInt32]$offset)
-    $offset += $f[1].Length
-  }
-  foreach ($f in $frames) { $w.Write([byte[]]$f[1]) }
-  $w.Dispose()
-  # The installer's small wizard image (100 %, 150 %, 200 %), on white as the wizard draws it.
-  foreach ($size in 55, 83, 110) {
-    $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.Clear([System.Drawing.Color]::White)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.DrawImage($src, (New-Object System.Drawing.Rectangle 0, 0, $size, $size), $crop, [System.Drawing.GraphicsUnit]::Pixel)
-    $g.Dispose()
-    $bmp.Save((Join-Path $Win "obj\wizard-small-$size.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
-    $bmp.Dispose()
-  }
-} finally {
-  $src.Dispose()
-}
 
 Step 'Building Real.exe'
 $appOut = Join-Path $Build 'app'
@@ -230,6 +156,7 @@ if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Micr
 Step 'Building the installer'
 Run $iscc @('/Qp', "/DAppVersion=$Version", "/DStageDir=$Stage", "/DOutputDir=$Build", "/DWebView2Setup=$wv2",
   "/DIconFile=$ico", "/DSmallImages=$Win\obj\wizard-small-55.bmp,$Win\obj\wizard-small-83.bmp,$Win\obj\wizard-small-110.bmp",
+  "/DLargeImages=$((('164x314', '192x386', '246x459', '273x556', '328x628') | ForEach-Object { "$Win\obj\wizard-$_.bmp" }) -join ',')",
   (Join-Path $Win 'installer\Real.iss'))
 $setup = Join-Path $Build 'Real-Setup.exe'
 $info = (Get-Item $setup).VersionInfo

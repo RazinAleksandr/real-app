@@ -23,7 +23,7 @@
     <Company>Real</Company>
     <Description>Real</Description>
     <Copyright>MIT License</Copyright>
-    <!-- build.ps1 makes the icon from web/public/icon-512.png (no image is kept in this folder). -->
+    <!-- icon.ps1 makes the icon from app/Resources/AppIcon.png and web/public/icon.svg (no image is kept in this folder). -->
     <ApplicationIcon Condition="Exists('obj\Real.ico')">obj\Real.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

@@ -1,14 +1,17 @@
 // Real.exe --self-test [--port 47803] [--out file]: checks the installed app end to end, as Real.app's self-test does
 // on the Mac. It runs against a scratch home (ORBIT_HOME, unless the caller set one) and its own port, window data and
-// names, so a running Real and the user's settings are not touched: the update rules, file opening rules, Launch at
-// Login (under a test name), the instance pipe, then the bundled server (started, healthy, a Windows host), the web UI
-// in WebView2 (loads, reaches `ready` through the bridge, zooms, posts back), the event stream, and a clean stop.
+// names, so a running Real and the user's settings are not touched: the update rules, file opening rules, the icon
+// (every size in Real.ico, the window's, the exe's own), Launch at Login (under a test name), the instance pipe, then
+// the bundled server (started, healthy, a Windows host), the web UI in WebView2 (loads, reaches `ready` through the
+// bridge, zooms, posts back), the event stream, and a clean stop.
 // Prints one line per check (to the console it was started from, and to --out) and exits 0 when all pass.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -60,6 +63,7 @@ namespace Real
             try
             {
                 Rules();
+                IconCheck();
                 LoginItemCheck();
                 PipeCheck();
                 Live(port);
@@ -167,6 +171,39 @@ namespace Real
             var ok = u.Current == expected && (expected != Updater.Phase.Failed || ((string)state["message"] ?? "").Contains("no Windows installer"));
             if (expected == Updater.Phase.Available) ok = ok && (string)state["version"] == "99.0.0" && (string)state["phase"] == "available" && state["notes"] != null;
             Check(name, ok, $"{u.Current} {u.Message}");
+        }
+
+        static void IconCheck()
+        {
+            Section("icon");
+            byte[] ico;
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Real.ico"))
+            {
+                if (s == null) { Check("Real.exe carries Real.ico", false, "no Real.ico resource: build with windows\\build.ps1"); return; }
+                using (var m = new MemoryStream()) { s.CopyTo(m); ico = m.ToArray(); }
+            }
+            // ICONDIR: a count at byte 4, then 16-byte entries whose first byte is the width (0 for 256).
+            var sizes = Enumerable.Range(0, BitConverter.ToUInt16(ico, 4)).Select(i => ico[6 + 16 * i] == 0 ? 256 : ico[6 + 16 * i]);
+            Check("Real.ico has every Windows size: 16, 20, 24, 32, 40, 48, 64, 96, 128, 256",
+                sizes.SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }), string.Join(", ", sizes));
+            Check("the window, taskbar and Alt+Tab icon is Real's, at the system's size",
+                TrayIcon.AppIcon != SystemIcons.Application && TrayIcon.AppIcon.Size == SystemInformation.IconSize, TrayIcon.AppIcon.Size.ToString());
+            // Shortcuts, Apps & features and a pinned taskbar button show the exe's own icon resource.
+            using (var shown = Icon.ExtractAssociatedIcon(AppPaths.ExePath))
+            using (var a = shown.ToBitmap())
+            using (var frame = new Icon(new MemoryStream(ico), shown.Size))
+            using (var b = frame.ToBitmap())
+            {
+                double diff = 0;
+                for (var y = 0; y < a.Height; y++)
+                    for (var x = 0; x < a.Width; x++)
+                    {
+                        Color p = a.GetPixel(x, y), q = b.GetPixel(x, y);
+                        diff += Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B) + Math.Abs(p.A - q.A);
+                    }
+                diff /= a.Width * a.Height * 4.0;
+                Check("Real.exe's own icon (shortcuts, Apps & features) is Real.ico", a.Size == b.Size && diff < 3, $"{a.Size} mean difference {diff:F1}");
+            }
         }
 
         static void LoginItemCheck()

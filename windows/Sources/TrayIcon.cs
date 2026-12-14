@@ -34,6 +34,8 @@ namespace Real
         public event Action UpdateCheckRequested;
         public event Action QuitRequested;
 
+        /// Real's icon (windows/icon.ps1) at the size of a window's big icon, which the taskbar and Alt+Tab show: 32 px
+        /// at 100 %, 48 at 150 %. The window and the notification area take their small icon from the same frames.
         public static Icon AppIcon { get; } = LoadIcon();
 
         static Icon LoadIcon()
@@ -41,7 +43,7 @@ namespace Real
             try
             {
                 using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Real.ico"))
-                    if (s != null) return new Icon(s);
+                    if (s != null) return new Icon(s, SystemInformation.IconSize);
             }
             catch
             {
