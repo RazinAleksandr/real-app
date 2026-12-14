@@ -297,6 +297,41 @@ the right, laid out like Apple's Journal.
 - Notes live in `~/.config/orbit/journal`, one folder per note with `note.md` and its files. Turn Auto off with
   `"classifyNotes": false` in `~/.config/orbit/config.json`.
 
+## Board
+
+A whiteboard for thinking with boxes, arrows and sticky notes, like a small Excalidraw. Draw a problem out, then hand
+the picture to a chat or keep it as a note.
+
+- The easel in the activity bar (under the Map) opens the **Board** tab. It shows the board you had open on this
+  Space's screen, else the Space's newest one. The first time, **New Board** makes one.
+- At the top: the boards menu (the easel with ▾: New Board, this Space's boards, then the others), the title (click to
+  rename), and where the board lives, e.g. *Research › voice-agents* (click to move it). The chats of that project, or
+  of the whole Space for *General*, can read it.
+- Tools, at the top of the canvas: Select (V or 1), Hand (H, or hold Space), Rectangle (R), Diamond (D), Ellipse (O),
+  Arrow (A), Line (L), Pen (P), Text (T), Sticky note (S), Picture (I) and Eraser (E). The digits 1–9 and 0 pick them
+  too.
+- Drag to draw a shape; a click makes one of the usual size. Hold Shift for squares and straight angles. Draw an arrow
+  from one shape to another and it stays joined to both when you move them.
+- Double-click a shape to write in it, a text to change it, or empty space to write there. Enter edits what is
+  selected; Esc or a click outside finishes.
+- Click, Shift-click or drag around things to select them. Drag to move (⌥-drag moves a copy), the corners to resize,
+  the arrow keys to nudge. ⌘D duplicates, ⌫ deletes, ⌘Z and ⇧⌘Z undo and redo. The panel on the left sets the colour,
+  fill, line, text size and font of what is selected (or of what you draw next).
+- Scroll to move around; pinch or ⌘-scroll to zoom; ⇧1 fits the whole board. The buttons in the bottom left do the
+  same.
+- Paste a picture with ⌘V, or drop one from Finder. ⌘C and ⌘V also copy shapes to and from excalidraw.com.
+- **Add to Chat** puts the board, or only what you selected, into a chat's input as a picture, with the path of a file
+  that lists every word on the board and its arrows. The chat beside the board gets it; otherwise pick one. Nothing is
+  sent: say what to do with it and press Enter.
+- **Save as Note** saves the board (or the selection) to AJournal: its picture, and its words as the text.
+- ⋯: Copy as PNG, Show in Finder (the board's files), Open .excalidraw File… (a drawing from excalidraw.com or
+  Obsidian becomes a new board), Move to… and Delete Board….
+- Agents use boards too: `orbit board "Voice latency"` prints its words, arrows and the path of its picture;
+  `orbit sticky "Voice latency" "Try int8" --to "TTS vocoder"` adds a sticky note joined to the box that says
+  *TTS vocoder*. An open board shows it at once.
+- Boards live in `~/.config/orbit/boards`, one folder per board: `board.excalidraw` (opens in excalidraw.com),
+  `board.png` and `board.md`. The board is on the Mac's window for now, not on the phone.
+
 ## Phone (Remote)
 
 ### Real for iPhone
@@ -438,9 +473,9 @@ the right, laid out like Apple's Journal.
 
 ## CLI
 
-`orbit agents|new|send|tail|spaces|notes|note` (the CLI keeps the app's former name), see
+`orbit agents|new|send|tail|spaces|notes|note|boards|board|sticky` (the CLI keeps the app's former name), see
 [server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
-about the folder it runs in.
+about the folder it runs in, `orbit board` reads a board.
 
 ## Usage: limits and cost per account
 

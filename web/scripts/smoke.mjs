@@ -4748,6 +4748,128 @@ try {
       await ctx.close();
     }
   }
+  // ---------------------------------------------------------------- Board: a whiteboard tab
+  for (const scheme of ['dark', 'light']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    b.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await check(`Board (${scheme}): the activity bar opens the Board tab on the Space's newest board; the drawing is inverted only in the dark theme`, async () => {
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+        expect((await b.inputValue('.board-title')) === 'Voice latency', `title: ${await b.inputValue('.board-title')}`);
+        expect((await b.locator('.board-place').innerText()) === 'Research › voice-agents', `place: ${await b.locator('.board-place').innerText()}`);
+        expect((await b.locator('.tab:has-text("Board")').count()) === 1, 'no Board tab');
+        expect((await b.locator('.board-ink g[data-id]').count()) > 20, 'the demo drawing is not drawn');
+        const filter = await b.locator('.board-ink').evaluate((el) => getComputedStyle(el).filter);
+        expect(scheme === 'dark' ? /invert/.test(filter) : filter === 'none', `ink filter in ${scheme}: ${filter}`);
+      });
+      if (scheme === 'light') {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const at = (x, y) => [ui.x + x, ui.y + y];
+        const lastScene = () => b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements || []);
+        await check('Board: a box (drag), its label (Enter, typed), a sticky (S, click, typed) and an arrow between them; saved as Excalidraw elements, the arrow bound at both ends', async () => {
+          await b.mouse.click(...at(900, 520)); // the canvas takes the keys
+          await b.keyboard.press('KeyR');
+          await b.mouse.move(...at(200, 600));
+          await b.mouse.down();
+          await b.mouse.move(...at(300, 660), { steps: 3 });
+          await b.mouse.move(...at(380, 700), { steps: 3 });
+          await b.mouse.up();
+          await b.keyboard.press('Enter');
+          await b.waitForSelector('.board-text-edit');
+          await b.keyboard.type('Interviews');
+          await b.keyboard.press('Escape');
+          await b.keyboard.press('KeyS');
+          await b.mouse.click(...at(760, 650));
+          await b.waitForSelector('.board-text-edit');
+          await b.keyboard.type('Users drop at setup');
+          await b.keyboard.press('Escape');
+          await b.keyboard.press('KeyA');
+          await b.mouse.move(...at(290, 650));
+          await b.mouse.down();
+          await b.mouse.move(...at(500, 650), { steps: 4 });
+          await b.mouse.move(...at(740, 650), { steps: 4 });
+          await b.mouse.up();
+          await b.waitForTimeout(1200);
+          const els = await lastScene();
+          const box = els.find((e) => e.type === 'rectangle' && els.some((t) => t.containerId === e.id && t.originalText === 'Interviews'));
+          const sticky = els.find((e) => e.customData?.real === 'sticky' && els.some((t) => t.containerId === e.id && t.originalText === 'Users drop at setup'));
+          const arrow = box && sticky && els.find((e) => e.type === 'arrow' && e.startBinding?.elementId === box.id && e.endBinding?.elementId === sticky.id);
+          expect(box && sticky, `box ${!!box}, sticky ${!!sticky} in ${els.length} saved elements`);
+          expect(arrow, 'no arrow bound from the box to the sticky');
+          expect(box.boundElements.some((x) => x.id === arrow.id) && sticky.boundElements.some((x) => x.id === arrow.id), 'the shapes do not list the arrow');
+        });
+        await check('Board: moving the box drags the bound arrow\'s end with it; ⌘Z puts it back, ⇧⌘Z again', async () => {
+          const isBox = (els) => (e) => e.type === 'rectangle' && els.some((t) => t.containerId === e.id && t.originalText === 'Interviews');
+          const was = await lastScene();
+          const start = was.find(isBox(was));
+          const arrows = () => b.evaluate(() => document.querySelectorAll('.board-ink g[data-id] path').length);
+          const n = await arrows();
+          await b.click('.board-tool[aria-label="Select"]');
+          await b.mouse.move(...at(230, 690));
+          await b.mouse.down();
+          await b.mouse.move(...at(230, 600), { steps: 3 });
+          await b.mouse.move(...at(230, 540), { steps: 3 });
+          await b.mouse.up();
+          await b.waitForTimeout(1000);
+          const els = await lastScene();
+          const box = els.find(isBox(els));
+          const arrow = els.find((e) => e.type === 'arrow' && e.startBinding?.elementId === box?.id);
+          expect(box && arrow && box.y < start.y - 50, `the box did not move up: ${start?.y} → ${box?.y}`);
+          expect(Math.abs(arrow.y - (box.y + box.height / 2)) < 40, `the arrow did not follow: arrow y ${arrow.y}, box middle ${box.y + box.height / 2}`);
+          await b.keyboard.press('Meta+KeyZ');
+          await b.waitForTimeout(1000);
+          const back = (await lastScene()).find((e) => e.id === box.id);
+          expect(back.y > box.y + 50, `⌘Z did not move the box back: ${back.y} vs ${box.y}`);
+          await b.keyboard.press('Meta+Shift+KeyZ');
+          await b.waitForTimeout(1000);
+          expect(Math.abs((await lastScene()).find((e) => e.id === box.id).y - box.y) < 1, '⇧⌘Z did not redo the move');
+          expect((await arrows()) === n, 'an arrow was lost on the way');
+        });
+        await check('Board: Add to Chat puts its picture (uploaded) and the path of its words into a chat\'s input, beside the board; Save as Note makes an AJournal note with the picture and the words', async () => {
+          await b.keyboard.press('Escape');
+          await b.click('.board-act:has-text("Add to Chat")');
+          await b.waitForSelector('.quick-pick');
+          await b.keyboard.press('Enter');
+          await b.waitForSelector('.toast-title:has-text("Board added to")', { timeout: 8000 });
+          const calls = await b.evaluate(() => globalThis.__orbitFixtureCalls || []);
+          expect(calls.some((c) => c === 'POST /api/uploads'), 'the picture was not uploaded');
+          expect((await b.locator('.group').count()) === 2 && (await b.locator('.tab.active:has-text("Board"), .group .tab:has-text("Board")').count()) >= 1, 'the chat did not open beside the board');
+          await b.click('.board-act:has-text("Save as Note")');
+          await b.waitForSelector('.toast-title:has-text("Saved to AJournal")', { timeout: 8000 });
+          const reqs = await b.evaluate(() => globalThis.__orbitFixtureRequests || []);
+          const note = reqs.filter((r) => r.method === 'POST' && r.path === '/api/notes').pop();
+          expect(note && note.body.title === 'Voice latency' && /Interviews/.test(note.body.text) && /Users drop at setup/.test(note.body.text) && note.body.spaceId === 'research', `note: ${JSON.stringify(note?.body).slice(0, 200)}`);
+          expect(reqs.some((r) => r.method === 'POST' && /^\/api\/notes\/[^/]+\/files$/.test(r.path) && r.body?.type === 'image/png'), 'the note has no picture');
+          expect(reqs.some((r) => r.method === 'PUT' && /\/api\/boards\/[^/]+\/image$/.test(r.path)), 'the board picture for agents was not kept');
+        });
+        await check('Board: New Board from the boards menu: empty, with a hint; its title renames it', async () => {
+          await b.click('.board-list-btn');
+          await b.click('.context-menu .cm-item:has-text("New Board")');
+          await b.waitForFunction(() => document.querySelector('.board-title')?.value === 'Untitled board');
+          await b.waitForSelector('.board-hint');
+          await b.click('.board-title');
+          await b.keyboard.press('Meta+KeyA');
+          await b.keyboard.type('Pricing ideas');
+          await b.keyboard.press('Enter');
+          await b.waitForTimeout(300);
+          const reqs = await b.evaluate(() => globalThis.__orbitFixtureRequests || []);
+          expect(reqs.some((r) => r.method === 'PATCH' && r.body?.title === 'Pricing ideas'), 'the title was not saved');
+          await b.click('.board-list-btn');
+          const items = await b.locator('.context-menu .cm-item').allInnerTexts();
+          expect(items.some((x) => x.includes('Pricing ideas')) && items.some((x) => x.includes('Voice latency')) && items.some((x) => x.includes('Atlas retro')), `menu: ${items.join(' | ')}`);
+          await b.keyboard.press('Escape');
+        });
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

@@ -27,7 +27,13 @@ const USAGE = `usage:
       journal notes, newest first; with no place given, those of the current folder's Space and project
       (--chat: those of the chat's project)
   orbit note "text" [--space S] [--project P] [--chat NAME|ID]
-      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)`;
+      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)
+  orbit boards [--space S] [--project P|general] [--all] [--json]
+      whiteboards, newest first; with no place given, those of the current folder's Space and project
+  orbit board <id|title> [--json]
+      a board: the words on it in reading order, its arrows and the path of its picture (PNG)
+  orbit sticky <id|title> "text" ["text"…] [--to LABEL]
+      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -187,6 +193,40 @@ async function main() {
     }
     if (total > notes.length) console.log(`(${total - notes.length} more)`);
     return;
+  }
+
+  if (cmd === 'boards') {
+    const qs = new URLSearchParams();
+    if (flags.space) qs.set('space', flags.space);
+    if (flags.project) qs.set('project', flags.project === 'general' ? '' : flags.project);
+    if (!flags.all && !flags.space) qs.set('cwd', process.cwd());
+    const { boards } = await call('GET', `/api/boards?${qs}`);
+    if (flags.json) return console.log(JSON.stringify(boards, null, 2));
+    if (!boards.length) return console.log(flags.all || flags.space ? '(no boards)' : '(no boards here; --all for every board)');
+    for (const b of boards) {
+      const place = b.spaceId ? `${b.spaceId} › ${b.projectId || 'General'}` : 'Unsorted';
+      console.log(`${b.id}  ${b.title}  · ${place} · ${b.count} element${b.count === 1 ? '' : 's'} · ${rel(b.updatedAt)}`);
+    }
+    return;
+  }
+
+  if (cmd === 'board') {
+    if (!pos[0]) die('usage: orbit board <id|title> [--json]');
+    const b = await call('GET', `/api/boards/${encodeURIComponent(pos.join(' '))}`);
+    if (flags.json) return console.log(JSON.stringify(b.scene, null, 2));
+    try {
+      return process.stdout.write(fs.readFileSync(b.mdPath, 'utf8'));
+    } catch {
+      return console.log(`# Board: ${b.title}\n\nDrawing: ${b.scenePath}`);
+    }
+  }
+
+  if (cmd === 'sticky') {
+    const [ref, ...texts] = pos;
+    if (!ref || !texts.length) die('usage: orbit sticky <id|title> "text" ["text"…] [--to LABEL]');
+    const b = await call('POST', `/api/boards/${encodeURIComponent(ref)}/notes`, { texts, to: flags.to });
+    if (flags.json) return console.log(JSON.stringify(b, null, 2));
+    return console.log(`added ${b.added.length} sticky note${b.added.length === 1 ? '' : 's'} to "${b.title}"`);
   }
 
   if (cmd === 'note') {

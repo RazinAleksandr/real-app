@@ -2,6 +2,7 @@
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
 import { slugify } from './lib.js';
+import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
@@ -1035,6 +1036,140 @@ function placeLater(d, n, context) {
   }, DEMO ? 300 : 1100);
 }
 
+// ------------------------------------------------------------------ boards (server lib/boards.js)
+
+const BOARD_DIR = `${HOME}/.config/orbit/boards`;
+let boardSeq = 0;
+const newBoardId = () => `mf${(Date.now() + boardSeq++).toString(36)}fx`;
+
+// A small sketch: what a researcher draws to find where a voice agent loses its time, and a launch retro.
+function buildBoards(d) {
+  const has = (id) => d.spaces.some((sp) => sp.id === id);
+  const place = (spaceId, projectId) => (has(spaceId) ? { spaceId, projectId } : { spaceId: d.spaces.find((sp) => sp.id !== 'other')?.id || null, projectId: null });
+  const els = [];
+  const box = (x, y, w, h, text, { type = 'rectangle', fontSize = 20, fontFamily = 2, ...over } = {}) => {
+    const c = newElement(type, x, y, { width: w, height: h, ...over });
+    const t = newElement('text', x, y, { text, originalText: text, containerId: c.id, fontSize, fontFamily, strokeColor: '#1e1e1e' });
+    c.boundElements = [{ type: 'text', id: t.id }];
+    const { container, label } = layoutLabel(c, t);
+    els.push(container, label);
+    return container;
+  };
+  const sticky = (x, y, text, color = STICKY) => box(x, y, 200, 120, text, { strokeColor: 'transparent', backgroundColor: color, customData: { real: 'sticky' }, fontSize: 18, fontFamily: 5 });
+  const join = (from, to, over = {}) => {
+    const a = newElement('arrow', 0, 0, over);
+    els.push(a);
+    let list = bindEnd(els, a.id, 'start', from);
+    list = bindEnd(list, a.id, 'end', to);
+    els.splice(0, els.length, ...reroute(list, new Set([a.id])));
+  };
+  const text = (x, y, t, size = 20, color = '#1e1e1e') => els.push(fitText(newElement('text', x, y, { text: t, originalText: t, fontSize: size, strokeColor: color })));
+
+  text(0, -110, 'Voice agent: where do the 900 ms go?', 36);
+  text(0, -56, 'From the lab visit. Goal: first audio under 400 ms.', 18, '#868e96');
+  const mic = box(0, 0, 170, 80, 'Mic + VAD', { backgroundColor: '#e7f5ff' });
+  const asr = box(250, 0, 170, 80, 'Streaming ASR', { backgroundColor: '#e7f5ff' });
+  const llm = box(500, 0, 170, 80, 'LLM first token', { backgroundColor: '#e7f5ff' });
+  const tts = box(750, 0, 170, 80, 'TTS vocoder', { backgroundColor: '#e7f5ff' });
+  join(mic, asr);
+  join(asr, llm);
+  join(llm, tts);
+  const s1 = sticky(-15, 170, 'VAD waits 300 ms of silence before it ends the turn');
+  const s2 = sticky(485, 170, 'First token 420 ms on the 8B model', '#ffc9c9');
+  const s3 = sticky(735, 170, 'Vocoder 380 ms on the A100; int8 build promised', '#a5d8ff');
+  const s4 = sticky(235, 170, 'Barge-in clips the first word', '#b2f2bb');
+  for (const [a, b] of [[mic, s1], [llm, s2], [tts, s3], [asr, s4]]) join(a, b, { strokeStyle: 'dashed', strokeWidth: 1, strokeColor: '#868e96' });
+  const goal = box(1010, -10, 200, 100, 'Under 400 ms?', { type: 'ellipse', strokeColor: '#e03131', backgroundColor: 'transparent', fontFamily: 5 });
+  join(tts, goal, { strokeColor: '#e03131' });
+  // a ring drawn by hand around the slowest step
+  const ring = newElement('freedraw', 0, 0, { strokeColor: '#e03131', strokeWidth: 2 });
+  const pts = [];
+  for (let i = 0; i <= 44; i++) {
+    const t = (i / 40) * Math.PI * 2 - 0.4;
+    pts.push([585 + Math.cos(t) * (118 + Math.sin(i) * 3), 40 + Math.sin(t) * (62 + Math.cos(i * 1.3) * 3)]);
+  }
+  Object.assign(ring, { x: pts[0][0], y: pts[0][1], points: pts.map(([x, y]) => [x - pts[0][0], y - pts[0][1]]) });
+  els.push(ring);
+  text(590, 330, 'Next: try speculative decoding,\nask the lab for the int8 vocoder', 18, '#1971c2');
+
+  const retro = [];
+  const rbox = (x, y, t, color) => {
+    els.length = 0;
+    sticky(x, y, t, color);
+    retro.push(...els);
+  };
+  const now = Date.now();
+  const voice = { id: newBoardId(), title: 'Voice latency', ...place('research', 'voice-agents'), createdAt: now - 3 * DAY, updatedAt: now - 2 * HOUR, rev: 12, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
+  els.length = 0;
+  text(0, -80, 'Atlas launch retro', 32);
+  const retroTitle = [...els];
+  rbox(0, 0, 'Staged rollout worked', '#b2f2bb');
+  rbox(230, 0, 'Dashboards ready on day one', '#b2f2bb');
+  rbox(0, 150, 'Eval set was stale by launch week', '#ffc9c9');
+  rbox(230, 150, 'Too many flags left on after GA', '#ffc9c9');
+  const atlas = { id: newBoardId(), title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
+  return [voice, atlas];
+}
+function boardsDb(d) {
+  if (!d.boards) d.boards = buildBoards(d);
+  return d.boards;
+}
+function boardView(b, withScene = false) {
+  const { scene, ...rest } = b;
+  const dir = `${BOARD_DIR}/${b.id}`;
+  const v = { ...rest, scenePath: `${dir}/board.excalidraw`, imagePath: `${dir}/board.png`, mdPath: `${dir}/board.md`, hasImage: !!b.imageAt, count: scene.elements.filter((e) => !e.isDeleted).length };
+  return withScene ? { ...v, scene: JSON.parse(JSON.stringify(scene)) } : v;
+}
+function requireBoard(d, id) {
+  const b = boardsDb(d).find((x) => x.id === id || x.title.toLowerCase() === String(id).toLowerCase());
+  if (!b) throw new FixtureHttpError(404, { error: 'not_found', message: 'No such board: it may have been deleted on another device.' });
+  return b;
+}
+function boardPlace(d, body) {
+  if (!body.spaceId) return { spaceId: null, projectId: null };
+  if (!d.spaces.some((x) => x.id === body.spaceId && x.id !== 'other')) throw new FixtureHttpError(400, { error: 'bad_place', message: `Unknown Space ${body.spaceId}.` });
+  return { spaceId: body.spaceId, projectId: body.projectId || null };
+}
+function boardsRoute(d, method, path, q, body) {
+  const boards = boardsDb(d);
+  const b0 = body || {};
+  if (path === '/api/boards' && method === 'GET') return { boards: boards.slice().sort((x, y) => y.updatedAt - x.updatedAt).map((b) => boardView(b)) };
+  if (path === '/api/boards' && method === 'POST') {
+    const now = Date.now();
+    const scene = b0.scene && Array.isArray(b0.scene.elements) ? { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} } : emptyScene();
+    const b = { id: newBoardId(), title: String(b0.title || '').trim() || 'Untitled board', ...boardPlace(d, b0), createdAt: now, updatedAt: now, rev: 1, imageAt: null, scene };
+    boards.unshift(b);
+    emit({ type: 'board', board: boardView(b) });
+    return boardView(b, true);
+  }
+  let m = path.match(/^\/api\/boards\/([^/]+)$/);
+  if (m) {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    if (method === 'GET') return boardView(b, true);
+    if (method === 'DELETE') {
+      d.boards = boards.filter((x) => x !== b);
+      emit({ type: 'board', id: b.id, deleted: true });
+      return { ok: true };
+    }
+    if (method === 'PATCH') {
+      if (typeof b0.title === 'string') b.title = b0.title.trim() || 'Untitled board';
+      if ('spaceId' in b0) Object.assign(b, boardPlace(d, b0));
+      if (b0.scene) b.scene = { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} };
+      b.updatedAt = Date.now();
+      b.rev += 1;
+      emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, sceneChanged: !!b0.scene } });
+      return boardView(b);
+    }
+  }
+  m = path.match(/^\/api\/boards\/([^/]+)\/image$/);
+  if (m && method === 'PUT') {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    b.imageAt = Date.now();
+    return boardView(b);
+  }
+  return undefined;
+}
+
 function notesRoute(d, method, path, q, body) {
   const notes = notesDb(d);
   if (path === '/api/notes' && method === 'GET') {
@@ -1269,6 +1404,10 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   if (path === '/api/notes' || path.startsWith('/api/notes/')) {
     const r = notesRoute(d, method, path, q, body);
+    if (r !== undefined) return r;
+  }
+  if (path === '/api/boards' || path.startsWith('/api/boards/')) {
+    const r = boardsRoute(d, method, path, q, body);
     if (r !== undefined) return r;
   }
   // Usage tab: limits per account (the default near its weekly limit, Northwind signed out, Codex from its last turn)
