@@ -2,6 +2,7 @@
   "siteUrl": "https://real-agents.dev/",
   "repoUrl": "https://github.com/RazinAleksandr/real-app",
   "downloadUrl": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg",
+  "downloadUrlWindows": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe",
   "downloadCounter": false,
   "downloadsMin": 1,
   "googleVerification": "",
