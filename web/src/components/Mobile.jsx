@@ -312,7 +312,7 @@ function MobileHome() {
         {shownSpaces.map((sp) => {
           const cc = counts(agents.filter((a) => a.spaceId === sp.id));
           return (
-            <button type="button" key={sp.id} className="m-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
+            <button type="button" key={sp.id} className="m-row m-space-row" onClick={() => go({ screen: 'space', spaceId: sp.id })}>
               <span className="m-space-badge">{initials(sp.title)}</span>
               <div className="m-row-main">
                 <div className="m-row-line">
@@ -585,7 +585,7 @@ function MobileAgent({ id }) {
   const canTerm = !!agent?.attachable;
   const [mode, setMode] = useState('chat');
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
-  const chat = useChat(id, view === 'chat');
+  const chat = useChat(id, view === 'chat', agent?.status === 'working');
   const [text, setText] = useState('');
   const next = useApp((s) => nextWaiting(s.agents, id));
   useEffect(() => noteOpened(id), [id]);

@@ -3,6 +3,7 @@
 Everything the app does, screen by screen. For a short tour, see the [README](../README.md) or the
 [40-second demo](../web/public/demo/real-guide-en.mp4).
 
+- [Getting started](#getting-started): the first-run tour and the checklist
 - [Main screen and settings](#main-screen-and-settings)
 - [Map](#map)
 - [Sidebar and chats](#sidebar-and-chats)
@@ -15,6 +16,21 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [CLI](#cli)
 - [Limits](#limits)
+
+## Getting started
+
+- The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
+  folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
+  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
+- The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
+  list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
+  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
+  is optional). Click its title to fold it; × closes it.
+- **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
+  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
+  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
+- The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see
+  [Real for iPhone](#real-for-iphone)).
 
 ## Main screen and settings
 
@@ -114,19 +130,25 @@ The card shows the last prompt and reply with Markdown formatting.
   ⌘\ moves a tab to the second group. Right-click a tab, or use the "…" menu, for Close Others, Close to the Right
   and Close All, as in an IDE; ⌥⌘W closes all tabs of this Space's screen, in both groups.
 
-## ⌘K: send a request to the right chat
+## ⌘K: find a chat, or send a request to the right chat
 
-Type a request. The router suggests the chat that already has the context.
+Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
+chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
+to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
+technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+history once ("Indexing older chats…"); after that results come as you type.
+
+Type a request of three words or more, and the router also suggests the chat that already has the context, above
+the chats found.
 
 - Enter jumps into that chat with the text typed in. You can edit it before pressing Enter.
 - ⌘Enter sends it without leaving the current tab.
 
-It also answers a few questions on the spot, in English or Russian, from the chat list (no model, nothing is sent):
+The palette also answers questions in English and Russian.
 
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
-- *open the last chat about billing* / *последний чат про биллинг*: the newest chats whose name, project or last
-  messages mention it; Enter opens the first.
+- *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
 
 The same palette opens over any app with ⌥Space.
 
@@ -144,6 +166,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+  A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
+  within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
+  are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
 - **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
   are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
@@ -331,6 +356,11 @@ the activity bar opens AJournal on the right, beside the chat.
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
   project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+- **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
+  one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
+  or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
+  title folds it, × closes it. **About Real** (in the Mac menu) has **Take the Tour** and **Show Checklist**. An
+  iPhone paired before this version never starts it on its own.
 - **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
   message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
   Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
@@ -351,13 +381,18 @@ the activity bar opens AJournal on the right, beside the chat.
   Space's folder, and the project shows open in the list with **New chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
-  names together ("northwind atlas pass"). **Next** beside Terminal | Chat opens the chat waiting longest for you.
+  names together ("northwind atlas pass") and what was said in every chat, older ones too. **Next** beside
+  Terminal | Chat opens the chat waiting longest for you.
   Back (or a swipe from the left edge) returns to the chat before; touch and hold Back for the list. The Search tab
   works the same way.
 - A chat opens in its **Terminal**, as the Mac does; the switch under the title flips to
   **Chat** (a chat app's look: your messages in grey bubbles, the agent's as text, no key row) and the app remembers your choice. Tap the terminal to type into it, with Esc, Ctrl and the arrows above
   the keyboard; the keyboard key at the end of that bar puts the keyboard away. In Terminal, above the message field, a row of keys
-  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode. A chat that isn't running
+  (Esc, ↑ ↓, Enter, Tab, ⇧Tab, ^C) works with one tap, and while you type its last key hides the keyboard. Swipe up or down to scroll it, also in Claude Code's full-screen mode.
+  In **Chat**, while the agent works, the dots under the last message say what it does now ("Running npm test"). Its
+  steps and replies appear as it writes them, a new reply coming out in half a second. Claude Code hands over a reply
+  a block at a time, not word by word, so a long answer arrives whole at the end of its block. Touch and hold a message for
+  **Copy**, **Select Text** (pick any part of it) and **Share**. A chat that isn't running
   shows **Resume**. Type **/** in the message field, or **+** → **Skills and commands**, for the chat's skills
   and commands, under Skills, Commands and Built-in: yours and the project's, your enabled plugins', the agent's own
   (`/compact`, `/model`…). Picked over a message you have written, a skill goes in front of it (a skill runs from the
@@ -389,13 +424,18 @@ the activity bar opens AJournal on the right, beside the chat.
   General; a tap attaches one to the message as a card above the field (its title and first photo; × takes it off),
   as **Add to chat** does on the Mac: the chat gets the note's file, not its text, and its photos as photos. In the
   chat it shows as a chip with the note's title.
-- The iPhone app has no push notifications yet. The phone web app (below) does.
+- **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
+  Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
+  while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
+  for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
+  Notifications → Real; **Forget** the Mac turns them off on the Mac too.
 
 ### In a phone's browser
 
 - The same QR code opens Real in any phone's browser (the relay serves the phone web app), with the same Spaces,
   chats, Map and AJournal. Each chat has two views: **Chat** (messages, steps and questions you answer with a tap)
-  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). The same page shows in a Real
+  and **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C). While a chat works, the dots in
+  Chat say what it does now ("Running npm test"). The same page shows in a Real
   window narrower than 768 px.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
@@ -405,8 +445,9 @@ the activity bar opens AJournal on the right, beside the chat.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
 - **From chat to chat**: tap a chat's title (or the magnifier on Home, or ⌘K in a narrow window) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
-  opened last; type to search Space, project and chat names together ("northwind atlas pass"). **Next** beside
-  Chat | Terminal opens the chat waiting longest for you. Back returns to the chat before; touch and hold Back for the
+  opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
+  every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
+  longest for you. Back returns to the chat before; touch and hold Back for the
   list.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
@@ -491,3 +532,15 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+### Codex activity
+
+Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
+finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
+show Finished. Activity unknown means the connection was lost or Real only has imported history from another
+terminal; it does not mean the answer finished. Resume checks whether another process owns the chat first.
+Stopping one chat leaves the others running. A shared backend outside Real cannot be stopped through Move here;
+close that chat in its original terminal before opening it in Real.
+
+A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.

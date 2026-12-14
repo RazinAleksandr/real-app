@@ -96,7 +96,18 @@ final class AppModel {
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? found[id] ?? linkedChats[id] }
+
+  /// Chats the search found that are older than the chat list: kept so they open like the others.
+  private(set) var found: [String: Agent] = [:]
+  func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
+
+  /// The chat search on the Mac (none in the demo: its names and last messages are searched on the phone). The
+  /// phone lists the chats outside every Space too, so the search has them.
+  func searchChats(_ q: String) async -> [ChatHit] {
+    guard !isDemo, let api else { return [] }
+    return (try? await api.searchChats(q, includeOther: true)) ?? []
+  }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -388,6 +399,15 @@ final class AppModel {
   /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
   func forget() {
     if isDemo { return leaveDemo() }
+    // The Mac stops sending this phone notifications (it keeps it listed until it is removed there).
+    if let c = relay, c.state == .ready, PushKey.load() != nil {
+      relay = nil
+      Task {
+        try? await RealAPI(relay: c).unregisterPush()
+        c.stop()
+      }
+    }
+    PushKey.delete()
     stop()
     Keychain.delete()
     pairing = nil
@@ -426,6 +446,8 @@ final class AppModel {
           await self.journal.flush(self.api)
           await self.journal.flushReminders(self.api)
           if let api = self.api { await JournalReminders.migrate(MacReminders(api: api)) }
+          await self.setUpPush()
+          await self.sendPushToken()
         }
       case .failed:
         // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.

@@ -1,6 +1,8 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -840,10 +842,19 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
   if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
@@ -1367,6 +1378,21 @@ export async function fixtureRequest(method, rawPath, body) {
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
+  if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
+  }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
     return d.agents.filter((a) => !space || a.spaceId === space).map((a) => ({ ...a }));
@@ -1587,7 +1613,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1764,13 +1790,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -2112,6 +2131,14 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).

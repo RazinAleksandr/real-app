@@ -9,6 +9,7 @@ enum ChatMode: String { case chat, terminal }
 /// Mac's /messages, with one-tap answers for questions). The composer below types into the session either way, and
 /// "/" lists the chat's commands and skills.
 struct ChatView: View {
+  @Environment(GettingStarted.self) private var tour
   let agentId: String
   @Environment(AppModel.self) private var model
   @Environment(\.colorScheme) private var scheme
@@ -32,6 +33,8 @@ struct ChatView: View {
   @State private var branchError: String?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
+  /// A message opened by Select Text.
+  @State private var selecting: SelectableMessage?
   @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
@@ -144,9 +147,12 @@ struct ChatView: View {
     .toolbar(.hidden, for: .tabBar)
     .task { await chat.run(model) }
     .onAppear {
+      tour.chats += 1
+      tour.mark(.chat)
       model.open(agentId)
       if showsTerminal { term.start(model.api, fixture: model.isDemo) }
     }
+    .onDisappear { tour.chats -= 1 }
     #if DEBUG
       .task {
         if Fixtures.switcher { switching = true }
@@ -264,9 +270,43 @@ struct ChatView: View {
     }
   }
 
+  /// A message: yours in a bubble, the agent's as text; a long press opens its menu.
+  @ViewBuilder private func message(_ m: ChatMessage) -> some View {
+    let text = m.text ?? ""
+    if m.role == "user" {
+      UserBubble(text: text)
+        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting, remember: { remember = m }))
+    } else {
+      AgentText(text: text, agentId: agentId, typed: chat.fresh.contains(m.id)) {
+        chat.revealed(m.id)
+      } onFile: {
+        viewing = $0
+      }
+      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting, remember: { remember = m }))
+    }
+  }
+
+  /// The chat works: the dots, and what it does now next to them (the Mac's line for it: "Running npm test").
+  private var working: some View {
+    HStack(spacing: 10) {
+      TypingDots()
+      if let live = chat.live {
+        Text(live)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .contentTransition(.opacity)
+      }
+    }
+    .animation(.snappy, value: chat.live)
+    .transition(.opacity)
+  }
+
   private var transcript: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 18) {
+      // A plain stack: a lazy one, anchored at the bottom, guessed the heights of rows not yet drawn and could open a
+      // long chat scrolled past its end, the whole screen empty. A page is 60 messages, so drawing them all is cheap.
+      VStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
           Button("Earlier messages") { Task { await chat.loadOlder(model.api) } }
             .buttonStyle(.glass)
@@ -276,14 +316,7 @@ struct ChatView: View {
           if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            Group {
-              if m.role == "user" {
-                UserBubble(text: m.text ?? "")
-              } else {
-                MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
-              }
-            }
-            .contextMenu { Button("Remember This…", systemImage: "bookmark") { remember = m } }
+            message(m)
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
@@ -297,13 +330,15 @@ struct ChatView: View {
         }
         if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
-        if agent?.status == "working" { TypingDots().transition(.opacity) }
+        if agent?.status == "working" || chat.live != nil { working }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .animation(.snappy, value: chat.messages.count)
     }
     .defaultScrollAnchor(.bottom)
+    .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
+    .onChange(of: agent?.status, initial: true) { _, s in chat.fast = s == "working" }
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($scroll)
     .scrollEdgeEffectStyle(.hard, for: .all)

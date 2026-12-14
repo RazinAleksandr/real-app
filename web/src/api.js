@@ -203,6 +203,8 @@ export const api = {
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
+  // {q, latest?, includeOther?, prefix?, limit?} → {results: [{agent, nameRanges, snippet}], indexing: {done, total}|null}
+  searchChats: (body) => request('POST', '/api/agents/search', body),
   agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
@@ -239,7 +241,7 @@ export const api = {
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
   pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
-  trust: (path, account) => request('POST', '/api/trust', account ? { path, account } : { path }),
+  trust: (path, account, agentKind) => request('POST', '/api/trust', { path, account, agentKind }),
   starStatus: () => request('GET', '/api/star'),
   // Limits (5 hours, week) and usage per account; refresh asks the agents again now
   usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readMessages } from '../lib/chat.js';
+import { jobActivity } from '../lib/claude.js';
 
 const results = [];
 function check(name, ok, evidence = '') {
@@ -80,6 +81,17 @@ const pasted = path.join(dir, 'pasted.jsonl');
 fs.writeFileSync(pasted, user(1, '\n\n<pasted_content id="e9b4">\nfirst line\nsecond line\n</pasted_content id="e9b4">') + user(2, 'see <pasted_content id="7">x</pasted_content> ok'));
 const pm = (await readMessages(pasted, {})).messages.map((m) => m.text);
 check('pasted text shows without its <pasted_content> tags', pm[0] === 'first line\nsecond line' && pm[1] === 'see x ok', JSON.stringify(pm));
+
+// While a chat works, its job's state file says what it does now (`live.detail` of GET /api/agents/:id/messages)
+const jobs = path.join(dir, 'cfg', 'jobs');
+const job = (id, o) => { fs.mkdirSync(path.join(jobs, id), { recursive: true }); fs.writeFileSync(path.join(jobs, id, 'state.json'), JSON.stringify(o)); };
+job('0a1b2c3d', { state: 'working', detail: '  Running   npm test ' });
+job('0a1b2c3e', { state: 'done', detail: 'Finished' });
+job('0a1b2c3f', { state: 'working', detail: 'x'.repeat(300) });
+const cfg = path.join(dir, 'cfg');
+const acts = ['0a1b2c3d', '0a1b2c3e', '0a1b2c3f', '0a1b2c40', '../etc'].map((id) => jobActivity(id, cfg));
+check('a working job tells what it does now; done, missing or bad ids say nothing; long lines are cut',
+  acts[0] === 'Running npm test' && acts[1] === null && acts[2].length === 140 && acts[2].endsWith('…') && acts[3] === null && acts[4] === null, JSON.stringify(acts.map((a) => a && a.slice(0, 20))));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed`);

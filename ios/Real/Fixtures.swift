@@ -44,6 +44,8 @@ enum Fixtures {
     static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
     /// `-RealOpenFile <text>`: the chat opened with -RealOpen shows that link's file (`docs/streaming.md`).
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
+    /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
+    static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
   #endif
 
   static let pairing = Pairing(
