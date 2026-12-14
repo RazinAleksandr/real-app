@@ -144,6 +144,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   `~/.config/contexts/contexts.json`, the file ctx reads too.
 - **New Project**: **+** next to *Projects* in the sidebar (or "…" → *New Project…*). Type a name, Enter: Real
   creates that folder in the Space root and shows the project open, with *New chat* in it.
+  A folder created in Finder or cloned with Git directly inside the Space root also appears automatically, usually
+  within 2–3 seconds, even without chats. There is no need to reopen or recreate the Space. Hidden and ignored folders
+  are excluded. Renaming or removing a folder updates the list too; existing chats stay available.
 - **What the agents are told**: a chat Real starts in a Space knows the Space's folder, that its first-level folders
   are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
@@ -350,7 +353,11 @@ the right, laid out like Apple's Journal.
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
   note, over the buttons that add them. In a chat, the book icon at the top lists the notes of
   its project and its Space's General; a tap adds one to the message.
-- The iPhone app has no push notifications yet. The phone web app (below) does.
+- **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
+  Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
+  while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
+  for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
+  Notifications → Real; **Forget** the Mac turns them off on the Mac too.
 
 ### In a phone's browser
 
@@ -454,3 +461,15 @@ Settings → About check now. Real only updates a copy in an Applications folder
   open or send.
 - Over the internet, the phone goes through the Real relay (Use from anywhere) or Tailscale. Real listens on the LAN
   only when Allow on this network is on.
+
+### Codex activity
+
+Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
+finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
+show Finished. Activity unknown means the connection was lost or Real only has imported history from another
+terminal; it does not mean the answer finished. Resume checks whether another process owns the chat first.
+Stopping one chat leaves the others running. A shared backend outside Real cannot be stopped through Move here;
+close that chat in its original terminal before opening it in Real.
+
+A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.

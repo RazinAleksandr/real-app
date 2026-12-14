@@ -34,6 +34,22 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
   await page.waitForSelector('.activity-bar');
 
+  for (const scheme of ['dark', 'light']) {
+    await check(`Codex unknown activity (${scheme}): opening history does not resume or announce Finished`, async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+      const p = await ctx.newPage();
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForFunction(() => !!window.__orbitFixtureUnknown && !!window.orbitApp);
+        await p.evaluate(() => window.orbitApp.openAgent(window.__orbitFixtureUnknown('atlas-evals')));
+        await p.getByText('atlas-evals: activity unknown', { exact: false }).waitFor();
+        expect(await p.locator('.agent-panel .btn.primary').innerText() === 'Resume', 'explicit resume is offered');
+        expect(!(await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).some(r => r.path.endsWith('/resume') || r.path.endsWith('/take-over')))), 'opening unknown history started a session');
+        expect(!(await p.locator('.toast:has-text("finished")').count()), 'unknown history announced completion');
+      } finally { await ctx.close(); }
+    });
+  }
+
   // map helpers (window.__orbitMap is a fixtures-only test hook)
   const mapIdle = () => page.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
   const mapPoint = async (idOrName) => {
@@ -2952,7 +2968,7 @@ try {
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex'));
       await p.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
       const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
-      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stand-in id until its first message)');
+      expect(creates.length === 1 && creates[0].body.agentKind === 'codex' && !creates[0].body.persistEmpty && !creates[0].body.prompt, 'Create starts one Codex terminal with no prompt (a stable native ID)');
       // Its first message gives it the real id: the same tab stays, now on that id (agent_renamed)
       const realId = await p.evaluate(() => globalThis.__orbitFixtureType('codex-smoke', 'hello'));
       expect(realId && !realId.startsWith('codex-new-'), `the first message gave a real id: ${realId}`);
@@ -3755,7 +3771,7 @@ try {
       await m.click('.c-send');
       await m.waitForTimeout(400);
       const sends = (await reqs()).filter((r) => r.path.endsWith('/send')).map((r) => r.path.split('/')[3]);
-      expect(sends.length === 2 && /^codex-new-/.test(sends[0]) && /^[0-9a-f-]{36}$/.test(sends[1]), `sends: ${sends}`);
+      expect(sends.length === 2 && sends[0] === sends[1] && /^[0-9a-f-]{36}$/.test(sends[0]), `sends: ${sends}`);
       expect((await m.locator('.m-top:has-text("codex-quiet")').count()) === 1, 'the chat screen closed when the id changed');
     } finally {
       await ctx.close();

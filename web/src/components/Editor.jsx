@@ -580,9 +580,9 @@ function DormantPanel({ agent }) {
   return (
     <div className="agent-panel">
       <h2>
-        <StatusDot agent={agent} /> {agent.name} is not running
+        <StatusDot agent={agent} /> {agent.name}{agent.status === 'unknown' ? ': activity unknown' : ' is not running'}
       </h2>
-      <p>The transcript is stored. Resuming starts it as a background session with the same id, then this tab attaches to it.</p>
+      <p>{agent.status === 'unknown' ? 'The history is available, but Real cannot confirm whether this chat is active in another terminal. Resume checks before opening it here.' : 'The transcript is stored. Resume opens the same chat in Real.'}</p>
       <div className="btn-row">
         <button type="button" ref={btn} className="btn primary" onClick={resume} disabled={busy}>
           {busy ? <Spinner size={10} /> : <Icon name="play" size={12} />} Resume

@@ -6,6 +6,8 @@
 //   /relay/host?id=<hostId>    the Mac (outbound). Header x-real-host-secret: the secret whose SHA-256 gives the id,
 //                              so nobody else can take over a Mac's slot.
 //   /relay/client?id=<hostId>  a phone.
+//   POST /relay/push?id=<hostId>  the Mac (same secret header) sends a notification to a Real iPhone app through
+//                              Apple: the payload is already encrypted for the phone (src/apns.js).
 //   anything else              the web app (static assets, ./public).
 //
 // Frames. Mac → relay: binary [4-byte connection id][payload], text {"t":"close","c":id}.
@@ -14,6 +16,7 @@
 //         Text "ping" gets "pong" from either side without waking the object.
 // Keep server/test/dev-relay.mjs (the local copy the tests use) in step with this file.
 import { DurableObject } from 'cloudflare:workers';
+import { sendApns } from './apns.js';
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -36,6 +39,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/relay/health') return Response.json({ ok: true, relay: 'real', version: 1 });
+    if (url.pathname === '/relay/push') return push(req, env, url);
     const m = /^\/relay\/(host|client)$/.exec(url.pathname);
     if (!m) return env.ASSETS.fetch(req);
     if ((req.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
@@ -47,6 +51,24 @@ export default {
     return env.HOSTS.get(env.HOSTS.idFromName(id)).fetch(req);
   },
 };
+
+async function push(req, env, url) {
+  if (req.method !== 'POST') return new Response('expected POST', { status: 405 });
+  const id = url.searchParams.get('id') || '';
+  if (!ID.test(id) || !(await hostSecretOk(id, req.headers.get('x-real-host-secret') || ''))) return new Response('forbidden', { status: 403 });
+  const raw = await req.text();
+  if (raw.length > 8192) return Response.json({ error: 'too_large' }, { status: 413 });
+  let msg = null;
+  try {
+    msg = JSON.parse(raw);
+  } catch {}
+  try {
+    const r = await sendApns(env, msg);
+    return Response.json(r.body, { status: r.status });
+  } catch (e) {
+    return Response.json({ error: 'apns_failed', reason: String(e.message || e) }, { status: 502 });
+  }
+}
 
 export class RelayHost extends DurableObject {
   constructor(ctx, env) {
