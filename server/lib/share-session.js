@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { independentCodexHistory } from './share-codex-history.js';
 import { createInterface } from 'node:readline';
 import { CODEX_BIN, CODEX_DIR, CLAUDE_DIR, VERSION, codexEnv } from './util.js';
+import { commandFor } from './launch.js';
 import { codexUserText, codexAgentText } from './codex.js';
 import { promptText } from './transcripts.js';
 import { fail, LIMIT } from './share-workspace.js';
@@ -81,8 +82,12 @@ export async function readNative(file, kind) {
   } finally { await fh.close(); }
 }
 
+// A short-lived `codex app-server` on stdio, apart from the chats' shared backend. Started through launch.js like every
+// other Codex: on Windows `codex` is an npm .cmd shim, which spawn() cannot run by itself.
 export async function withCodexServer(cwd, home, action) {
-  const proc = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 20000, killSignal: 'SIGKILL' });
+  let c;
+  try { c = commandFor(CODEX_BIN, ['app-server']); } catch (e) { fail(e.message, 409); }
+  const proc = spawn(c.file, c.args, { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 20000, killSignal: 'SIGKILL', windowsHide: true });
   const closed = new Promise(resolve => proc.once('close', resolve));
   const reader = createInterface({ input: proc.stdout });
   const it = reader[Symbol.asyncIterator]();

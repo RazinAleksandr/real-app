@@ -20,7 +20,9 @@ const { findRollout } = await import('../lib/codex.js');
 const { spawnPty } = await import('../lib/pty.js');
 const { CODEX_BIN } = await import('../lib/util.js');
 
-// Verify what the native backend actually applies when the remote terminal omits its CLI options.
+// Verify what the native backend actually applies when the remote terminal omits its CLI options. The client reaches
+// Real's gateway the way Codex's terminal does, from the gateway's --remote arguments and environment: a Unix socket
+// on a Mac, loopback TCP with a bearer token on Windows (ORBIT_CODEX_TCP=1 picks it here).
 async function checkRemotePermissions(home, cwd, id) {
   const { acquireBackend, terminalGateway } = await import('../lib/codex-protocol.js');
   const { sharedCodexOptions } = await import('../lib/share-settings.js');
@@ -31,7 +33,14 @@ async function checkRemotePermissions(home, cwd, id) {
   let gateway, client;
   try {
     gateway = await terminalGateway(backend, { shared: sharedCodexOptions({ sharedPreferences: {} }) }, () => {}, () => {});
-    client = new WebSocket('ws://localhost', { createConnection: () => connect(gateway.socket) });
+    const { args, env } = gateway.remote;
+    const remote = args[args.indexOf('--remote') + 1];
+    const tokenEnv = args.includes('--remote-auth-token-env') ? args[args.indexOf('--remote-auth-token-env') + 1] : null;
+    const tcp = process.platform === 'win32' || !!process.env.ORBIT_CODEX_TCP;
+    assert.equal(tcp, remote.startsWith('ws://127.0.0.1:') && !!env[tokenEnv], remote);
+    client = remote.startsWith('unix://')
+      ? new WebSocket('ws://localhost', { createConnection: () => connect(remote.slice('unix://'.length)) })
+      : new WebSocket(remote, { headers: { Authorization: 'Bearer ' + env[tokenEnv] } });
     await once(client, 'open');
     async function request(seq, method, params) {
       const signal = AbortSignal.timeout(10000);
@@ -50,7 +59,12 @@ async function checkRemotePermissions(home, cwd, id) {
     assert.equal(result.approvalPolicy, 'on-request');
     assert.equal(result.sandbox?.type, 'workspaceWrite');
     console.log('PASS the native Codex backend applies the imported chat’s approvals and workspace sandbox');
-  } finally { client?.terminate(); gateway?.close(); backend.release(); }
+  } finally {
+    client?.terminate(); gateway?.close(); backend.release();
+    // Stop the profile's backend now, not after its idle second, so it writes nothing into the removed profile.
+    const exited = backend.proc.exitCode === null && backend.proc.signalCode === null && once(backend.proc, 'exit');
+    backend.close(); await exited;
+  }
 }
 
 async function checkTerminal(home, work, id) {
@@ -61,7 +75,9 @@ async function checkTerminal(home, work, id) {
     'name="Local fixture"', 'base_url="' + loopback + '/v1"', 'wire_api="responses"',
     '[projects.' + JSON.stringify(await fs.realpath(work)) + ']', 'trust_level="trusted"'
   ].join('\n'));
-  const terminal = spawnPty(CODEX_BIN, ['resume', '-C', work, id], { cwd: work, env: {
+  // --no-daemon: the terminal reads the imported thread with its own app-server, as Real's backend would, and leaves
+  // no managed app-server daemon running in the scratch profile after the test.
+  const terminal = spawnPty(CODEX_BIN, ['resume', '--no-daemon', '-C', work, id], { cwd: work, env: {
     PATH: process.env.PATH, HOME: temp, CODEX_HOME: home, OTEL_SDK_DISABLED: 'true', GIT_ALLOW_PROTOCOL: 'file',
     OPENAI_BASE_URL: loopback + '/v1', HTTPS_PROXY: loopback, HTTP_PROXY: loopback, NO_PROXY: '127.0.0.1,localhost'
   } });

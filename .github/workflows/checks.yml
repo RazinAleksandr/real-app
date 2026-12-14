@@ -79,7 +79,10 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/real-codex" @openai/codex@0.175.0 --no-audit --no-fund
       - name: Restore shared Codex history on two scratch profiles
         working-directory: server
-        run: ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex" node test/share-codex.mjs
+        # Twice, as codex.mjs below: over Unix sockets, and over loopback TCP with tokens as on Windows.
+        run: |
+          export ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex"
+          node test/share-codex.mjs && ORBIT_CODEX_TCP=1 node test/share-codex.mjs
       - name: node test/codex.mjs, test/remote.mjs (macOS)
         working-directory: server
         # codex.mjs twice: over Unix sockets, and over loopback TCP with tokens as on Windows.
