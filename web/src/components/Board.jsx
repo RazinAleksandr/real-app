@@ -447,12 +447,14 @@ function BoardEditor({ board, initial, spaceId }) {
     setSel(new Set([container.id]));
     setEditing({ id: label.id, isNew: newContainer, newContainer: newContainer ? container.id : null, containerId: container.id });
   };
-  const finishEdit = (text) => {
+  const finishEdit = (text, byKey = false) => {
     const ed = live.current.editing;
     if (!ed) return;
     setEditing(null);
-    // the keys go back to the board (its shortcuts, ⌘Z), unless the click went somewhere else
-    setTimeout(() => (!document.activeElement || document.activeElement === document.body) && keys.current?.focus({ preventScroll: true }), 0);
+    // the keys go back to the board (its shortcuts, ⌘Z): at once after Esc, so the next key is a shortcut; after a
+    // click, unless it went somewhere else
+    if (byKey) keys.current?.focus({ preventScroll: true });
+    else setTimeout(() => (!document.activeElement || document.activeElement === document.body) && keys.current?.focus({ preventScroll: true }), 0);
     const cur = live.current.els;
     const el = cur.find((e) => e.id === ed.id);
     if (!el) return;
@@ -1392,10 +1394,10 @@ function TextEditor({ el, container, view, dark, onDone }) {
   const ref = useRef(null);
   const [value, setValue] = useState(el.originalText ?? el.text ?? '');
   const done = useRef(false);
-  const finish = () => {
+  const finish = (byKey = false) => {
     if (done.current) return;
     done.current = true;
-    onDone(ref.current.value);
+    onDone(ref.current.value, byKey);
   };
   useLayoutEffect(() => {
     const t = ref.current;
@@ -1423,13 +1425,13 @@ function TextEditor({ el, container, view, dark, onDone }) {
       spellCheck={false}
       style={{ ...box, fontSize: el.fontSize * view.z, lineHeight: el.lineHeight || LINE_HEIGHT, fontFamily: fontCss(el.fontFamily), color: el.strokeColor === 'transparent' ? '#1e1e1e' : el.strokeColor }}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={finish}
+      onBlur={() => finish()}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
           e.preventDefault();
-          finish();
+          finish(true);
         }
       }}
     />
