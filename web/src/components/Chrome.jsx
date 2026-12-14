@@ -3,6 +3,7 @@ import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, 
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
+import { OrbButton } from './Proactive.jsx';
 
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
@@ -20,6 +21,7 @@ export function TitleBar() {
         <span className="cc-kbd">{MOD}K</span>
       </button>
       <div className="titlebar-right">
+        <OrbButton />
         <HelpButton />
       </div>
     </header>

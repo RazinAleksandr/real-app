@@ -4,6 +4,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, isDue, openNote,
+  toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
 import { isApp } from '../app.js';
@@ -14,6 +15,7 @@ import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
+import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
 import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
@@ -49,6 +51,19 @@ export default function Mobile() {
       <NewSpaceScreen />
       <NewChatScreen />
       <NoteSheet />
+      <MobileProactive />
+    </>
+  );
+}
+
+// The orb's panel as a sheet over the phone's screen.
+function MobileProactive() {
+  const open = useApp((s) => s.proactivePanel);
+  if (!open) return null;
+  return (
+    <>
+      <div className="pv-backdrop" onClick={() => toggleProactivePanel(false)} />
+      <ProactivePanel mobile />
     </>
   );
 }
@@ -68,6 +83,19 @@ const openJournal = () => {
   setJournalAt(null);
   go({ screen: 'journal', journalFrom: getState().mobile.screen });
 };
+// The proactive layer's one entry point on the phone: the orb, with the count of moments waiting; its panel is a sheet.
+function MobileOrb() {
+  const { state, n } = useOrbState();
+  const exists = useApp((s) => s.proactive !== null);
+  if (!exists) return null;
+  return (
+    <button type="button" className={cx('m-orb', n > 0 && 'has')} aria-label={n ? `Proactive, ${n} moments` : 'Proactive'} onClick={() => toggleProactivePanel(true)}>
+      <Orb state={state} size={18} />
+      {n > 0 && <span className="orb-count">{n}</span>}
+    </button>
+  );
+}
+
 function JournalButton() {
   return (
     <button type="button" className="m-back m-journal-btn" aria-label="AJournal" onClick={openJournal}>
@@ -253,6 +281,7 @@ function MobileHome() {
         }
         right={
           <>
+            <MobileOrb />
             <JournalButton />
             <button type="button" className="m-mode" onClick={() => go({ screen: 'map' })}>
               Map
@@ -653,6 +682,7 @@ function MobileAgent({ id }) {
           </button>
         )}
       </div>
+      <ChatMoment agentId={id} mobile />
       {view === 'chat' ? (
         agent ? (
           <ChatView agent={agent} chat={chat} />

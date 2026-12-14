@@ -171,10 +171,14 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
-  // The proactive brain
+  // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
   proactive: () => request('GET', '/api/proactive'),
   setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
-  openSuggestion: (id) => request('POST', `/api/proactive/suggestions/${encodeURIComponent(id)}/open`),
+  setProactiveQuiet: (quiet) => request('PUT', '/api/proactive/quiet', { quiet }),
+  unmuteProactive: (spaceId, kind) => request('POST', '/api/proactive/unmute', { spaceId, kind }),
+  proactiveLook: (spaceId) => request('POST', '/api/proactive/run', { spaceId }),
+  // answer: 'yes' ({edit}), 'later' ({until}), 'no' ({reason, comment}), 'seen', 'closed', 'feedback' ({rating, comment})
+  momentAnswer: (id, answer, body = {}) => request('POST', `/api/proactive/moments/${encodeURIComponent(id)}/${answer}`, body),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
