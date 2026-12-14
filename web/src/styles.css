@@ -58,6 +58,7 @@
   --m-sep: rgba(255, 255, 255, 0.1);
   --m-seg-on: #5a5a5e;
   --m-tint: #3794ff;
+  --m-on-tint: #ffffff;
   --m-on-needs: #1f1f1f;
   --m-glass: rgba(44, 44, 46, 0.72);
   --m-glass-border: rgba(255, 255, 255, 0.08);
@@ -121,6 +122,7 @@
   --m-sep: rgba(88, 110, 117, 0.16);
   --m-seg-on: #fdf6e3;
   --m-tint: #268bd2;
+  --m-on-tint: #fdf6e3;
   --m-on-needs: #fdf6e3;
   --m-glass: rgba(253, 246, 227, 0.78);
   --m-glass-border: rgba(88, 110, 117, 0.14);
@@ -4492,7 +4494,7 @@ button.c-branch-chip:hover {
 }
 .c-send {
   background: var(--m-tint);
-  color: #fff;
+  color: var(--m-on-tint);
 }
 .c-send:disabled {
   opacity: 0.35;
