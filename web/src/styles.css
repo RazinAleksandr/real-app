@@ -3658,28 +3658,35 @@ button.sb-item:hover {
 .m-switcher .m-scroll {
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
-/* its lists as inset cards: the rows of a section on one card, the section's name above it */
-.m-switcher .m-group > .m-row,
-.m-switcher .m-back-to {
+/* its lists (and the Search tab's) as inset cards: the rows of a section on one card, the section's name above it */
+:is(.m-switcher, .m-search-screen) .m-section {
+  margin: 18px 20px 8px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--fg-muted);
+}
+:is(.m-switcher, .m-search-screen) .m-group > .m-row,
+:is(.m-switcher, .m-search-screen) .m-back-to {
   width: calc(100% - 32px);
   margin: 0 16px;
 }
-.m-switcher .m-group > .m-row + .m-row {
+:is(.m-switcher, .m-search-screen) .m-group > .m-row + .m-row {
   box-shadow: inset 0 0.5px 0 var(--m-sep);
 }
-.m-switcher .m-group > .m-section + .m-row,
-.m-switcher .m-group > .m-row:first-child {
+:is(.m-switcher, .m-search-screen) .m-group > .m-section + .m-row,
+:is(.m-switcher, .m-search-screen) .m-group > .m-row:first-child {
   border-radius: 22px 22px 0 0;
 }
-.m-switcher .m-group > .m-row:last-child {
+:is(.m-switcher, .m-search-screen) .m-group > .m-row:last-child {
   border-radius: 0 0 22px 22px;
 }
-.m-switcher .m-group > .m-section + .m-row:last-child,
-.m-switcher .m-group > .m-row:only-child,
-.m-switcher .m-back-to {
+:is(.m-switcher, .m-search-screen) .m-group > .m-section + .m-row:last-child,
+:is(.m-switcher, .m-search-screen) .m-group > .m-row:only-child,
+:is(.m-switcher, .m-search-screen) .m-back-to {
   border-radius: 22px;
 }
-.m-switcher .m-back-to {
+:is(.m-switcher, .m-search-screen) .m-back-to {
   margin-bottom: 4px;
 }
 .m-back-to {

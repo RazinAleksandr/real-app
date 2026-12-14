@@ -94,6 +94,7 @@ function MobileScreen() {
   if (m.screen === 'agent' && m.agentId) return <MobileAgent key={m.agentId} id={m.agentId} />;
   if (m.screen === 'map') return <MobileMap />;
   if (m.screen === 'journal') return <MobileJournal />;
+  if (m.screen === 'search') return <Switcher tab />;
   if (m.screen === 'project' && m.spaceId) return <MobileProject key={`${m.spaceId}/${m.projectId}`} spaceId={m.spaceId} projectId={m.projectId ?? null} />;
   if (m.screen === 'space' && m.spaceId) return <MobileSpace key={m.spaceId} id={m.spaceId} />;
   return <MobileHome />;

@@ -3973,6 +3973,50 @@ try {
     }
   });
 
+  await check('phone tab bar and Search tab: Spaces (its badge: the chats that need you), AJournal, Map, Search; Spaces keeps its place while another tab is open, its tab goes Home; Search has the lists of Go to Chat, finds chats and opens one, Back returns to Search; no tab bar in a chat', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-tabbar');
+      const tabs = await m.locator('.m-tabbar [role="tab"]').evaluateAll((l) => l.map((t) => t.getAttribute('aria-label')).join());
+      expect(tabs === 'Spaces,AJournal,Map,Search', `tabs: ${tabs}`);
+      const badge = Number(await m.locator('.m-tab[data-tab="spaces"] .m-tab-badge').innerText());
+      const chips = await m.locator('.m-chip .m-chip-badge').allTextContents();
+      expect(badge > 0 && badge === chips.reduce((n, x) => n + Number(x), 0), `badge ${badge}, chips ${chips}`);
+      // a Space, then the Map tab, then Spaces again: back in the Space; its tab once more: Home
+      await m.click('.m-space-row:has-text("Northwind")');
+      await m.waitForSelector('.m-space .m-large-title:text-is("Northwind")');
+      await m.click('.m-tab[data-tab="map"]');
+      await m.waitForSelector('.m-tab[data-tab="map"][aria-selected="true"]');
+      await m.click('.m-tab[data-tab="spaces"]');
+      await m.waitForSelector('.m-space .m-large-title:text-is("Northwind")');
+      await m.click('.m-tab[data-tab="spaces"]');
+      await m.waitForSelector('.m-home .m-large-title:text-is("Real")');
+      // Search: Needs you before typing (no chat open: no Back to, no project's chats)
+      await m.click('.m-tab-search');
+      await m.waitForSelector('.m-search-screen .m-large-title:text-is("Search")');
+      expect((await m.locator('.m-tab-search[aria-selected="true"]').count()) === 1, 'Search is not the selected tab');
+      expect((await m.locator('.m-search-screen .m-sw-needs .m-row-name').first().innerText()) === 'aiops-mcp-tools', 'Needs you does not start with the longest waiting');
+      expect((await m.locator('.m-search-screen :is(.m-back-to, .m-sw-near)').count()) === 0, 'Search shows the way back or a project\'s chats');
+      await m.click('.m-search-screen .m-find input');
+      await m.keyboard.type('northwind ledger');
+      await m.waitForSelector('.m-search-screen .m-sw-found .m-row');
+      const where = await m.locator('.m-search-screen .m-row-where').allTextContents();
+      expect(where.length >= 3 && where.slice(0, 3).every((w) => w === 'Northwind › ledger'), `results: ${where}`);
+      const first = await m.locator('.m-search-screen .m-row-name').first().innerText();
+      await m.locator('.m-search-screen .m-sw-found .m-row').first().click();
+      await m.waitForSelector(`.m-top .m-title-text:text-is("${first}")`);
+      expect((await m.locator('.m-tabbar').count()) === 0, 'the tab bar shows in a chat');
+      await m.click('.m-top .m-back');
+      await m.waitForSelector('.m-search-screen');
+      expect((await m.locator('.m-tab-search[aria-selected="true"]').count()) === 1, 'Back from the chat left Search');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
     const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });
     const m = await ctx.newPage();
