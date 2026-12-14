@@ -61,7 +61,8 @@ brew install --cask razinaleksandr/real/real
 ### 一次点击，进入真实会话
 
 双击一个对话，它的会话就会停在智能体正在提问的地方打开。这和终端、VS Code 看到的是同一个会话。你可以为对话创建分支（Branch），
-换一种做法而不丢失原来的；也可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>，输入任务，Real 会推荐已经有上下文的对话。
+换一种做法而不丢失原来的；也可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>，输入任务，Real 会推荐已经有上下文的对话。<kbd>⌘</kbd> <kbd>K</kbd>
+可以按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开它的 Claude Code 会话和其中的问题"></p>
 

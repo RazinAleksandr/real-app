@@ -63,6 +63,8 @@ struct ChatRow: View {
   var showPlace = false
   /// One line of prompt (the switcher), not two.
   var compact = false
+  /// The passage a search matched (its words in bold), in place of the last prompt.
+  var passage: AttributedString? = nil
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -98,7 +100,12 @@ struct ChatRow: View {
               .monospacedDigit()
           }
         }
-        if let prompt = agent.lastPrompt, !prompt.isEmpty {
+        if let passage {
+          Text(passage)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        } else if let prompt = agent.lastPrompt, !prompt.isEmpty {
           Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)

@@ -2265,6 +2265,24 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the words a search matched, in a chat's name and its passage: bold, not coloured (colour means status) */
+mark.match {
+  background: none;
+  color: var(--fg);
+  font-weight: 600;
+}
+/* in a name only the weight marks it: the name is already the strongest text of its row */
+.pal-item.sel mark.match,
+.pal-label mark.match,
+.m-row-name mark.match {
+  color: inherit;
+}
+.pal-who {
+  color: var(--fg-faint);
+}
+.pal-item.sel .pal-who {
+  color: inherit;
+}
 .pal-item.sel .tag {
   color: inherit;
   border-color: currentColor;

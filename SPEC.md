@@ -92,6 +92,8 @@ which the existing `ctx` tool already handles.
 - `~/.config/orbit/state.json` (server-owned):
   `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
+- `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
+  deleted at any time and is built again on the next search.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
 - `~/.config/orbit/journal/<noteId>/` (the Journal): `meta.json` (the note), `note.md` (its text as Markdown with a header
   of date and place, for agents and `grep`) and its attachments; `journal/examples.json`: the last 40 notes the user
@@ -206,6 +208,7 @@ relay, "iPhone app notifications"), while remote or the relay is on, if nobody h
 | GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
+| POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path}]}` |
@@ -307,6 +310,40 @@ WebSocket:
   known login). `{"type":"account_login_resolved","id"}` when it is settled: Keep, or the old login back. The UI shows
   a change once (ids seen kept in localStorage) as a toast that stays until a button is used: "Sign in to <old> again"
   opens Sign In Again for that folder, Keep calls the endpoint above.
+
+## Chat search (`server/lib/history-*.js`)
+
+- **What is searched**: the name, project and Space of every chat the registry knows (older ones and the Other Space
+  included), and the conversation text of its transcript: Claude prompts (`promptText`) and replies (`text` blocks,
+  not side chains), Codex user and agent messages. Never thinking, tool calls or their output, or pasted images. A
+  message keeps its first 60,000 characters, in parts of about 3,000 so a passage can be found in it. The records
+  `/branch` copied (`forkedFrom`) belong to the chat they came from when that one is known; for Codex, the records
+  from before the branch.
+- **Index**: `ORBIT_HOME/cache/chat-search.sqlite`, SQLite FTS5 through `node:sqlite` (Node 22, no native module):
+  per message its stems and, for words of four letters or more, a consonant key per alphabet (`lat`, `cyr`) so a
+  loanword matches in the other alphabet (*скриншот* / *screenshot*, *деплой* / *deploy*). A transcript is read from
+  the byte offset where the last pass stopped, through one 1 MB buffer; a record still being written waits for its
+  newline; a file that was replaced or cut is read again; one that is gone leaves the index. A record over 4 MB is
+  skipped, and images are cut out of a record before it is parsed. The format version is in `user_version`: another
+  one builds the index again. 2.5 GB of transcripts (225 files, 13,000 messages) make a 27 MB index, built in
+  3.4 s; a pass after that reads only what was added.
+- **Worker** (`history-worker.js`): starts on the first search, with a 16 MB JavaScript heap, and stops after a minute
+  without one (`ORBIT_SEARCH_IDLE_MS`). A search waits up to 1.5 s for the pass to finish, else answers from what is
+  read so far with `indexing`. Counting and picking the best message are SQL (`GROUP BY`, a temporary table on disk),
+  so memory does not follow the number of matches or the size of the history: `test/history-memory.mjs` checks it on
+  a synthetic history four times larger.
+- **Words** (`history-text.js`): case, *ё* and accents folded; light Russian and English stemming (endings, plurals;
+  a stem of five letters or more also matches longer words); words that only say "search" (*where, chat, find, где,
+  чат, найди*, …) are dropped; a short list of common work words in Russian and English stands for each other
+  (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
+  *write-tests*).
+- **Ranking** (`history-rank.js`, the same code in the fixture world): the sum of two shares of the query, each from 0
+  to 1, rarer words weighing more: what the chat is about (BM25F over the chat as one document: a word of its name
+  counts in full; prompts count 1.5, replies 1, a word counted once per message, longer chats normalised), and its
+  best message (the share of the query in one message, or in the name). A long coordinating chat that mentions
+  everything now and then does not outrank the chat whose messages keep coming back to the words. Ties: newest first.
+- **Router**: `/api/route` searches the request among its candidates (`ids`, waiting up to 0.8 s) and puts the chats
+  whose history matches first in its prompt and its fallback.
 
 ## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
 
@@ -443,11 +480,24 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
-- **Command bar** (Cmd+K, VS Code palette style): fuzzy search over agents, projects, Spaces and commands. Free text goes to `/api/route`
-  and shows the top suggestion plus 3 alternatives.
+- **Command bar** (Cmd+K, VS Code palette style): what is typed searches chats, projects, Spaces and commands.
+  - **Chats** is one list from the chat search (`/api/agents/search` with `prefix`, 60 ms after a key): chat names and
+    the conversations of every local chat, older ones too, best first, each with its Space / project, its age and,
+    when the text matched, one line with the passage (`You:` before a prompt of yours); the matched words are bold in
+    the name and the passage (`mark.match`, no colour). Names that only match loosely (letters in order, `bestScore`)
+    follow. Until the first answer the names alone show, at once; while the next answer comes the last one stays if
+    the text goes on from it. During the first pass over the history the section says *Indexing older chats… N%* and
+    asks again. Opening the palette brings the index up to date (`q: ""`). Enter opens the chat, Cmd+Enter opens it to
+    the side; a chat older than the chat list is added to it for the tab (`historyAgents`). Eight chats, five when the
+    text goes to the router.
+  - Free text of three words or more (or 24 characters) also goes to `/api/route`: **Send to** comes first with the
+    top suggestion and 3 alternatives, the Chats list under it.
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
   - Choosing a non-top suggestion posts `/api/route/feedback`.
+  - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
+    done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
+    "chat where") and shows the same rows.
 - **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space: Claude Code or Codex, then `POST /api/accounts/new/login`; a hint says that
@@ -532,9 +582,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
     its project shows them, **Needs you** (the longest waiting first), **Recent** (the last 8 opened on this device,
-    `localStorage` `orbit.recentChats`, without the ones in Needs you). Typing ("Space, project or chat") matches every
+    `localStorage` `orbit.recentChats`, without the ones in Needs you). Typing ("Search chats") matches every
     word against the Space, project and chat name (2), failing that also the prompt and reply (1) — `matchChat()`, the
-    iPhone's `ChatOrder.match` — best first, then newest, up to 50; Enter opens the first. A pick opens on top of the
+    iPhone's `ChatOrder.match` — best first, then newest, at once; 120 ms later the chat search (`/api/agents/search`,
+    as Cmd+K) puts its chats first, conversations and older chats included, each with the passage that matched in
+    place of the last message; up to 50; Enter opens the first. A pick opens on top of the
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
     before, then to the screen the first one was opened from (`mobile.back`: its project, a Space or Home). Next to the
     Terminal | Chat switch a **Next** chip shows while another chat needs input
@@ -613,8 +665,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **iPhone app switcher** (`ChatSwitcher`, `SwitcherList` in `SpacesView.swift`): a tap on a chat's title (its
   name, status · project and a chevron; ⌘K with a keyboard) opens a sheet: Back to <the chat opened before>, the
   chat's project's other chats, Needs you, Recent (the last 8 opened on this iPhone, `UserDefaults` `recentChats`).
-  Typing matches every word against Space, project and chat name, then prompt and reply (`ChatOrder.match`). The
-  Search tab is the same list. A pick opens on top of the current chat (`[Route].open`): one already on the way back
+  Typing ("Search chats") matches every word against Space, project and chat name, then prompt and reply
+  (`ChatOrder.match`), at once; 150 ms later the Mac's chat search (`RealAPI.searchChats`, `/api/agents/search`
+  through the relay, with `includeOther`, as the phone lists those chats) puts its chats first, conversations and older
+  chats included, each with the passage that matched
+  (its words in bold, "You:" before a prompt) in place of the last prompt; an older chat it found is kept
+  (`AppModel.remember`) so it opens like the others. The demo searches names and last messages only. The Search tab
+  is the same list. A pick opens on top of the current chat (`[Route].open`): one already on the way back
   is returned to instead, so Back, the edge swipe and touch-and-hold on Back lead through the chats before. Next to
   the Terminal | Chat switch a **Next** chip shows while another chat needs input (the longest waiting); a tap opens
   it the same way. Tabs stay as they are.
