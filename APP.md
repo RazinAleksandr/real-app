@@ -268,15 +268,26 @@ The uninstaller quits Real and removes the app, the shortcuts and Launch at Logi
 (`%USERPROFILE%\.config\orbit`, `%LOCALAPPDATA%\Real`, `~\.claude`) stay.
 
 **Build** (`windows/build.ps1`, on Windows): Node's zip (pinned SHA-256), `npm ci --omit=dev` in a copy of the server
-(node-pty is checked to run a program in a ConPTY with the bundled node), `web/dist`, the icon from
-`web/public/icon-512.png`, `dotnet build`, a check that no file holds the build machine's home path, then ISCC.
-The `windows` workflow builds it for every pull request and push to `main` or `deploy`, installs it silently, runs
-the installed app's self-test, starts it twice, updates it while it runs, quits it and uninstalls it; the installer
-of a push to `main` is the one `app/release.sh` attaches to the release.
+(node-pty is checked to run a program in a ConPTY with the bundled node), `web/dist`, the icon and the installer's
+pictures (`windows/icon.ps1`), `dotnet build`, a check that no file holds the build machine's home path, then ISCC.
+The `windows` workflow builds it for every pull request and push to `main` or `deploy`, installs it silently, checks
+its icon everywhere, runs the installed app's self-test, starts it twice, updates it while it runs, quits it and
+uninstalls it; the installer of a push to `main` is the one `app/release.sh` attaches to the release.
+
+**Icon.** `Real.ico` has every size Windows asks for: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. From 40 px up it
+is the Mac icon (`app/Resources/AppIcon.png`) cropped to its rounded square. At 16 to 32 px the R. is drawn again from
+`web/public/icon.svg`: flat, a little larger, the letter's height and edges on whole pixels and the dot a pixel clear
+of it, so it stays readable. It is Real.exe's icon resource (shortcuts, Settings → Apps, a pinned taskbar button), the
+window's icon at the system's size (title bar, taskbar, Alt+Tab), the notification area's, and Setup's and the
+uninstaller's (`SetupIconFile`). The installer's pictures, Real's icon on the dark of its square for the Finished page
+and on white for the header, come from the same script. The workflow compares what Windows extracts from
+Real-Setup.exe, Real.exe and the uninstaller with `Real.ico` frame by frame, checks the shortcuts and Settings → Apps
+point at Real.exe, and keeps the PNGs as the `icons` artifact.
 
 **Self-test** (`Real.exe --self-test [--port 47803] [--out file]`, a scratch home unless `ORBIT_HOME` is set): version
 order, release parsing (a draft, a pre-release, no installer, no SHA-256 digest), update checks against feed files,
-the downloaded-installer checks (digest and version), the file-opening rules, Launch at Login (under a test name),
+the downloaded-installer checks (digest and version), the file-opening rules, the icon (every size in `Real.ico`, the
+window's at the system's size, Real.exe's own resource), Launch at Login (under a test name),
 the instance pipe, the zoom steps, then the bundled server (started, healthy, a Windows host, the app's version), the
 event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page)
 and Quit stopping the server within 6 s.

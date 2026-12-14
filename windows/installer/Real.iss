@@ -1,6 +1,9 @@
 ; Real-Setup.exe: installs Real for the current user, without administrator rights, in %LOCALAPPDATA%\Programs\Real
 ; (APP.md, "Windows"). Built by windows\build.ps1, which passes the version and the folders:
-;   ISCC /DAppVersion=0.9.0 /DStageDir=... /DOutputDir=... /DWebView2Setup=... /DIconFile=... /DSmallImages=... Real.iss
+;   ISCC /DAppVersion=0.9.0 /DStageDir=... /DOutputDir=... /DWebView2Setup=... /DIconFile=... /DSmallImages=... /DLargeImages=... Real.iss
+;
+; The icon and pictures are Real's (windows\icon.ps1): SetupIconFile is Setup's and the uninstaller's icon, WizardImageFile the
+; picture on the Finished page, WizardSmallImageFile the one at the top of the other pages.
 ; An update runs the same installer silently (/SILENT /RELAUNCH): it asks the running Real to quit, replaces the app
 ; and starts it again. Settings and chats live outside the app folder and are kept, also on uninstall.
 
@@ -38,6 +41,7 @@ MinVersion=10.0.18362
 OutputDir={#OutputDir}
 OutputBaseFilename=Real-Setup
 SetupIconFile={#IconFile}
+WizardImageFile={#LargeImages}
 WizardSmallImageFile={#SmallImages}
 WizardStyle=modern
 UninstallDisplayIcon={app}\Real.exe
