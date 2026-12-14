@@ -297,7 +297,7 @@ export function MomentCard({ mo, variant = 'list', onCollapse }) {
         <Orb state="has" size={variant === 'list' ? 10 : 12} />
         <span className="moment-kind">{MOMENT_KIND[mo.kind]}</span>
         <span className="moment-age" title={new Date(mo.shownAt || mo.createdAt).toLocaleString()}>{relTime(mo.shownAt || mo.createdAt)}</span>
-        {variant === 'chat' && onCollapse && (
+        {variant !== 'list' && onCollapse && (
           <button type="button" className="icon-btn moment-hide" title="Hide the card (it stays in the orb)" aria-label="Hide" onClick={onCollapse}>
             <Icon name="chevronDown" size={12} />
           </button>
@@ -405,7 +405,7 @@ export function ChatMoment({ agentId, mobile = false }) {
   if (mo && !hidden.has(mo.id)) {
     return (
       <div className={cx('chat-moment', mobile && 'mobile')}>
-        <MomentCard mo={mo} variant={mobile ? 'mobile' : 'chat'} onCollapse={mobile ? null : () => { hidden.add(mo.id); force((x) => x + 1); }} />
+        <MomentCard mo={mo} variant={mobile ? 'mobile' : 'chat'} onCollapse={() => { hidden.add(mo.id); force((x) => x + 1); }} />
       </div>
     );
   }

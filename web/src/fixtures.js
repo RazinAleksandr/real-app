@@ -1366,6 +1366,8 @@ function emitProactive() {
 }
 
 async function proactiveRequest(method, path, body) {
+  // ?proactive=none: a server without the feature (or with it off), so the UI shows no orb
+  if (PROACTIVE === 'none') throw new FixtureHttpError(404, { error: 'feature_off', message: 'Proactive is off on this server.' });
   const p = proactiveDb();
   if (method === 'GET' && path === '/api/proactive') return proactiveView();
   if (method === 'PUT' && path === '/api/proactive/level') {

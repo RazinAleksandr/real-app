@@ -9014,6 +9014,9 @@ button.moment-title:hover {
   border-color: transparent;
   background: var(--bg-widget);
 }
+.moment-mobile .moment-draft {
+  -webkit-line-clamp: 3;
+}
 .moment-mobile .moment-actions .btn {
   height: 34px;
   padding: 0 13px;

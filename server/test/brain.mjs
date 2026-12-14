@@ -131,7 +131,7 @@ async function unitChecks() {
   const bad = usefulness(e, now).mean;
   e = learn(null, reward(null, 5), now);
   check('learning: No lowers usefulness, Yes and a 5 raise it; Later is half, "already done" mostly blames the facts, an unseen expired moment says nothing',
-    bad < 0.3 && usefulness(e, now).mean > 0.5 && reward('accepted') === 1 && reward('later') === 0.5 && reward('done_already') === 0.3 && reward(null, 3) === 0.5 && reward(null, 1) === 0 && reward('expired') === null, bad.toFixed(2));
+    bad < 0.3 && usefulness(e, now).mean > 0.5 && reward('accepted') === 1 && reward('later') === 0.5 && reward('later_again') === 0.3 && reward('done_already') === 0.3 && reward(null, 3) === 0.5 && reward(null, 1) === 0 && reward('expired') === null, bad.toFixed(2));
   const faded = decayed({ a: 3, b: 15, at: now }, now + 21 * 86400e3);
   check('learning: what was learned fades toward the prior (half in 3 weeks)', Math.abs(faded.b - 9) < 0.01 && Math.abs(faded.a - 3) < 0.01, JSON.stringify(faded));
 
@@ -225,6 +225,11 @@ async function unitChecks() {
   clock += 3601e3;
   await brain.regate();
   check('Later: back in the list at its time', brain.find(id3).status === 'shown');
+  const owedB = brain.learning['acme/owed']?.b ?? 0;
+  brain.later(id3, { until: clock + 60e3 });
+  check('a second Later on the same moment is a soft no (0.3)', Math.abs(brain.learning['acme/owed'].b - owedB - 0.7) < 0.01, JSON.stringify(brain.learning['acme/owed']));
+  clock += 61e3;
+  await brain.regate();
   reg.agents[1].lastActive = clock - 1000;
   await brain.regate();
   check('a chat that moved on (the user answered there) resolves its moment by itself', brain.find(id3).status === 'resolved' && brain.find(id3).closedReason === 'chat_moved_on');

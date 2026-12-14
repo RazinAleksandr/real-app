@@ -161,11 +161,12 @@ export function decayed(entry, now = Date.now()) {
 }
 
 // What an answer says about a kind (1 = useful). A rating says more than the answer: 4–5 useful, 0–1 not, 2–3 half.
-// "Already done" blames the facts more than the kind; Later is relevant but not now; an unanswered moment the user saw
-// is a weak no, one never seen says nothing; a notification closed unopened is a weak "not now".
+// "Already done" blames the facts more than the kind; Later is relevant but not now, and a second Later on the same
+// moment is a soft no (people re-defer what they will not do); an unanswered moment the user saw is a weak no, one
+// never seen says nothing; a notification closed unopened is a weak "not now".
 export function reward(outcome, rating) {
   if (rating !== undefined && rating !== null) return rating >= 4 ? 1 : rating <= 1 ? 0 : 0.5;
-  return { accepted: 1, later: 0.5, done_already: 0.3, closed: 0.25, ignored_seen: 0.2, not_useful: 0, muted: 0 }[outcome] ?? null;
+  return { accepted: 1, later: 0.5, later_again: 0.3, done_already: 0.3, closed: 0.25, ignored_seen: 0.2, not_useful: 0, muted: 0 }[outcome] ?? null;
 }
 
 export function learn(entry, r, now = Date.now()) {
@@ -637,7 +638,7 @@ export class Brain extends EventEmitter {
     m.status = 'snoozed';
     m.snoozedUntil = afterQuiet(until ? t : now + 3 * 3600e3, this.quiet);
     m.snoozes = (m.snoozes || 0) + 1;
-    if (m.rating === undefined) this.teach(m, reward('later'));
+    if (m.rating === undefined) this.teach(m, reward(m.snoozes > 1 ? 'later_again' : 'later'));
     this.log({ type: 'outcome', id: m.id, outcome: 'later', until: m.snoozedUntil, kind: m.kind });
     this.persist();
     this.changed();
