@@ -1,6 +1,7 @@
 // AJournal: notes about the work, kept on this Mac and shown on every device (the Mac's window, the phone). A note
 // is a title and text with images, voice recordings and files, placed in Space → project (or the Space's General), or
-// not placed yet (Unsorted). Notes belong to a project, never to one chat: every chat of the project can use them. A
+// not placed yet (Unsorted). It may quote a chat (source: words kept from a conversation) and carry a reminder
+// (remindAt): when it comes, the note is in Needs you and the Mac and the phone get a notification ('reminder'). Notes belong to a project, never to one chat: every chat of the project can use them. A
 // note written without a place is placed by a one-shot haiku call, like the ⌥Space router, with where the user was as
 // a hint; a note moved by hand becomes an example for the next ones. Chats get notes on request: the page attaches one
 // to a chat's message as a file (note.md, or a part of it in excerpts/), as a picture goes in by its path, and agents
@@ -26,12 +27,19 @@ const TIMEOUT_MS = 25000;
 const MAX_TEXT = 100000;
 const MAX_TITLE = 500;
 // What Real reads to place a note, and what a search looks in: its title and its text.
-const noteWords = (n) => [n.title, n.text].filter((x) => x && x.trim()).join('\n');
+const noteWords = (n) => [n.title, n.topic, n.text, n.source?.quote, n.recording?.quote, ...n.attachments.flatMap((f) => (f.voice?.passages || []).map((p) => p.text))].filter((x) => x && x.trim()).join('\n');
 const EXCERPTS = 'excerpts';
 // A path as a chat shows it: ~/… under the home folder, so the reference stays short in the message.
 const tilde = (p) => (p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
+// A reminder is a time in ms; one far ahead waits in steps, so a sleeping Mac or a changed clock is caught up.
+const REMIND_STEP_MS = 6 * 3600_000;
+const remindTime = (v) => {
+  if (v === null) return null;
+  if (Number.isFinite(v) && v > Date.UTC(2020, 0, 1) && v < Date.UTC(2200, 0, 1)) return Math.round(v);
+  throw new HttpError(400, { error: 'bad_reminder', message: 'Pick a date and time for the reminder.' });
+};
 
 const SCHEMA = {
   type: 'object',
@@ -84,6 +92,10 @@ export class Journal extends EventEmitter {
       // Notes written when a note could belong to a chat: they stay in that chat's project.
       delete n.agentId;
       delete n.agentName;
+      // Ideas recorded with the old Record button: a note like any other, placed when its words arrive.
+      if (n.dictationContext && !n.placeLater) n.placeLater = n.dictationContext;
+      delete n.dictation;
+      delete n.dictationContext;
       this.notes.set(n.id, n);
     }
     const ex = readJson(EXAMPLES_FILE, []);
@@ -151,13 +163,51 @@ export class Journal extends EventEmitter {
     return { spaceId: sp.id, projectId: projectId || null };
   }
 
-  save(n) {
-    const dir = this.dir(n.id);
+  save(n, stage) {
+    const dir = stage || this.dir(n.id);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeJsonAtomic(path.join(dir, 'meta.json'), n);
     fs.writeFileSync(path.join(dir, 'note.md'), this.markdown(n), { mode: 0o600 });
+    if (stage) fs.renameSync(stage, this.dir(n.id));
     this.notes.set(n.id, n);
     this.emit('note', this.view(n));
+    if (this.reminding) this.armReminders();
+  }
+
+  // ---- reminders -------------------------------------------------------------------------------------------------
+
+  // Starts the reminder clock (index.js calls it once its listeners are on): a reminder that came while the server
+  // was off is announced now, like Mail's Remind Me after the Mac wakes.
+  startReminders() {
+    this.reminding = true;
+    this.armReminders();
+  }
+
+  stopReminders() {
+    this.reminding = false;
+    clearTimeout(this.remindTimer);
+  }
+
+  armReminders() {
+    clearTimeout(this.remindTimer);
+    let next = Infinity;
+    for (const n of this.notes.values()) if (n.remindAt && n.reminded !== n.remindAt) next = Math.min(next, n.remindAt);
+    if (next === Infinity) return;
+    const wait = Math.max(0, Math.min(next - Date.now(), REMIND_STEP_MS));
+    this.remindTimer = setTimeout(() => this.fireReminders(), wait);
+    this.remindTimer.unref?.();
+  }
+
+  // Every reminder that has come and was not announced: marked (reminded = its time) and announced once.
+  fireReminders(now = Date.now()) {
+    const due = [...this.notes.values()].filter((n) => n.remindAt && n.remindAt <= now && n.reminded !== n.remindAt);
+    for (const n of due) {
+      const next = { ...n, reminded: n.remindAt };
+      this.save(next);
+      this.emit('reminder', this.view(next));
+    }
+    this.armReminders();
+    return due.length;
   }
 
   // note.md: what an agent reads when the note is attached to its message (Claude Code takes it as @file).
@@ -166,6 +216,10 @@ export class Journal extends EventEmitter {
     const when = `Journal note · ${this.when(n)}`;
     const head = n.title ? [`# ${n.title}`, '', when] : [`# ${when}`, ''];
     const lines = [...head, `Place: ${this.placeLabel(v)}`, '', n.text.trim() || '(no text)'];
+    if (n.source?.quote) lines.push('', 'Quoted from a chat:', ...n.source.quote.trim().split('\n').map((l) => '> ' + l));
+    if (n.topic) lines.push('', 'Topic: ' + n.topic);
+    if (n.recording) lines.push('', 'Original recording: ' + n.recording.name + ' (' + n.recording.start + '–' + n.recording.end + ' s)', n.recording.quote);
+    for (const f of n.attachments) if (f.voice?.passages) lines.push('', 'Transcript · ' + f.name, ...f.voice.passages.map((s) => s.text));
     if (v.attachments.length) {
       lines.push('', 'Attachments:');
       for (const f of v.attachments) lines.push(`- ${f.kind}: ${f.path}`);
@@ -216,14 +270,16 @@ export class Journal extends EventEmitter {
   // ({ spaceId, agentId }).
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
-  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt } = {}) {
+  // source: words kept from a chat ({ agentId, quote, messageId?, role? }); remindAt: a reminder (ms).
+  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt } = {}) {
     if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
     if (id && this.notes.has(id)) return this.view(this.require(id));
     if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
-        /^m\d+(?:\.\d+)?$/.test(source.messageId) && ['user', 'assistant'].includes(source.role) &&
+        (source.messageId == null || /^m\d+(?:\.\d+)?$/.test(source.messageId)) && (source.role == null || ['user', 'assistant'].includes(source.role)) &&
         typeof source.quote === 'string' && source.quote.trim() && source.quote.length <= MAX_TEXT)) {
       throw new HttpError(400, { error: 'bad_source', message: 'Select text from a conversation message.' });
     }
+    const remind = remindAt == null ? null : remindTime(remindAt);
     text = String(text || '');
     title = String(title || '').trim();
     if (text.length > MAX_TEXT) throw new HttpError(413, { error: 'too_large', message: 'The note is longer than 100,000 characters.' });
@@ -233,10 +289,15 @@ export class Journal extends EventEmitter {
     if (!place.spaceId && within && (!inSpace || inSpace.id === OTHER_SPACE)) throw new HttpError(400, { error: 'bad_place', message: `unknown Space ${within}` });
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
-    const auto = !source && !place.spaceId && !!(title || text.trim()) && this.config.classifyNotes !== false;
+    const words = !!(title || text.trim() || source);
+    const auto = !place.spaceId && words && this.config.classifyNotes !== false;
+    const quote = source && { agentId: source.agentId, quote: source.quote, ...(source.messageId && { messageId: source.messageId }), ...(source.role && { role: source.role }) };
     const n = {
-      id: id ?? newId(), ...(source ? { source: { agentId: source.agentId, messageId: source.messageId, role: source.role, quote: source.quote } } : {}), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
+      id: id ?? newId(), ...(quote && { source: quote }), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
+      ...(remind && { remindAt: remind }),
+      // Nothing to read yet (a recording to come): placed when its words arrive.
+      ...(!place.spaceId && !words && { placeLater: { spaceId: context?.spaceId || null, within: inSpace?.id || null } }),
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
     if (!n.spaceId && !auto && context?.spaceId && getSpace(context.spaceId)) Object.assign(n, { spaceId: getSpace(context.spaceId).id, placedBy: 'auto', reason: 'Where you were when you wrote it' });
@@ -262,7 +323,15 @@ export class Journal extends EventEmitter {
       const place = this.place(patch);
       const moved = place.spaceId !== n.spaceId || place.projectId !== n.projectId;
       Object.assign(next, place, { placedBy: place.spaceId ? 'user' : null, placing: false, reason: null, confidence: null });
+      delete next.placeLater;
       if (moved && place.spaceId && n.placedBy !== 'user' && noteWords(next)) this.learn(next);
+    }
+    // A reminder set, moved (Later) or cleared (Done, Remove Reminder): announced again when it comes.
+    if ('remindAt' in patch) {
+      const remind = remindTime(patch.remindAt ?? null);
+      if (remind) next.remindAt = remind;
+      else delete next.remindAt;
+      delete next.reminded;
     }
     next.updatedAt = Date.now();
     this.save(next);
@@ -299,8 +368,11 @@ export class Journal extends EventEmitter {
 
   attach(id, file, size) {
     const n = this.require(id); // re-read: the note may have changed while the body arrived
-    const next = { ...n, attachments: [...n.attachments, { name: file, kind: kindOf(file), mime: mimeOf(file), size, addedAt: Date.now() }], updatedAt: Date.now() };
+    const kind = kindOf(file);
+    const voice = kind === 'audio' ? { key: crypto.randomUUID(), status: 'queued' } : null;
+    const next = { ...n, attachments: [...n.attachments, { name: file, kind, mime: mimeOf(file), size, addedAt: Date.now(), ...(voice && { voice }) }], updatedAt: Date.now() };
     this.save(next);
+    if (voice) this.emit('voice', id, file, voice.key);
     return this.view(next);
   }
 
@@ -332,23 +404,24 @@ export class Journal extends EventEmitter {
   // ---- placing ---------------------------------------------------------------------------------------------------
 
   // Places a note again (the page's "Place automatically"), or for the first time.
-  async reclassify(id, context) {
+  async reclassify(id, context, signal) {
     const n = this.require(id);
     if (!noteWords(n)) throw new HttpError(400, { error: 'empty', message: 'A note without text cannot be placed automatically.' });
     this.save({ ...n, placing: true });
-    await this.autoPlace(n.id, context);
+    await this.autoPlace(n.id, context, signal);
     return this.view(this.require(id));
   }
 
-  async autoPlace(id, context = {}) {
+  async autoPlace(id, context = {}, signal) {
     let n = this.notes.get(id);
     if (!n) return;
     let out = null;
     try {
-      out = await this.classify(noteWords(n), context, n.attachments);
+      out = await this.classify(noteWords(n), context, n.attachments, signal);
     } catch (e) {
       console.error('[orbit] journal: classify:', e.message);
     }
+    if (signal?.aborted) return;
     if (!out) out = this.guess(noteWords(n), context);
     if (context.within && out.spaceId !== context.within) {
       out = { spaceId: context.within, projectId: null, confidence: out.confidence || 0, reason: 'Written in this Space; no project in it fits better' };
@@ -360,7 +433,7 @@ export class Journal extends EventEmitter {
 
   // haiku picks the place. → { spaceId, projectId, confidence, reason } or null when it fails. The recent chats tell it
   // what each project is about. context.within: only that Space's projects are offered.
-  async classify(text, context = {}, attachments = []) {
+  async classify(text, context = {}, attachments = [], signal) {
     const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within));
     if (!spaces.length) return null;
     const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within)).slice(0, MAX_CHATS);
@@ -370,7 +443,7 @@ export class Journal extends EventEmitter {
       CLAUDE_BIN,
       ['-p', '--model', 'haiku', '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA),
         '--no-session-persistence', '--strict-mcp-config', '--tools', ''],
-      { cwd: CLASSIFY_DIR, timeout: TIMEOUT_MS, input: prompt },
+      { cwd: CLASSIFY_DIR, signal, timeout: TIMEOUT_MS, input: prompt },
     );
     if (r.timedOut || r.code !== 0) return null;
     let out;

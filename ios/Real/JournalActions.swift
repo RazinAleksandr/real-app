@@ -1,14 +1,17 @@
-// Remember a turn, schedule a local notification, or draft the first message of work on an entry.
+// A note's reminders as notifications on this iPhone, and Add to Chat…: the chat that gets the note in its message.
 import RealKit
 import SwiftUI
 import UserNotifications
 
+/// A reminder notification tapped (the note to open), and Later or Done chosen on one (sent when the Mac is reachable).
 @MainActor @Observable
 final class JournalNotificationInbox {
   static let shared = JournalNotificationInbox()
   var entry: String?
+  /// Bumped when a notification's Later or Done is queued: the app sends it at once if the Mac is reachable.
+  var queued = 0
 
-  // Only entries with a reminder need a local copy after they leave the outbox.
+  // A note with a reminder is kept here too, so its notification opens it while the Mac is away.
   static func cached(_ id: String, host: String?) -> Note? {
     guard let host, let data = UserDefaults.standard.data(forKey: "journalReminder.\(host).\(id)") else { return nil }
     return try? JSONDecoder().decode(Note.self, from: data)
@@ -24,6 +27,57 @@ final class JournalNotificationInbox {
   }
 }
 
+/// Later and Done from a notification, which may come while the app is not connected to the Mac: kept here, the
+/// reminder rescheduled on the phone at once, and sent to the Mac (`flush`) when it is reachable.
+final class ReminderQueue: NoteRemindersAPI, @unchecked Sendable {
+  static let shared = ReminderQueue()
+  private let key = "journalReminderChanges"
+  private let lock = NSLock()
+
+  /// Note id → the new time (ms), or 0 for Done.
+  var changes: [String: Double] {
+    lock.withLock { (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:] }
+  }
+
+  func remind(note id: String, at ms: Double?) async throws {
+    lock.withLock {
+      var all = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
+      all[id] = ms ?? 0
+      UserDefaults.standard.set(all, forKey: key)
+    }
+  }
+
+  /// Sends the changes; each one the Mac took (or refused for good: the note is gone) is dropped. → the notes changed.
+  func flush(_ api: RealAPI) async -> [Note] {
+    var out: [Note] = []
+    for (id, at) in changes {
+      do {
+        out.append(try await api.remind(id, at: at > 0 ? at : nil))
+        drop(id, at)
+      } catch let e as APIError where e.status < 500 {
+        drop(id, at)
+      } catch {
+        break
+      }
+    }
+    return out
+  }
+
+  private func drop(_ id: String, _ at: Double) {
+    lock.withLock {
+      var all = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
+      if all[id] == at { all[id] = nil }
+      UserDefaults.standard.set(all, forKey: key)
+    }
+  }
+}
+
+/// The Mac's API as the place reminders live (moving the ones earlier builds kept on this iPhone).
+struct MacReminders: NoteRemindersAPI, @unchecked Sendable {
+  let api: RealAPI
+  func remind(note id: String, at ms: Double?) async throws { _ = try await api.remind(id, at: ms) }
+}
+
 final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     JournalReminders.register()
@@ -34,286 +88,108 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
     PushInbox.shared.token = PushBox.hex(deviceToken)
   }
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-    // A chat from the Mac (Notifications.swift), else a Journal reminder.
+    // A chat from the Mac (Notifications.swift), else a note's reminder.
     if let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) {
       await MainActor.run { PushInbox.shared.chat = .init(id: chat.id, host: chat.host) }
       return
     }
-    if let id = await JournalReminders.respond(response) { await MainActor.run { JournalNotificationInbox.shared.entry = id } }
+    let content = response.notification.request.content
+    guard content.categoryIdentifier == JournalReminders.category else { return }
+    let id = await JournalReminders.respond(action: response.actionIdentifier, content: content, api: ReminderQueue.shared)
+    // Later: the phone reminds again in an hour, whether or not the Mac hears of it before then.
+    if response.actionIdentifier == JournalReminders.later, let noteId = content.userInfo["noteId"] as? String,
+      let at = ReminderQueue.shared.changes[noteId], at > 0
+    {
+      let r = NoteReminder(noteId: noteId, title: content.title, text: content.body, due: at)
+      let again = JournalReminders.content(r)
+      (again.title, again.body) = (content.title, content.body)
+      try? await center.add(UNNotificationRequest(identifier: response.notification.request.identifier, content: again,
+        trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, at / 1000 - Date().timeIntervalSince1970), repeats: false)))
+    }
+    await MainActor.run {
+      if let id { JournalNotificationInbox.shared.entry = id } else { JournalNotificationInbox.shared.queued += 1 }
+    }
   }
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
     [.banner, .list, .sound]
   }
 }
 
-struct JournalReminderSheet: View {
-  let source: Note.Source?
-  let note: Note?
-  @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
-  @State private var id = UUID().uuidString
-  @State private var saved: Note?
-  @State private var title = ""
-  @State private var annotation = ""
-  @State private var timing = "none"
-  @State private var date = Date.now.addingTimeInterval(3600)
-  @State private var due: Double?
-  @State private var busy = false
-  @State private var error: String?
+// MARK: Add to Chat
 
-  var body: some View {
-    NavigationStack {
-      List {
-        Section { Text(source?.quote ?? note?.title?.nonEmpty ?? note?.text ?? "").lineLimit(8) }
-        if source != nil {
-          Section("Journal entry") {
-            TextField("Title", text: $title)
-            TextField("Your note", text: $annotation, prompt: Text("Add context or #tags"), axis: .vertical)
-              .lineLimit(2...6)
-          }.disabled(saved != nil)
-        }
-        Section("Remind me on this iPhone") {
-          Picker("Reminder", selection: $timing) {
-            if source != nil { Text("No reminder").tag("none") }
-            Text("In 1 hour").tag("hour")
-            Text("Tomorrow at 9:00 AM").tag("tomorrow")
-            Text("Choose date and time…").tag("custom")
-          }
-          if timing == "custom" { DatePicker("Date and time", selection: $date, in: Date.now...) }
-          if due != nil, let note {
-            Button("Remove reminder", role: .destructive) {
-              JournalReminders.remove(note.id)
-              JournalNotificationInbox.clear(note.id, host: model.machines.first?.id)
-              dismiss()
-            }
-          }
-        }
-        if let error { Text(error).foregroundStyle(.red) }
-      }
-      .disabled(busy)
-      .navigationTitle(source == nil ? "Reminder" : "Remember this")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(source == nil ? "Set reminder" : "Save entry") { saveEntry() }
-            .disabled(busy || (timing == "custom" && date <= .now))
-        }
-      }
-      .task {
-        if let note {
-          due = await JournalReminders.scheduled(note.id)
-          if let due {
-            date = Date(timeIntervalSince1970: due / 1000)
-            timing = "custom"
-          } else { timing = "hour" }
-        }
-      }
-    }
-  }
-
-  private func saveEntry() {
-    let when: Date?
-    switch timing {
-    case "hour": when = .now.addingTimeInterval(3600)
-    case "tomorrow":
-      let calendar = Calendar.current
-      guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: .now),
-            let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) else { return }
-      when = morning
-    case "custom":
-      guard date > .now else { error = "Choose a future date and time."; return }
-      when = date
-    default: when = nil
-    }
-    guard !busy else { return }
-    busy = true
-    Task {
-      defer { busy = false }
-      var entry = saved ?? note
-      if entry == nil, let source {
-        let agent = model.agent(source.agentId)
-        let place = NotePlace(spaceId: agent?.spaceId == "other" ? nil : agent?.spaceId, projectId: agent?.projectId)
-        let text = [source.quote, annotation.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        if let failure = await model.journal.create(id: id, source: source, title: title.trimmingCharacters(in: .whitespacesAndNewlines), text: text, place: place, files: [], api: model.api, ready: model.isReady) {
-          error = failure
-          return
-        }
-        entry = model.journal.note(id)
-        saved = entry
-      }
-      guard let entry else { error = "Couldn’t save the entry."; return }
-      if let when {
-        let space = entry.spaceId.flatMap { model.space($0) }
-        let place = [space?.title ?? entry.spaceId, entry.projectId ?? "General"].compactMap { $0 }.joined(separator: " › ")
-        do {
-          try await JournalReminders.schedule(entry.id, title: String((entry.title?.nonEmpty ?? entry.text ?? "Journal entry").prefix(100)), place: place, date: when)
-          JournalNotificationInbox.cache(entry, host: model.machines.first?.id)
-        } catch { self.error = "Entry saved. \(error.localizedDescription)"; return }
-      }
-      dismiss()
-    }
-  }
-}
-
-private extension String {
-  var nonEmpty: String? { isEmpty ? nil : self }
-}
-
-struct JournalDraftSheet: View {
+/// Add to Chat… (web Journal.jsx chooseChat): the chat that gets the note in its message, nothing sent. The chats that
+/// fit come first: the ones Real matches to the note, its project's, then a new chat there, its Space's, the rest.
+struct AddToChatSheet: View {
   let note: Note
-  let open: (String) -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @State private var matches: [String] = []
-  @State private var choices: [Agent] = []
-  @State private var target = ""
-  @State private var kind = "codex"
-  @State private var draft = ""
-  @State private var loaded = false
-  @State private var busy = false
-  @State private var error: String?
-  @State private var recent: [ChatMessage] = []
+  @State private var query = ""
 
   var body: some View {
-    NavigationStack {
-      Form {
-        Section("Conversation") {
-          Picker(target.isEmpty ? "Which chat?" : "Change", selection: $target) {
-            Text("Choose a chat…").tag("")
-            if note.spaceId != nil { Text("New chat · \(note.projectId ?? "General")").tag("new") }
-            ForEach(choices) { a in Text("\(a.title) · \(a.projectId ?? a.spaceId ?? "General")").tag(a.id) }
-          }
-          if target == "new" { Picker("Agent", selection: $kind) { Text("Codex").tag("codex"); Text("Claude Code").tag("claude") } }
-          if let m = recent.last { Text(m.text ?? "").lineLimit(3).foregroundStyle(.secondary) }
-        }
-        Section("Message draft") { TextEditor(text: $draft).frame(minHeight: 140) }
-        if let error { Text(error).foregroundStyle(.red) }
-      }
-      .navigationTitle("Work on this")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Send") { send() }.disabled(!loaded || target.isEmpty || busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-      }
-      .task(id: [model.isReady, model.journal.outbox.contains { $0.id == note.id }]) {
-        if !loaded { await load() }
-      }
-      .task(id: target) {
-        recent = []
-        guard !target.isEmpty, target != "new" else { return }
-        if let agent = choices.first(where: { $0.id == target }) { model.showJournalChat(agent) }
-        let page = model.isDemo ? Fixtures.messages(target) : (try? await model.api?.messages(target, limit: 6).messages) ?? []
-        if !Task.isCancelled { recent = page.filter { ["user", "assistant"].contains($0.role) } }
-      }
-    }
-  }
-
-  private func load() async {
-    do {
-      var chats: [Agent]
-      if model.isDemo {
-        chats = model.agents
-        matches = chats.filter { !$0.isOtherJournalTarget(note) && ($0.id == note.source?.agentId || note.title?.localizedCaseInsensitiveContains($0.title) == true) }.map(\.id)
-        draft = [note.title, note.text].compactMap { $0?.nonEmpty }.joined(separator: "\n\n")
-      } else {
-        guard model.isReady, let api = model.api else { error = "Reconnect to your Mac to start work on this entry."; return }
-        await model.journal.flush(api)
-        let plan = try await api.workPlan(note.id)
-        chats = try await api.get("/api/agents?all=1")
-        (matches, draft) = (plan.matches, plan.draft)
-      }
-      choices = chats.filter { $0.archived != true }.sorted { a, b in
-        let rank: (Agent) -> Int = { matches.contains($0.id) ? 0 : $0.isOtherJournalTarget(note) ? 2 : 1 }
-        return rank(a) == rank(b) ? a.title < b.title : rank(a) < rank(b)
-      }
-      target = matches.count == 1 ? matches[0] : matches.isEmpty && note.spaceId != nil ? "new" : ""
-      kind = choices.first { $0.id == note.source?.agentId }?.agentKind ?? "codex"
-      error = nil
-      loaded = true
-    } catch { self.error = error.localizedDescription }
-  }
-
-  private func send() {
-    guard !busy else { return }
-    busy = true
-    Task {
-      defer { busy = false }
-      do {
-        let sent: Note
-        if model.isDemo {
-          let to = target == "new" ? try await model.createChat(["spaceId": note.spaceId ?? "", "projectId": note.projectId ?? "", "agentKind": kind, "name": note.title?.nonEmpty ?? "Journal entry"]) : target
-          let m = ChatMessage.demo("user", draft)
-          Fixtures.journalTurns[to, default: []].append(m)
-          var n = note
-          n.work = .init(agentId: to, messageId: m.id)
-          sent = n
-        } else {
-          guard model.isReady, let api = model.api else { error = "Reconnect to your Mac to send."; return }
-          sent = try await api.sendEntry(note.id, to: target == "new" ? nil : target, kind: kind, text: draft)
-        }
-        model.journal.apply(note: sent, deletedId: nil)
-        if let id = sent.work?.agentId { open(id) }
-      } catch { self.error = error.localizedDescription }
-    }
-  }
-}
-
-private extension Agent {
-  func isOtherJournalTarget(_ note: Note) -> Bool { spaceId != note.spaceId || projectId != note.projectId || archived == true }
-}
-
-struct JournalTurnSheet: View {
-  let note: Note
-  let original: Bool
-  let open: (String) -> Void
-  @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
-  @State private var message: ChatMessage?
-  @State private var chatId: String?
-  @State private var context: [ChatMessage] = []
-  @State private var error: String?
-
-  var body: some View {
+    let chats = model.agents.filter { $0.archived != true }
+    let shown = query.isEmpty ? chats : chats.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    let suggested = shown.filter { matches.contains($0.id) }
+    let project = shown.filter { !matches.contains($0.id) && $0.spaceId == note.spaceId && $0.projectId == note.projectId }
+    let space = shown.filter { !matches.contains($0.id) && $0.spaceId == note.spaceId && $0.projectId != note.projectId }
+    let rest = shown.filter { !matches.contains($0.id) && $0.spaceId != note.spaceId }
     NavigationStack {
       List {
-        ForEach(context) { m in Section(m.role == "user" ? "You" : "Assistant") { Text(m.text ?? "").foregroundStyle(.secondary) } }
-        if let message {
-          Section(message.role == "user" ? "You" : "Assistant") { Text(message.text ?? "").textSelection(.enabled) }
-        } else if let error { Text(error) } else { ProgressView() }
-        if let chatId { Button("Open chat") { Task {
-          do {
-            if model.agent(chatId) == nil, let api = model.api {
-              let agent: Agent = try await api.get("/api/agents/" + chatId)
-              model.showJournalChat(agent)
+        if !suggested.isEmpty { Section("About This Note") { ForEach(suggested) { row($0) } } }
+        Section {
+          ForEach(project) { row($0) }
+          if let sp = model.space(note.spaceId), query.isEmpty {
+            Button {
+              dismiss()
+              model.newChat = .init(spaceId: sp.id, projectId: note.projectId, note: note)
+            } label: {
+              Label("New Chat in \(placeName)…", systemImage: "square.and.pencil")
             }
-            open(chatId)
-          } catch { self.error = error.localizedDescription }
-        } } }
+          }
+        } header: {
+          Text(placeName)
+        }
+        if !space.isEmpty { Section(model.space(note.spaceId)?.title ?? "") { ForEach(space) { row($0) } } }
+        if !rest.isEmpty { Section("Other Chats") { ForEach(rest.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }.prefix(40)) { row($0) } } }
       }
-      .navigationTitle(original ? "Original message" : "Open conversation")
+      .searchable(text: $query, prompt: "Chats")
+      .navigationTitle("Add to Chat")
+      .navigationSubtitle("The note goes into the chat’s message. Nothing is sent.")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-      .task(id: model.isReady) { await load() }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
+      .task {
+        if model.isDemo {
+          matches = chats.filter { c in note.source?.agentId == c.id || [note.title, note.text].contains { $0?.localizedCaseInsensitiveContains(c.title) == true } }.map(\.id)
+        } else if let plan = try? await model.api?.workPlan(note.id) {
+          matches = plan.matches
+        }
+      }
     }
   }
 
-  private func load() async {
-    do {
-      var link = original ? note.source.map { Note.Link(agentId: $0.agentId, messageId: $0.messageId) } : note.work
-      if !original, link?.messageId == nil, let api = model.api, model.isReady { link = try await api.workLink(note.id) }
-      guard model.isReady || model.isDemo else { error = "Reconnect to your Mac to open the original turn."; return }
-      guard let link, let anchor = link.messageId else { error = "This message is not available yet."; return }
-      if model.isDemo {
-        message = Fixtures.messages(link.agentId).first { $0.id == anchor }
-      } else if let api = model.api {
-        message = try await api.messages(link.agentId, at: anchor).messages.first
-        context = try await api.messages(link.agentId, before: anchor, limit: 5).messages.filter { ["user", "assistant"].contains($0.role) }.suffix(2).map { $0 }
+  private var placeName: String {
+    guard let sp = model.space(note.spaceId) else { return "Unsorted" }
+    return note.projectId == nil ? "\(sp.title) › General" : model.projectTitle(sp, note.projectId)
+  }
+
+  private func row(_ a: Agent) -> some View {
+    Button {
+      dismiss()
+      Task { await model.journal.handoff(note, to: a.id, api: model.api) }
+      model.attach(note, to: a)
+    } label: {
+      HStack(spacing: 10) {
+        StatusDot(status: a.status)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(a.title).foregroundStyle(.primary)
+          if let where_ = where_(a) { Text(where_).font(.caption).foregroundStyle(.secondary) }
+        }
       }
-      guard message != nil else { error = "The original message is no longer available."; return }
-      chatId = link.agentId
-    } catch { self.error = error.localizedDescription }
+    }
+  }
+
+  private func where_(_ a: Agent) -> String? {
+    guard let sp = model.space(a.spaceId) else { return nil }
+    return "\(sp.title) › \(a.projectId == nil ? "General" : model.projectTitle(sp, a.projectId))"
   }
 }

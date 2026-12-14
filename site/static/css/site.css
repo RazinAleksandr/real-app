@@ -105,7 +105,14 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
 /* downloads of Real.dmg (GitHub Releases), live: see site.js */
 .dl[hidden] { display: none; }
 .dl-n { font-variant-numeric: tabular-nums; }
+/* The download for the visitor's system (html.win from the head script; anything else gets the Mac's), and the other
+   system's as a quiet link under the buttons. */
+html:not(.win) .for-win, html.win .for-mac { display: none; }
+.also-os { margin-top: 16px; font-size: 14.5px; }
+.also-os a { color: var(--muted); text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.25); text-underline-offset: 3px; transition: color 0.2s; }
+.also-os a:hover { color: var(--fg); text-decoration-color: currentColor; }
 .brew { margin-top: 16px; font-size: 14px; color: var(--muted); }
+.also-os + .brew { margin-top: 10px; }
 .brew code { font: 13px/1.5 var(--mono); padding: 4px 9px; border-radius: 7px; background: var(--bg-2); border: 1px solid var(--line); color: var(--fg); user-select: all; display: inline-block; max-width: 100%; }
 .demo-line { margin-top: 18px; font-size: 14.5px; color: var(--dim); }
 .demo-line a { color: var(--muted); }
@@ -640,11 +647,11 @@ a.eyebrow:hover .eb-go { transform: translateX(3px); color: var(--fg); }
   .nav-end .btn-sm { padding-left: 12px; padding-right: 12px; }
 }
 /* Tablets and narrow windows: the home page's section links don't fit beside Blog, the language switch and the demo
-   button, so only Blog stays; on the other pages (longer Russian labels) the same below 820 px */
+   button, so only Blog stays; on the other pages (longer Russian labels) the same below 880 px */
 @media (max-width: 1000px) {
   .nav-links a[href^="#"] { display: none; }
 }
-@media (max-width: 820px) {
+@media (max-width: 880px) {
   .nav-links a:not(.nav-blog) { display: none; }
 }
 @media (max-width: 420px) {

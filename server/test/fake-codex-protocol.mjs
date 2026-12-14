@@ -78,11 +78,20 @@ export async function server() {
     });
     ws.on('close', () => { for (const t of threads.values()) t.peers.delete(ws); });
   });
-  http.listen(args[args.indexOf('--listen') + 1].replace('unix://', ''));
+  // Like Codex: a Unix socket, or loopback TCP that takes only the capability token (Real for Windows).
+  const listen = args[args.indexOf('--listen') + 1];
+  if (!listen.startsWith('ws://')) return http.listen(listen.replace('unix://', ''));
+  const token = fs.readFileSync(args[args.indexOf('--ws-token-file') + 1], 'utf8').trim();
+  wss.shouldHandle = req => req.headers.authorization === `Bearer ${token}`;
+  const { hostname, port } = new URL(listen);
+  http.listen(+port, hostname);
 }
 export async function terminal() {
-  const socket = args[args.indexOf('--remote') + 1].replace('unix://', '');
-  const ws = new WebSocket('ws://localhost', { createConnection: () => net.createConnection(socket) });
+  const remote = args[args.indexOf('--remote') + 1];
+  const tokenEnv = args.includes('--remote-auth-token-env') ? args[args.indexOf('--remote-auth-token-env') + 1] : null;
+  const ws = remote.startsWith('ws://')
+    ? new WebSocket(remote, { headers: tokenEnv ? { Authorization: `Bearer ${process.env[tokenEnv]}` } : {} })
+    : new WebSocket('ws://localhost', { createConnection: () => net.createConnection(remote.replace('unix://', '')) });
   const pending = new Map(); let seq = 0;
   const request = (method, params) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })); });
   ws.on('message', d => {
@@ -92,7 +101,7 @@ export async function terminal() {
   });
   ws.on('close', () => process.exit(0)); ws.on('error', () => process.exit(1));
   await new Promise(r => ws.once('open', r)); await request('initialize', {});
-  const flags = new Set(['--remote', '-c', '-C', '-m', '-s', '-a', '--model', '--sandbox', '--ask-for-approval']);
+  const flags = new Set(['--remote', '--remote-auth-token-env', '-c', '-C', '-m', '-s', '-a', '--model', '--sandbox', '--ask-for-approval']);
   const pos = []; let cwd = process.cwd();
   for (let i = 0; i < args.length; i++) { if (flags.has(args[i])) { if (args[i] === '-C') cwd = args[i + 1]; i++; } else if (!args[i].startsWith('-')) pos.push(args[i]); }
   const resume = pos[0] === 'resume'; if (resume) pos.shift();

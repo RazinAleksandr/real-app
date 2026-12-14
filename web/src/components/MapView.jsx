@@ -8,7 +8,7 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
-  updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
+  updateSettings, counts, inboxItems, reminderNotes, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
   openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
@@ -35,6 +35,8 @@ const RANGES = [
   ['month', 'Month', 'Active in the last 30 days'],
   ['all', 'All', "Everything in the server's active window"],
 ];
+// the narrow window and the phone: one menu for the time window, named as on the iPhone
+const RANGE_TITLES = { today: 'Today', week: '7 days', month: '30 days', all: 'All time' };
 
 function inRange(a, range, now) {
   if (range === 'all' || a.pinned || a.status === 'working' || a.status === 'needs_input') return true;
@@ -145,7 +147,9 @@ export default function MapView({ visible, mobile = false }) {
   const mapFocus = useApp((s) => s.mapFocus);
   const fixtures = useApp((s) => s.fixtures);
   const done = useApp((s) => s.done);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const spaceOps = useApp((s) => s.spaceOps);
+  const menuOpen = useApp((s) => !!s.contextMenu); // the tooltip steps aside while a menu is open
 
   const [range, setRange] = useState(() => ls.get('mapRange', 'all'));
   const [query, setQuery] = useState('');
@@ -1015,7 +1019,7 @@ export default function MapView({ visible, mobile = false }) {
   const crumbRegion = focus.regionId ? labels.regions.find((r) => r.id === focus.regionId) || null : null;
   const shownSpaces = new Set(scopeSpaces(st).map((x) => x.id));
   const totals = counts(agents.filter((a) => shownSpaces.has(a.spaceId)));
-  const inbox = inboxItems({ agents, done }).length;
+  const inbox = inboxItems({ agents, done, notes }).length;
   const matchCount = matchIds ? [...matchIds].filter((id) => cyRef.current?.getElementById(id).nonempty()).length : 0;
   const noSpaces = !scopeSpaces(st).length;
 
@@ -1057,6 +1061,7 @@ export default function MapView({ visible, mobile = false }) {
       <div className="map-top">
         <nav className="map-crumbs" aria-label="Map location">
           <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} onClick={() => fitAll(true)}>
+            {mobile && <Icon name="grid" size={14} />}
             All
           </button>
           {crumbSpace && (
@@ -1108,13 +1113,31 @@ export default function MapView({ visible, mobile = false }) {
               {q && <span className="map-search-count">{matchCount}</span>}
             </div>
           )}
-          <div className="chips" role="radiogroup" aria-label="Time window">
-            {RANGES.map(([k, l, t]) => (
-              <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
-                {l}
-              </button>
-            ))}
-            {!mobile && (
+          {mobile ? (
+            <button
+              type="button"
+              className="map-range-menu"
+              aria-haspopup="menu"
+              title="Time window"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openContextMenu(
+                  r.right - 160,
+                  r.bottom + 4,
+                  RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                );
+              }}
+            >
+              <Icon name="clock" size={14} />
+              {RANGE_TITLES[range]}
+            </button>
+          ) : (
+            <div className="chips" role="radiogroup" aria-label="Time window">
+              {RANGES.map(([k, l, t]) => (
+                <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
+                  {l}
+                </button>
+              ))}
               <button
                 type="button"
                 className={cx('chip', 'chip-older', showAll && 'on')}
@@ -1124,9 +1147,9 @@ export default function MapView({ visible, mobile = false }) {
               >
                 + older
               </button>
-            )}
-          </div>
-          <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />
+            </div>
+          )}
+          {!mobile && <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />}
         </div>
       </div>
 
@@ -1146,7 +1169,7 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && !mobile && !menuOpen && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
       {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
 

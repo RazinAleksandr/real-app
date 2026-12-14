@@ -119,14 +119,16 @@ export async function uploadFile(blob, name) {
 }
 
 // A note's attachment (Journal): the body is the file → the note with it.
-export async function uploadNoteFile(noteId, blob, name) {
+export async function uploadNoteFile(noteId, blob, name, signal) {
   const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
   if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
   const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method: 'POST', headers, body: blob });
+    res = RELAY_MODE
+      ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'POST', headers, body: blob, signal });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -134,6 +136,28 @@ export async function uploadNoteFile(noteId, blob, name) {
   if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
   return data;
 }
+
+// A board's picture (PNG), drawn by the page for agents and the board list (server lib/boards.js).
+export async function uploadBoardImage(id, blob) {
+  const path = `/api/boards/${encodeURIComponent(id)}/image`;
+  if (fixtures) return request('PUT', path, { size: blob.size, blob });
+  const headers = { accept: 'application/json', 'content-type': 'image/png' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = RELAY_MODE
+      ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'PUT', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+// Sent with each board save: a page tells its own saves from another window's, the phone's or an agent's in the
+// 'board' events.
+export const BOARD_CLIENT = Math.random().toString(36).slice(2, 10);
 
 // The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
 export function noteFileUrl(note, att) {
@@ -178,15 +202,26 @@ export const api = {
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
+  // Boards: whiteboards in Space → project (server lib/boards.js)
+  boards: () => request('GET', '/api/boards'),
+  board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
+  createBoard: (body) => request('POST', '/api/boards', body),
+  updateBoard: (id, patch) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch),
+  deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
+  // Add to Chat: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
   journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
-  journalLink: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work?link=1'),
-  journalSend: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', body),
+  journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
+  // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }
+  // keeps it one note; DELETE stops the transcription.
+  voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
+  stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
+  attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
@@ -205,7 +240,8 @@ export const api = {
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
-  searchSessions: (topic, latest, includeOther) => request('POST', '/api/agents/search', { topic, latest, includeOther }),
+  // {q, latest?, includeOther?, prefix?, limit?} → {results: [{agent, nameRanges, snippet}], indexing: {done, total}|null}
+  searchChats: (body) => request('POST', '/api/agents/search', body),
   agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),

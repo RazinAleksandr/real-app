@@ -26,8 +26,11 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
-  var journalDraft: Note?
-  /// Remember This…, Work on this and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// Add to Chat…: the note whose chat is being picked.
+  var addingToChat: Note?
+  /// Notes waiting to go into a chat's message (Add to Chat): the chat adds them when it opens.
+  var pendingNotes: [String: Note] = [:]
+  /// Remember This…, Add to Chat and reminders, on hold: only when the Mac's server has them on (GET /api/health →
   /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
   /// `-RealJournalActions YES` (UI tests).
   private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
@@ -39,10 +42,18 @@ final class AppModel {
     opening = agent.id
   }
 
+  /// Opens the chat with the note attached to its message (nothing is sent).
+  func attach(_ note: Note, to agent: Agent) {
+    pendingNotes[agent.id] = note
+    showJournalChat(agent)
+  }
+
   struct NewChat: Identifiable {
     let id = UUID()
     var spaceId: String?
     var projectId: String?
+    /// Add to Chat… in a new chat: the note goes into its first message.
+    var note: Note?
   }
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
@@ -140,7 +151,23 @@ final class AppModel {
     return MachineId.add(id, m.suffix) ?? id
   }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] ?? found[id] }
+
+  /// Chats the search found that are older than the chat list: kept so they open like the others.
+  private(set) var found: [String: Agent] = [:]
+  func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
+
+  /// The chat search of every Mac that is connected, one after the other (none in the demo: its names and last
+  /// messages are searched on the phone). A Mac with it on hold and off answers nothing. The phone lists the chats
+  /// outside every Space too, so the search has them.
+  func searchChats(_ q: String) async -> [ChatHit] {
+    guard !isDemo else { return [] }
+    var hits: [ChatHit] = []
+    for m in machines where m.isReady {
+      if let api = m.api, let found = try? await api.searchChats(q, includeOther: true) { hits += found }
+    }
+    return hits
+  }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -452,7 +479,6 @@ final class AppModel {
     demoMachines = []
     linkedChats = [:]
     journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
-    Fixtures.journalTurns = [:]
     #if DEBUG
       // `-RealFixtureMachines YES`: Research is on a second machine ("homelab"), Personal on a third one that is offline.
       if Fixtures.machines {
@@ -598,7 +624,12 @@ final class AppModel {
         self.openEvents(m)
         Task {
           await self.refresh(m)
-          if self.machines.first === m { await self.journal.flush(self.api) }
+          // the AJournal is the first machine's: notes and reminders kept while it was away go to it now
+          if self.machines.first === m {
+            await self.journal.flush(self.api)
+            await self.journal.flushReminders(self.api)
+            if let api = self.api { await JournalReminders.migrate(MacReminders(api: api)) }
+          }
           await self.setUpPush()
           await self.sendPushToken(to: m)
         }
@@ -630,6 +661,7 @@ final class AppModel {
       Task {
         await refresh()
         await journal.flush(api)
+        await journal.flushReminders(api)
       }
     }
   }
@@ -708,6 +740,8 @@ final class AppModel {
         }
       // the AJournal is the first machine's
       case "note": if self.machines.first === m { self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil) }
+      // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
+      case "reminder": if self.machines.first === m, let n = e.note { self.journal.apply(note: n, deletedId: nil) }
       // a Space or project made on that machine or on another phone
       case "spaces":
         Task {

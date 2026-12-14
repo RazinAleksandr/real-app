@@ -135,8 +135,21 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
+    // Remember This: a new note in the chat's project keeping the message's words
     .sheet(item: $remember) { m in
-      JournalReminderSheet(source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""), note: nil)
+      NoteEditor(compose: Compose(
+        place: NotePlace(spaceId: agent?.spaceId == "other" ? nil : agent?.spaceId, projectId: agent?.projectId),
+        source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""),
+        chat: agent))
+    }
+    // Add to Chat: the note goes into this chat's message (the Notes sheet closes if a note opened from it was added)
+    .task(id: model.pendingNotes[agentId]?.id) {
+      if let n = model.pendingNotes.removeValue(forKey: agentId) {
+        addNotes([n])
+        showNotes = false
+        focused = true
+      }
     }
     .sheet(item: $viewing, content: fileViewer)
     .sheet(isPresented: $showNotes) {
@@ -867,10 +880,12 @@ private struct Composer: View {
 
 /// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap attaches the note to the
 /// message being written, as a card above it; nothing is sent until you tap send.
+/// The notes of the chat's project: a tap adds one to the message; touch and hold opens it (Add to This Chat first).
 private struct NotesForChat: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
   let add: ([Note]) -> Void
+  @State private var opened: Compose?
 
   var body: some View {
     let space = model.space(agent.spaceId)
@@ -892,6 +907,10 @@ private struct NotesForChat: View {
                 }
                 .foregroundStyle(.primary)
               }
+              .contextMenu {
+                Button("Add to This Chat", systemImage: "text.bubble") { add([n]) }
+                Button("Open", systemImage: "doc.text") { opened = Compose(note: n, chat: agent) }
+              }
             }
           } header: {
             HStack {
@@ -912,6 +931,7 @@ private struct NotesForChat: View {
       .navigationTitle("Notes")
       .navigationSubtitle("Nothing is sent until you tap send")
       .navigationBarTitleDisplayMode(.inline)
+      .sheet(item: $opened) { NoteEditor(compose: $0) }
     }
   }
 }

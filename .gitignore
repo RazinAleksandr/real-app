@@ -23,3 +23,8 @@ AGENTS.local.md
 *.bundle
 .vscode/
 .idea/
+
+# Windows build (windows/build.ps1)
+windows/build/
+windows/bin/
+windows/obj/

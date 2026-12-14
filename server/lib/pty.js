@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { CLAUDE_BIN, HOME, HttpError, claudeEnv, sleep, stripAnsi } from './util.js';
+import { commandFor } from './launch.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -25,9 +26,12 @@ try {
   }
 } catch {}
 
+// On Windows node-pty starts the program through ConPTY and does not look it up on PATH: launch.js finds it first
+// (claude.exe, the script behind codex.cmd), and a missing one throws ENOENT as spawn() would.
 export function spawnPty(cmd, args, { cwd, cols = 120, rows = 36, env = process.env } = {}) {
   const dir = cwd && fs.existsSync(cwd) ? cwd : HOME;
-  return pty.spawn(cmd, args, {
+  const c = commandFor(cmd, args);
+  return pty.spawn(c.file, c.args, {
     name: 'xterm-256color',
     cols: Math.max(10, Math.min(1000, cols | 0 || 120)),
     rows: Math.max(5, Math.min(200, rows | 0 || 36)),
@@ -230,8 +234,9 @@ export class PtyRuntime extends EventEmitter {
     return p && p.alive ? p : null;
   }
 
-  spawn(args, { cwd, home, cols = 120, rows = 36 }) {
-    const p = spawnPty(this.bin, args, { cwd, cols, rows, env: this.env(home) });
+  // `env`: variables for this process only (Codex's terminal gets its gateway token this way).
+  spawn(args, { cwd, home, cols = 120, rows = 36, env = {} }) {
+    const p = spawnPty(this.bin, args, { cwd, cols, rows, env: { ...this.env(home), ...env } });
     const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
     proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
     let quietTimer = null;

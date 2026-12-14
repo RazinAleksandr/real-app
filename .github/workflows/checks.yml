@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in brain chat commands codex-events history-search registry topics usage journal dirs files term-size branch noise relay spaces headless machines shares; do
+          for t in launch brain chat commands codex-events history-search history-memory registry topics usage journal boards voice-providers dirs files term-size branch noise relay spaces headless machines shares; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -82,7 +82,8 @@ jobs:
         run: ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex" node test/share-codex.mjs
       - name: node test/codex.mjs, test/remote.mjs (macOS)
         working-directory: server
-        run: node test/codex.mjs && node test/remote.mjs
+        # codex.mjs twice: over Unix sockets, and over loopback TCP with tokens as on Windows.
+        run: node test/codex.mjs && ORBIT_CODEX_TCP=1 node test/codex.mjs && node test/remote.mjs
 
   relay:
     name: relay (phone through the relay)

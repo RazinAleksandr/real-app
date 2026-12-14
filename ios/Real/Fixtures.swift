@@ -190,9 +190,7 @@ enum Fixtures {
       """)
   }
 
-  nonisolated(unsafe) static var journalTurns: [String: [ChatMessage]] = [:]
-  static func messages(_ agentId: String) -> [ChatMessage] { baseMessages(agentId) + (journalTurns[agentId] ?? []) }
-  private static func baseMessages(_ agentId: String) -> [ChatMessage] {
+  static func messages(_ agentId: String) -> [ChatMessage] {
     // a chat started in the demo (AppModel.createChat): its prompt, and what a paired Mac would do
     if agentId.hasPrefix("new-") {
       let first = started[agentId].map { [ChatMessage.demo("user", $0)] } ?? []
@@ -424,22 +422,110 @@ enum Fixtures {
 
   private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }
 
+  /// The demo's transcription of a new recording: three ideas, as the Mac finds them; a blank note is offered to split
+  /// it (its first idea would fill it), one with words keeps them.
+  @MainActor static func transcribe(id: String, name: String, store: JournalStore) {
+    setVoice(id: id, name: name, store: store) { v in
+      v = Note.Voice(
+        stage: nil, provider: "Codex Voice", status: "ready",
+        passages: [
+          Note.Passage(start: 0, end: 4, text: "Rerun the evals with the old system prompt before deciding."),
+          Note.Passage(start: 4, end: 9, text: "Ask the lab which node has 24 GB for the streaming vocoder."),
+          Note.Passage(start: 9, end: 13, text: "Attach the latency report to the weekly notes."),
+        ],
+        title: "Evals, the vocoder node and the weekly notes",
+        entries: [
+          Note.VoiceEntry(id: id, title: "Rerun the evals first", topic: "Evals", text: "Rerun the evals with the old system prompt before deciding.", first: 0, last: 0, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Which node has 24 GB", topic: "Vocoder", text: "Ask the lab which node has 24 GB for the streaming vocoder.", first: 1, last: 1, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Latency report for the weekly notes", topic: "Weekly", text: "Attach the latency report to the weekly notes.", first: 2, last: 2, files: [], projectFiles: ["reports/latency-report.pdf"]),
+        ],
+        kept: nil, error: nil)
+    }
+  }
+
+  /// Changes a recording's transcription in the demo.
+  @MainActor static func setVoice(id: String, name: String, store: JournalStore, _ change: (inout Note.Voice) -> Void) {
+    guard var note = store.note(id), var files = note.attachments, let i = files.firstIndex(where: { $0.name == name }) else { return }
+    var v = files[i].voice ?? Note.Voice(status: "queued")
+    change(&v)
+    files[i].voice = v
+    note.attachments = files
+    store.apply(note: note, deletedId: nil)
+  }
+
+  /// Split in the demo: a note for each chosen idea with its part of the recording; the idea with the note's id fills it.
+  @MainActor static func split(_ ideas: [Note.VoiceEntry], file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let passages = file.voice?.passages else { return }
+    for idea in ideas {
+      let part = passages[idea.first...idea.last]
+      if idea.id == note.id {
+        (parent.title, parent.text, parent.topic) = (idea.title, idea.text, idea.topic)
+        continue
+      }
+      var clip = Note.Attachment(name: "excerpt.m4a", kind: "audio")
+      clip.excerpt = true
+      var child = Note(id: idea.id, title: idea.title, text: idea.text, createdAt: Date.now.timeIntervalSince1970 * 1000, spaceId: note.spaceId,
+        projectId: note.projectId, attachments: [clip])
+      child.topic = idea.topic
+      if let paths = idea.projectFiles, !paths.isEmpty { child.suggestedFiles = Note.SuggestedFiles(paths: paths) }
+      child.recording = Note.Recording(noteId: note.id, name: file.name, quote: part.map(\.text).joined(separator: " "), start: passages[idea.first].start, end: passages[idea.last].end)
+      store.apply(note: child, deletedId: nil)
+    }
+    if var files = parent.attachments, let i = files.firstIndex(where: { $0.name == file.name }), var v = files[i].voice {
+      v.kept = true
+      v.entries = v.entries?.map { e in
+        var e = e
+        if ideas.contains(where: { $0.id == e.id }) { e.saved = true }
+        return e
+      }
+      files[i].voice = v
+      parent.attachments = files
+    }
+    store.apply(note: parent, deletedId: nil)
+  }
+
+  /// Keep One Note in the demo: a blank note takes the headline and every idea's words.
+  @MainActor static func keepOne(file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let v = file.voice else { return }
+    if (parent.title ?? "").isEmpty && (parent.text ?? "").isEmpty {
+      parent.title = v.title ?? v.entries?.first?.title
+      parent.text = (v.entries ?? []).map(\.text).joined(separator: "\n\n")
+    }
+    store.apply(note: parent, deletedId: nil)
+    setVoice(id: note.id, name: file.name, store: store) { $0.kept = true }
+  }
+
+  /// Tomorrow at 9 AM, as Remind Me → Tomorrow sets it.
+  private static var tomorrow9: Int {
+    Int((Calendar.current.date(byAdding: DateComponents(day: 1, hour: 9), to: Calendar.current.startOfDay(for: .now)) ?? .now).timeIntervalSince1970 * 1000)
+  }
+
   static var notes: [Note] {
     let page: NotesPage = decode(
       """
       {"notes":[
-       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto"},
+       {"id":"n10","title":"","text":"","createdAt":\(ago(20)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "attachments":[{"name":"voice-memo.m4a","kind":"audio","voice":{"status":"ready","provider":"Codex Voice","title":"Evals, the vocoder node and the weekly notes",
+         "passages":[{"start":0,"end":4,"text":"Rerun the evals with the old system prompt before deciding."},{"start":4,"end":9,"text":"Ask the lab which node has 24 GB for the streaming vocoder."},{"start":9,"end":13,"text":"Attach the latency report to the weekly notes."}],
+         "entries":[{"id":"n10","first":0,"last":0,"title":"Rerun the evals first","topic":"Evals","text":"Rerun the evals with the old system prompt before deciding.","files":[]},
+          {"id":"memo-vocoder","first":1,"last":1,"title":"Which node has 24 GB","topic":"Vocoder","text":"Ask the lab which node has 24 GB for the streaming vocoder.","files":[]},
+          {"id":"memo-weekly","first":2,"last":2,"title":"Latency report for the weekly notes","topic":"Weekly","text":"Attach the latency report to the weekly notes.","files":[],"projectFiles":["reports/latency-report.pdf"]}]}}]},
+       {"id":"n9","title":"Ask about the burst limit","text":"Check with billing whether 50 requests a second is per key or per account.","createdAt":\(ago(180)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
+        "source":{"agentId":"a10","role":"assistant","quote":"The limiter allows 50 requests a second per key; bursts above that get 429 with Retry-After."},
+        "remindAt":\(ago(40)),"reminded":\(ago(40))},
+       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "remindAt":\(tomorrow9),"work":{"agentId":"a1","at":\(ago(5))}},
        {"id":"n2","title":"Whiteboard after the design review","text":"Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.","createdAt":\(day(1)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
         "attachments":[{"name":"board-1.jpg","kind":"image"},{"name":"board-2.jpg","kind":"image"},{"name":"board-3.jpg","kind":"image"}]},
        {"id":"n3","title":"","text":"Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.","createdAt":\(day(2)),"spaceId":"northwind","projectId":"billing","placedBy":"user",
-        "attachments":[{"name":"voice-billing.m4a","kind":"audio"}]},
+        "attachments":[{"name":"voice-billing.m4a","kind":"audio","voice":{"status":"ready","passages":[{"start":0,"end":3,"text":"Check the invoice PDF."},{"start":4,"end":6,"text":"Schedule the team call."}],"entries":[{"id":"topic-invoice","first":0,"last":0,"title":"Check invoice","topic":"Billing","text":"Review the latest invoice.","files":[],"projectFiles":["reports/invoice.pdf"]},{"id":"topic-call","first":1,"last":1,"title":"Arrange a call","topic":"Planning","text":"Schedule the team call.","files":[],"projectFiles":[]}]}}]},
        {"id":"n4","title":"Eval idea","text":"Score answers by whether they cite the passage, not only by the final answer.","createdAt":\(day(3)),"spaceId":"research","projectId":"evals","placedBy":"auto"},
        {"id":"n5","title":"Reading list","text":"1. Long-context evaluation survey\\n2. Retrieval with small models","createdAt":\(day(9)),"spaceId":"research","projectId":null,"placedBy":"user"},
        {"id":"n6","title":"Landing page","text":"Lighter hero, one screenshot, the install command right under it.","createdAt":\(day(16)),"spaceId":"personal","projectId":"site","placedBy":"user",
         "attachments":[{"name":"sketch.jpg","kind":"image"}]},
        {"id":"n7","title":"","text":"Ask about the offsite dates","createdAt":\(day(40)),"spaceId":null,"projectId":null},
        {"id":"n8","title":"Retro notes","text":"What went well: fewer flaky tests. What to change: smaller pull requests.","createdAt":\(day(75)),"spaceId":"northwind","projectId":null,"placedBy":"user"}
-      ],"total":8}
+      ],"total":10}
       """)
     return page.notes
   }

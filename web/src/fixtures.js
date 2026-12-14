@@ -1,8 +1,10 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { passages, rankHistory } from '../../server/lib/history-rank.js';
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
 import { hostCaps, slugify } from './lib.js';
+import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
@@ -1000,9 +1002,25 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
+// What Real hears in a recording made here: three ideas, a few seconds each; the last names a project file.
+const HEARD = [
+  { start: 0, end: 4.2, text: 'Rerun the multi-tool evals with the old system prompt before we decide on a rollback.', title: 'Rerun the multi-tool evals', topic: 'Evals' },
+  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week for the streaming vocoder tests.', title: 'Book the A100 node', topic: 'GPU time' },
+  { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
+];
+const blankNote = (n) => !n.title.trim() && !n.text.trim();
+// A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
+function heardVoice(n, ideas = HEARD) {
+  const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
+  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [] }));
+  if (blankNote(n)) entries[0].id = n.id;
+  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
+}
+
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
+  const agentId = (name) => d.agents.find((a) => a.name === name)?.id || null;
   // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
@@ -1017,18 +1035,46 @@ function buildNotes(d) {
     reason: extra.reason || null,
     confidence: extra.by === 'user' ? null : 0.8,
     attachments: extra.files || [],
+    ...(extra.more || {}),
   });
+  const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
+  // a recording with three ideas, not split yet
+  const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
+  memo.title = '';
+  memo.text = '';
+  memo.attachments[0].voice = heardVoice(memo);
+  // a recording that became its note; it mentions a file of the project
+  const call = mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], {
+    reason: 'The 400 ms latency goal voice-latency works on',
+    files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })],
+    more: { suggestedFiles: { paths: ['reports/latency-report.pdf'] } },
+  });
+  call.attachments[0].voice = {
+    key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
+    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' }],
+    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 1, files: [], projectFiles: ['reports/latency-report.pdf'], saved: true }],
+  };
   return [
-    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], {
+      reason: 'About the eval drop atlas-evals is looking at',
+      more: { remindAt: tomorrow9, work: { agentId: agentId('atlas-evals'), at: now - 5 * MIN } },
+    }),
+    memo,
     mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    // words kept from a chat, back in Needs you since this morning
+    mk(3 * HOUR, 'Vocoder needs 24 GB\nCheck with the lab which node has the memory before approving.', ['research', 'voice-agents'], {
+      by: 'user',
+      more: {
+        source: { agentId: agentId('voice-latency'), role: 'assistant', quote: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' },
+        remindAt: now - 40 * MIN, reminded: now - 40 * MIN,
+      },
+    }),
+    call,
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
         attachment('lab-intro.wav', { url: humUrl(6, 5, 170), size: 96044, mime: 'audio/wav' }),
         attachment('vocoder-demo.wav', { url: humUrl(3, 9, 210), size: 48044, mime: 'audio/wav' }),
-        attachment('barge-in.wav', { url: humUrl(2, 12, 190), size: 32044, mime: 'audio/wav' }),
-        attachment('next-steps.wav', { url: humUrl(2, 4, 160), size: 32044, mime: 'audio/wav' }),
       ],
     }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
@@ -1099,6 +1145,165 @@ function placeLater(d, n, context) {
   }, DEMO ? 300 : 1100);
 }
 
+// The note's reminder comes: the pages hear of it, as from the server's timer.
+// A reminder, as lib/journal.js keeps it: announced once when it comes (at once when its time has passed).
+function remindLater(d, n) {
+  const due = n.remindAt;
+  if (!due || n.reminded === due) return;
+  const wait = Math.max(0, due - Date.now());
+  if (wait > 2 ** 31 - 1) return;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || n.remindAt !== due || n.reminded === due) return;
+    n.reminded = due;
+    emit({ type: 'reminder', note: noteView(d, n) });
+  }, wait + 50);
+}
+// A recording uploaded here: transcribed after a moment (Stop stops it), then as heardVoice says.
+function transcribeLater(d, n, file) {
+  file.voice = { key: newNoteId(), status: 'processing', stage: 'transcribing', provider: 'Codex Voice' };
+  const key = file.voice.key;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || file.voice?.key !== key || file.voice.status !== 'processing') return;
+    file.voice = heardVoice(n);
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+  }, DEMO ? 600 : 1600);
+}
+
+// ------------------------------------------------------------------ boards (server lib/boards.js)
+
+const BOARD_DIR = `${HOME}/.config/orbit/boards`;
+let boardSeq = 0;
+const newBoardId = () => `mf${(Date.now() + boardSeq++).toString(36)}fx`;
+
+// A small sketch: what a researcher draws to find where a voice agent loses its time, and a launch retro.
+function buildBoards(d) {
+  const has = (id) => d.spaces.some((sp) => sp.id === id);
+  const place = (spaceId, projectId) => (has(spaceId) ? { spaceId, projectId } : { spaceId: d.spaces.find((sp) => sp.id !== 'other')?.id || null, projectId: null });
+  const els = [];
+  const box = (x, y, w, h, text, { type = 'rectangle', fontSize = 20, fontFamily = 2, ...over } = {}) => {
+    const c = newElement(type, x, y, { width: w, height: h, ...over });
+    const t = newElement('text', x, y, { text, originalText: text, containerId: c.id, fontSize, fontFamily, strokeColor: '#1e1e1e' });
+    c.boundElements = [{ type: 'text', id: t.id }];
+    const { container, label } = layoutLabel(c, t);
+    els.push(container, label);
+    return container;
+  };
+  const sticky = (x, y, text, color = STICKY) => box(x, y, 200, 120, text, { strokeColor: 'transparent', backgroundColor: color, customData: { real: 'sticky' }, fontSize: 18, fontFamily: 5 });
+  const join = (from, to, over = {}) => {
+    const a = newElement('arrow', 0, 0, over);
+    els.push(a);
+    let list = bindEnd(els, a.id, 'start', from);
+    list = bindEnd(list, a.id, 'end', to);
+    els.splice(0, els.length, ...reroute(list, new Set([a.id])));
+  };
+  const text = (x, y, t, size = 20, color = '#1e1e1e') => els.push(fitText(newElement('text', x, y, { text: t, originalText: t, fontSize: size, strokeColor: color })));
+
+  text(0, -110, 'Voice agent: where do the 900 ms go?', 36);
+  text(0, -56, 'From the lab visit. Goal: first audio under 400 ms.', 18, '#868e96');
+  const mic = box(0, 0, 170, 80, 'Mic + VAD', { backgroundColor: '#e7f5ff' });
+  const asr = box(250, 0, 170, 80, 'Streaming ASR', { backgroundColor: '#e7f5ff' });
+  const llm = box(500, 0, 170, 80, 'LLM first token', { backgroundColor: '#e7f5ff' });
+  const tts = box(750, 0, 170, 80, 'TTS vocoder', { backgroundColor: '#e7f5ff' });
+  join(mic, asr);
+  join(asr, llm);
+  join(llm, tts);
+  const s1 = sticky(-15, 170, 'VAD waits 300 ms of silence before it ends the turn');
+  const s2 = sticky(485, 170, 'First token 420 ms on the 8B model', '#ffc9c9');
+  const s3 = sticky(735, 170, 'Vocoder 380 ms on the A100; int8 build promised', '#a5d8ff');
+  const s4 = sticky(235, 170, 'Barge-in clips the first word', '#b2f2bb');
+  for (const [a, b] of [[mic, s1], [llm, s2], [tts, s3], [asr, s4]]) join(a, b, { strokeStyle: 'dashed', strokeWidth: 1, strokeColor: '#868e96' });
+  const goal = box(1010, -10, 200, 100, 'Under 400 ms?', { type: 'ellipse', strokeColor: '#e03131', backgroundColor: 'transparent', fontFamily: 5 });
+  join(tts, goal, { strokeColor: '#e03131' });
+  // a ring drawn by hand around the slowest step
+  const ring = newElement('freedraw', 0, 0, { strokeColor: '#e03131', strokeWidth: 2 });
+  const pts = [];
+  for (let i = 0; i <= 44; i++) {
+    const t = (i / 40) * Math.PI * 2 - 0.4;
+    pts.push([585 + Math.cos(t) * (118 + Math.sin(i) * 3), 40 + Math.sin(t) * (62 + Math.cos(i * 1.3) * 3)]);
+  }
+  Object.assign(ring, { x: pts[0][0], y: pts[0][1], points: pts.map(([x, y]) => [x - pts[0][0], y - pts[0][1]]) });
+  els.push(ring);
+  text(590, 330, 'Next: try speculative decoding,\nask the lab for the int8 vocoder', 18, '#1971c2');
+
+  const retro = [];
+  const rbox = (x, y, t, color) => {
+    els.length = 0;
+    sticky(x, y, t, color);
+    retro.push(...els);
+  };
+  const now = Date.now();
+  const voice = { id: newBoardId(), title: 'Voice latency', ...place('research', 'voice-agents'), createdAt: now - 3 * DAY, updatedAt: now - 2 * HOUR, rev: 12, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
+  els.length = 0;
+  text(0, -80, 'Atlas launch retro', 32);
+  const retroTitle = [...els];
+  rbox(0, 0, 'Staged rollout worked', '#b2f2bb');
+  rbox(230, 0, 'Dashboards ready on day one', '#b2f2bb');
+  rbox(0, 150, 'Eval set was stale by launch week', '#ffc9c9');
+  rbox(230, 150, 'Too many flags left on after GA', '#ffc9c9');
+  const atlas = { id: newBoardId(), title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
+  return [voice, atlas];
+}
+function boardsDb(d) {
+  if (!d.boards) d.boards = buildBoards(d);
+  return d.boards;
+}
+function boardView(b, withScene = false) {
+  const { scene, ...rest } = b;
+  const dir = `${BOARD_DIR}/${b.id}`;
+  const v = { ...rest, scenePath: `${dir}/board.excalidraw`, imagePath: `${dir}/board.png`, mdPath: `${dir}/board.md`, hasImage: !!b.imageAt, count: scene.elements.filter((e) => !e.isDeleted).length };
+  return withScene ? { ...v, scene: JSON.parse(JSON.stringify(scene)) } : v;
+}
+function requireBoard(d, id) {
+  const b = boardsDb(d).find((x) => x.id === id || x.title.toLowerCase() === String(id).toLowerCase());
+  if (!b) throw new FixtureHttpError(404, { error: 'not_found', message: 'No such board: it may have been deleted on another device.' });
+  return b;
+}
+function boardPlace(d, body) {
+  if (!body.spaceId) return { spaceId: null, projectId: null };
+  if (!d.spaces.some((x) => x.id === body.spaceId && x.id !== 'other')) throw new FixtureHttpError(400, { error: 'bad_place', message: `Unknown Space ${body.spaceId}.` });
+  return { spaceId: body.spaceId, projectId: body.projectId || null };
+}
+function boardsRoute(d, method, path, q, body) {
+  const boards = boardsDb(d);
+  const b0 = body || {};
+  if (path === '/api/boards' && method === 'GET') return { boards: boards.slice().sort((x, y) => y.updatedAt - x.updatedAt).map((b) => boardView(b)) };
+  if (path === '/api/boards' && method === 'POST') {
+    const now = Date.now();
+    const scene = b0.scene && Array.isArray(b0.scene.elements) ? { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} } : emptyScene();
+    const b = { id: newBoardId(), title: String(b0.title || '').trim() || 'Untitled board', ...boardPlace(d, b0), createdAt: now, updatedAt: now, rev: 1, imageAt: null, scene };
+    boards.unshift(b);
+    emit({ type: 'board', board: boardView(b) });
+    return boardView(b, true);
+  }
+  let m = path.match(/^\/api\/boards\/([^/]+)$/);
+  if (m) {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    if (method === 'GET') return boardView(b, true);
+    if (method === 'DELETE') {
+      d.boards = boards.filter((x) => x !== b);
+      emit({ type: 'board', id: b.id, deleted: true });
+      return { ok: true };
+    }
+    if (method === 'PATCH') {
+      if (typeof b0.title === 'string') b.title = b0.title.trim() || 'Untitled board';
+      if ('spaceId' in b0) Object.assign(b, boardPlace(d, b0));
+      if (b0.scene) b.scene = { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} };
+      b.updatedAt = Date.now();
+      b.rev += 1;
+      emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, sceneChanged: !!b0.scene } });
+      return boardView(b);
+    }
+  }
+  m = path.match(/^\/api\/boards\/([^/]+)\/image$/);
+  if (m && method === 'PUT') {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    b.imageAt = Date.now();
+    return boardView(b);
+  }
+  return undefined;
+}
+
 function notesRoute(d, method, path, q, body) {
   const notes = notesDb(d);
   if (path === '/api/notes' && method === 'GET') {
@@ -1108,39 +1313,95 @@ function notesRoute(d, method, path, q, body) {
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
     if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
+    if (b.remindAt != null) requireFeature('journalActions');
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: b.id || newNoteId(), source: b.source, title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = {
+      id: b.id || newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b),
+      placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [],
+      ...(b.source ? { source: b.source } : {}), ...(b.remindAt ? { remindAt: b.remindAt } : {}),
+    };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
     if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    remindLater(d, n);
     emitNote(d, n);
     return noteView(d, n);
   }
+  // Add to Chat: the chats that fit the note; the chat it went to.
   const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
   if (work) {
     requireFeature('journalActions');
     const n = requireNote(d, work[1]);
     if (method === 'GET') {
-      if (q.has('link')) return n.work;
-      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && a.projectId === n.projectId &&
-        (a.id === n.source?.agentId || a.name.split(/\W+/).some((word) => word.length > 2 && (n.title + ' ' + n.text).toLowerCase().includes(word.toLowerCase()))));
-      return { matches: matches.map((a) => a.id), draft: [n.title, n.text, ...noteView(d,n).attachments.map((f) => f.path)].filter(Boolean).join('\n\n') };
+      const words = `${n.title} ${n.text}`.toLowerCase();
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && (a.projectId || null) === (n.projectId || null) &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((w) => w.length > 2 && words.includes(w.toLowerCase()))));
+      return { matches: matches.map((a) => a.id) };
     }
-    if (method === 'POST') return (async () => {
-      if (n.work) return noteView(d, n);
-      const a = body.agentId ? d.agents.find((a) => a.id === body.agentId) : await fixtureRequest('POST', '/api/agents', {
-        spaceId: n.spaceId, projectId: n.projectId, agentKind: body.agentKind, name: n.title || 'Journal entry',
-      });
-      await fixtureRequest('POST', '/api/agents/' + a.id + '/send', { text: body.text, submit: true });
-      n.work = { agentId: a.id, messageId: chatOf(a).findLast((m) => m.role === 'user' && m.text === body.text).id };
+    if (method === 'POST') {
+      if (!d.agents.some((a) => a.id === body?.agentId)) throw new FixtureHttpError(400, { error: 'bad_chat', message: 'Choose a chat.' });
+      n.work = { agentId: body.agentId, at: Date.now() };
       emitNote(d, n);
       return noteView(d, n);
-    })();
+    }
+  }
+  const suggested = path.match(/^\/api\/notes\/([^/]+)\/suggested-files$/);
+  if (suggested && method === 'POST') {
+    const n = requireNote(d, suggested[1]);
+    if (n.suggestedFiles?.paths.includes(body.path)) {
+      n.attachments.push({ ...attachment(body.path.split('/').pop()), projectPath: body.path });
+      n.suggestedFiles = { ...n.suggestedFiles, paths: n.suggestedFiles.paths.filter((p) => p !== body.path) };
+      emitNote(d, n);
+    }
+    return noteView(d, n);
+  }
+  // A recording: transcribe it (again), make notes of its ideas, keep it one note, or stop transcribing.
+  const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
+  if (voice) {
+    const n = requireNote(d, voice[1]);
+    const name = method === 'DELETE' ? q.get('name') : body?.name;
+    const file = n.attachments.find((f) => f.kind === 'audio' && f.name === name && !f.excerpt);
+    if (!file) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose a recording of this note.' });
+    const v = file.voice;
+    if (method === 'DELETE') {
+      if (['queued', 'processing'].includes(v?.status)) file.voice = { ...v, status: 'stopped' };
+    } else if (body.entries) {
+      for (const edit of body.entries) {
+        const entry = v?.entries?.find((e) => e.id === edit.id);
+        if (!entry || entry.saved) continue;
+        const from = v.passages[entry.first];
+        const to = v.passages[entry.last];
+        const fields = { title: edit.title, topic: edit.topic, text: edit.text, ...(entry.projectFiles?.length ? { suggestedFiles: { paths: entry.projectFiles } } : {}) };
+        if (entry.id === n.id) Object.assign(n, fields);
+        else {
+          const now = Date.now();
+          const child = {
+            id: entry.id, ...fields, createdAt: now, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
+            attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
+          };
+          notes.unshift(child);
+          emitNote(d, child);
+        }
+        entry.saved = true;
+      }
+      file.voice = { ...file.voice, kept: true };
+    } else if (body.keep) {
+      if (v?.status !== 'ready') throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'The recording is not transcribed yet.' });
+      if (blankNote(n)) {
+        const files = [...new Set(v.entries.flatMap((e) => e.projectFiles || []))];
+        Object.assign(n, { title: v.title || v.entries[0].title, text: v.entries.map((e) => e.text).join('\n\n'), ...(files.length ? { suggestedFiles: { paths: files } } : {}) });
+      }
+      file.voice = { ...v, kept: true, entries: v.entries.map((e) => (e.id === n.id ? { ...e, saved: true } : e)) };
+    } else if (!v || ['error', 'stopped'].includes(v.status)) transcribeLater(d, n, file);
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+    return noteView(d, n);
   }
   let m = path.match(/^\/api\/notes\/([^/]+)$/);
   if (m) {
@@ -1156,6 +1417,12 @@ function notesRoute(d, method, path, q, body) {
       if (typeof b.text === 'string') n.text = b.text;
       if (typeof b.title === 'string') n.title = b.title.trim();
       if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      if ('remindAt' in b) {
+        if (b.remindAt != null) requireFeature('journalActions');
+        n.remindAt = b.remindAt || null;
+        delete n.reminded;
+        remindLater(d, n);
+      }
       n.updatedAt = Date.now();
       emitNote(d, n);
       return noteView(d, n);
@@ -1189,7 +1456,9 @@ function notesRoute(d, method, path, q, body) {
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    const file = attachment(name, { url, size: body?.size || 0, mime: body?.type });
+    n.attachments.push(file);
+    if (file.kind === 'audio') transcribeLater(d, n, file);
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
@@ -1413,11 +1682,20 @@ export async function fixtureRequest(method, rawPath, body) {
     return { space: spacesView().find((x) => x.id === id), created: false };
   }
   if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
     requireFeature('sessionSearch');
-    const docs = d.agents.filter(a => body.includeOther || a.spaceId !== 'other').map(agent => ({
-      agent: { ...agent, spaceTitle: d.spaces.find(s => s.id === agent.spaceId)?.title }, body: chatOf(agent).flatMap(m => passages(m.text, m.role)),
-    }));
-    return rankHistory(body.topic, docs, body).map(({ id, ...match }) => ({ agent: d.agents.find(a => a.id === id), ...match }));
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1521,6 +1799,10 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   if (path === '/api/notes' || path.startsWith('/api/notes/')) {
     const r = notesRoute(d, method, path, q, body);
+    if (r !== undefined) return r;
+  }
+  if (path === '/api/boards' || path.startsWith('/api/boards/')) {
+    const r = boardsRoute(d, method, path, q, body);
     if (r !== undefined) return r;
   }
   // Usage tab: limits per account (the default near its weekly limit, Northwind signed out, Codex from its last turn)
@@ -2221,6 +2503,12 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: where a chat is (its Space and project), so the phone-page checks can walk to it as a person does.
+globalThis.__orbitFixtureWhere = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? { spaceId: a.spaceId, projectId: a.projectId || null } : null;
 };
 
 // The server sends the new list before the native terminal switch.

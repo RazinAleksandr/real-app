@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
 process.env.HOME = tmp;
+process.env.USERPROFILE = tmp; // os.homedir() on Windows
 const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
 process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
