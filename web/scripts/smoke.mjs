@@ -4905,7 +4905,7 @@ try {
         await name('Northwind Studio');
         await p.keyboard.press('Enter');
         await p.waitForSelector('.ns-dialog', { state: 'detached' });
-        await p.waitForSelector('.space-view .pane-title:text-is("Northwind Studio")');
+        await p.waitForSelector('.space-view .pane-title-text:text-is("Northwind Studio")');
         await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
         await p.waitForSelector('.tab.active:has-text("atlas-main")');
         await p.click('.ab-add');
