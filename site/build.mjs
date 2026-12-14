@@ -184,18 +184,21 @@ function render(lang, page = null) {
   const base = '../'.repeat((lang === 'en' ? 0 : 1) + (page ? page.path.split('/').filter(Boolean).length : 0));
   const root = base + t.path;
   const href = (p) => root + p || './';
-  // The download for the visitor's system: macOS by default (also on phones and other systems); the head script of
-  // page.html marks Windows with html.win, and the CSS then shows the .for-win items instead of the .for-mac ones, with
-  // no flash. The other system stays one click away in the line under the buttons (alsoOs).
+  // Both downloads side by side, as download pages do (Warp, Raycast, Zed): the visitor's system first and filled, the
+  // other next to it, outlined. page.html's head script marks Windows with html.win; the CSS then shows the .for-win
+  // pair instead of the .for-mac pair, with no flash. Without a Windows build, only the Mac button.
   const win = cfg.downloadUrl && cfg.downloadUrlWindows;
-  const cta = cfg.downloadUrl
-    ? `<a class="btn btn-primary for-mac" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>` +
-      (win ? `<a class="btn btn-primary for-win" href="${esc(cfg.downloadUrlWindows)}" data-dl-win>${esc(t.downloadWin)}</a>` : '')
-    : `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`;
-  const alsoOs = win
-    ? `<p class="also-os reveal"><a class="for-mac" href="${esc(cfg.downloadUrlWindows)}">${esc(t.alsoWin)}</a>` +
-      `<a class="for-win" href="${esc(cfg.downloadUrl)}">${esc(t.alsoMac)}</a></p>`
-    : '';
+  const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
+  const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 2.2 6.5 1.3v6.3H0V2.2Zm7.3-1L16 0v7.6H7.3V1.2ZM0 8.4h6.5v6.3L0 13.8V8.4Zm7.3 0H16V16l-8.7-1.2V8.4Z"/></svg>';
+  const macBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrl)}" data-dl-mac>${APPLE}${esc(t.download)}</a>`;
+  const winBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrlWindows)}" data-dl-win>${WIN}${esc(t.downloadWin)}</a>`;
+  const cta = !cfg.downloadUrl
+    ? `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`
+    : win
+      ? `<span class="dl-pair for-mac">${macBtn('btn-primary')}${winBtn('btn-os')}</span>` +
+        `<span class="dl-pair for-win">${winBtn('btn-primary')}${macBtn('btn-os')}</span>`
+      : macBtn('btn-primary');
+  const alsoOs = '';
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
