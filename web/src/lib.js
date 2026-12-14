@@ -3,6 +3,8 @@
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
+// A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
+export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -35,6 +37,7 @@ export const STATUS_LABEL = {
   failed: 'Failed',
   live_elsewhere: 'Open in another terminal',
   dormant: 'Not running',
+  unknown: 'Activity unknown',
 };
 
 // What a status dot shows. "Open" means the process runs and waits: an idle background session, or a chat
@@ -42,6 +45,8 @@ export const STATUS_LABEL = {
 export function stateOf(a) {
   if (!a) return 'off';
   switch (a.status) {
+    case 'unknown':
+      return 'unknown';
     case 'working':
       return 'working';
     case 'needs_input':
@@ -63,10 +68,11 @@ export const STATE_LABEL = {
   open: 'Open (running, idle)',
   elsewhere: 'Open in another terminal (VS Code)',
   off: 'Not running',
+  unknown: 'Activity unknown',
 };
 export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
-export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
+export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, unknown: 5, dormant: 6 };
 
 // Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
 // pinned (pins from before pin times were kept come first, by name), then the most recent.
@@ -85,7 +91,7 @@ export function liveGroup(a) {
   const st = stateOf(a);
   if (st === 'needs_input') return 'needs';
   if (st === 'working') return 'working';
-  if (st === 'off') return 'asleep';
+  if (st === 'off' || st === 'unknown') return 'asleep';
   return 'open';
 }
 
@@ -197,26 +203,34 @@ export function initials(title) {
 
 export function shortPath(p) {
   if (!p) return '';
-  return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+  return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~').replace(/^[A-Za-z]:\\Users\\[^\\]+/, '~');
 }
+
+// A Windows path (C:\…, \\server\share): the server runs on Windows (Real for Windows).
+export const isWindowsPath = (p) => /^([A-Za-z]:[\\/]|\\\\)/.test(String(p || ''));
 
 // New Space suggestions: folders where chats in no Space ran (the Other Space). A chat in ~/work/acme/api suggests
 // ~/work/acme (its projects are the folders next to api); a chat right under the home folder suggests its own folder.
 // Never the home folder, / or temporary folders; never a folder that is a Space already.
 // → [{ path, title, chats, projects }], most chats first.
 export function suggestSpaceFolders(agents, spaces, limit = 4) {
-  const isHome = (p) => p === '/' || /^\/(Users|home)(\/[^/]+)?$/.test(p) || /^\/Users\/Shared$/.test(p);
-  const temp = (p) => /^\/(tmp|private|var|Volumes|System|Library|opt)(\/|$)/.test(p) || /\/(node_modules|\.git|\.claude|\.codex|\.config)(\/|$)/.test(p);
-  const roots = new Set(spaces.filter((sp) => sp.root).map((sp) => sp.root.replace(/\/+$/, '')));
+  // Windows paths are compared with / (C:/Users/dev/work) and given back with \.
+  const slash = (p) => (isWindowsPath(p) ? p.replace(/\\/g, '/') : p).replace(/\/+$/, '') || '/';
+  const native = (p, like) => (isWindowsPath(like) ? p.replace(/\//g, '\\') : p);
+  const isHome = (p) => p === '/' || /^\/(Users|home)(\/[^/]+)?$/.test(p) || /^\/Users\/Shared$/.test(p)
+    || /^[A-Za-z]:(\/(Users(\/[^/]+)?)?)?$/i.test(p) || /^[A-Za-z]:\/Users\/Public$/i.test(p);
+  const temp = (p) => /^\/(tmp|private|var|Volumes|System|Library|opt)(\/|$)/.test(p) || /\/(node_modules|\.git|\.claude|\.codex|\.config)(\/|$)/.test(p)
+    || /^[A-Za-z]:\/(Windows|Program Files( \(x86\))?|ProgramData)(\/|$)/i.test(p) || /\/AppData(\/|$)/i.test(p);
+  const roots = new Set(spaces.filter((sp) => sp.root).map((sp) => slash(sp.root)));
   const found = new Map();
   for (const a of agents) {
     if (a.spaceId !== 'other' || !a.cwd || a.archived) continue;
-    const cwd = a.cwd.replace(/\/+$/, '');
+    const cwd = slash(a.cwd);
     if (isHome(cwd) || temp(cwd)) continue;
     const up = cwd.slice(0, cwd.lastIndexOf('/')) || '/';
     const root = isHome(up) ? cwd : up;
     if (roots.has(root)) continue;
-    const f = found.get(root) || { path: root, title: folderTitle(root), chats: 0, projects: new Set() };
+    const f = found.get(root) || { path: root, native: native(root, a.cwd), title: folderTitle(root), chats: 0, projects: new Set() };
     f.chats++;
     if (root !== cwd) f.projects.add(cwd.slice(root.length + 1).split('/')[0]);
     found.set(root, f);
@@ -234,12 +248,12 @@ export function suggestSpaceFolders(agents, spaces, limit = 4) {
     .filter((f) => !f.merged)
     .sort((x, y) => y.chats - x.chats || x.path.localeCompare(y.path))
     .slice(0, limit)
-    .map(({ path, title, chats, projects }) => ({ path, title, chats, projects: projects.size }));
+    .map(({ native: path, title, chats, projects }) => ({ path, title, chats, projects: projects.size }));
 }
 
 // "acme" → "Acme", "side-project" → "Side project": a Space name from its folder.
 export function folderTitle(p) {
-  const base = String(p || '').replace(/\/+$/, '').split('/').pop() || '';
+  const base = String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
   const words = base.replace(/[-_.]+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : '';
 }
@@ -257,12 +271,13 @@ export function defaultSpaceFolder(spaces, name) {
   const n = new Map();
   for (const sp of spaces) {
     if (sp.virtual || !sp.root) continue;
-    const r = shortPath(sp.root).replace(/\/+$/, '');
-    const up = r.slice(0, r.lastIndexOf('/'));
+    const r = shortPath(sp.root).replace(/[\\/]+$/, '');
+    const up = r.slice(0, Math.max(r.lastIndexOf('/'), r.lastIndexOf('\\')));
     if (up) n.set(up, (n.get(up) || 0) + 1);
   }
   const best = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
-  return `${best ? best[0] : '~/work'}/${slug}`;
+  if (!best) return `~/work/${slug}`;
+  return `${best[0]}${best[0].includes('\\') ? '\\' : '/'}${slug}`;
 }
 
 export function debounce(fn, ms) {
@@ -342,8 +357,14 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 }
 
 // ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
-// A Space can be entered when it is a real context (not the virtual "Other").
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other';
+// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real for Windows has no Space
+// windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration.
+export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
+export function setHostCaps(caps) {
+  if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
+}
+// A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;

@@ -28,6 +28,8 @@ Real 把你所有的编程智能体会话放进一个窗口，并按你本来的
 最后按对话。你能看到哪个对话在工作、哪个在等你，点一下就进入真实的会话。每个空间都可以登录自己的 Claude 和 Codex 账号。
 Real 不会把智能体再包一层聊天界面：每个对话都是普通的 Claude Code 或 Codex 会话，也可以在终端里打开。
 
+AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，把多个想法拆分成各自的笔记，并附上你说出的项目文件。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to <chat>** 把笔记放进当前对话的消息里。
+
 ## 安装
 
 ```sh
@@ -41,6 +43,11 @@ brew install --cask razinaleksandr/real/real
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)（如果使用 [Codex](https://github.com/openai/codex)，也要登录）。
 首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，
 在其中运行过的对话也会出现在对应项目里。
+
+**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）：从[最新发布](https://github.com/RazinAleksandr/real-app/releases/latest)
+下载 **Real-Setup.exe** 并运行。它为当前用户安装 Real，不需要管理员权限，之后 Real 会自动更新。安装程序暂未签名，
+首次运行时 Windows 可能提示“Windows 已保护你的电脑”：点击 **更多信息**，再点击 **仍要运行**。需要已安装并登录的
+[Windows 版 Claude Code](https://docs.anthropic.com/en/docs/claude-code)（如果使用 Codex，也要登录）。
 
 ## 工作方式
 
@@ -61,7 +68,8 @@ brew install --cask razinaleksandr/real/real
 ### 一次点击，进入真实会话
 
 双击一个对话，它的会话就会停在智能体正在提问的地方打开。这和终端、VS Code 看到的是同一个会话。你可以为对话创建分支（Branch），
-换一种做法而不丢失原来的；也可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>，输入任务，Real 会推荐已经有上下文的对话。
+换一种做法而不丢失原来的；也可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>，输入任务，Real 会推荐已经有上下文的对话。<kbd>⌘</kbd> <kbd>K</kbd>
+可以按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开它的 Claude Code 会话和其中的问题"></p>
 
@@ -82,12 +90,12 @@ brew install --cask razinaleksandr/real/real
 
 ## 限制
 
-- 仅支持 Apple 芯片的 Mac，macOS 13.3 或更高版本。
+- 支持 Mac（Apple 芯片，macOS 13.3 或更高版本）和 Windows（Windows 10 1903 或更高版本，或 Windows 11；x64）。
+  Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
 - 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
 - Real for iPhone 还没有上架 App Store；在此之前，可以从源码构建（[ios/README.md](ios/README.md)），或用手机浏览器扫描同一个二维码打开 Real。
-  它暂时没有推送通知。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。
 
 ## 开发
@@ -103,3 +111,5 @@ Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift �
 （[LinkedIn](https://www.linkedin.com/in/a-razin)）。
 
 如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。有问题或想法，欢迎到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions) 交流。
+
+一段录音可整理成多篇日记。保存前可以修改每篇的标题、主题和正文，查看对应的录音片段，并确认要附上的项目文件。

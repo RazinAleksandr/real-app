@@ -1,0 +1,175 @@
+# Real for Windows (APP.md, "Windows"): the server's units on Windows, then the installer built from this commit,
+# installed silently, the installed app's self-test, a second start, an update over a running Real, and the
+# uninstaller. Every pull request into deploy or main and every push to deploy or main; the installer built for a
+# push to main is the one app/release.sh attaches to the release.
+name: windows
+on:
+  pull_request:
+    branches: [main, deploy]
+  push:
+    branches: [main, deploy]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (Windows units)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      # Stand-in Claude/Codex and scratch homes, as on Linux. relay needs the web packages and runs on Linux; codex and
+      # remote need the Mac's PTY and network binding.
+      - name: node test/<name>.mjs
+        working-directory: server
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($t in 'launch', 'chat', 'commands', 'registry', 'topics', 'usage', 'journal', 'files', 'term-size',
+                         'branch', 'noise', 'spaces', 'accounts', 'takeover') {
+            Write-Host "::group::$t"
+            node test/$t.mjs
+            if ($LASTEXITCODE -ne 0) { $failed += $t }
+            Write-Host '::endgroup::'
+          }
+          if ($failed) { Write-Host "::error::failed: $($failed -join ' ')"; exit 1 }
+
+  installer:
+    name: app (Windows installer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - name: Build the web UI
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build Real-Setup.exe
+        shell: pwsh
+        run: ./windows/build.ps1
+
+      - name: Install (silent, for this user, no administrator)
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\install.log"
+          $p = Start-Process windows\build\Real-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log; throw "the installer exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Real"
+          "APP=$app" >> $env:GITHUB_ENV
+          foreach ($f in 'Real.exe', 'unins000.exe', 'Microsoft.Web.WebView2.Core.dll', 'runtimes\win-x64\native\WebView2Loader.dll',
+                         'resources\node\node.exe', 'resources\server\index.js', 'resources\web\index.html') {
+            if (-not (Test-Path "$app\$f")) { throw "missing after install: $f" }
+          }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk")) { throw 'no Start menu shortcut' }
+          $version = (Get-Content server\package.json -Raw | ConvertFrom-Json).version
+          # release.sh reads version.txt byte for byte: a line break after the version stops the release.
+          if ([IO.File]::ReadAllText("$PWD\windows\build\version.txt") -cne $version) { throw "windows/build/version.txt must hold exactly '$version'" }
+          $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1'
+          if ($key.DisplayVersion -ne $version) { throw "Apps & features lists version '$($key.DisplayVersion)', expected $version" }
+          if ((& "$app\resources\node\node.exe" -v) -notmatch '^v22\.') { throw 'the bundled node does not run' }
+          Write-Host "Real $version installed in $app"
+
+      - name: Self-test of the installed app
+        shell: pwsh
+        run: |
+          $env:ORBIT_HOME = "$env:RUNNER_TEMP\real-self-test-home"
+          $env:ORBIT_CONTEXTS_FILE = "$env:ORBIT_HOME\contexts.json"
+          $out = "$env:RUNNER_TEMP\self-test.txt"
+          $p = Start-Process "$env:APP\Real.exe" -ArgumentList '--self-test', '--port', '47803', '--out', $out -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content $out -ErrorAction SilentlyContinue; throw 'the self-test did not finish in 5 minutes' }
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "the self-test failed ($($p.ExitCode))" }
+
+      - name: A second start, an update over a running Real, Quit
+        shell: pwsh
+        run: |
+          $env:ORBIT_HOME = "$env:RUNNER_TEMP\real-run-home"
+          $env:ORBIT_CONTEXTS_FILE = "$env:ORBIT_HOME\contexts.json"
+          $env:ORBIT_PORT = '47804'
+          $env:ORBIT_NO_AUTOSAVE = '1'
+          function Healthy { try { (Invoke-RestMethod http://127.0.0.1:47804/api/health -TimeoutSec 2).ok } catch { $false } }
+          function Until($what, [scriptblock]$cond, $seconds) {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            while ($t.Elapsed.TotalSeconds -lt $seconds) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }
+            throw "timed out: $what"
+          }
+          $reals = { @(Get-Process Real -ErrorAction SilentlyContinue) }
+
+          Start-Process "$env:APP\Real.exe" -ArgumentList '--background'
+          Until 'Real starts its server' { Healthy } 120
+          Write-Host 'Real runs in the background and its server answers'
+          $second = Start-Process "$env:APP\Real.exe" -PassThru
+          if (-not $second.WaitForExit(15000) -or $second.ExitCode -ne 0) { throw 'a second start did not hand over to the running Real' }
+          if ((& $reals).Count -ne 1) { throw "$((& $reals).Count) copies of Real run" }
+          Write-Host 'a second start handed over to the running Real'
+
+          # The updater's way: the installer quits the running Real, replaces it and (/RELAUNCH) starts it again.
+          # Not Start-Process -Wait: it waits for the whole process tree, and the installer leaves the new Real running.
+          $log = "$env:RUNNER_TEMP\update.log"
+          $p = Start-Process windows\build\Real-Setup.exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH', "/LOG=$log" -PassThru
+          if (-not $p.WaitForExit(180000)) { Get-Content $log; throw 'the update did not finish in 3 minutes' }
+          if ($p.ExitCode -ne 0) { Get-Content $log; throw "the update exited with $($p.ExitCode)" }
+          if (-not (Select-String -Path $log -Pattern 'Real is running: asking it to quit' -Quiet)) { Get-Content $log; throw 'the installer did not ask Real to quit' }
+          Write-Host 'the installer quit Real and replaced it'
+          Until 'the new Real runs and its server answers' { (& $reals).Count -eq 1 -and (Healthy) } 120
+          Write-Host 'the new Real runs'
+
+          $quit = Start-Process "$env:APP\Real.exe" -ArgumentList '--quit' -PassThru
+          if (-not $quit.WaitForExit(40000) -or $quit.ExitCode -ne 0) { throw "Real.exe --quit did not end Real ($($quit.ExitCode))" }
+          Until 'Real is gone' { (& $reals).Count -eq 0 } 15
+          Until 'its server stopped with it' { -not (Healthy) } 10
+          Write-Host 'second start, update and quit: ok'
+
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          # Launch at Login set from the app's menu: the uninstaller removes it too.
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Real -Value "`"$env:APP\Real.exe`" --background"
+          Start-Process "$env:APP\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          # The uninstaller runs a copy of itself from %TEMP%: wait for the files to go.
+          $t = [Diagnostics.Stopwatch]::StartNew()
+          while ((Test-Path "$env:APP\Real.exe") -and $t.Elapsed.TotalSeconds -lt 90) { Start-Sleep 1 }
+          if (Test-Path "$env:APP\Real.exe") { throw 'Real.exe is still there' }
+          if (Test-Path "$env:APP\resources") { throw 'the bundled server is still there' }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Real.lnk") { throw 'the Start menu shortcut is still there' }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{910068F4-A7EB-4B85-AE79-028AA37A2618}_is1') { throw 'still listed in Apps & features' }
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties.Name -contains 'Real') { throw 'Launch at Login is still set' }
+          Write-Host 'uninstalled: ok'
+
+      - name: Logs
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($f in "$env:RUNNER_TEMP\install.log", "$env:RUNNER_TEMP\update.log",
+                         "$env:RUNNER_TEMP\real-self-test-home\windows-app.log", "$env:RUNNER_TEMP\real-self-test-home\server.log",
+                         "$env:RUNNER_TEMP\real-run-home\windows-app.log", "$env:RUNNER_TEMP\real-run-home\server.log") {
+            if (Test-Path $f) { Write-Host "::group::$f"; Get-Content $f -Tail 200; Write-Host '::endgroup::' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Real-Setup
+          path: |
+            windows/build/Real-Setup.exe
+            windows/build/Real-Setup.exe.sha256
+            windows/build/version.txt
+          if-no-files-found: error
+          retention-days: 30
