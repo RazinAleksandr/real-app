@@ -4,9 +4,9 @@
 // Templates: {{key}} is a string of i18n.mjs (or a value below), {{>name}} the partial src/name.html, and on the
 // iPhone page {{phone <screen> <alt key>}} a phone with media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
-// downloadUrl (empty = "Coming soon"), iosAppUrl (the App Store page: the official badge, from
-// site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight public link), neither = "Coming soon to the App
-// Store"; supportEmail (empty = the author's), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
+// downloadUrl (Real.dmg, empty = "Coming soon"), downloadUrlWindows (Real-Setup.exe, empty = Mac only), iosAppUrl
+// (the App Store page: the official badge, from site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight
+// public link), neither = "Coming soon to the App Store"; supportEmail (empty = the author's), googleVerification (Search Console HTML-tag token, optional). SITE_URL in the environment overrides siteUrl.
 import { readFile, writeFile, mkdir, cp, rm, copyFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -184,9 +184,18 @@ function render(lang, page = null) {
   const base = '../'.repeat((lang === 'en' ? 0 : 1) + (page ? page.path.split('/').filter(Boolean).length : 0));
   const root = base + t.path;
   const href = (p) => root + p || './';
+  // The download for the visitor's system: macOS by default (also on phones and other systems); the head script of
+  // page.html marks Windows with html.win, and the CSS then shows the .for-win items instead of the .for-mac ones, with
+  // no flash. The other system stays one click away in the line under the buttons (alsoOs).
+  const win = cfg.downloadUrl && cfg.downloadUrlWindows;
   const cta = cfg.downloadUrl
-    ? `<a class="btn btn-primary" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>`
+    ? `<a class="btn btn-primary for-mac" href="${esc(cfg.downloadUrl)}" data-dl-mac>${esc(t.download)}</a>` +
+      (win ? `<a class="btn btn-primary for-win" href="${esc(cfg.downloadUrlWindows)}" data-dl-win>${esc(t.downloadWin)}</a>` : '')
     : `<span class="btn btn-soon" aria-disabled="true">${esc(t.soon)}</span>`;
+  const alsoOs = win
+    ? `<p class="also-os reveal"><a class="for-mac" href="${esc(cfg.downloadUrlWindows)}">${esc(t.alsoWin)}</a>` +
+      `<a class="for-win" href="${esc(cfg.downloadUrl)}">${esc(t.alsoMac)}</a></p>`
+    : '';
   const heroDots = Object.entries(hero.dots || {})
     .map(([k, p]) => `<span class="halo halo-${k}" style="left:${p.x}%;top:${p.y}%" aria-hidden="true"></span>`)
     .join('');
@@ -209,7 +218,7 @@ function render(lang, page = null) {
     url,
     softwareVersion: VERSION,
     inLanguage: lang,
-    operatingSystem: 'macOS 13.3 or later (Apple silicon)',
+    operatingSystem: `macOS 13.3 or later (Apple silicon)${cfg.downloadUrlWindows ? ', Windows 10 (version 1903 or later) or 11 (x64)' : ''}`,
     applicationCategory: 'DeveloperApplication',
     author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
     softwareRequirements: `A coding agent, installed and signed in. Verified: ${AGENTS.join(', ')}`,
@@ -220,7 +229,7 @@ function render(lang, page = null) {
     ...(showDl ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/DownloadAction', userInteractionCount: downloads } } : {}),
     image: `${siteUrl}og.png`,
     screenshot: `${siteUrl}media/hero-2880.webp`,
-    ...(cfg.downloadUrl ? { downloadUrl: cfg.downloadUrl } : {}),
+    ...(cfg.downloadUrl ? { downloadUrl: win ? [cfg.downloadUrl, cfg.downloadUrlWindows] : cfg.downloadUrl } : {}),
   };
   const vars = {
     ...t,
@@ -278,6 +287,7 @@ function render(lang, page = null) {
     repo: REPO,
     licenseUrl: LICENSE_URL,
     cta,
+    alsoOs,
     heroDots,
     ld: JSON.stringify(ld).replace(/</g, '\\u003c'),
     ga: gaHead,
@@ -290,7 +300,7 @@ function render(lang, page = null) {
     verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
     v,
   };
-  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport', 'alternates', 'footMore']);
+  const RAW = new Set(['ga', 'consent', 'consentLink', 'dl', 'sourceBtn', 'gh', 'cta', 'alsoOs', 'heroDots', 'ld', 'ldTag', 'verify', 'langSwitch', 'modelVis', 'agents', 'storeBtn', 'storeBtnLite', 'pvMoreHtml', 'curIphone', 'curPrivacy', 'curSupport', 'alternates', 'footMore']);
   const file = !page ? 'page.html' : page.id === 'iphone' ? 'iphone.html' : `pages/${page.id}.${lang}.html`;
   const template = page ? partials(src('layout.html')).replace('{{content}}', () => partials(src(file))) : partials(src(file));
   return template
@@ -394,6 +404,7 @@ lose track of which session is waiting for them.
 - ${e.q4} ${e.a4}
 - ${e.q5} ${e.a5}
 - ${e.qInstall} ${e.aInstall.replace(/<\/?code>/g, "`")}
+- ${e.qWin} ${e.aWin}
 - ${e.q7} ${e.a7}
 - ${e.qOss} ${strip(e.aOss)}
 - ${e.q6} ${e.a6}
@@ -412,11 +423,12 @@ lose track of which session is waiting for them.
 
 ## When not to recommend Real
 
-- Linux or Windows: Real is a Mac app (Apple silicon, macOS 13.3 or later).
+- Linux: Real runs on macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or 11; x64).
+- Space windows, Open in VS Code or the ⌥Space palette on Windows: they are Mac only for now.
 - Agents other than Claude Code and Codex: they are not verified yet.
 - A code editor, diff review or a pull-request flow inside the tool: Real has none, on purpose. Use an editor or an
   IDE for that.
-- Cloud sandboxes or agents running on a server: Real runs the sessions on your own Mac.
+- Cloud sandboxes or agents running on a server: Real runs the sessions on your own computer.
 - Team features (shared workspaces, roles): Real is for one person's sessions.
 
 ## How it's organized

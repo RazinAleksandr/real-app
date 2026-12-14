@@ -28,7 +28,8 @@
 <link rel="apple-touch-icon" href="{{base}}apple-touch-icon.png">
 <link rel="preload" as="image" href="{{base}}media/hero-1440.webp" imagesrcset="{{base}}media/hero-720.webp 720w, {{base}}media/hero-1440.webp 1440w, {{base}}media/hero-2880.webp 2880w" imagesizes="(min-width: 1240px) 1160px, 94vw" fetchpriority="high">
 <link rel="stylesheet" href="{{base}}css/site.css?v={{v}}">
-<script>document.documentElement.classList.add('js')</script>
+<!-- html.win: a Windows visitor gets the Windows download first (build.mjs cta); anything else, phones too, the Mac's -->
+<script>document.documentElement.classList.add('js');if(/Windows NT/.test(navigator.userAgent))document.documentElement.classList.add('win')</script>
 <script defer src="{{base}}js/site.js?v={{v}}"></script>
 <script type="application/ld+json">{{ld}}</script>
 </head>
@@ -66,7 +67,8 @@
         {{cta}}
         {{storeBtnLite}}
       </div>
-      <p class="brew reveal">{{brewLead}} <code>brew install --cask razinaleksandr/real/real</code></p>
+      {{alsoOs}}
+      <p class="brew reveal for-mac">{{brewLead}} <code>brew install --cask razinaleksandr/real/real</code></p>
       <p class="demo-line reveal"><button class="link-demo" type="button" data-demo><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>{{watchLong}}</button></p>
       <p class="facts reveal">{{dl}}{{facts}}</p>
       <p class="dev-note reveal">{{devNote}}</p>
@@ -273,8 +275,9 @@
       <div class="qa reveal"><h3>{{q3}}</h3><p>{{a3}}</p></div>
       <div class="qa reveal"><h3>{{q4}}</h3><p>{{a4}}</p></div>
       <div class="qa reveal"><h3>{{q5}}</h3><p>{{a5}}</p></div>
-      <div class="qa reveal"><h3>{{qInstall}}</h3><p>{{aInstall}}</p></div>
       <div class="qa reveal"><h3>{{q7}}</h3><p>{{a7}}</p></div>
+      <div class="qa reveal"><h3>{{qInstall}}</h3><p>{{aInstall}}</p></div>
+      <div class="qa reveal"><h3>{{qWin}}</h3><p>{{aWin}}</p></div>
       <div class="qa reveal"><h3>{{q6}}</h3><p>{{a6}}</p></div>
     </div>
   </section>
