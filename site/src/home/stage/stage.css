@@ -1,0 +1,164 @@
+/* The home page's live pieces (stage.jsx): pieces of the app on a transparent page. The page around the iframe draws the windows'
+   frames, so here a piece is only its contents. */
+html:not(.whole),
+html:not(.whole) body,
+html:not(.whole) #root {
+  background: transparent;
+}
+.piece {
+  position: absolute;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg-editor);
+}
+.piece > * {
+  flex: 1;
+  min-width: 0;
+}
+/* A small window shows the content, not the tools around it: the whole app has them. */
+.piece .map-hints,
+.piece .map-top,
+.piece .board-head,
+.piece .board-zoom,
+.piece .board-keys {
+  display: none;
+}
+.piece[data-piece='journal'] .journal-panel {
+  width: 100%;
+  max-width: none;
+  border: 0;
+}
+.piece[data-piece='journal'] .jn-pane-close {
+  display: none;
+}
+html.quiet .piece * {
+  overscroll-behavior: auto !important;
+}
+html.quiet .jn-scroll {
+  overflow: hidden;
+}
+.stage-moment {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.piece[data-piece='proactive'] {
+  border-radius: 10px;
+  background: none;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+}
+.piece[data-piece='proactive'] .moment {
+  flex: none;
+  box-shadow: none;
+}
+/* the window's bar says the name already */
+.piece[data-piece='journal'] .jn-pane-name {
+  display: none;
+}
+.piece[data-piece='journal'] .jn-pane-sub {
+  font-size: 14px;
+}
+/* taller than its window, so the app lays the Spaces out side by side (stage.jsx mapShape) */
+.piece[data-piece='map'] .map-canvas,
+.piece[data-piece='map'] .map-overlay {
+  bottom: auto;
+  height: var(--canvas-h, 100%);
+}
+.piece[data-piece='journal'] .jn-scroll {
+  -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent);
+  mask: linear-gradient(#000 calc(100% - 44px), transparent);
+}
+.piece {
+  container-type: size;
+}
+/* a picture as wide as a phone's column: the drawing without its tools */
+@container (max-width: 360px) {
+  .board-tools {
+    display: none !important;
+  }
+}
+.is-phone .piece[data-piece='proactive'] {
+  border-radius: 0;
+}
+/* a chat's card uses the window's height: its buttons stay in sight */
+.piece .map-card {
+  top: 10px !important;
+  right: 10px !important;
+  max-height: calc(100% - 20px) !important;
+}
+/* answered: the app's Chat view in the card's place, without the field to type in (the whole app has it) */
+.stage-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-editor);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.stage-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.stage-chat-head b {
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.stage-chat-head span:last-child {
+  margin-left: auto;
+}
+.stage-chat .c-composer,
+.stage-chat .c-jump {
+  display: none;
+}
+.stage-chat .c-list {
+  padding: 10px 14px 12px;
+  font-size: 13px;
+}
+/* the whole app covers the pieces, which stay as they are */
+.whole .pieces {
+  visibility: hidden;
+}
+.whole-app {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+}
+.stage-chat .share-turn {
+  display: none;
+}
+/* a small window has no room for the count beside a Space's name */
+.piece[data-piece='map'] .ml-space .ml-meta {
+  display: none;
+}
+
+/* ?scene=proactive: the panel is the whole stage */
+.scene-proactive .pv-panel {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.scene-proactive .pv-head .icon-btn[aria-label='Close'] {
+  display: none;
+}
+.scene-board .toasts {
+  display: none;
+}
+html.quiet .pv-body {
+  overflow: hidden;
+}

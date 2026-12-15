@@ -1,0 +1,127 @@
+
+/* ================================================================== the first screen: one Real, taken apart
+   Four windows of one live app (stage/stage.jsx in one iframe, cut out along the windows) and the thread an agent
+   draws through them: the dot that ends the headline, its chat on the Map, its note on the board, its note in
+   AJournal, the edge of the page, where it becomes the scroll agent. */
+:root { --blue: #3794ff; --wide: 1600px; --rail: 20px; }
+.world { position: relative; width: min(var(--wide), 100% - 2 * var(--wm)); margin: 0 auto; --wm: 64px; --title: 36px; --h1h: clamp(290px, 37svh, 440px); --h2h: clamp(330px, 41.5svh, 520px); --gap: 52px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 64px); }
+.world .say { position: relative; z-index: 2; width: 47%; min-height: calc(var(--h1h) + var(--gap)); padding-top: 14px; }
+.world h1 { font: 600 clamp(44px, 4.6vw, 76px)/1.02 var(--display); letter-spacing: -0.042em; text-wrap: initial; }
+.world h1 span { white-space: nowrap; }
+html[lang='ru'] .world h1 { font-size: clamp(44px, 4.45vw, 76px); }
+.dot0 { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.1em; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0.45em rgba(55, 148, 255, 0.75); }
+.world .lede-w { max-width: 33em; margin-top: 18px; font: 400 17px/26px var(--text); letter-spacing: -0.005em; color: var(--fg-2); text-wrap: pretty; }
+.world .lede-w b { color: var(--fg); font-weight: 500; }
+.world .cta-w { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; }
+.world .meta { margin-top: 12px; }
+.watch { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fg-2); font: 500 15px/1 var(--text); cursor: pointer; }
+.watch:hover { color: var(--fg); }
+
+.first { padding-top: 14px; }
+
+.pane { position: absolute; z-index: 1; display: flex; flex-direction: column; border-radius: 12px; background: var(--app-editor); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.11), 0 24px 70px -20px rgba(0, 0, 0, 0.85); transition: box-shadow 0.25s var(--ease-out); }
+.pane.over { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3), 0 24px 70px -20px rgba(0, 0, 0, 0.85); }
+.pane figcaption { flex: none; display: flex; align-items: center; gap: 8px; height: var(--title); padding: 0 6px 0 12px; font: 400 13px/1 var(--text); color: #929292; white-space: nowrap; }
+.pane figcaption svg { flex: none; width: 15px; height: 15px; color: var(--fg-2); }
+.pane figcaption b { font-weight: 600; color: var(--fg); }
+.pane figcaption span { overflow: hidden; text-overflow: ellipsis; }
+.pane figcaption .nx { flex: none; }
+.open-p { display: inline-flex; align-items: center; gap: 6px; height: 24px; margin-left: auto; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2); font: 500 12px/1 var(--text); cursor: pointer; }
+.open-p:hover, .pane.over .open-p { background: rgba(255, 255, 255, 0.1); color: var(--fg); }
+.open-p svg { width: 12px !important; height: 12px !important; color: inherit !important; }
+.slot { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 12px 12px; }
+.slot img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.p-map { right: 0; top: 0; width: 50.4%; height: var(--h1h); }
+.p-board { left: 23%; top: calc(var(--h1h) + var(--gap)); width: 49.4%; height: var(--h2h); }
+.p-journal { right: 0; top: calc(var(--h1h) + var(--gap)); width: 25%; height: var(--h2h); }
+.p-pro { left: 0; top: calc(var(--h1h) + var(--gap) + var(--h2h) + 24px - var(--ph, 224px)); width: 30%; min-width: 356px; height: var(--ph, 224px); z-index: 3; border-radius: 10px; background: none; }
+.p-pro .slot { border-radius: 10px; }
+.p-pro figcaption { position: absolute; left: 0; bottom: calc(100% + 10px); width: calc(23cqw); height: auto; padding: 0; white-space: normal; flex-wrap: wrap; row-gap: 4px; line-height: 19px; }
+.world { container-type: inline-size; }
+.p-pro figcaption span:not(.nx) { flex-basis: 100%; overflow: visible; max-width: calc(23cqw - 24px); }
+.p-pro .open-p { display: none; }
+
+/* the live app over the windows: one iframe, seen only where the windows are */
+.real-app { position: absolute; z-index: 5; left: 0; top: 0; border: 0; background: transparent; color-scheme: dark; transform-origin: 0 0; opacity: 0; pointer-events: none; transition: opacity 0.35s var(--ease-in-out); }
+.real-on .real-app { opacity: 1; pointer-events: auto; }
+.real-on .world .slot img { opacity: 0; transition: opacity 0s 0.35s; }
+
+/* the thread */
+.thread { position: absolute; z-index: 6; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.thread path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.thread .halo { stroke-width: 7; stroke-opacity: 0.16; }
+.runner { position: absolute; z-index: 7; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
+.runner.on { opacity: 1; }
+.runner i { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 14px rgba(55, 148, 255, 0.95); }
+.tagline { position: absolute; z-index: 7; left: 0; top: 0; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 99px; background: #101318; color: #b8c4d4; font: 500 12px/1 var(--mono); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.25s; }
+.tagline.on { opacity: 1; }
+.tagline i { color: var(--blue); font-style: normal; }
+.tagline.done i { color: var(--status-open); }
+
+/* the whole app, opened from a window */
+.whole-bg { position: fixed; inset: 0; z-index: 48; background: rgba(8, 8, 8, 0.78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; transition: opacity 0.2s; }
+.whole-bg.on { opacity: 1; }
+.whole-bar { position: fixed; z-index: 52; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 14px; border-radius: 12px 12px 0 0; background: #141414; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14); font: 400 13px/1 var(--text); color: var(--fg-2); }
+.whole-bar b { color: var(--fg); font-weight: 600; }
+.whole-bar .btn { margin-left: auto; }
+.is-whole .real-app { position: fixed; z-index: 51; background: var(--app-editor); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 40px 120px rgba(0, 0, 0, 0.8); border-radius: 0 0 12px 12px; }
+.is-whole .thread, .is-whole .runner, .is-whole .tagline { visibility: hidden; }
+
+/* a window's picture: before the live app is there (pb), or instead of it (pa: with what the agent left) */
+.pa, .live-here .pb { display: block; }
+.pb, .live-here .pa { display: none; }
+.bead { display: none; }
+
+/* 900 to 1239: the board and AJournal share a row, the card stands under the board's corner */
+@media (max-width: 1239px) {
+  .world { --wm: 40px; --title: 34px; --h1h: 344px; --h2h: 388px; --gap: 48px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 236px); }
+  .world .say { width: 41%; padding-top: 6px; }
+  .world h1 { font-size: 4.6vw; }
+  html[lang='ru'] .world h1 { font-size: 4vw; }
+  .p-map { width: 55.5%; }
+  .world .lede-w { font-size: 16px; line-height: 25px; }
+  .p-board { left: 0; width: 63.5%; }
+  .p-journal { width: 33%; }
+  .p-pro { left: 28px; top: calc(var(--h1h) + var(--gap) + var(--h2h) - 38px); width: 400px; }
+  .p-pro figcaption { left: calc(100% + 28px); bottom: auto; top: 74px; width: 300px; }
+  .p-pro figcaption span:not(.nx) { max-width: none; }
+}
+/* under 900: one after another, and the thread winds between them along the margins */
+@media (max-width: 899px) {
+  .world { --wm: 20px; display: flex; flex-direction: column; gap: 56px; height: auto; max-width: 600px; padding-bottom: 44px; container-type: normal; }
+  .first { padding-top: 22px; }
+  .world .say { width: auto; min-height: 0; padding-top: 0; }
+  .world h1 { font-size: clamp(33px, 11vw, 64px); letter-spacing: -0.045em; }
+  html[lang='ru'] .world h1 { font-size: clamp(29px, 9.4vw, 64px); }
+  .world .lede-w { margin-top: 16px; font-size: 17px; line-height: 26px; }
+  .pane, .p-pro { position: relative; left: auto; right: auto; top: auto; width: auto; min-width: 0; height: auto; }
+  .pane { --title: 42px; cursor: pointer; }
+  .pane .slot { flex: none; aspect-ratio: 648 / 337; } /* each as its picture is, so nothing of it is cut */
+  .p-map .slot { aspect-ratio: 662 / 297; }
+  .p-journal .slot { aspect-ratio: 328 / 337; }
+  .p-pro .slot { aspect-ratio: 394 / 220; border-radius: 10px; }
+  .pane figcaption { font-size: 14px; padding: 0 8px 0 14px; }
+  .open-p { height: 30px; padding: 0 10px; font-size: 13px; background: rgba(255, 255, 255, 0.08); }
+  .p-pro figcaption { position: static; width: auto; padding: 0 0 14px; font-size: 16px; line-height: 24px; color: var(--fg-2); }
+  .p-pro figcaption b { font-size: 16px; }
+  .p-pro { box-shadow: none; }
+  .bead { position: absolute; z-index: 8; left: 50%; top: -41px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 99px; background: #101318; color: #b8c4d4; font: 500 12px/1 var(--mono); white-space: nowrap; }
+  .bead i { color: var(--blue); font-style: normal; }
+  .bead.ok i { color: var(--status-open); }
+  .tagline { display: none; }
+  .thread, .runner { z-index: 0; }
+}
+
+/* one window on the whole screen of a tablet */
+.is-solo .real-app { position: fixed; z-index: 51; opacity: 1; pointer-events: auto; background: var(--app-editor); }
+.is-solo .whole-bar { border-radius: 0; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1); height: 52px; }
+
+/* the text-only version: the four windows are four lines */
+html.text-only .real-app, html.text-only .thread, html.text-only .runner, html.text-only .tagline, html.text-only .dot0, html.text-only .world .slot, html.text-only .world .open-p, html.text-only .bead { display: none; }
+html.text-only .world { display: block; height: auto; padding-bottom: 0; }
+html.text-only .world .say { width: auto; min-height: 0; padding-bottom: 28px; }
+html.text-only .world .pane { position: static; width: auto; min-width: 0; height: auto; background: none; box-shadow: none; }
+html.text-only .world .pane figcaption { position: static; display: flex; flex-wrap: nowrap; align-items: baseline; gap: 10px; width: auto; height: auto; padding: 4px 0; font: 400 16px/26px var(--text); color: var(--fg-2); white-space: normal; }
+html.text-only .world .pane figcaption svg { display: none; }
+html.text-only .world .pane figcaption b { flex: none; width: 88px; font-size: 16px; }
+html.text-only .world .pane figcaption span { flex: 1; max-width: none; }
