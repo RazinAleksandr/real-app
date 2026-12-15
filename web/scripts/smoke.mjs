@@ -1649,7 +1649,7 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
-  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it', async () => {
+  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it, or that the Store updates it', async () => {
     // Stand in for Real.app's bridge (Updater.swift sends updateState, the page posts {type:'update', action})
     await page.evaluate(() => {
       window.__posted = [];
@@ -1699,6 +1699,12 @@ try {
     await page.waitForSelector('.sp-update:has-text("offline") .btn:has-text("Check now")');
     await page.click('.sp-update .btn:has-text("Check now")');
     expect((await posted()).join() === 'download,install,check', `posted: ${await posted()}`);
+    // The version from the Microsoft Store: the Store updates it, so there is nothing to check here.
+    await state({ phase: 'idle', canInstall: false, store: true });
+    await page.waitForSelector('.sp-update:has-text("The Microsoft Store updates Real")');
+    expect((await page.locator('.sp-update .btn').allTextContents()).join() === 'Open Microsoft Store', 'the Store version offers its own update');
+    await page.click('.sp-update .btn');
+    expect((await posted()).join() === 'download,install,check,store', `posted: ${await posted()}`);
     await page.evaluate(() => {
       delete window.webkit;
       document.querySelectorAll('.toast .toast-close, .toast [aria-label="Dismiss"]').forEach((b) => b.click());

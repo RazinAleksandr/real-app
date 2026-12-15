@@ -451,7 +451,8 @@ function useRows() {
   }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
 }
 
-// Real.app's own update (Updater.swift): where it is, and the one button that moves it on.
+// Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
+// Microsoft Store (Windows) is updated by the Store.
 const UPDATE_TEXT = {
   checking: () => 'Checking…',
   upToDate: (u) => `Up to date (${u.current})`,
@@ -463,9 +464,10 @@ const UPDATE_TEXT = {
 function UpdateRow() {
   const u = useApp((st) => st.appUpdate);
   const phase = u?.phase || 'idle';
-  const text = UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
+  const text = u?.store ? 'The Microsoft Store updates Real' : UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
   const button =
-    phase === 'available' && u.canInstall ? ['Update', 'download']
+    u?.store ? ['Open Microsoft Store', 'store']
+      : phase === 'available' && u.canInstall ? ['Update', 'download']
       : phase === 'available' ? ['Release page', 'notes']
       : phase === 'ready' ? ['Restart to update', 'install']
       : phase === 'checking' || phase === 'downloading' ? null

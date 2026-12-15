@@ -29,8 +29,9 @@ namespace Real
                 return 0;
             }
 
-            // The same id as the Start menu shortcut: the taskbar groups Real's window with its pinned icon.
-            SetCurrentProcessExplicitAppUserModelID("Real.App");
+            // The same id as the Start menu shortcut: the taskbar groups Real's window with its pinned icon. A package has
+            // its own.
+            if (!StorePackage.IsPackaged) SetCurrentProcessExplicitAppUserModelID("Real.App");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -125,7 +126,7 @@ namespace Real
 
         public RealApp(int? port, bool background)
         {
-            Log.Info($"Real {AppPaths.Version} starting{(background ? " in the background" : "")}");
+            Log.Info($"Real {AppPaths.Version} starting{(background ? " in the background" : "")}{(StorePackage.IsPackaged ? $" ({StorePackage.FullName})" : "")}");
             server = new ServerController(ServerController.ChoosePort(port));
             updater = new Updater(AppPaths.Version);
             window = new MainWindow(server, updater, settings);

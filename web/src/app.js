@@ -235,7 +235,8 @@ function zoomChanged(level, opts = {}) {
 
 // ------------------------------------------------------------------ updates (Real.app, Updater.swift)
 
-// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page).
+// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page) | 'store'
+// (Real's page in the Microsoft Store, for the version installed from there).
 export const updateApp = (action) => post('update', { action });
 
 // orbitApp.updateState: where Real's own update is. A new version gets a toast once per version (and again when the

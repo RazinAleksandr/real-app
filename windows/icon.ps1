@@ -7,15 +7,18 @@
 # web/public/icon.svg, flat and a little larger, with the letter on whole pixels, so it stays readable.
 #
 #   .\windows\icon.ps1 -Out windows\obj [-Preview <folder>]     -Preview also writes every frame and picture as PNG
+#   .\windows\icon.ps1 -Out windows\obj -Tiles <folder>         and the PNGs the Microsoft Store package needs (msix.ps1)
 param(
   [Parameter(Mandatory = $true)] [string]$Out,
-  [string]$Preview
+  [string]$Preview,
+  [string]$Tiles
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $Root = Split-Path $PSScriptRoot -Parent
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 if ($Preview) { New-Item -ItemType Directory -Force -Path $Preview | Out-Null }
+if ($Tiles) { New-Item -ItemType Directory -Force -Path $Tiles | Out-Null }
 
 $Sizes = 16, 20, 24, 32, 40, 48, 64, 96, 128, 256
 $Background = [System.Drawing.Color]::FromArgb(255, 0x1B, 0x1E, 0x25)
@@ -197,6 +200,36 @@ try {
     $bmp.Save((Join-Path $Out "wizard-small-$size.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
     Save-Preview $bmp "wizard-small-$size.png"
     $bmp.Dispose()
+  }
+
+  # ---- the Microsoft Store package's pictures ----------------------------------------------------------------------
+
+  if ($Tiles) {
+    function Save-Tile($bmp, $name) {
+      $bmp.Save((Join-Path $Tiles "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    # The taskbar, Start and Alt+Tab: one picture per size, the same with and without a plate under it.
+    foreach ($size in 16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256) {
+      $bmp = [System.Drawing.Bitmap]$(if ($size -le 32) { Draw-Small $size } else { Draw-Mac $size })
+      foreach ($form in '', '_altform-unplated', '_altform-lightunplated') { Save-Tile $bmp "Square44x44Logo.targetsize-$size$form" }
+      $bmp.Dispose()
+    }
+    foreach ($scale in 100, 125, 150, 200, 400) {
+      foreach ($logo in @('Square44x44Logo', 44), @('StoreLogo', 50)) {
+        $bmp = [System.Drawing.Bitmap](Draw-Mac ([int][Math]::Floor($logo[1] * $scale / 100 + 0.5)))
+        Save-Tile $bmp "$($logo[0]).scale-$scale"
+        $bmp.Dispose()
+      }
+      # The medium tile: the icon in the middle with air around it.
+      $size = [int][Math]::Floor(150 * $scale / 100 + 0.5)
+      $icon = [int]($size * 0.6)
+      $bmp, $g = New-Canvas $size $size
+      $g.DrawImage($src, (New-Object System.Drawing.Rectangle ([int](($size - $icon) / 2)), ([int](($size - $icon) / 2)), $icon, $icon),
+        $crop, [System.Drawing.GraphicsUnit]::Pixel)
+      $g.Dispose()
+      Save-Tile $bmp "Square150x150Logo.scale-$scale"
+      $bmp.Dispose()
+    }
   }
 } finally {
   $src.Dispose()

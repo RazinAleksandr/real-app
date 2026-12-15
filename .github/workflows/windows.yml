@@ -1,7 +1,9 @@
 # Real for Windows (APP.md, "Windows"): the server's units on Windows, then the installer built from this commit,
 # installed silently, its icon everywhere Windows shows it, the installed app's self-test, a second start, an update
-# over a running Real, and the uninstaller. Every pull request into deploy or main and every push to deploy or main; the installer built for a
-# push to main is the one app/release.sh attaches to the release.
+# over a running Real, and the uninstaller; and the Microsoft Store package (APP.md, "Microsoft Store"): signed with a
+# test certificate, installed, its self-test, next to the installer's version, updated while it runs, Windows App
+# Certification Kit, removed. Every pull request into deploy or main and every push to deploy or main; the installer
+# built for a push to main is the one app/release.sh attaches to the release.
 name: windows
 on:
   pull_request:
@@ -281,4 +283,181 @@ jobs:
             windows/build/Real-Setup.exe.sha256
             windows/build/version.txt
           if-no-files-found: error
+          retention-days: 30
+
+  store:
+    name: app (Microsoft Store package)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # From Partner Center (Product identity), as repository variables; without them msix.ps1 uses test values.
+      REAL_STORE_NAME: ${{ vars.REAL_STORE_NAME }}
+      REAL_STORE_PUBLISHER: ${{ vars.REAL_STORE_PUBLISHER }}
+      REAL_STORE_PUBLISHER_NAME: ${{ vars.REAL_STORE_PUBLISHER_NAME }}
+      REAL_STORE_DISPLAY_NAME: ${{ vars.REAL_STORE_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - name: Build the web UI
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Build Real-Setup.exe and Real.msix
+        shell: pwsh
+        run: |
+          ./windows/build.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./windows/msix.ps1
+
+      - name: Sign a copy with a test certificate and install it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' | Sort-Object { [version]$_.Directory.Parent.Name } |
+            Select-Object -Last 1 -ExpandProperty DirectoryName
+          [xml]$manifest = Get-Content windows\build\msix\AppxManifest.xml -Raw
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $manifest.Package.Identity.Publisher -KeyUsage DigitalSignature `
+            -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $signed = "$env:RUNNER_TEMP\Real-test.msix"
+          Copy-Item windows\build\Real.msix $signed
+          & "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $signed
+          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+
+          # The same package one version later, for the update below.
+          $next = "$env:RUNNER_TEMP\next"
+          Copy-Item windows\build\msix $next -Recurse
+          $v = [version]$manifest.Package.Identity.Version
+          $manifest.Package.Identity.Version = "$($v.Major).$($v.Minor).$($v.Build + 1).0"
+          $manifest.Save("$next\AppxManifest.xml")
+          & "$kit\makeappx.exe" pack /o /h SHA256 /d $next /p "$env:RUNNER_TEMP\Real-next.msix" | Select-Object -Last 1
+          & "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint "$env:RUNNER_TEMP\Real-next.msix"
+          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+
+          Add-AppxPackage $signed
+          $package = Get-AppxPackage $manifest.Package.Identity.Name
+          if (-not $package) { throw 'the package is not installed' }
+          $capabilities = @($manifest.Package.Capabilities.ChildNodes | ForEach-Object { $_.Name })
+          if ("$capabilities" -ne 'runFullTrust') { throw "the package asks for: $capabilities" }
+          "FAMILY=$($package.PackageFamilyName)" >> $env:GITHUB_ENV
+          "PACKAGE_NAME=$($package.Name)" >> $env:GITHUB_ENV
+          Write-Host "installed: $($package.PackageFullName)"
+
+      - name: Self-test of the installed package
+        shell: pwsh
+        run: |
+          . .\windows\store\activate.ps1
+          $out = "$env:RUNNER_TEMP\store-self-test.txt"
+          $p = Start-Real $env:FAMILY "--self-test --port 47803 --out `"$out`""
+          if (-not $p) { throw 'the package did not start' }
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content $out -ErrorAction SilentlyContinue; throw 'the self-test did not finish in 5 minutes' }
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "the self-test failed ($($p.ExitCode))" }
+          if (-not (Select-String -Path $out -Pattern "PASS the server's node.exe runs outside the package" -Quiet)) { throw 'the self-test did not run as the Store version' }
+
+      - name: Next to the installer's version, an update over a running Real, Quit
+        shell: pwsh
+        run: |
+          # With the machine's own home and port: an app started from its package gets no environment from here.
+          . .\windows\store\activate.ps1
+          $api = 'http://127.0.0.1:47800/api'
+          function Healthy { try { (Invoke-RestMethod "$api/health" -TimeoutSec 2).ok } catch { $false } }
+          function Until($what, [scriptblock]$cond, $seconds) {
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            while ($t.Elapsed.TotalSeconds -lt $seconds) { if (& $cond) { return }; Start-Sleep -Milliseconds 300 }
+            throw "timed out: $what"
+          }
+          function Reals { @(Get-Process Real -ErrorAction SilentlyContinue) }
+          function Titles { @((Invoke-RestMethod "$api/spaces") | ForEach-Object { $_ } | ForEach-Object { $_.title }) }
+
+          $setup = Start-Process windows\build\Real-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer exited with $($setup.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Real\Real.exe"
+          Start-Process $exe -ArgumentList '--background'
+          Until 'the installed Real starts its server' { Healthy } 120
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Northwind" | Out-Null
+          Invoke-RestMethod "$api/spaces" -Method Post -ContentType 'application/json' -Body (@{ title = 'Northwind'; root = "$env:USERPROFILE\Northwind" } | ConvertTo-Json) | Out-Null
+          $first = (Reals)[0].Id
+          [void](Start-Real $env:FAMILY)
+          Start-Sleep 5
+          if ((Reals).Count -ne 1 -or (Reals)[0].Id -ne $first) { throw "$((Reals).Count) copies of Real run" }
+          Write-Host 'the Store version handed over to the installed Real that was running'
+          $quit = Start-Process $exe -ArgumentList '--quit' -PassThru
+          if (-not $quit.WaitForExit(40000) -or $quit.ExitCode -ne 0) { throw 'the installed Real did not quit' }
+          Until 'its server stopped' { -not (Healthy) } 10
+
+          $p = Start-Real $env:FAMILY '--background'
+          Until 'the Store version starts its server' { Healthy } 120
+          if ((Titles) -notcontains 'Northwind') { throw "the Store version does not see the other's Space: $(Titles)" }
+          Write-Host 'the Store version shows the Space made in the installed one'
+          $node = (Get-NetTCPConnection -LocalPort 47800 -State Listen)[0].OwningProcess | ForEach-Object { (Get-Process -Id $_).Path }
+          Write-Host "its server runs from $node"
+          if ($node -notlike "$env:LOCALAPPDATA\Packages\$env:FAMILY\LocalCache\runtime\node-*\node.exe") { throw 'not from the copy outside the package' }
+
+          # The Store updates an app by closing it: the server must go with it, and the next start must work.
+          Add-AppxPackage "$env:RUNNER_TEMP\Real-next.msix" -ForceApplicationShutdown
+          Until 'the running Real was closed' { (Reals).Count -eq 0 } 20
+          Until 'its server stopped with it' { -not (Healthy) } 20
+          Write-Host "updated to $((Get-AppxPackage $env:PACKAGE_NAME).Version)"
+          [void](Start-Real $env:FAMILY '--background')
+          Until 'the updated Real starts its server' { Healthy } 120
+          if ((Titles) -notcontains 'Northwind') { throw 'the Space is gone after the update' }
+          [void](Start-Real $env:FAMILY '--quit')
+          Until 'Real is gone' { (Reals).Count -eq 0 } 40
+          Until 'its server stopped with it' { -not (Healthy) } 10
+          Write-Host 'update and quit: ok'
+
+      - name: Remove it
+        shell: pwsh
+        run: |
+          Get-AppxPackage $env:PACKAGE_NAME | Remove-AppxPackage
+          if (Get-AppxPackage $env:PACKAGE_NAME) { throw 'the package is still installed' }
+          if (Test-Path "$env:LOCALAPPDATA\Packages\$env:FAMILY") { throw "its data folder is still there: $(Get-ChildItem "$env:LOCALAPPDATA\Packages\$env:FAMILY" -Recurse -File | Select-Object -First 5)" }
+          if (-not (Test-Path "$env:USERPROFILE\.config\orbit\contexts.json")) { throw "the user's Spaces went with it" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Real\Real.exe")) { throw "the installer's version went with it" }
+          Write-Host "removed, with its copy of the server; the Spaces and the installer's version stay"
+
+      - name: Windows App Certification Kit
+        shell: pwsh
+        run: |
+          $kit = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
+          if (-not (Test-Path $kit)) { Write-Host '::warning::no Windows App Certification Kit on this machine: skipped'; exit 0 }
+          $report = "$env:RUNNER_TEMP\wack.xml"
+          & $kit reset | Out-Null
+          & $kit test -appxpackagepath "$env:RUNNER_TEMP\Real-test.msix" -reportoutputpath $report | Out-Host
+          if (-not (Test-Path $report)) { throw 'the kit wrote no report' }
+          [xml]$r = Get-Content $report -Raw
+          $bad = @()
+          foreach ($t in $r.SelectNodes('//TEST')) {
+            $result = $t.RESULT.InnerText.Trim()
+            Write-Host ('{0,-10} {1}{2}' -f $result, $t.NAME, $(if ($t.OPTIONAL -eq 'TRUE') { ' (optional)' }))
+            foreach ($m in $t.SelectNodes('MESSAGES/MESSAGE')) { Write-Host "             $($m.TEXT)" }
+            if ($result -eq 'FAIL' -and $t.OPTIONAL -ne 'TRUE') { $bad += $t.NAME }
+          }
+          Write-Host "overall: $($r.REPORT.OVERALL_RESULT)"
+          if ($bad) { throw "the certification kit failed: $($bad -join ', ')" }
+
+      - name: Logs
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($f in "$env:USERPROFILE\.config\orbit\windows-app.log", "$env:USERPROFILE\.config\orbit\server.log") {
+            if (Test-Path $f) { Write-Host "::group::$f"; Get-Content $f -Tail 200; Write-Host '::endgroup::' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Real-msix
+          path: |
+            windows/build/Real.msix
+            ${{ runner.temp }}/wack.xml
+          if-no-files-found: warn
           retention-days: 30

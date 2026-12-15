@@ -463,6 +463,11 @@ namespace Real
                     ShellOpen.OpenFolder(msg.Str("path"));
                     break;
                 case "update":
+                    if (StorePackage.IsPackaged)
+                    {
+                        if (msg.Str("action") == "store") ShellOpen.OpenStorePage();
+                        break;
+                    }
                     switch (msg.Str("action"))
                     {
                         case "check": _ = updater.Check(true); break;
