@@ -463,7 +463,7 @@ function SpaceChips({ spaces, sid, agents, theme, onPick }) {
       const { paddingLeft, paddingRight, columnGap } = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
       const gap = parseFloat(columnGap) || 0;
-      const w = [...el.querySelectorAll('.m-chip[data-chip]')].map((c) => c.offsetWidth);
+      const w = [...el.querySelectorAll('.m-chip[data-chip]')].map((c) => c.getBoundingClientRect().width); // not rounded: a row is full to the pixel
       const rows = (list) => {
         let [n, x] = [1, 0];
         for (const c of list) {
