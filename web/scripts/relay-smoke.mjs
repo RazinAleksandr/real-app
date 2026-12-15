@@ -177,9 +177,9 @@ try {
     await pg.waitForFunction(() => document.querySelector('.jn-sheet .jn-att-img img')?.naturalWidth === 1);
     await ctx.close();
   });
+  // a first start's list lies over New Note on the phone: closed whenever it comes
+  await app.pg.addLocatorHandler(app.pg.locator('.gs-close'), (close) => close.click());
   await check('the same on the phone, through the relay', () => noteFiles(app.pg, async () => {
-    await app.pg.waitForTimeout(500);
-    if (await app.pg.locator('.gs-close').count()) await app.pg.click('.gs-close'); // a first start's list lies over New Note
     await app.pg.locator('.m-journal-btn, [data-tab="journal"]').first().click();
     await app.pg.locator('.m-journal button[aria-label="New Note"]').first().click();
   }, '.app.mobile'));
