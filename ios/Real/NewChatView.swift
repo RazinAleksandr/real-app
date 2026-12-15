@@ -23,10 +23,21 @@ struct NewChatSheet: View {
 
   private var spaces: [Space] { model.spaces.filter { !$0.isOther } }
   private var space: Space? { spaces.first { $0.id == spaceId } }
-  private var kind: String { space?.offersCodex == true ? agentKind : "claude" }
+  private var kind: String {
+    if agentKind == "antigravity", space?.offersAntigravity == true { return agentKind }
+    if agentKind == "codex", space?.offersCodex == true { return agentKind }
+    return "claude"
+  }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
+  private var agentName: String { kind == "antigravity" ? "Antigravity" : kind == "codex" ? "Codex" : "Claude Code" }
+  private var account: Space.Account? {
+    switch kind {
+    case "antigravity": space?.accounts?.antigravity
+    case "codex": space?.accounts?.codex
+    default: space?.accounts?.claude
+    }
+  }
   private var canStart: Bool { space != nil && !busy }
   private var project: Project? { space?.projects?.first { $0.id == projectId } }
   private var copies: [Project.Checkout] { project?.checkouts ?? [] }
@@ -40,6 +51,7 @@ struct NewChatSheet: View {
   private var footer: String {
     guard projectId != nil else { return "A General chat runs in the Space folder." }
     if copies.isEmpty { return runIn == "root" ? "Runs in the Space folder and belongs to the project." : "Runs inside the project’s folder." }
+    if kind == "antigravity" { return runsIn == "checkout" ? "Antigravity runs in this copy." : "Antigravity runs outside the copies." }
     if runsIn == "checkout" { return "Runs in this copy: the agent reads its AGENTS.md and CLAUDE.md." }
     return kind == "codex"
       ? "Codex won’t read the repository’s AGENTS.md here. Run it in a copy."
@@ -60,7 +72,7 @@ struct NewChatSheet: View {
             .lineLimit(3...10)
             .focused($promptFocused)
         } footer: {
-          Text("\(kind == "codex" ? "Codex" : "Claude Code") starts with it, or waits for you if it is empty.")
+          Text("\(agentName) starts with it, or waits for you if it is empty.")
         }
 
         Section {
@@ -73,15 +85,28 @@ struct NewChatSheet: View {
           if name.isEmpty { Text("Left empty, \(agentName) names it. You can rename it later.") }
         }
 
-        if space?.offersCodex == true {
-          Section("Agent") {
-            Picker("Agent", selection: $agentKind) {
+        if space?.offersCodex == true || space?.offersAntigravity == true {
+          Section {
+            Picker("Agent", selection: Binding(get: { kind }, set: { agentKind = $0 })) {
               Text("Claude Code").tag("claude")
-              Text("Codex").tag("codex")
+              if space?.offersCodex == true { Text("Codex").tag("codex") }
+              if space?.offersAntigravity == true { Text("Antigravity").tag("antigravity") }
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
+          } header: {
+            Text("Agent")
+          } footer: {
+            if let account {
+              if account.problem == "unavailable" {
+                Text("Sign-in status unavailable.")
+              } else if account.loggedIn == false {
+                Text("Sign in to \(agentName) on your computer.")
+              } else if account.loggedIn == true {
+                Text(account.email.map { "Signed in as \($0)" } ?? "Signed in")
+              }
+            }
           }
         }
 
@@ -193,7 +218,7 @@ struct NewChatSheet: View {
 extension NewChatSheet {
   /// The note as a chat names it: `@~/…/note.md` for Claude Code, its path for Codex.
   fileprivate func noteWord(_ note: Note) async throws -> String {
-    let codex = kind == "codex"
+    let codex = kind != "claude"
     if model.isDemo {
       let path = "/Users/dev/.config/orbit/journal/\(note.id)/note.md"
       return MessageAttachments.noteWord(chatPath: "~/.config/orbit/journal/\(note.id)/note.md", path: path, codex: codex)

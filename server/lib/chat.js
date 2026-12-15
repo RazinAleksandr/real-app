@@ -100,6 +100,34 @@ function fromRecord(o, offset, index, out) {
   });
 }
 
+// Antigravity mixes user text and editor context in the same record. Only the request and visible
+// response belong in the chat and search index. Never include the thinking or system fields.
+export function antigravityMessage(o) {
+  if (typeof o?.content !== 'string') return null;
+  const ts = Date.parse(o.created_at) || 0;
+  if (o.type === 'USER_INPUT' && o.source === 'USER_EXPLICIT') {
+    const request = o.content.match(/<USER_REQUEST>([\s\S]*?)(?:<\/USER_REQUEST>|$)/);
+    const text = (request ? request[1] : o.content).trim();
+    if (text) return { role: 'user', ts, text };
+  }
+  if (o.type === 'PLANNER_RESPONSE' && o.source === 'MODEL' && o.content.trim()) {
+    return { role: 'assistant', ts, text: o.content.trim() };
+  }
+  return null;
+}
+
+function fromAntigravityRecord(o, offset, index, out) {
+  const message = antigravityMessage(o);
+  if (message) out.messages.push({ id: `m${offset}`, ...message });
+  if (o?.source !== 'MODEL' || o.type !== 'PLANNER_RESPONSE' || !Array.isArray(o.tool_calls)) return;
+  o.tool_calls.forEach((call, i) => {
+    if (typeof call?.name !== 'string') return;
+    const args = call.args || {};
+    const title = oneLine(args.CommandLine || args.command || args.AbsolutePath || args.TargetFile || call.name);
+    out.messages.push({ id: `m${offset}.${i + 1}`, role: 'tool', ts: Date.parse(o.created_at) || 0, tool: { name: call.name, title } });
+  });
+}
+
 // ---- Codex ------------------------------------------------------------------------------------------------------
 
 function codexCommand(item) {
@@ -194,7 +222,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = format === 'codex' ? fromCodexRecord : fromRecord;
+  const parse = format === 'codex' ? fromCodexRecord : format === 'antigravity' ? fromAntigravityRecord : fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {

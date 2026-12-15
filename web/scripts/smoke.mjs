@@ -1511,6 +1511,7 @@ try {
     expect(/Fabrikam.*Claude Code.*max/.test(cards[0]) && /5-hour window 62% used/.test(cards[0]) && /84% used · near the limit/.test(cards[0])
       && /Opus this week/.test(cards[0]) && /\$41\.37/.test(cards[0]) && /\$287/.test(cards[0]), `default: ${cards[0]}`);
     expect(/Signed out\. Sign in to see its limits/.test(outCard), `signed out: ${outCard}`);
+    expect(cards.some((c) => /Antigravity.*Gemini Models.*27% used/.test(c) && !c.includes('tokens')), 'Google quota without invented token totals');
     expect(/Codex.*plus/.test(codexCard) && /1\.9M/.test(codexCard) && /As of the last Codex turn, 25m ago/.test(codexCard), `codex: ${codexCard}`);
     expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
     // one account signed in from two config folders (Personal and Research): one card, each folder's part under it
@@ -3068,6 +3069,59 @@ try {
       expect(requests.length === 1 && !requests[0].body.prompt && !('name' in requests[0].body), 'an empty chat must not send a prompt or a made-up name');
       await p.waitForSelector('.xterm-helper-textarea');
     } finally { await p.close(); }
+  });
+
+  await check('Antigravity opens an empty terminal and remembers the agent in this Space', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const google = p.locator('.space-meta .acct-chip[data-agent="antigravity"]');
+      expect((await google.innerText()).includes('dev@personal.example') && (await google.getAttribute('title')).includes('Google'), 'Google account in the Space header');
+      await google.click();
+      await p.waitForSelector('.acct-agents [data-agent="antigravity"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('All Spaces') && (await dialog.innerText()).includes('dev@personal.example') && !await dialog.locator('.acct-new').count(), 'one shared Google account');
+      await dialog.locator('[data-agent="codex"]').click();
+      await dialog.locator('.acct-new').waitFor();
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="antigravity"]');
+      await p.waitForSelector('.nf-account:has-text("Google · dev@personal.example")');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.antigravity');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Google Antigravity'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'antigravity' && !creates[0].body.prompt, 'one empty Google terminal');
+      await p.click('.row-agent:has(.chat-agent.antigravity)', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect(!await p.locator('.cm-item:has-text("Open in VS Code"), .cm-item:has-text("Branch…")').count(), 'no unsupported actions');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.nf-agent [data-agent="antigravity"][aria-checked="true"]');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Antigravity signs in with Google and refreshes the header without changing Claude', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.addInitScript(() => { globalThis.__orbitFixtureGoogleSignedOut = true; });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const chip = '.space-meta .acct-chip[data-agent="antigravity"]';
+      await p.click(chip + '.signed-out');
+      await p.waitForSelector('.sign-in:has-text("agy login")');
+      expect(!await p.locator('.sign-in input').count(), 'Google uses browser login');
+      await p.click('.sign-in .si-start');
+      await p.waitForSelector('.sign-in', { state: 'detached', timeout: 8000 });
+      await p.waitForSelector(chip + ':has-text("dev@personal.example")');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out');
+      const logins = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter(r => r.method === 'POST' && r.path.endsWith('/login')));
+      expect(logins.length === 1 && logins[0].path === '/api/accounts/antigravity/login', 'Google login stays on the shared account');
+    } finally { await ctx.close(); }
   });
 
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {

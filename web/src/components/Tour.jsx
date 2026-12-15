@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette } from '../state.js';
 import { isApp } from '../app.js';
-import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
+import { MOD, cx, spaceAccount, isSignedOut, projectTitle, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
   DESKTOP_STEPS, MOBILE_STEPS, OPTIONAL_STEPS,
@@ -60,11 +60,14 @@ function target(step, st) {
 // The Space the steps are about: the one on screen.
 const currentSpace = (st) => realSpaces(st).find((s) => s.id === (st.isMobile ? st.mobile.spaceId || st.selectedSpaceId : st.selectedSpaceId)) || realSpaces(st)[0];
 
-// Claude Code signed out for this Space (and no Codex to use instead): the chat step signs in first.
+// Only prompt for sign-in when no installed agent can start a chat.
 function signInFirst(space) {
   const claude = spaceAccount(space, 'claude');
-  const codex = spaceAccount(space, 'codex');
-  return isSignedOut(claude) && (!codex || isSignedOut(codex) || codex.problem === 'not_installed') ? claude : null;
+  const ready = AGENT_KINDS.some(k => {
+    const a = spaceAccount(space, k);
+    return a && !isSignedOut(a) && a.problem !== 'not_installed';
+  });
+  return isSignedOut(claude) && !ready ? claude : null;
 }
 
 // ---- what each step says ---------------------------------------------------------------------------------------
@@ -84,7 +87,7 @@ function listItem(step, st) {
     const newChat = () => (mobile && space ? openNewForm({ spaceId: space.id, projectId: null }) : newAgentHere());
     return {
       title: 'Give an agent its first task',
-      line: 'Claude Code or Codex. The chat is the agent’s own session, not a copy.',
+      line: 'Start a session with Claude Code, Codex or Antigravity.',
       button: out ? ['Sign In…', () => openSignIn(space.id, out.id)] : ['New Chat', newChat],
     };
   }
@@ -117,7 +120,7 @@ function cardContent(step, st) {
       return {
         kicker: 'Chat',
         title: 'Start a chat',
-        body: <p>Open a project and tap New chat. Pick Claude Code or Codex and write the first task.</p>,
+        body: <p>Open a project and tap New chat. Pick Claude Code, Codex or Antigravity and write the first task.</p>,
         action: signIn,
       };
     }
@@ -137,7 +140,7 @@ function cardContent(step, st) {
       title: out ? 'Sign in, then give it a task' : 'Give an agent its first task',
       body: (
         <>
-          <p>Pick Claude Code or Codex and write what to do. The chat is the agent’s own session in that folder, the one you would open in a terminal.</p>
+          <p>Pick Claude Code, Codex or Antigravity and write what to do. The chat opens the agent’s own session in that folder.</p>
           {out && <p>Claude Code is not signed in for {space?.title || 'this Space'} yet.</p>}
         </>
       ),

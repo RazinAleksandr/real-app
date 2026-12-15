@@ -64,7 +64,7 @@ export const excerptText = (path) => excerptWords.get(path) || null;
 // message is sent), the path in Codex. A path with spaces goes in whole, in quotes.
 export function noteRef(item, agentKind) {
   const plain = /^[\w@%+=:,./~-]+$/.test(item.chatPath) ? item.chatPath : null;
-  if (agentKind === 'codex') return plain || quotePath(item.path);
+  if (agentKind === 'codex' || agentKind === 'antigravity') return plain || quotePath(item.path);
   return plain ? `@${plain}` : `@"${item.path}"`;
 }
 

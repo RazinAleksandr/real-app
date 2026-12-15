@@ -263,6 +263,9 @@ function buildState() {
     delete a._branchName;
     delete a._holds;
   });
+  const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
+  const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
+    loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
   return {
     spaces,
     agents,
@@ -287,6 +290,7 @@ function buildState() {
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
+          google,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -294,6 +298,7 @@ function buildState() {
           { id: 'fabrikam-labs', agent: 'claude', configDir: `${HOME}/.claude-accounts/fabrikam-labs`, path: '~/.claude-accounts/fabrikam-labs', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0006', orgName: 'Fabrikam Labs', authMethod: 'claude.ai' },
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
+          google,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -364,15 +369,17 @@ export class FixtureHttpError extends Error {
   }
 }
 
-// ---------------------------------------------------------------- Accounts (Claude and Codex)
+// ---------------------------------------------------------------- Accounts
 
-const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.path.split('/').pop().replace(/^\./, '');
+const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email)
+  || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
   plan: a.plan || null, problem: a.problem || null,
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
+  if (kind === 'antigravity') return d.accounts.find((a) => a.agent === kind);
   const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
   return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
@@ -382,7 +389,7 @@ function accountsView() {
     accounts: d.accounts.map((a) => ({
       ...a,
       label: labelOf(a),
-      isDefault: a.id === 'default' || a.id === 'codex',
+      isDefault: a.configDir === null,
       spaces: d.spaces.filter((s) => accountOfSpace(s.id, a.agent).id === a.id).map((s) => s.id),
     })),
     loginChanges: d.loginChanges || [],
@@ -429,6 +436,11 @@ function usageView() {
       today: claude(0, 0, []),
       week: claude(12.8, 9.6e6, [{ model: 'claude-opus-5-5', cost: 12.8, tokens: 9.6e6 }]),
     },
+    antigravity: {
+      limits: accountOfSpace(null, 'antigravity').loggedIn
+        ? { source: 'antigravity', asOf: now, available: true, more: [{ label: 'Gemini Models · Weekly', pct: 27, resetsAt: now + 98 * H }] }
+        : { source: 'antigravity', available: false, signedOut: true, more: [] },
+    },
     codex: {
       plan: 'plus',
       limits: { source: 'last turn', asOf: now - 25 * 60e3, plan: 'plus', available: true, fiveHour: { pct: 18, resetsAt: now + 3 * H, minutes: 300 },
@@ -461,11 +473,12 @@ const LOGIN_DONE_MS = 4500;
 function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
-  if (l.codex) {
-    const head = 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+  if (l.google || l.codex) {
+    const head = l.google ? 'Sign in with Google:\n' : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
     if (t >= LOGIN_CODE_MS + 600) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
-      Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example', plan: acc.plan || 'plus', authMethod: 'chatgpt' });
+      Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example',
+        plan: l.google ? null : acc.plan || 'plus', authMethod: l.google ? 'google' : 'chatgpt' });
       l.state = 'done';
       l.output = `${head}${l.urlValue}\n\nSuccessfully logged in\n`;
     } else if (t >= LOGIN_WAIT_MS) {
@@ -526,6 +539,7 @@ function loginView(l) {
 
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
+  if (kind === 'antigravity') return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
@@ -546,7 +560,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')) },
+    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -1315,8 +1329,8 @@ function spaceTitle(value, exceptId) {
 // with no message yet, the folder-id8 stand-in (Codex: "codex").
 function agentsName(kind, prompt, cwd, short) {
   const p = String(prompt || '').replace(/\s+/g, ' ').trim();
-  if (!p) return kind === 'codex' ? 'codex' : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
-  if (kind === 'codex') return p.length > 48 ? p.slice(0, 47) + '…' : p;
+  if (!p) return kind !== 'claude' ? kind : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
+  if (kind !== 'claude') return p.length > 48 ? p.slice(0, 47) + '…' : p;
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
@@ -1462,6 +1476,7 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
+    if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -1497,6 +1512,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, account: accountView(accountOfSpace(s.id)) };
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
+  if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
     const agent = body?.agent === 'codex' ? 'codex' : 'claude';
@@ -1516,7 +1532,8 @@ export async function fixtureRequest(method, rawPath, body) {
     d.logins.set(loginId, {
       id: loginId, accountId: acc.id, email, sso: !!body?.sso, failing: !!email && email.includes('fail'), startedAt: Date.now(),
       state: 'starting', url: null, needsCode: false, output: '', code: null, codex: acc.agent === 'codex',
-      urlValue: acc.agent === 'codex'
+      google: acc.agent === 'antigravity',
+      urlValue: acc.agent === 'antigravity' ? `https://accounts.example/login?state=${loginId}` : acc.agent === 'codex'
         ? `https://auth.example/oauth/authorize?client=codex&state=${loginId}`
         : `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
     });
@@ -1590,7 +1607,7 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'POST' && path === '/api/agents') {
     const { spaceId, projectId = null, prompt } = body || {};
     const name = String(body?.name || '').trim();
-    const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
+    const kind = body?.agentKind || 'claude';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     const project = projectId && s.projects.find((p) => p.id === projectId);
@@ -1768,7 +1785,7 @@ export async function fixtureRequest(method, rawPath, body) {
       await delay(400);
       a.status = 'idle';
       a.attachable = true;
-      if (a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
+      if (a.agentKind === 'claude') a.account = accountOfSpace(a.spaceId).id;
       a.pid = 40000 + Math.floor(rnd() * 20000);
       a.lastActive = Date.now();
       emitAgents();
@@ -1796,7 +1813,7 @@ export async function fixtureRequest(method, rawPath, body) {
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
         a.lastPrompt = body?.text || a.lastPrompt;
-        if (resumes && a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
+        if (resumes && a.agentKind === 'claude') a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
         a.status = 'working';
         if (via !== 'vscode') a.attachable = true;
@@ -2042,6 +2059,10 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
+    if (this.agent.agentKind === 'antigravity') {
+      this._out(`${ESC}?2004h${ESC}H${ESC}2JGoogle Antigravity\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
+      return;
+    }
     const codex = this.agent.agentKind === 'codex';
     this._out(
       (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
@@ -2101,6 +2122,11 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
+    if (this.agent.agentKind === 'antigravity') {
+      if (text.trim()) this.history.push(text);
+      this._redraw();
+      return;
+    }
     let out = `\r${ESC}1A${ESC}J`;
     if (text.trim()) {
       this.history.push(text);

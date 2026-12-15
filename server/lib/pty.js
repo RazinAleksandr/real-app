@@ -208,7 +208,7 @@ export function closeAllSenders() {
 
 // ---- sessions Real runs in a PTY of its own ------------------------------------------------------------------------
 //
-// Codex (codex.js). Viewers (/ws/term) share the one PTY: a new viewer gets the output so far, then takes the size.
+// Codex and Antigravity viewers (/ws/term) share one PTY. New viewers get its output so far and set the size.
 // The session ends when Real quits or the chat is stopped.
 
 const RING = 2 * 1024 * 1024; // output kept for viewers that open later

@@ -15,7 +15,7 @@ import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
   spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
-  isSignedOut,
+  isSignedOut, AGENT_KINDS, AGENT_SHORT, spaceAccount, agentKindOf,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { onPulse } from '../pulse.js';
@@ -1217,11 +1217,14 @@ function SpaceLabel({ region: r, space, op, accent, mobile, onZoom }) {
   );
 }
 
-// "\nClaude: user@fabrikam.example · Fabrikam" for the Space header tooltip ('' for servers without accounts).
+// Use the same installed agents and sign-in state as the Space header.
 function accountLine(space) {
-  const acc = space?.account;
-  if (!acc) return '';
-  return `\nClaude: ${isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : accountWho(acc)}`;
+  return AGENT_KINDS.map(k => {
+    const acc = spaceAccount(space, k);
+    if (!acc || acc.problem === 'not_installed') return '';
+    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable' : accountWho(acc);
+    return `\n${AGENT_SHORT[k]}: ${who}`;
+  }).join('');
 }
 
 function Legend() {
@@ -1432,10 +1435,10 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             <span>Account</span>
             <span
               className="mc-acct"
-              title={`Started before ${space.title} switched to ${accountLabel(space.account)}. It keeps this account while it runs; resuming it later uses ${accountLabel(space.account)}.`}
+              title={`Started before ${space.title} switched to ${accountLabel(spaceAccount(space, agentKindOf(a)))}. It keeps this account while it runs; resuming it later uses ${accountLabel(space.account)}.`}
             >
               {accountNameOf(a.account)}
-              <span className="muted"> · the Space now uses {accountLabel(space.account)}</span>
+              <span className="muted"> · the Space now uses {accountLabel(spaceAccount(space, agentKindOf(a)))}</span>
             </span>
           </>
         )}
@@ -1461,7 +1464,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             Open to the Side
           </button>
         )}
-        {!mobile && a.agentKind !== 'codex' && (
+        {!mobile && (!a.agentKind || a.agentKind === 'claude') && (
           <button type="button" className="btn" disabled={a.status === 'live_elsewhere' || a.spaceId === 'other'} onClick={() => openInVscode(a.id)}>
             Open in VS Code
           </button>

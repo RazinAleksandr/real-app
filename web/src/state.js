@@ -536,7 +536,7 @@ function startEvents() {
   });
 }
 
-// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
+// A new terminal chat got its native conversation id. What shows it (its tab
 // on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
 let onAgentRenamed = () => {};
 export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
@@ -1410,7 +1410,7 @@ export function rememberRunInCopy(space, project, value) {
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
 export function defaultAgentKind(spaceId) {
-  return ls.get('agentKind', {})[spaceId] === 'codex' ? 'codex' : 'claude';
+  return ls.get('agentKind', {})[spaceId] || 'claude';
 }
 export function rememberAgentKind(spaceId, kind) {
   ls.set('agentKind', { ...ls.get('agentKind', {}), [spaceId]: kind });
@@ -1461,7 +1461,7 @@ async function withTrust(fn, spaceId, account) {
         if (!ok) throw cancelledError();
         await api.trust(e.body.path, account, e.body.agent);
       } else if (isNotSignedIn(e)) {
-        const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
+        const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
         // the palette panel has no room for the dialog: the server's message says what to do
         if (state.paletteMode || !space) throw e;
@@ -1839,7 +1839,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);
@@ -1873,7 +1873,7 @@ export function openSignIn(spaceId, accountId, { resolve, agent } = {}) {
   state.signIn?.resolve?.(false);
   setState({ signIn: { spaceId: spaceId || null, accountId: acc, agent: agent || null, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
 }
-// Add Account…: sign in to another Claude (or Codex) account in a folder of its own, without a Space.
+// Add Account… starts sign-in without selecting a Space.
 export function openAddAccount(agent = 'claude') {
   openSignIn(null, 'new', { agent });
 }
@@ -1914,7 +1914,7 @@ export function accountSignedIn(accountId, account) {
     const upd = (acc) => (acc?.id === accountId ? { ...acc, ...pick(account) } : acc);
     setState((s) => ({
       spaces: s.spaces.map((sp) => {
-        const accounts = sp.accounts && { claude: upd(sp.accounts.claude), codex: upd(sp.accounts.codex) };
+        const accounts = sp.accounts && Object.fromEntries(Object.entries(sp.accounts).map(([kind, a]) => [kind, upd(a)]));
         return sp.account?.id === accountId || accounts ? { ...sp, account: upd(sp.account), ...(accounts ? { accounts } : {}) } : sp;
       }),
       accounts: s.accounts ? s.accounts.map((a) => (a.id === accountId ? { ...a, ...account } : a)) : s.accounts,

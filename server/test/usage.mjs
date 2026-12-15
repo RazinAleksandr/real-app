@@ -5,13 +5,19 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Usage, dayKey } from '../lib/usage.js';
+import { Usage, dayKey, parseAntigravityUsage } from '../lib/usage.js';
 
 const results = [];
 function check(name, ok, evidence = '') {
   results.push(ok);
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${evidence !== '' ? `  — ${evidence}` : ''}`);
 }
+
+const quota = parseAntigravityUsage({ command: { data: { groups: [
+  { name: 'Gemini', buckets: [{ remaining_fraction: 0, window: 'daily' }, { remaining_fraction: 1, window: 'weekly' }, { remaining_fraction: null }] },
+] } } });
+check('Google quota is shown as used, ignoring unknown values', quota.available && quota.more.length === 2
+  && quota.more[0].pct === 100 && quota.more[1].pct === 0 && !parseAntigravityUsage({}).available);
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-usage-'));
 // The server keys its cache by the resolved path; on Windows that also expands 8.3 names (RUNNER~1).

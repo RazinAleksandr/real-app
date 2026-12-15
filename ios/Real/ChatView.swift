@@ -466,9 +466,10 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true) { return }
+    let plainPaths = agent?.isCodex == true || agent?.isAntigravity == true
+    if termOpen, term.submit(text, files: sending, codex: plainPaths) { return }
     Task {
-      if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: model.api)) {
+      if !(await chat.send(text, files: sending, codex: plainPaths, api: model.api)) {
         draft = text
         attached = sending
       }
@@ -606,11 +607,13 @@ struct ChatView: View {
             model.tab = .map
           }
           // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
-          Button("Branch…", systemImage: "arrow.triangle.branch") {
-            branchName = ""
-            branching = true
+          if !agent.isAntigravity {
+            Button("Branch…", systemImage: "arrow.triangle.branch") {
+              branchName = ""
+              branching = true
+            }
+            .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           }
-          .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           Divider()
           Button("Archive", systemImage: "archivebox", role: .destructive) {
             Task { await model.patch(agent.id, ["archived": true]) }

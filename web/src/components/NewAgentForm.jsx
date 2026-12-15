@@ -12,10 +12,13 @@ export default function NewAgentForm({ form, space }) {
   const [copyPick, setCopyPick] = useState({}); // per project in Git: a copy's path, 'project' or 'root'
   const [prompt, setPrompt] = useState(form.prompt || '');
   const [busy, setBusy] = useState(false);
-  // Codex is offered when the server knows Codex accounts.
-  const codexAcc = spaceAccount(space, 'codex');
-  const offerAgents = !!codexAcc;
-  const [agentKind, setAgentKind] = useState(() => (offerAgents && codexAcc.problem !== 'not_installed' ? defaultAgentKind(space.id) : 'claude'));
+  const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
+  const offerAgents = kinds.length > 1;
+  const missingCli = k => k !== 'claude' && spaceAccount(space, k)?.problem === 'not_installed';
+  const [agentKind, setAgentKind] = useState(() => {
+    const saved = defaultAgentKind(space.id);
+    return kinds.includes(saved) && !missingCli(saved) ? saved : 'claude';
+  });
   const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
@@ -46,7 +49,7 @@ export default function NewAgentForm({ form, space }) {
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
-      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
+      if (agentKind === 'claude' && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
@@ -77,7 +80,7 @@ export default function NewAgentForm({ form, space }) {
   const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
   const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
   // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
-  const outsideTitle = !outside ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+  const outsideTitle = !outside || agentKind === 'antigravity' ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
 
   // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
   const projectButton = !copies.some((c) => c.path === project?.path) && (
@@ -111,8 +114,8 @@ export default function NewAgentForm({ form, space }) {
         <div className="nf-field">
           <span className="nf-label">Agent</span>
           <div className="ri-group nf-agent" role="radiogroup" aria-label="Coding agent">
-            {AGENT_KINDS.map((k) => {
-              const missing = k === 'codex' && codexAcc.problem === 'not_installed';
+            {kinds.map((k) => {
+              const missing = missingCli(k);
               return (
                 <button
                   key={k}
@@ -123,7 +126,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => setAgentKind(k)}
-                  title={missing ? 'Install the Codex CLI to use it here (npm i -g @openai/codex)' : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'antigravity' ? 'Install the Antigravity CLI (agy) to use it here' : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}

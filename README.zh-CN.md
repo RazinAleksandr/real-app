@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>别再读代码了。和你的智能体对话。</b><br>
-  Real: Agent Spaces，一款免费开源的 Mac 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。
+  Real: Agent Spaces，一款免费开源的 Mac 应用，适合同时使用 Claude Code、Codex 和 Antigravity 的人。
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
 
 Real 把你所有的编程智能体会话放进一个窗口，并按你本来的工作方式整理：先按空间（公司、客户、研究、个人项目），再按项目文件夹，
 最后按对话。你能看到哪个对话在工作、哪个在等你，点一下就进入真实的会话。每个空间都可以登录自己的 Claude 和 Codex 账号。
-Real 不会把智能体再包一层聊天界面：每个对话都是普通的 Claude Code 或 Codex 会话，也可以在终端里打开。
+Antigravity 使用这台电脑上的 Google 账号。每个对话都是原生会话，也可以在终端里打开。
 
 AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，把多个想法拆分成各自的笔记，并附上你说出的项目文件。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to <chat>** 把笔记放进当前对话的消息里。
 
@@ -92,7 +92,8 @@ brew install --cask razinaleksandr/real/real
 
 - 支持 Mac（Apple 芯片，macOS 13.3 或更高版本）和 Windows（Windows 10 1903 或更高版本，或 Windows 11；x64）。
   Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
-- 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
+- 安装 [Antigravity CLI](https://antigravity.google/docs/cli/)（`agy`）后，即可在 **New Chat** 中选择 **Antigravity**。Real 会列出从这里创建的 Antigravity 对话，所有空间共用 CLI 的 Google 账号。
+- 退出 Real 时，Codex 和 Antigravity 会话会停止。之后可以带着原来的对话记录继续。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
 - Real for iPhone 还没有上架 App Store；在此之前，可以从源码构建（[ios/README.md](ios/README.md)），或用手机浏览器扫描同一个二维码打开 Real。
