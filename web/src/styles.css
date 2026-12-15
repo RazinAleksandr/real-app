@@ -185,6 +185,11 @@ body.resizing-col * {
   cursor: col-resize !important;
   user-select: none !important;
 }
+body.resizing-row,
+body.resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
 
 /* ---------------------------------------------------------------- layout */
 
@@ -8336,4 +8341,456 @@ a.jn-file-name:hover {
 }
 .jn-group-notes .jn-note-row.ide {
   margin: 0 8px 0 4px;
+}
+
+/* ---------------------------------------------------------------- the Wall (Wall.jsx)
+   Chats side by side, each a live terminal. A tile's top edge and dot carry its status colour; one that waits for an
+   answer is framed amber, the focused one (it takes the keys) carries the accent. */
+.wall {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-tabs);
+}
+.wall-bar {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-editor);
+  font-size: 12px;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.wall-count {
+  flex: none;
+  color: var(--fg);
+}
+.wall-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--status-needs);
+}
+.wall-bar-fill {
+  flex: 1;
+}
+.wall-btn {
+  flex: none;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.wall-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.wall-btn:disabled {
+  opacity: 0.5;
+}
+.wall-cols button {
+  padding: 0 7px;
+  min-width: 22px;
+}
+.wall-font {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.wall-font-size {
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.wall-name-form {
+  flex: none;
+}
+.wall-name-input {
+  height: 22px;
+  width: 200px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+
+/* zoomed: every chat of the Wall as a chip */
+.wall-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wall-chips::-webkit-scrollbar {
+  display: none;
+}
+.wall-chip {
+  flex: none;
+  max-width: 180px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.wall-chip:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.wall-chip.on {
+  color: var(--fg-strong);
+  background: var(--bg-active);
+  border-color: var(--focus);
+}
+.wall-chip.warn {
+  border-color: var(--status-needs);
+  background: var(--warn-bg);
+  color: var(--fg-strong);
+}
+.wall-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wall-unzoom {
+  margin-left: auto;
+}
+
+.wall-grid {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.wall-grid.drop-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -3px;
+}
+
+.wall-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  overflow: hidden;
+  container-type: inline-size;
+  --st: var(--status-off);
+}
+.wall-tile::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--st);
+  opacity: 0.9;
+  z-index: 1;
+}
+.wall-tile.st-working {
+  --st: var(--status-working);
+}
+.wall-tile.st-needs_input {
+  --st: var(--status-needs);
+  border-color: var(--status-needs);
+  box-shadow: 0 0 0 1px var(--status-needs);
+}
+.wall-tile.st-open,
+.wall-tile.st-elsewhere {
+  --st: var(--status-open);
+}
+.wall-tile.st-failed {
+  --st: var(--status-failed);
+}
+.wall-tile.st-off,
+.wall-tile.st-unknown {
+  --st: transparent;
+}
+.wall-tile.focused:not(.st-needs_input) {
+  border-color: var(--focus);
+}
+.wall-tile.drop-on {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -4px;
+}
+
+.wall-head {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 0 9px;
+  background: var(--bg-tabs);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+  min-width: 0;
+}
+.wall-tile.focused .wall-head {
+  background: var(--bg-tab-active);
+  color: var(--fg);
+}
+.wall-tile.st-needs_input .wall-head {
+  background: color-mix(in srgb, var(--status-needs) 16%, var(--bg-tabs));
+}
+.wall-name {
+  flex: 0 1 auto;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+.wall-where {
+  flex: 0 1000 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-faint);
+}
+.wall-space-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--space, var(--fg-faint));
+}
+.wall-flag {
+  flex: none;
+  height: 16px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--status-needs);
+  color: var(--bg-editor);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.wall-flag.done {
+  background: transparent;
+  color: var(--status-open);
+  box-shadow: inset 0 0 0 1px var(--status-open);
+}
+/* a tile's view switch and buttons: on the focused tile and under the pointer, so the others show their names */
+.wall-tile:not(.focused):not(:hover) .wall-head .seg,
+.wall-tile:not(.focused):not(:hover) .wall-head .icon-btn {
+  visibility: hidden;
+}
+.wall-index {
+  display: none;
+  flex: none;
+  font-size: 10px;
+  color: var(--fg-faint);
+}
+body.mod-held .wall-index {
+  display: inline;
+}
+.wall-head-fill {
+  flex: 1;
+}
+.wall-head .seg {
+  align-self: center;
+}
+.wall-head .seg button {
+  height: 18px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.wall-head .icon-btn {
+  width: 20px;
+  height: 20px;
+}
+.wall-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.wall-body .term-container {
+  inset: 4px 2px 2px 8px;
+}
+.wall-body .agent-panel {
+  padding: 14px 16px;
+  font-size: 12px;
+}
+.wall-body .agent-panel h2 {
+  font-size: 13px;
+}
+.wall-body .agent-panel .facts {
+  display: none;
+}
+.wall-missing {
+  padding: 14px 16px;
+}
+/* a narrow tile: its name and status first (Terminal | Chat stays in its "…" menu) */
+@container (max-width: 420px) {
+  .wall-where,
+  .wall-head .seg {
+    display: none;
+  }
+}
+@container (max-width: 330px) {
+  .wall-flag {
+    display: none;
+  }
+}
+
+.wall-sash {
+  position: absolute;
+  z-index: 2;
+}
+.wall-sash.x {
+  top: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+.wall-sash.y {
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+}
+.wall-sash:hover {
+  background: color-mix(in srgb, var(--focus) 55%, transparent);
+}
+
+.wall-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px 24px;
+  background: var(--bg-editor);
+}
+.wall-empty.drop-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -8px;
+}
+.wall-empty-box {
+  width: min(100%, 560px);
+}
+.wall-empty-box h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.wall-empty-box > p {
+  margin: 0 0 16px;
+  color: var(--fg-muted);
+}
+.wall-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.wall-preset {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-widget);
+  color: var(--fg);
+}
+.wall-preset:hover:not(:disabled) {
+  border-color: var(--focus);
+  color: var(--fg-strong);
+}
+.wall-preset:disabled {
+  opacity: 0.55;
+}
+.wall-preset-label {
+  font-weight: 600;
+}
+.wall-preset-count {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wall-preset-detail {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.wall-layouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+/* the Wall's tab: how many of its chats wait for an answer */
+.tab-badge {
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+.tab-badge.warn {
+  background: var(--status-needs);
+  color: var(--bg-editor);
+}
+
+/* the same chat on view in two places: the terminal shows in one, this says so in the other */
+.term-elsewhere {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
 }

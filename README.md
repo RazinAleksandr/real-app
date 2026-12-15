@@ -81,6 +81,13 @@ chat by its name or by anything said in it, older chats too, and shows the line 
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="Double-clicking the dark-mode chat opens its Claude Code session with the question it asks"></p>
 
+### Many chats at once
+
+<kbd>⌘</kbd> <kbd>E</kbd> opens the Wall: up to 12 chats side by side, each with its live terminal. Fill it with every
+chat that needs you or every one working in a Space, resize the tiles, zoom one to the whole window and back with
+<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>⏎</kbd>, and press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> to go to the chat that has waited
+longest. Each Space keeps its own Wall.
+
 ### Real for iPhone
 
 Scan the Mac's QR code and your Spaces, chats, the map and AJournal are on the phone, on any network, with no

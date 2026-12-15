@@ -188,6 +188,17 @@ const P = {
     </>
   ),
   fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  // back from a zoomed tile: the corners pointing in
+  restore: <path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" />,
+  // the Wall: terminals side by side, one wide on top
+  wall: (
+    <>
+      <rect x="1.5" y="2" width="13" height="5" rx="1" />
+      <rect x="1.5" y="9" width="6" height="5" rx="1" />
+      <rect x="8.5" y="9" width="6" height="5" rx="1" />
+      <path d="m3.5 4 1 .75-1 .75" />
+    </>
+  ),
   layout: (
     <>
       <circle cx="8" cy="3.5" r="1.5" />

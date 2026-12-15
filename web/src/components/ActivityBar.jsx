@@ -2,10 +2,11 @@ import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
+  openWall, addToWall,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -18,6 +19,8 @@ export default function ActivityBar() {
   const visible = useApp((s) => s.sidebarVisible);
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
+  const wallActive = useApp((s) => activeTabKey(s) === 'wall');
+  const [wallDrop, setWallDrop] = useState(false); // a chat dragged over the Wall's button: Add to Wall
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
@@ -115,6 +118,28 @@ export default function ActivityBar() {
         </button>
         <button type="button" className={cx('ab-item ab-map', mapActive && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />
+        </button>
+        <button
+          type="button"
+          className={cx('ab-item ab-wall', wallActive && 'active-tab', wallDrop && 'chat-drop')}
+          title={`Wall (${WALL_KBD.open}): several chats at once, each a live terminal\nDrop a chat here to add it`}
+          onClick={() => openWall()}
+          onDragOver={(e) => {
+            if (!chatDrag(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move'; // the sidebar's drag allows a move only
+            if (!wallDrop) setWallDrop(true);
+          }}
+          onDragLeave={() => setWallDrop(false)}
+          onDrop={(e) => {
+            setWallDrop(false);
+            const id = chatDrag(e) && e.dataTransfer.getData(AGENT_DND);
+            if (!id) return;
+            e.preventDefault();
+            addToWall([id]);
+          }}
+        >
+          <Icon name="wall" size={22} strokeWidth={1.1} />
         </button>
         <button
           type="button"
