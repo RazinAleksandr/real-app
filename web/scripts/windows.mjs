@@ -120,7 +120,8 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
   }
 }
 
-// The narrow window: ⌘K over a note being written, a chat picked in Go to Chat. The chat shows, the note is in the list.
+// The narrow window: ⌘K over a note being written, or a file, a chat picked in Go to Chat. The chat shows, the note is in
+// the list.
 export async function picksOverNote(url) {
   const toJournal = async (p) => {
     const button = p.locator('.m-journal-btn, [data-tab="journal"]');
@@ -152,6 +153,52 @@ export async function picksOverNote(url) {
       if (!title.includes('atlas-main')) throw new Error(`${name}: the screen shows ${title}`);
       await toJournal(p);
       await p.waitForSelector('.m-journal :text("Ask about the cache")').catch(() => { throw new Error(`${name}: the note lost its words`); });
+      // over a file, with the mouse: Enter would press the file's own Close as the keyboard goes back to it
+      await p.goto(url);
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      const seg = p.locator('.m-seg-btn:has-text("Chat")');
+      await p.waitForSelector('.m-seg-btn, .c-md');
+      if (await seg.count()) await seg.click();
+      await p.click('.c-md a.file-link:text-is("README.md")');
+      await p.waitForSelector('.fv');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'));
+      await p.keyboard.type('atlas-main');
+      await p.click('.m-switcher .m-row-name:has-text("atlas-main")');
+      await p.waitForFunction(() => !document.querySelector('.fv'), null, { timeout: 1500 }).catch(() => { throw new Error(`${name}: the chat opened under the file`); });
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
+// Keys typed with no wait after a command that shows another tab reach its terminal, the first one too.
+export async function typesAfterTabKeys(url) {
+  for (const name of Object.keys(engines)) {
+    const ctx = await (await launch(name)).newContext({ viewport: { width: 1280, height: 820 } });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    const shown = () => p.locator('.tab.active').first().innerText().then((t) => t.trim().split('\n')[0]);
+    try {
+      await p.goto(url);
+      for (const chat of ['atlas-main', 'atlas-evals', 'aiops-mcp-tools']) {
+        await p.click(`.row-agent:has-text("${chat}")`);
+        await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && !document.querySelector('.term-status'));
+      }
+      // a busy page runs its timers late, after the keys that are waiting
+      await p.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms || 200, ...a); });
+      const first = await p.locator('.tab').evaluateAll((l) => l.findIndex((t) => t.innerText.includes('atlas-main')) + 1);
+      for (const key of [`Meta+${first}`, 'Meta+Shift+BracketRight', 'Meta+Shift+BracketLeft', 'Meta+w']) {
+        await p.waitForTimeout(300);
+        const was = await shown();
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.press(key);
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForTimeout(60);
+        const [now, got] = [await shown(), await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join())];
+        if (now === was || got !== `${now}:keys`) throw new Error(`${name}: ${key} from ${was} to ${now}: the keys went to ${got || 'nowhere'}`);
+      }
     } finally {
       await ctx.close();
     }
