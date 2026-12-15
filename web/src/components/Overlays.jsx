@@ -28,7 +28,14 @@ function ContextMenuInner({ menu }) {
     const left = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4));
     const top = Math.max(4, menu.y + r.height > window.innerHeight - 4 ? menu.y - r.height : menu.y);
     setPos({ left, top });
+    const opener = document.activeElement;
     el.focus();
+    // Closed with the keyboard still in it, or nowhere (a copy through a hidden field): back to where it was, so the next
+    // key (Esc in a note) is heard there. An item that moved the focus itself keeps it.
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || el.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [menu]);
 
   useEffect(() => {

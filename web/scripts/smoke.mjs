@@ -6411,6 +6411,12 @@ try {
       await p.keyboard.press('Enter');
       await p.waitForSelector('.jn-sheet[aria-label="Note"]');
       await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
+      // Esc closes the More menu and gives the keyboard back to the note, so the next Esc closes the note.
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.context-menu'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.context-menu', { state: 'detached' });
+      expect(await p.evaluate(() => !!document.activeElement?.closest('.jn-editor')), 'Esc in the More menu did not give the keyboard back to the note');
       await p.keyboard.press('Escape');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       await p.waitForFunction((id) => document.activeElement?.dataset.note === id, id);
@@ -6681,10 +6687,15 @@ try {
       await p.click('.context-menu .cm-item:has-text("gpu-schedule.pdf") >> nth=0');
       await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="gpu-schedule.pdf:"]');
       // Another screenshot swaps in (the first leaves the note).
-      const shotBefore = await askedRow('screenshot').locator('.jn-asked-name').innerText();
+      const shotWhen = askedRow('screenshot').locator('.jn-asked-where');
+      const shotBefore = await shotWhen.innerText();
+      expect(/\d:\d\d (AM|PM) · Desktop/.test(shotBefore) && (await shotWhen.evaluate((el) => el.scrollWidth <= el.clientWidth)), `the screenshot's time in its row: ${shotBefore}`);
       await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
+      // Each says its time, so that two of one day are told apart.
+      const shots = (await p.locator('.context-menu .cm-item').allInnerTexts()).filter((t) => t.includes('Screenshot'));
+      expect(shots.length === 3 && shots.every((t) => /\d:\d\d (AM|PM)/.test(t)), `the screenshots offered: ${JSON.stringify(shots)}`);
       await p.locator('.context-menu .cm-item').nth(1).click();
-      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-name')?.textContent !== was, shotBefore);
+      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-where')?.textContent !== was, shotBefore);
       expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');
       // Choose File… answers the one not found with a file the user picks.
       const chooser = p.waitForEvent('filechooser');
