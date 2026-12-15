@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { ALT_CLICK, setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, isSignedOut, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -858,7 +858,7 @@ export function openSpaceBeside(id) {
   const gi = isPair(state) ? state.groups.findIndex((g) => g.space === id) : -1;
   if (gi >= 0) return closeSpaceSide(gi);
   if (!isPair(state) && id === state.selectedSpaceId) {
-    toast({ title: 'This Space is already on screen', body: '⌥-click another Space to show it beside this one.' });
+    toast({ title: 'This Space is already on screen', body: `${ALT_CLICK} another Space to show it beside this one.` });
     return;
   }
   const screens = withVisible(state);

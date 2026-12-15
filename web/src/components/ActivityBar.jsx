@@ -5,7 +5,7 @@ import {
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
+import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -38,8 +38,8 @@ export default function ActivityBar() {
     openContextMenu(e.clientX, e.clientY, [
       { label: 'Open', run: () => selectSpace(sp.id) },
       beside.includes(sp.id)
-        ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
-        : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+        ? { label: 'Close This Side', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id) }
+        : { label: 'Open Beside', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
@@ -65,7 +65,7 @@ export default function ActivityBar() {
               data-space={sp.id}
               className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n${ALT_CLICK}: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(SPACE_DND, sp.id);

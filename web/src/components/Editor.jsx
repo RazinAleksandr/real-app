@@ -12,7 +12,7 @@ import {
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, ALT_CLICK, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
 
@@ -283,7 +283,7 @@ function SpaceChip({ spaceId, gi, pair, tabs }) {
           type="button"
           className="space-chip-main"
           aria-expanded={!folded}
-          title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ⌥-click it, to show it beside this one.'}`}
+          title={`${space.title}: this Space's screen. Its chats open here; other Spaces keep their own.\nClick: ${folded ? 'unfold its chats' : what}.${pair ? '' : '\nDrag another Space from the left bar here, or ${ALT_CLICK} it, to show it beside this one.'}`}
           onClick={() => toggleSpaceFold(space.id)}
         >
           {name}

@@ -151,7 +151,7 @@ The palette also answers questions in English and Russian.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
 - *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
 
-The same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
@@ -472,7 +472,7 @@ the activity bar opens AJournal on the right, beside the chat.
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app |
+| ⌥Space | palette over any app (Mac) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |

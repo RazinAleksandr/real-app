@@ -4215,7 +4215,7 @@ try {
     }
   });
 
-  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"', async () => {
+  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"; Windows words and keys in the guide, Settings and the Space card', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
       window.__posted = [];
@@ -4375,6 +4375,27 @@ try {
       await p.mouse.move(at.x, at.y + 200);
       await p.mouse.move(at.x, at.y);
       await p.waitForSelector('.xterm-cursor-pointer', { timeout: 4000 });
+      // Its texts name Windows keys, and nothing only a Mac has (⌥Space over other apps, the Option key).
+      await p.click('.titlebar .help-btn');
+      await p.waitForSelector('.guide-modal .guide');
+      for (const lang of ['EN', 'RU']) {
+        await p.click(`.guide-modal .guide-lang button:text-is("${lang}")`);
+        const t = await p.locator('.guide-modal .guide').innerText();
+        expect(/Ctrl\+K (anywhere in|в любом месте) Real/.test(t) && !/[⌥⌘]/.test(t), `guide: ${t}`);
+      }
+      await p.click('.guide-modal .guide-lang button:text-is("EN")');
+      await p.keyboard.press('Escape');
+      const space = p.locator('.ab-space[data-space="research"]');
+      expect(/\nAlt\+click: show beside/.test(await space.getAttribute('title')), `Space card: ${await space.getAttribute('title')}`);
+      await space.click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Open Beside"):has-text("Alt+click")');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Control+,');
+      await p.waitForSelector('.settings-page .sp-section[data-id="about"]');
+      const settings = await p.locator('.settings-page .sp-body').innerText();
+      const ofAMac = /.*(macOS|Mac\b|SF Mono|[⌘⌥⇧]|Option key|System Settings).*/.exec(settings)?.[0];
+      expect(!ofAMac, `Settings: ${ofAMac}`);
+      expect(/as your system is set/.test(settings) && /Ctrl\+Plus, Ctrl\+Minus and Ctrl\+0/.test(settings) && /Windows notifications/.test(settings), 'Settings lacks the Windows words');
       await p.mouse.click(at.x, at.y);
       await p.waitForSelector('.fv-raw');
       await p.click('.fv-mode button:has-text("Preview")');

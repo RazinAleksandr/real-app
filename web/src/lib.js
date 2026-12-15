@@ -5,6 +5,9 @@ export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
 // A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
 export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
+export const ALT_CLICK = isMac ? '⌥-click' : 'Alt+click';
+// Real's computer in a text: "Open it on the Mac".
+export const hostName = () => (hostCaps.host === 'windows' ? 'PC' : 'Mac');
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
