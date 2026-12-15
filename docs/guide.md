@@ -189,8 +189,8 @@ The palette also answers questions in English and Russian.
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
 - *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
-- Chat search is on hold and off by default: `"features": {"sessionSearch": true}` in `~/.config/orbit/config.json`
-  turns it on (then restart Real). While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
+- `"features": {"sessionSearch": false}` in `~/.config/orbit/config.json` turns chat search off (then restart Real).
+  While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
   only at names, projects and last messages.
 
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
@@ -421,8 +421,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
   **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
   note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
-- **Remember This**, **Remind Me** and **Add to <chat>** are off by default while on hold: `"features":
-  {"journalActions": true}` in `~/.config/orbit/config.json` on the Mac turns them on (restart Real; the iPhone app
+- `"features": {"journalActions": false}` in `~/.config/orbit/config.json` on the Mac turns **Remember This**,
+  **Remind Me** and **Add to <chat>** off (restart Real; the iPhone app
   follows the Mac). Notes saved with them stay ordinary notes when they are off.
 - **Remember This**: select words in a terminal and press **⇧⌘J**, or right-click a message in the Chat view (hold it on
   the iPhone) and choose **Remember This…**. A new note opens in the chat's project with the words as a quote and the
@@ -494,8 +494,8 @@ Real can look at the chats of a Space in the background and point out work worth
 your answer, work an agent left broken or half-done, the next step after finished work, an idea for new work. Each one
 is a **moment**, and it shows in the chat it is about. Nothing is sent until you say Yes.
 
-It is off by default while on hold: `"features": {"proactive": true}` in `~/.config/orbit/config.json` on the Mac
-turns it on (restart Real).
+Every Space starts at **Off**: nothing is looked at until you pick a level. `"features": {"proactive": false}` in
+`~/.config/orbit/config.json` on the Mac removes the orb as well (restart Real).
 
 - **The orb** at the top right of the window (on the phone, at the top of the home screen) is the one place to look.
   Grey ring: off. Quiet: nothing waits. Turning: Real is looking. Bright with a number: moments wait for you. Grey
@@ -690,7 +690,7 @@ turns it on (restart Real).
 | ⌘1–⌘9, ⌥⌘ arrows, ⇧⌘⏎ | on the Wall: focus a tile, move the focus, zoom |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
-| ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
+| ⇧⌘J | configure a Journal entry from the selected terminal text |
 | ⌘B | sidebar |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |

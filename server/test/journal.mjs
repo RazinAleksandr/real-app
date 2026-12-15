@@ -503,7 +503,7 @@ async function api(method, p, body, headers = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-// The test server, with the features on hold in config.json ("features"), or none.
+// The test server, with these "features" in config.json, or none.
 async function startServer(features) {
   fs.writeFileSync(path.join(SERVER_HOME, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false }, ...(features && { features }) }));
   const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'a');
@@ -524,10 +524,15 @@ async function stopServer() {
 
 async function serverChecks() {
   await startServer();
-  // Features on hold are off without "features" in config.json: the health payload says so, their routes are not there,
+  const fresh = await api('GET', '/api/health');
+  check('a new install has every feature: /api/health features { journalActions, sessionSearch, proactive } are true',
+    ['journalActions', 'sessionSearch', 'proactive'].every((k) => fresh.data.features?.[k] === true), JSON.stringify(fresh.data.features));
+  await stopServer();
+  await startServer({ journalActions: false, sessionSearch: false });
+  // Turned off in config.json: the health payload says so, their routes are not there,
   // and an entry saved with a quotation while they were on still opens as a note.
   const health = await api('GET', '/api/health');
-  check('off by default: /api/health features { journalActions: false, sessionSearch: false }',
+  check('turned off in config.json: /api/health features { journalActions: false, sessionSearch: false }',
     health.data.features?.journalActions === false && health.data.features?.sessionSearch === false, JSON.stringify(health.data.features));
   const quoted = await api('POST', '/api/notes', { text: 'Keep this', spaceId: 'jdemo', projectId: 'alpha',
     source: { agentId: 'some-chat', messageId: 'm1', role: 'assistant', quote: 'Keep this' } });
@@ -545,8 +550,8 @@ async function serverChecks() {
   check('off: an entry with a quotation opens as a note', reopened.status === 200 && reopened.data.text === 'Keep this' && !reopened.data.work, reopened.status);
   await api('DELETE', `/api/notes/${quoted.data.id}`);
   await stopServer();
-  // AJournal captures, Add to Chat and reminders are on hold in this build: the rest runs with them on.
-  await startServer({ journalActions: true });
+  // The rest runs as a new install does.
+  await startServer();
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
   const frames = [];
   ws.on('message', (d) => { try { frames.push(JSON.parse(d.toString())); } catch {} });

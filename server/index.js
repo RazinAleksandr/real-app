@@ -89,7 +89,7 @@ const usage = new Usage({
 codexRuntime.onExpired = (home) => markCodexExpired(home);
 // The proactive layer. It reads the chats of the Spaces and projects where it is on and finds moments; it never
 // starts or types into a chat (a moment's Yes does, below). Its budget is the 5-hour window of the account it would
-// call: the Space's Claude account, else its Codex account. On hold: on only with "features": {"proactive": true}.
+// call: the Space's Claude account, else its Codex account. "features": {"proactive": false} turns it off.
 const proactiveOn = () => config.features?.proactive === true;
 const brain = new Brain({
   registry, state, saveState,
@@ -334,7 +334,7 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  // features: what is on of the features on hold (config.json "features"); the pages and the phone show only those.
+  // features: which features with a switch are on (config.json "features"); the pages and the phone show only those.
   if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features, capabilities: capabilities() };
   await ready;
 
@@ -499,8 +499,8 @@ async function api(req, res, url, auth = {}) {
       return keep === true ? journalVoice.keep(id, name) : journalVoice.start(id, name);
     }
   }
-  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. On hold: on only where
-  // config.json says "features": {"proactive": true}.
+  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. Not there where
+  // config.json says "features": {"proactive": false}.
   if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
     if (!proactiveOn()) throw new HttpError(404, { error: 'feature_off', message: 'The proactive layer is off on this server.' });
     if (m === 'GET' && p === '/api/proactive') return brain.snapshot({ space: q.get('space') || undefined });
