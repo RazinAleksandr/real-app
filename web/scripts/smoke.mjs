@@ -5436,7 +5436,9 @@ try {
         if (globalThis.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: tone });
       });
       const p = await ctx.newPage();
-      watch(p);
+      p.on('pageerror', (e) => errors.push(e.message));
+      // WebKit: a reload cuts the demo recording's waveform being read, an "access control checks" error
+      p.on('console', (m) => m.type() === 'error' && !/access control checks/.test(m.text()) && errors.push(m.text()));
       p.setDefaultTimeout(8000);
       const sent = (method = 'POST', re = '^/api/notes/[^/]+/files') => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)).map((r) => ({ path: r.path, size: r.body?.size || 0 })), { method, re });
       const open = async () => {
