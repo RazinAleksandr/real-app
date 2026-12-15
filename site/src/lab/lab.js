@@ -1,11 +1,11 @@
 // Real Lab v2: the page's behaviour, a layer on a page that works without it. The live app is the real web UI on its
 // sample data (/lab/app/, built by site/tools/lab-app.mjs), driven through app/lab-driver.js. On a desktop three copies
 // sit in the page as stages, poster first: the window on the first screen, the phone's browser in front of it, and the
-// Mac further down; on a phone the phone page opens in a dialog. One state for the whole page (needs you, working,
-// done): an answer to dark-mode in any copy, or on the iPhone's picture, is passed to the others with the sample world's
-// own hook (__orbitFixtureType), and the headline, the bar, the drawn terminal, the pictures and the last section follow.
-// Also: the buttons that drive the window, the Keys tabs and their clips, copy and share, the text-only version, and
-// ?poster=1 for site/tools/lab-posters.mjs (the posters come from the same staging as the live app).
+// Mac further down; on a phone the phone page opens in a dialog. The copies are one world for the visitor: a task sent
+// from one window, and the answer to dark-mode's question, are passed to the others with the sample world's own hook
+// (__orbitFixtureType), and the captions, the drawn terminal and the pictures follow.
+// Also: the tasks above the window, the tabs and the clips, copy and share, the text-only version, and ?poster=1 for
+// site/tools/lab-posters.mjs (the posters come from the same staging as the live app).
 (() => {
   'use strict';
   const d = document;
@@ -34,13 +34,12 @@
   };
 
   // ---------------------------------------------------------------- the embed: one live copy of the app in an iframe
-  // What the page changes inside it, without touching the app's code: the developer markers and the controls that only
-  // fail or print fixture text on sample data (Open in VS Code, New chat), and the stand-in router's confidence and
-  // reason, which must not pass for the real router's judgement. With the Mac frame its title bar leaves room for the
-  // window's lights, as a full-size-content macOS window does.
+  // What the page changes inside it, without touching the app's code: the developer markers, Open in VS Code (a page
+  // cannot open it), and the stand-in router's confidence and reason, which must not pass for the real router's
+  // judgement. With the Mac frame its title bar leaves room for the window's lights, as a full-size-content macOS
+  // window does.
   const STAGE_CSS = '.map-hints,.map-hints-btn{display:none!important}' +
-    '.pal-item .conf,.pal-item.route .pal-reason:not(.pal-snippet){display:none!important}' +
-    '.row-add,[data-lab-hide]{display:none!important}' +
+    '.pal-item .conf,[data-lab-hide]{display:none!important}' +
     '.sb-needs:not(.sb-warn),.sb-sep:has(+ .sb-needs:not(.sb-warn)){display:none!important}' + // an amber dot beside "0 need input"
     '.c-list{overscroll-behavior:auto!important}'; // at the chat's end the wheel goes on to the page
   const MAC_CSS = '.titlebar{padding-left:72px}.titlebar .brand{visibility:hidden}';
@@ -111,23 +110,25 @@
     st.textContent = STAGE_CSS + (chrome === 'mac' ? MAC_CSS : '') + (/^(hero|poster-hero)/.test(e.name) ? HERO_CSS : '.toasts{display:none!important}');
     doc.head.appendChild(st);
     const scan = () => {
-      for (const el of doc.querySelectorAll('button:not([data-lab-hide]), a:not([data-lab-hide]), [role="menuitem"]:not([data-lab-hide]), .pal-item:not([data-lab-hide])')) {
-        const t = (el.textContent || '').trim();
-        const ti = el.getAttribute('title') || el.getAttribute('aria-label') || '';
-        if (t === 'Open in VS Code' || /^New chat\b/i.test(t) || /^New chat\b/i.test(ti)) el.setAttribute('data-lab-hide', '');
+      for (const el of doc.querySelectorAll('button:not([data-lab-hide]), a:not([data-lab-hide]), [role="menuitem"]:not([data-lab-hide])')) {
+        if ((el.textContent || '').trim() === 'Open in VS Code') el.setAttribute('data-lab-hide', '');
+      }
+      for (const el of doc.querySelectorAll('.pal-item.route .pal-reason')) {
+        el.toggleAttribute('data-lab-hide', /^(Matches |No existing )/.test(el.textContent));
       }
       // the Map's legend names VS Code on Windows too, where Real has no VS Code integration
       if (isWin) for (const el of doc.querySelectorAll('.lg-item:not([data-lab-hide])')) if (/VS Code/.test(el.textContent)) el.setAttribute('data-lab-hide', '');
     };
     scan();
-    new w.MutationObserver(scan).observe(doc.body, { childList: true, subtree: true });
+    new w.MutationObserver(scan).observe(doc.body, { childList: true, characterData: true, subtree: true });
     const stop = (ev) => {
       ev.preventDefault();
       ev.stopImmediatePropagation();
     };
+    // a code file opens in its own app or tab, which this page doesn't have
+    const open = w.open.bind(w);
+    w.open = (url, ...rest) => (/\/api\//.test(String(url)) ? (e.note('In Real this opens the file. There are no files behind this page.'), null) : open(url, ...rest));
     w.addEventListener('keydown', (ev) => {
-      // New chat (⌘N) opens a chat whose sample terminal has nothing to show
-      if ((ev.metaKey || ev.ctrlKey) && ev.code === 'KeyN') return stop(ev);
       const t = ev.target;
       if (!t || !t.classList || !t.classList.contains('xterm-helper-textarea')) return;
       // a real terminal needs its Esc; these have no use for it, so it gives the page back
@@ -136,15 +137,11 @@
         return e.hooks.esc();
       }
       if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
-      // The sample terminals print a canned reply on Enter: dark-mode's question gets its answer instead (Enter or 1
-      // picks the first option, 2 the second), and the other chats say plainly that they don't run here.
-      const chat = activeChat(doc);
-      if (chat === 'dark-mode' && !sync.answer && /^(Enter|1|2)$/.test(ev.key)) {
+      // dark-mode's question takes Enter or 1 for the first option and 2 for the second; in the other chats what is
+      // typed goes to the chat, as in the sample world
+      if (activeChat(doc) === 'dark-mode' && !sync.answer && /^(Enter|1|2)$/.test(ev.key)) {
         stop(ev);
         answerFrom(e, OPTIONS[ev.key === '2' ? 1 : 0]);
-      } else if (ev.key === 'Enter') {
-        stop(ev);
-        e.note(chat === 'dark-mode' ? 'dark-mode has its answer and is on it.' : 'Sample chats don’t run in this page. dark-mode’s question is the one to answer here.');
       }
     }, true);
     // Esc that the app has no use for (nothing open in it, the Map at its top level) gives the page back
@@ -162,10 +159,11 @@
     for (const type of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(type, touched, { capture: true, passive: true });
   }
 
-  // Every action the sample world is asked for is in __orbitFixtureRequests: a message to dark-mode is its answer (a
-  // typed one, or ↓ × n + Enter for option n + 1).
+  // Every action the sample world is asked for is in __orbitFixtureRequests: the first message to dark-mode is its
+  // answer (a typed one, or ↓ × n + Enter for option n + 1), any other message is a task for its chat.
   function watch(e) {
     let seen = 0;
+    const nameOf = (id) => CHATS.find((n) => e.w.__realDemo.agentId(n) === id);
     e.timers.push(setInterval(() => {
       const reqs = (e.w && e.w.__orbitFixtureRequests) || [];
       for (; seen < reqs.length; seen++) {
@@ -174,8 +172,14 @@
         if (r.method === 'POST' && e.darkId && r.path === `/api/agents/${e.darkId}/send` && r.body) {
           const keys = /^((?:\x1b\[B)*)\r$/.exec(r.body.text || '');
           const label = r.body.submit ? String(r.body.text || '').trim().slice(0, 80) : keys ? OPTIONS[keys[1].length / 3] : '';
-          if (label) onAnswered(label, e.name);
+          if (!sync.answer) {
+            if (label) onAnswered(label, e.name);
+            continue;
+          }
         }
+        const to = r.method === 'POST' && r.body && r.body.submit && /^\/api\/agents\/([^/]+)\/send$/.exec(r.path);
+        if (to) onTask(nameOf(to[1]) || 'The chat', String(r.body.text || '').trim(), e);
+        else if (r.method === 'POST' && r.path === '/api/agents' && r.body && r.body.prompt) onTask(r.body.name || 'A new chat', r.body.prompt, e, true);
       }
       if (e.hooks.tick) e.hooks.tick(e);
     }, 300));
@@ -194,10 +198,41 @@
   // One state for the page: dark-mode needs you → works → is done, about 9 s after the answer, as in the sample world.
   const ANSWER_MS = 9000;
   const COLORS = { needs: 'var(--status-needs)', working: 'var(--status-working)', done: 'var(--status-open)' };
-  const sync = { answer: null, timer: 0 };
+  const sync = { answer: null, timer: 0, state: 'needs' };
   const stages = {}; // hero, tel, mac: the live copies that sit in the page; the dialog has its own (phone.embed)
   const copies = () => [...Object.values(stages).map((s) => s.embed), phone.embed].filter((e) => e && e.live);
   const option = () => (sync.answer ? OPTIONS.indexOf(sync.answer.label) + 1 : 0); // 0: the visitor's own words
+
+  // ---- tasks: what the visitor sends to a chat. The other copies get it too, and the caption says where it went.
+  const CHATS = ['fix-login-bug', 'dark-mode', 'write-tests', 'rate-limits', 'onboarding-flow', 'push-notifications', 'pricing-page', 'next-post', 'weekly-plan'];
+  const tasks = { text: 'People get logged out again', list: [], last: null };
+  const typeInto = (e, name, text) => {
+    (e.echo ||= []).push(`${name}|${text}`);
+    e.w.__orbitFixtureType(name, text);
+  };
+  function onTask(name, text, e, isNew = false) {
+    const echo = (e.echo || []).indexOf(`${name}|${text}`);
+    if (echo >= 0) return e.echo.splice(echo, 1);
+    const t = (tasks.last = { name, text, isNew, at: Date.now(), done: false, from: e.name });
+    tasks.list.push(t);
+    if (!isNew && CHATS.includes(name)) for (const other of copies()) if (other !== e) typeInto(other, name, text);
+    setTimeout(() => {
+      t.done = true;
+      if (tasks.last === t) heroCap();
+    }, ANSWER_MS + 350);
+    for (const b of resets) b.hidden = false;
+    light('working', e.name);
+    heroCap();
+    announce(isNew ? `A new chat has the task: “${text}”.` : `${name} has the task: “${text}”. It is working.`);
+  }
+  // A copy that starts later gets what the others already have.
+  function applyTasks(e) {
+    for (const t of tasks.list) {
+      if (t.isNew || !CHATS.includes(t.name)) continue;
+      typeInto(e, t.name, t.text);
+      if (t.done) e.w.__orbitFixtureFinish(t.name);
+    }
+  }
 
   function answerFrom(e, label) {
     if (sync.answer) return;
@@ -249,11 +284,7 @@
     const done = state === 'done';
     const words = done ? 'done' : 'working';
     const kind = done ? 'done' : 'answered';
-    if (!live('hero')) {
-      const which = isWin ? 'win' : 'mac';
-      swap($(`.poster-${which}`, stages.hero.screen), `hero-${which}-${kind}`, [1280, 2560], `Real with sample data: on the Map, dark-mode in Acme › website is ${done ? 'green now: open' : 'blue now: working'}.`);
-    }
-    if (n && !live('tel')) swap($('.hero-phone .poster'), `tile-phone-${kind}${n}`, [320, 640], `Real in a phone’s browser: dark-mode has the answer ${label} and is ${words}.`);
+    if (!live('tel')) swap($('.hero-phone .poster'), `tile-phone-${kind}`, [320, 640], `Real in a phone’s browser: dark-mode has its answer and is ${words}.`);
     swap($('.narrow .poster'), `narrow-${kind}`, [390, 780, 1170], `Real’s phone layout with sample data: dark-mode is under ${done ? 'Open' : 'Working'} now.`);
     if (n && !live('mac')) swap($('#duo-mac .poster'), `duo-mac-${state}${n}`, [828, 1656], `Real on a Mac: dark-mode has the answer ${label} and is ${words}.`);
     if (n) swap($('#duo-ios .poster'), `ios-${state}${n}`, [340, 680], `Real for iPhone: dark-mode has the answer ${label} and is ${words}.`);
@@ -263,18 +294,18 @@
       if (!live('mac')) $('#duo-mac .poster').classList.add('dim');
     }
     drawTerminal(state);
-const why = n ? 'Every screen has it, because they all show one session.' : 'The live screens have your words; the iPhone here is a picture and knows only its two answers.';
-    $('#sync-t').innerHTML = state === 'done' ? `<b>dark-mode is done.</b> ${n ? 'You answered once, and every screen knew.' : 'It went by your own words.'}` : `<b>Answered ${WHERE[source]}.</b> ${why}`;
-    $('#hero-cap').innerHTML = state === 'done' ? '<b>dark-mode</b> is done. Green: open, with nothing to answer.' : '<b>dark-mode</b> has your answer. Blue: it is working.';
+    const why = n ? 'Every screen has it, because they all show one session.' : 'The live screens have your words; the iPhone here is a picture and knows only its two answers.';
+    $('#sync-t').innerHTML = state === 'done' ? `<b>dark-mode is done.</b> ${n ? 'One answer, and every screen had it.' : 'It went by your own words.'}` : `<b>Answered ${WHERE[source]}.</b> ${why}`;
+    heroCap();
     light(state, source);
   }
   function paint(state) {
+    sync.state = state;
     for (const el of $$('[data-state]')) {
       el.dataset.state = state;
       const t = $('[data-needs]', el);
       if (t) t.textContent = t.dataset[state];
     }
-    $('#dl-st span').innerHTML = state === 'needs' ? 'dark-mode still waits for your answer. <a href="#top">Answer it</a>' : state === 'working' ? 'dark-mode is working on your answer.' : 'dark-mode is done. Nothing needs you.';
   }
   // The frames light up in the new colour, the one that answered first.
   function light(state, source) {
@@ -310,20 +341,12 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
   function drawTerminal(state) {
     const pre = $('#term');
     pre.dataset.was ??= pre.innerHTML;
-    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const head = pre.dataset.was.split('\n')[0];
     const tail = state === 'done' ? '⏺ Done: the change is in place.' : '<span class="wk">✻</span> Working… <span class="p">(esc to interrupt)</span>';
     pre.innerHTML = `${head}\n\n⏺ The toggle is ready. One question first: should dark mode follow the system setting?\n\n<span class="p">&gt;</span> ${esc(sync.answer.label)}\n\n${tail}`;
   }
-  // The headline's other two endings, and the iPhone picture's two answers
+  // The iPhone picture's two answers
   function stateInit() {
-    for (const [k, html] of [['working', 'Now it is <em>blue</em>: working.'], ['done', '<em>Green</em>: nothing needs you.']]) {
-      const v = d.createElement('span');
-      v.className = `v v-${k}`;
-      v.setAttribute('aria-hidden', 'true');
-      v.innerHTML = html;
-      $('#say').append(' ', v);
-    }
     for (const b of $$('.ios-a')) {
       b.addEventListener('click', () => {
         const back = d.activeElement === b;
@@ -331,7 +354,6 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
         if (back) focusOn($('#sync'));
       });
     }
-    $('#dl-st').hidden = false;
     paint('needs');
     // the pictures an answer brings are ready before it
     near($('#duo'), '200px 0px', () => {
@@ -413,6 +435,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       try {
         await e.ready(12000);
         if (s.embed === e) applyAnswer(e);
+        if (s.embed === e) applyTasks(e);
         if (s.embed === e && o.after) await o.after(e);
       } catch {
         e.destroy();
@@ -502,38 +525,109 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     const screen = $('#hero-screen');
     const note = $('.frame-note', root);
     let noteTimer = 0;
-    let inChat = false;
     makeStage({
       name: 'hero', root, screen, vw: 1280, query: `view=map&remote=on${HOST}`, chrome: isWin ? 'win' : 'mac',
-      label: 'Use the live window: Real with sample data',
+      label: 'Use the live window: the task field of Real, with sample data',
+      first: '.pal-input',
       note(text) {
         note.textContent = text;
         note.hidden = false;
         clearTimeout(noteTimer);
         noteTimer = setTimeout(() => (note.hidden = true), 5000);
       },
-      touched: () => $$('.ring').forEach((r) => r.classList.add('off')),
-      // what to do next, once the session is open in the window
-      tick(e) {
-        const now = activeChat(e.doc) === 'dark-mode';
-        if (now === inChat) return;
-        inChat = now;
-        if (!sync.answer) $('#hero-cap').innerHTML = now ? '<b>Press 1 or 2.</b> The answer goes into the session, as if you typed it in the terminal.' : capWas;
-      },
-      after(e) {
-        inChat = false;
-        const r = e.app.rectOf('dark-mode');
-        if (r) setRing($('.ring', screen), r, 1280, 800);
-      },
+      tick: () => heroCap(),
+      // the window opens as its picture shows it: the first task typed in, and the chat Real picked for it
+      after: (e) => (tasks.last ? null : e.app.openPalette(tasks.text).then(() => e.app.paletteTarget(4000)).catch(() => {})),
     });
     makeStage({
       name: 'tel', root: $('#hero-phone .ph-app'), screen: $('#hero-phone .ph-app'), vw: 390, query: 'view=home', chrome: null,
-      label: 'Use the live phone page: dark-mode with its question',
-      after: openDark,
+      label: 'Use the live phone page: the chats of the same sample world',
     });
-    // the ring around the waiting chip pulses twice once the window has been on screen for a second
-    near(narrowMq.matches ? $('.narrow .card') : screen, '-30% 0px', () => {
-      if (!reduce.matches) setTimeout(() => $$('.ring').forEach((r) => r.classList.add('pulse')), 1000);
+    // the ring around the waiting chat on the phone's card pulses twice once it has been on screen for a second
+    if (narrowMq.matches) {
+      near($('.narrow .card'), '-30% 0px', () => {
+        if (!reduce.matches) setTimeout(() => $$('.ring').forEach((r) => r.classList.add('pulse')), 1000);
+      });
+    }
+  }
+  // The line under the window: what Real picked for the words in the task field, where the task went, and what to do next.
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  let capNow = '';
+  let picked = '';
+  function heroCap() {
+    const e = stages.hero && stages.hero.embed;
+    const t = tasks.last;
+    let html = capWas;
+    let act = 'send';
+    picked = '';
+    if (narrowMq.matches) {
+      html = !sync.answer ? capWas : sync.state === 'done' ? '<b>dark-mode</b> is done.' : '<b>dark-mode</b> has your answer and is working.';
+    } else if (e && e.live) {
+      const top = e.doc.querySelector('.pal-item.route.top');
+      const chat = activeChat(e.doc);
+      if (e.doc.querySelector('.pal-input')) {
+        const name = top && top.querySelector('.pal-label') ? top.querySelector('.pal-label').textContent.trim() : '';
+        const sub = top && top.querySelector('.pal-sub') ? top.querySelector('.pal-sub').textContent.trim() : '';
+        if (/^New chat/.test(name)) html = `<b>Nothing here knows about it</b>, so Real suggests a new chat in ${esc(sub)}.`;
+        else if (name) {
+          picked = name;
+          html = `<b>Real picked ${esc(name)}</b>, in ${esc(sub)}${WHY[name] ? `: ${WHY[name]}` : ''}. Send it, or type a task of your own.`;
+        } else html = '<b>Type a task</b> of three words or more, and Real picks the chat for it.';
+      } else if (chat === 'dark-mode' && !sync.answer) {
+        html = '<b>Press 1 or 2.</b> The answer goes into the session, as if you typed it in the terminal.';
+        act = '';
+      } else if (t) {
+        act = chat === t.name ? '' : 'open';
+        html = t.isNew ? `<b>A new chat has it.</b> Its name is ${esc(t.name)}.`
+          : chat === t.name ? `<b>${esc(t.name)}</b> got your task under everything it already knew.`
+          : t.done ? `<b>${esc(t.name)} is done.</b> Open it to read the answer, or send another task.`
+          : `<b>${esc(t.name)} has it</b> and is working: on the Map, and on the phone.`;
+        if (t.isNew) act = '';
+      } else {
+        html = `<b>Every chat, in its Space.</b> Press ${isMac ? '⌘K' : 'Ctrl+K'} in the window for the task field, or pick a task above.`;
+        act = '';
+      }
+    }
+    const btn = $('[data-send]');
+    btn.dataset.act = act;
+    btn.hidden = !act;
+    $('[data-send-t]').textContent = act === 'open' ? 'Open it' : 'Send it';
+    for (const k of $$('kbd', btn)) k.hidden = act === 'open';
+    if (html === capNow) return;
+    capNow = html;
+    $('#hero-cap').innerHTML = html;
+  }
+  // Why a chat is the one: what it did before, in the sample world
+  const WHY = {
+    'fix-login-bug': 'it fixed the login before', 'pricing-page': 'it made the page with the prices', 'next-post': 'its outline waits for a recipe',
+    'write-tests': 'it writes the API tests', 'rate-limits': 'it set the limits', 'onboarding-flow': 'it is on the onboarding screens',
+    'push-notifications': 'it built the notifications', 'weekly-plan': 'it planned the week', 'dark-mode': 'it is on the toggle',
+  };
+  // On a phone the task field is a picture, one per task (tools/lab-posters.mjs, route-1 … 3)
+  function routeInit() {
+    const ROUTES = [
+      ['People get logged out again', 'fix-login-bug', 'Acme'], ['Show yearly prices first', 'pricing-page', 'Side project'], ['Add the pasta recipe to the post', 'next-post', 'Personal'],
+    ];
+    const img = $('#route-img');
+    const chips = $$('[data-route]');
+    for (const b of chips) {
+      b.addEventListener('click', () => {
+        const n = b.dataset.route;
+        const [text, chat, space] = ROUTES[n - 1];
+        for (const c of chips) c.setAttribute('aria-pressed', String(c === b));
+        img.srcset = [390, 780, 1170].map((w) => `${MEDIA}route-${n}-${w}.webp ${w}w`).join(', ');
+        img.alt = `The ⌘K field with “${text}” typed in: Real sends it to the ${chat} chat in ${space}.`;
+        $('#route-cap').innerHTML = `<b>Real picked ${chat}</b>, in ${space}: ${WHY[chat]}.`;
+        announce(`Real picked ${chat}, in ${space}.`);
+      });
+    }
+    near($('#route-m'), '200px 0px', () => {
+      if (!narrowMq.matches) return;
+      for (const n of [2, 3]) {
+        const i = new Image();
+        i.sizes = img.sizes;
+        i.srcset = [390, 780, 1170].map((w) => `${MEDIA}route-${n}-${w}.webp ${w}w`).join(', ');
+      }
     });
   }
   function duoInit() {
@@ -574,35 +668,43 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     for (const type of ['pointermove', 'pointerdown', 'scroll', 'keydown']) addEventListener(type, begin, { once: true, passive: true });
     afterLoad(() => setTimeout(begin, 2500));
   }
-  function setRing(el, r, vw, vh) {
-    const pct = (v, of) => `${((100 * v) / of).toFixed(3)}%`;
-    el.style.setProperty('--rx', pct(r.x1, vw));
-    el.style.setProperty('--ry', pct(r.y1, vh));
-    el.style.setProperty('--rw', pct(r.x2 - r.x1, vw));
-    el.style.setProperty('--rh', pct(r.y2 - r.y1, vh));
-  }
-
-  // The buttons above the window drive the app in it, and so does ⌘K on the page while the window is on screen.
-  async function drive(what) {
+  // The tasks above the window go into Real's own task field in it, and Send presses its ⌘↵. ⌘K on the page opens the
+  // field too, while the window is on screen.
+  async function heroApp() {
     const { hero } = stages;
     if (!hero.embed || !hero.embed.live) await hero.load();
-    if (!hero.embed || !hero.embed.live) return;
+    if (!hero.embed || !hero.embed.live) return null;
     hero.open();
-    const { app } = hero.embed;
-    app.closePalette();
-    if (what === 'map') app.showMap();
-    else if (what === 'open') app.openChat('dark-mode');
-    else app.openPalette(what === 'find' ? 'cookie' : '');
+    return hero.embed.app;
+  }
+  function pressChip(text) {
+    for (const b of $$('[data-task]')) b.setAttribute('aria-pressed', String(b.dataset.task === text));
+  }
+  async function giveTask(text) {
+    tasks.text = text;
+    pressChip(text);
+    const app = await heroApp();
+    if (app) await app.openPalette(text, reduce.matches ? 0 : 22);
+  }
+  async function sendTask() {
+    const act = $('[data-send]').dataset.act;
+    const app = await heroApp();
+    if (!app) return;
+    if (act === 'open') return app.openChat(tasks.last.name);
+    if (!picked) await app.openPalette(tasks.text).then(() => app.paletteTarget(4000)).catch(() => {});
+    app.sendPalette();
   }
   function driveInit() {
-    for (const b of $$('[data-drive]')) b.addEventListener('click', () => drive(b.dataset.drive));
-    addEventListener('keydown', (ev) => {
+    for (const b of $$('[data-task]')) b.addEventListener('click', () => giveTask(b.dataset.task));
+    $('[data-send]').addEventListener('click', sendTask);
+    addEventListener('keydown', async (ev) => {
       if (ev.code !== 'KeyK' || !(ev.metaKey || (!isMac && ev.ctrlKey)) || ev.shiftKey || ev.altKey) return;
       const { hero } = stages;
       const r = hero.root.getBoundingClientRect();
       if (!hero.embed || !hero.embed.live || !r.width || r.top < 0 || r.top > innerHeight * 0.6) return;
       ev.preventDefault();
-      drive('k');
+      const app = await heroApp();
+      if (app) app.openPalette('');
     });
   }
 
@@ -610,6 +712,8 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
   function resetAll() {
     clearTimeout(sync.timer);
     sync.answer = null;
+    Object.assign(tasks, { text: $('[data-task]').dataset.task, list: [], last: null });
+    pressChip(tasks.text);
     for (const s of $$('.swap')) s.remove();
     for (const img of $$('img[data-alt]')) {
       img.alt = img.dataset.alt;
@@ -621,7 +725,6 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     const term = $('#term');
     if (term.dataset.was) term.innerHTML = term.dataset.was;
     $('#sync-t').innerHTML = syncWas;
-    $('#hero-cap').innerHTML = capWas;
     for (const r of $$('.ring')) r.classList.remove('off', 'pulse');
     for (const b of resets) b.hidden = true;
     if (phone.embed) {
@@ -641,8 +744,9 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       s.failed = 0;
       s.load();
     }
+    heroCap();
     updateDialog();
-    announce('Started over: dark-mode waits for an answer again.');
+    announce('Started over: the sample chats are as they were.');
   }
   const syncWas = $('#sync-t').innerHTML;
   const capWas = $('#hero-cap').innerHTML;
@@ -710,6 +814,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     if (phone.embed !== e) return;
     e.quiet(false); // the dialog is the only thing on the screen
     applyAnswer(e);
+    applyTasks(e);
     e.app.openChat('dark-mode');
     for (let i = 0; i < 20 && activeChat(e.doc) !== 'dark-mode'; i++) await sleep(50);
     await sleep(250);
@@ -734,7 +839,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     // answered here: the Mac, the iPhone and the terminal, which have it too, come into view and light up
     $('#sync').scrollIntoView({ block: 'start', behavior: reduce.matches ? 'auto' : 'smooth' });
     focusOn($('#sync'));
-    setTimeout(() => sync.answer && light($('.bar-st').dataset.state, 'mac'), reduce.matches ? 0 : 700);
+    setTimeout(() => sync.answer && light(sync.state, 'mac'), reduce.matches ? 0 : 700);
   });
   $('[data-see]').addEventListener('click', () => {
     phone.see = true;
@@ -877,6 +982,36 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     playState();
   }
 
+  // The clip of a Space's desktop: plays while it is half on screen, or with its button; on a phone only with the button.
+  function clipInit() {
+    const box = $('#space-clip');
+    const v = $('video', box);
+    const btn = $('.k-play', box);
+    const frame = $('.clip-f', box);
+    let paused = narrowMq.matches || reduce.matches || saveData;
+    const play = () => {
+      if (!v.getAttribute('src')) v.src = v.dataset.src;
+      const p = v.play();
+      if (p) p.catch(() => {});
+    };
+    const label = () => (btn.textContent = !v.paused && !v.ended ? 'Pause' : v.ended ? 'Play again' : 'Play');
+    v.addEventListener('playing', () => frame.classList.add('playing'));
+    v.addEventListener('ended', () => frame.classList.remove('playing'));
+    for (const type of ['play', 'pause', 'ended']) v.addEventListener(type, label);
+    btn.hidden = false;
+    label();
+    btn.addEventListener('click', () => {
+      paused = !v.paused && !v.ended;
+      if (paused) v.pause();
+      else play();
+    });
+    new IntersectionObserver((ents) => {
+      const seen = ents[ents.length - 1].intersectionRatio >= 0.5;
+      if (!seen) v.pause();
+      else if (!paused && !v.ended) play();
+    }, { threshold: [0, 0.5, 1] }).observe(frame);
+  }
+
   // ---------------------------------------------------------------- small things
   function copyInit() {
     for (const b of $$('[data-copy]')) {
@@ -898,7 +1033,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       const url = location.href.split('#')[0];
       if (navigator.share) {
         try {
-          await navigator.share({ title: 'Real', text: 'Real: all your coding agents, one window. For a Mac or a Windows PC.', url });
+          await navigator.share({ title: 'Real', text: 'Real: type a task, and it finds the agent that knows. For a Mac or a Windows PC.', url });
         } catch { /* closed */ }
         return;
       }
@@ -931,7 +1066,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
   // Frames enter once, at 20 % on screen, left to right; text never moves.
   function revealInit() {
     if (reduce.matches || !('IntersectionObserver' in window)) return;
-    const groups = [$$('.duo .scr'), [$('.k-frame')]];
+    const groups = [$$('.duo .scr'), $$('.pair .clip'), [$('.k-frame')]];
     h.classList.add('anim');
     for (const els of groups) {
       els.forEach((el, i) => {
@@ -957,6 +1092,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       '.poster-host .app-frame{position:static;opacity:1;transform:none;pointer-events:auto}';
     d.head.appendChild(css);
     window.__labPoster = async (kind, opt = {}) => {
+      if (kind.startsWith('route-')) return routePoster(Number(kind.slice(6)));
       const narrow = /^(narrow|tile-phone)/.test(kind);
       const duo = kind.startsWith('duo-mac');
       const host = d.createElement('div');
@@ -971,7 +1107,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       const w = e.w;
       const out = {};
       const settle = () => e.app.settled(8000).catch(() => {});
-      if (/^(hero|narrow).*(answered|done)/.test(kind)) {
+      if (/^(tile|narrow).*(answered|done)/.test(kind)) {
         w.__orbitFixtureType('dark-mode', OPTIONS[0]);
         await sleep(400);
         if (kind.endsWith('done')) w.__orbitFixtureFinish('dark-mode');
@@ -979,9 +1115,9 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       }
       if (kind.startsWith('hero')) {
         await settle();
+        await e.app.openPalette(tasks.text);
+        await e.app.paletteTarget(4000);
         await sleep(600);
-        const r = e.app.rectOf('dark-mode');
-        if (r) out.ring = { x: +((100 * r.x1) / 1280).toFixed(3), y: +((100 * r.y1) / 800).toFixed(3), w: +((100 * (r.x2 - r.x1)) / 1280).toFixed(3), h: +((100 * (r.y2 - r.y1)) / 800).toFixed(3) };
       } else if (kind.startsWith('narrow')) {
         await sleep(900);
         const row = [...e.doc.querySelectorAll('.app.mobile *')].find((el) => el.children.length && /^dark-mode/.test((el.textContent || '').trim()) && el.getBoundingClientRect().height < 120 && el.getBoundingClientRect().height > 40);
@@ -1000,15 +1136,19 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
         e.doc.querySelectorAll('.toast, .toasts').forEach((t) => (t.style.display = 'none'));
         e.doc.activeElement && e.doc.activeElement.blur();
       } else if (kind.startsWith('tile-phone')) {
-        await openDark(e);
         await sleep(700);
-        const n = (/(?:answered|done)(\d)/.exec(kind) || [])[1];
-        if (n) out.tap = [...e.doc.querySelectorAll('button, [role="button"]')].filter((b) => (b.textContent || '').includes(OPTIONS[n - 1])).map((b) => {
-          const r = b.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        })[0] || null;
       } else if (kind === 'keys-note') {
         await openDark(e); // the tool then selects words in the terminal and presses ⇧⌘J
+      } else if (kind === 'keys-voice') {
+        await openDark(e); // the recording with three ideas, open in AJournal beside the chat
+        $('.ab-journal', e.doc).click();
+        await sleep(600);
+        $$('.jn-note-row', e.doc).find((el) => /On the way home/.test(el.textContent)).click();
+        await sleep(900);
+      } else if (kind === 'usage') {
+        e.app.showSidebar(false);
+        $('.ab-usage', e.doc).click();
+        await sleep(1200);
       } else if (kind.startsWith('keys-find')) {
         await settle();
         await e.app.openPalette(opt.query || 'cookie');
@@ -1021,6 +1161,31 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       out.ready = true;
       return out;
     };
+    // The task field alone, as wide as a phone: the panel Real for Mac opens with ⌥Space (?palette=1)
+    async function routePoster(n) {
+      const f = d.createElement('iframe');
+      f.className = 'app-frame';
+      f.style.cssText = 'width:390px;height:300px;background:#1f1f1f';
+      f.src = `${APP}?fixtures=1&demo=simple&theme=dark&palette=1`;
+      const host = d.createElement('div');
+      host.className = 'poster-host';
+      host.append(f);
+      d.body.appendChild(host);
+      const make = await driver();
+      const app = make(f);
+      for (let i = 0; i < 200 && !(f.contentDocument && f.contentDocument.querySelector('.pal-input:not([disabled])')); i++) await sleep(50);
+      const e = { name: 'poster', f, w: f.contentWindow, doc: f.contentDocument, hooks: {}, timers: [], note() {} };
+      stage(e, null);
+      const foot = e.doc.createElement('style'); // room for the two keys that send
+      foot.textContent = '.pal-footer>span:nth-child(n+3){display:none}';
+      e.doc.head.appendChild(foot);
+      await sleep(300);
+      e.w.__labQuiet = false;
+      app.typePalette($(`[data-route="${n}"]`).textContent);
+      await app.paletteTarget(4000);
+      await sleep(900);
+      return { ready: true };
+    }
   }
 
   // ---------------------------------------------------------------- start
@@ -1029,10 +1194,12 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
   barInit();
   textOnlyInit();
   keysInit();
+  clipInit();
   revealInit();
   heroInit();
   duoInit();
   stateInit();
   driveInit();
+  routeInit();
   liveInit();
 })();

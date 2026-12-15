@@ -551,8 +551,6 @@ async function buildLab() {
     version: VERSION,
     versionDate: labDate(labVersionDate()),
     iphoneStatus,
-    ringMac: ring(posters.mac?.ring),
-    ringWin: ring(posters.win?.ring),
     ringNarrow: ring(posters.narrow?.ring),
     authorName: AUTHOR.name.en,
     apple: APPLE,

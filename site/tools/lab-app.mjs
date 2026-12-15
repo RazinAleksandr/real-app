@@ -95,9 +95,9 @@ function shim() {
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 }
 
-// The fixture world's markers ("Fixtures" in the status bar, the tag on the Map's counts card) and the guide's demo
-// video button (its video is not shipped).
-const CSS = '.sb-fixtures,.map-hints .tag-warn,.guide-demo{display:none!important}';
+// The fixture world's markers ("Fixtures" in the status bar, the tag on the Map's counts card), the guide's demo video
+// button (its video is not shipped), and what a page cannot do here: record a voice, turn on this device's notifications.
+const CSS = '.sb-fixtures,.map-hints .tag-warn,.guide-demo,.m-notify,.m-section:has(+ .m-notify),button[title^="Record Voice"]{display:none!important}';
 
 // The Lab page's side: <script src="app/lab-driver.js"> gives window.realLabApp(iframe) → an object that drives the
 // app in that iframe with what the app already has: window.orbitApp (the bridge Real.app uses), the fixture world's
@@ -127,7 +127,7 @@ function driver() {
       var mac = /Mac|iPhone|iPad/.test(w.navigator.platform);
       var init = { code: code, key: opts.key || (code.indexOf('Key') === 0 ? code.slice(3).toLowerCase() : code), bubbles: true, cancelable: true,
         metaKey: !!opts.mod && mac, ctrlKey: !!opts.mod && !mac, shiftKey: !!opts.shift, altKey: !!opts.alt };
-      var target = w.document.activeElement || w.document.body;
+      var target = opts.target || w.document.activeElement || w.document.body;
       target.dispatchEvent(new w.KeyboardEvent('keydown', init));
       target.dispatchEvent(new w.KeyboardEvent('keyup', init));
     }
@@ -216,13 +216,24 @@ function driver() {
       selectSpace: act(function (spaceId) { win().orbitApp.selectSpace(spaceId); }),
       // Opens the chat's tab (phone layout: its screen). With a draft the text is typed in its terminal, no Enter.
       openChat: act(function (name, draft) { win().orbitApp.openAgent(idOf(name), draft ? { draft: draft } : { viewOnly: true }); }),
-      // The ⌘K palette, optionally with text in it: three words or more are routed to a chat ("Send to").
-      openPalette: act(async function (text) {
+      // The ⌘K palette, optionally with text in it: three words or more are routed to a chat ("Send to"). With perKey
+      // the text is typed letter by letter, that many milliseconds each.
+      openPalette: act(async function (text, perKey) {
         var old = $('.pal-input'); // an open palette starts over: wait for the new one
         win().orbitApp.openPalette();
         var input = await until(function () { var el = $('.pal-input'); return el !== old && el; }, 3000, 'the palette');
-        if (text) typeInto(input, text);
+        for (var i = perKey ? 1 : text ? text.length : 1; text && i <= text.length; i++) {
+          if (!input.isConnected) return false; // closed, or opened again, while typing
+          typeInto(input, text.slice(0, i));
+          if (perKey) await sleep(perKey);
+        }
         return true;
+      }),
+      // Text into the palette that is open (or the panel page's), and ⌘↵ in it: the task goes to the chat on top.
+      typePalette: function (text) { typeInto($('.pal-input'), text); },
+      sendPalette: act(function () {
+        var el = $('.pal-input');
+        if (el) key('Enter', { key: 'Enter', mod: true, target: el });
       }),
       // Where the palette routes its text once it has decided: { name, reason } of the chat on top of "Send to"
       // (a new chat's name when no chat fits).

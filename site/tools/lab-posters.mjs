@@ -3,7 +3,7 @@
 //   node site/build.mjs && node site/tools/lab-posters.mjs && node site/build.mjs
 // (build first: the script opens the built /lab/?poster=1, where src/lab/lab.js stages one copy at its virtual size;
 // build again after: it copies the posters and puts their ring geometry, posters.json, into the page).
-//   --only hero,narrow,duo,tile,keys   → some of them;  --q 84   → WebP quality (default 82)
+//   --only hero,route,narrow,duo,tile,keys,usage   → some of them;  --q 84   → WebP quality (default 82)
 // Needs web/node_modules (Playwright, linked from a checkout that has it) and cwebp (brew install webp).
 // Writes site/static/media/lab/*.webp and posters.json. Commit the results: the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
@@ -37,14 +37,15 @@ await mkdir(tmp, { recursive: true });
 const DESK = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const TEL = { width: 390, height: 740 }; // the phone in front of the window: the page under the browser's address
+const PANEL = { width: 390, height: 300 };
 const DUO = { width: 1104, height: 672 }; // the Mac beside the phone: its sidebar and dark-mode's tab
 const JOBS = [
-  { kind: 'hero-mac', group: 'hero', view: DESK, widths: [1280, 2560], ring: 'mac' },
-  { kind: 'hero-mac-answered', group: 'hero', view: DESK, widths: [1280, 2560] },
-  { kind: 'hero-mac-done', group: 'hero', view: DESK, widths: [1280, 2560] },
-  { kind: 'hero-win', group: 'hero', view: DESK, widths: [1280, 2560], win: true, ring: 'win' },
-  { kind: 'hero-win-answered', group: 'hero', view: DESK, widths: [1280, 2560], win: true },
-  { kind: 'hero-win-done', group: 'hero', view: DESK, widths: [1280, 2560], win: true },
+  { kind: 'hero-mac', group: 'hero', view: DESK, widths: [1280, 2560] },
+  { kind: 'hero-win', group: 'hero', view: DESK, widths: [1280, 2560], win: true },
+  // the task field by itself, one per task, for phones
+  { kind: 'route-1', group: 'route', view: PANEL, widths: [390, 780, 1170], scale: 3 },
+  { kind: 'route-2', group: 'route', view: PANEL, widths: [390, 780, 1170], scale: 3 },
+  { kind: 'route-3', group: 'route', view: PANEL, widths: [390, 780, 1170], scale: 3 },
   { kind: 'narrow-home', group: 'narrow', view: PHONE, widths: [390, 780, 1170], scale: 3, ring: 'narrow' },
   { kind: 'narrow-answered', group: 'narrow', view: PHONE, widths: [390, 780, 1170], scale: 3 },
   { kind: 'narrow-done', group: 'narrow', view: PHONE, widths: [390, 780, 1170], scale: 3 },
@@ -54,11 +55,12 @@ const JOBS = [
   { kind: 'duo-mac-done1', group: 'duo', view: DUO, widths: [828, 1656] },
   { kind: 'duo-mac-done2', group: 'duo', view: DUO, widths: [828, 1656] },
   { kind: 'tile-phone', group: 'tile', view: TEL, widths: [320, 640] },
-  { kind: 'tile-phone-answered1', group: 'tile', view: TEL, widths: [320, 640] },
-  { kind: 'tile-phone-answered2', group: 'tile', view: TEL, widths: [320, 640] },
-  { kind: 'tile-phone-done1', group: 'tile', view: TEL, widths: [320, 640] },
-  { kind: 'tile-phone-done2', group: 'tile', view: TEL, widths: [320, 640] },
+  { kind: 'tile-phone-answered', group: 'tile', view: TEL, widths: [320, 640] },
+  { kind: 'tile-phone-done', group: 'tile', view: TEL, widths: [320, 640] },
   { kind: 'keys-find', group: 'keys', view: DESK, widths: [1280], crop: { x: 176, y: 0, width: 928, height: 580 } },
+  { kind: 'keys-voice', group: 'keys', view: DESK, widths: [928, 1856], crop: { x: 338, y: 32, width: 942, height: 589 } },
+  // the limits of every account in the sample world
+  { kind: 'usage', group: 'usage', view: DESK, widths: [490, 980], crop: { x: 62, y: 150, width: 490, height: 612 } },
   // ⇧⌘J for real: words selected in dark-mode's terminal, and the note they become
   { kind: 'keys-note', group: 'keys', view: DESK, widths: [928, 1856], crop: { x: 338, y: 32, width: 942, height: 589 }, note: { line: 'Added a toggle next to the profile menu', title: 'Where the toggle is', text: 'Tell the docs writer before the release.' } },
 ];
@@ -100,18 +102,6 @@ try {
     await page.goto(`${origin}/lab/?poster=1`);
     await page.waitForFunction(() => typeof window.__labPoster === 'function');
     const r = await page.evaluate((k) => window.__labPoster(k), job.kind);
-    if (r.tap) {
-      await page.mouse.click(r.tap.x, r.tap.y);
-      await page.waitForTimeout(job.kind.includes('done') ? 3200 : 900);
-      if (job.kind.includes('done')) {
-        await page.evaluate(() => document.querySelector('iframe').contentWindow.__orbitFixtureFinish('dark-mode'));
-        await page.waitForTimeout(2200);
-      }
-      await page.evaluate(() => {
-        for (const el of document.querySelector('iframe').contentDocument.querySelectorAll('*')) if (el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
-      });
-      await page.waitForTimeout(300);
-    }
     if (job.note) {
       const at = await page.evaluate((line) => {
         const doc = document.querySelector('iframe').contentDocument;

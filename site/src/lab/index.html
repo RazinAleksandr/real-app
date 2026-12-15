@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Real: all your coding agents, one window</title>
-<meta name="description" content="Real is a free, open-source app for people who run many Claude Code and Codex sessions at once: one window by Space, project and chat, a live Map of who works and who waits, and the same session in a terminal, on a Mac, on Windows and on your phone.">
+<title>Real: type a task, and it finds the agent that knows</title>
+<meta name="description" content="Type a task in your own words, and Real finds the Claude Code or Codex chat that already has the context. Each client gets its own accounts, the same session opens in your terminal and on your phone, and a voice note becomes notes in the right project. Free and open source, for Mac and Windows.">
 <!-- Real Lab v2 (exp/site-pattern-break): an experiment, never indexed and never linked from the site. Every fact is in
      this HTML as text; the live app (/lab/app/, the real web UI on sample data), the posters and the clips are layers
      on top. Design: the team's design-spec.md; facts: README, CHANGELOG, docs/ (build.mjs fills the {{placeholders}}). -->
@@ -28,10 +28,9 @@
   <div class="wrap bar-in">
     <a class="brand" href="#top"><img src="{{base}}icon.svg" width="22" height="22" alt="">Real</a>
     <nav class="nav" aria-label="Sections">
-      <a href="#everywhere">Everywhere</a><a href="#keys">Keys</a><a href="#specs">Specs</a>
+      <a href="#everywhere">Everywhere</a><a href="#clients">Clients</a><a href="#words">Notes</a><a href="#specs">Specs</a>
     </nav>
     <div class="bar-end">
-      <a class="state bar-st" href="#top" data-state="needs"><i aria-hidden="true"></i><span>dark-mode <span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></a>
       <a class="gh" href="{{repo}}" rel="noopener">{{gh}}<span class="gh-t">GitHub</span></a>
       <a class="btn btn-primary btn-sm" href="#download"><span class="only-wide">Download</span><span class="only-narrow">Get Real</span></a>
     </div>
@@ -41,11 +40,11 @@
 <main id="main">
   <section class="hero" id="top" aria-labelledby="h1">
     <div class="wrap">
-      <h1 id="h1"><span class="l1">All your coding agents, one window.</span> <span class="l2 say" id="say" data-state="needs"><span class="v v-needs">The one that needs you is <em>amber</em>.</span></span></h1>
+      <h1 id="h1"><span class="l1">Type a task.</span> <span class="l2">Real knows which agent to ask.</span></h1>
       <div class="hero-row grid">
         <div class="lede">
-          <p>Real is a free, open-source app for running many <strong>Claude Code</strong> and <strong>Codex</strong> sessions at once, and answering them from your computer or your phone.</p>
-          <p class="meta">Free, MIT · Version {{version}} · macOS 13.3+ on Apple silicon · Windows 10 or 11, x64</p>
+          <p>Press <span class="k-mac">⌘K</span><span class="k-win">Ctrl+K</span> and type it in your own words. Real searches your <strong>Claude Code</strong> and <strong>Codex</strong> chats and picks the one that already has the context, even if it stopped days ago. You see its choice before anything is sent.</p>
+          <p class="meta">Free and open source, MIT · Version {{version}} · macOS 13.3+ on Apple silicon · Windows 10 or 11, x64</p>
         </div>
         <div class="cta">
           <div class="dl-pair for-mac"><a class="btn btn-primary" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}Download for macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Windows</a></div>
@@ -58,21 +57,22 @@
     </div>
 
     <figure class="stage wrap" aria-labelledby="stage-cap">
-      <p class="drive" id="drive"><span class="drive-t">Try it:</span>
-        <button type="button" data-drive="open">Open dark-mode</button>
-        <button type="button" data-drive="find"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>K</kbd>Find “cookie”</button>
-        <button type="button" data-drive="map"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>G</kbd>The Map</button>
+      <div class="drive" id="drive" role="group" aria-label="Give Real a task">
+        <span class="drive-t">Give it a task:</span>
+        <button type="button" class="chip" data-task="People get logged out again" aria-pressed="true">People get logged out again</button>
+        <button type="button" class="chip" data-task="Show yearly prices first" aria-pressed="false">Show yearly prices first</button>
+        <button type="button" class="chip" data-task="Add the pasta recipe to the post" aria-pressed="false">Add the pasta recipe to the post</button>
+        <button type="button" class="go" data-send><span data-send-t>Send it</span><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl ↵</kbd></button>
         <button type="button" data-reset hidden>Start over</button>
-      </p>
+      </div>
       <div class="stage-in">
       <!-- The window: the poster first, then the live app on a desktop (lab.js). Its frame is a Mac's, or Windows 11's
            for visitors on Windows. Virtual size 1280×800, scaled to the frame's width. -->
       <div class="win frame" id="hero-win">
         <div class="win-cap" aria-hidden="true"><img src="{{base}}icon.svg" width="16" height="16" alt=""><span>Real</span><i class="cb cb-min"></i><i class="cb cb-max"></i><i class="cb cb-close"></i></div>
         <div class="screen" id="hero-screen">
-          <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster poster-mac" src="../media/lab/hero-mac-1280.webp" srcset="../media/lab/hero-mac-1280.webp 1280w, ../media/lab/hero-mac-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" fetchpriority="high" alt="Real on a Mac with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer. onboarding-flow in Side project is blue: working. The others are green (open) or grey (not running)."></picture>
-          <img class="poster poster-win" src="../media/lab/hero-win-1280.webp" srcset="../media/lab/hero-win-1280.webp 1280w, ../media/lab/hero-win-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" loading="lazy" alt="Real on Windows with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer.">
-          <span class="ring" style="{{ringMac}}" aria-hidden="true"></span>
+          <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster poster-mac" src="../media/lab/hero-mac-1280.webp" srcset="../media/lab/hero-mac-1280.webp 1280w, ../media/lab/hero-mac-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" fetchpriority="high" alt="Real on a Mac with sample data: the ⌘K field with “People get logged out again” typed in. Real sends it to the fix-login-bug chat in Acme / website; three other chats are listed as alternatives. Behind it, the Map of all chats by Space."></picture>
+          <img class="poster poster-win" src="../media/lab/hero-win-1280.webp" srcset="../media/lab/hero-win-1280.webp 1280w, ../media/lab/hero-win-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" loading="lazy" alt="Real on Windows with sample data: the Ctrl+K field with “People get logged out again” typed in. Real sends it to the fix-login-bug chat in Acme / website; three other chats are listed as alternatives.">
         </div>
         <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
         <p class="frame-note" role="status" hidden></p>
@@ -81,13 +81,24 @@
       <div class="phone frame hero-phone" id="hero-phone"><div class="phone-screen">
         <div class="addr" aria-hidden="true"><span>real-relay.real-agents.workers.dev</span></div>
         <div class="ph-app">
-          <img class="poster" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-640.webp 640w" sizes="272px" width="390" height="740" alt="Real in a phone’s browser: the dark-mode chat with its question, “Should dark mode follow the system setting?”, and two answers to tap.">
+          <img class="poster" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-640.webp 640w" sizes="272px" width="390" height="740" alt="The same Real in a phone’s browser: dark-mode needs an answer, onboarding-flow is working, and the open chats are under them.">
         </div>
         <button class="tap-phone" type="button" data-open-phone="dark-mode"><span>Try it live</span></button>
       </div></div>
       </div>
-      <!-- Under 768 px: Real's own phone layout, as a card (the visitor already holds a phone) -->
+      <!-- Under 768 px: the ⌘K field as a picture that answers a tap, then Real's own phone layout, as a card (the visitor
+           already holds a phone) -->
       <div class="narrow">
+        <div class="rm" id="route-m">
+          <p class="card-head"><span>⌘K, on your computer</span><span>Sample data</span></p>
+          <div class="rm-pic frame"><img id="route-img" src="../media/lab/route-1-390.webp" srcset="../media/lab/route-1-390.webp 390w, ../media/lab/route-1-780.webp 780w, ../media/lab/route-1-1170.webp 1170w" sizes="calc(100vw - 40px)" width="390" height="300" alt="The ⌘K field with “People get logged out again” typed in: Real sends it to the fix-login-bug chat in Acme / website."></div>
+          <p class="rm-cap" id="route-cap"><b>Real picked fix-login-bug</b>, in Acme: it fixed the login before.</p>
+          <div class="rm-chips" role="group" aria-label="Try another task">
+            <button type="button" class="chip" data-route="1" aria-pressed="true">People get logged out again</button>
+            <button type="button" class="chip" data-route="2" aria-pressed="false">Show yearly prices first</button>
+            <button type="button" class="chip" data-route="3" aria-pressed="false">Add the pasta recipe to the post</button>
+          </div>
+        </div>
         <p class="card-head"><span>Real in a phone’s browser</span><span>Sample data</span></p>
         <div class="card frame">
           <div class="card-in"><picture><source media="(min-width: 768px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster" src="../media/lab/narrow-home-390.webp" srcset="../media/lab/narrow-home-390.webp 390w, ../media/lab/narrow-home-780.webp 780w, ../media/lab/narrow-home-1170.webp 1170w" sizes="calc(100vw - 40px)" width="390" height="844" alt="Real’s phone layout with sample data. Needs you: dark-mode, in Acme › website, amber. Working: onboarding-flow, blue. Then the open chats."></picture>
@@ -96,8 +107,8 @@
         </div>
       </div>
       <figcaption class="stage-cap" id="stage-cap">
-        <span id="hero-cap"><b>dark-mode</b> waits for an answer. <span class="if-live">Pick one on the phone, or double-click the chat on the Map.</span><span class="if-poster"><span class="only-wide">Tap the phone to answer it live.</span><span class="only-narrow">Tap it: the session opens at its question.</span></span></span>
-        <span class="cap-r"><span id="cap-live" hidden>Live: </span>Real’s own interface, on a computer and in a phone’s browser, with sample data.</span>
+        <span id="hero-cap"><span class="only-wide"><b>Real picked fix-login-bug</b>, in Acme / website: it fixed the login before. <span class="if-live">Send it, or type a task of your own.</span></span><span class="only-narrow"><b>dark-mode</b> waits for an answer. Tap it: the session opens at its question.</span></span>
+        <span class="cap-r"><span id="cap-live" hidden>Live: </span>Real’s own interface on sample data, where a keyword match stands in for the router. In the app, Claude Haiku picks the chat, on your default account.</span>
       </figcaption>
     </figure>
   </section>
@@ -105,11 +116,11 @@
   <section class="sec eco" id="everywhere" aria-labelledby="eco-h">
     <div class="wrap">
       <div class="sec-head grid">
-        <h2 id="eco-h" class="sh-l"><span>Your agents work.</span> <span>You answer from anywhere.</span></h2>
-        <p class="sh-p">A chat in Real is the agent’s own Claude Code or Codex session. Open it in Real, attach to it from a terminal, or answer it from your phone, on any network, end-to-end encrypted, with no account.</p>
+        <h2 id="eco-h" class="sh-l"><span>Answer on your phone.</span> <span>Your terminal already has it.</span></h2>
+        <p class="sh-p">A chat in Real is the agent’s own session, not a copy of it. An answer you tap on the phone is in the session that <code>claude attach</code> opens in any terminal. The phone works on any network, end-to-end encrypted, with no account.</p>
       </div>
       <div class="sync" id="sync">
-        <p id="sync-t"><b>dark-mode is still waiting.</b> <span class="if-live">Click an answer on the iPhone, or click into the Mac and press 1 or 2.</span><span class="if-poster">Tap an answer on the iPhone.</span></p>
+        <p id="sync-t"><b>dark-mode has a question.</b> <span class="if-live">Click an answer on the iPhone, or click into the Mac and press 1 or 2.</span><span class="if-poster">Tap an answer on the iPhone.</span></p>
         <button class="btn btn-sm" type="button" data-reset hidden>Start over</button>
       </div>
       <div class="duo" id="duo">
@@ -156,60 +167,81 @@
     </div>
   </section>
 
-  <section class="sec keys" id="keys" aria-labelledby="keys-h">
+  <section class="sec clients" id="clients" aria-labelledby="cl-h">
+    <div class="wrap">
+      <div class="sec-head grid">
+        <h2 id="cl-h" class="sh-l"><span>Two clients.</span> <span>Two Claude accounts.</span> <span>One computer.</span></h2>
+        <p class="sh-p">Make a Space for each client. It has its own folder and its own Claude Code and Codex sign-ins, all active at once: no signing out to switch. On a Mac it also has its own desktop.</p>
+      </div>
+      <div class="pair">
+        <figure class="clip" id="space-clip">
+          <div class="clip-f frame">
+            <img src="../media/space.webp" width="1280" height="800" loading="lazy" alt="Entering the Space Acme on a Mac: its own desktop opens with the browser tabs and the editor that were left there.">
+            <video muted playsinline preload="none" data-src="../media/space.mp4" aria-hidden="true"></video>
+          </div>
+          <figcaption><b>Enter Acme</b> <span>On a Mac, its desktop comes back with the Chrome tabs and the VS Code window you left there. Close puts them away.</span> <button class="k-play" type="button" hidden>Pause</button></figcaption>
+        </figure>
+        <figure class="clip">
+          <div class="clip-f clip-u frame"><img src="../media/lab/usage-490.webp" srcset="../media/lab/usage-490.webp 490w, ../media/lab/usage-980.webp 980w" sizes="(max-width: 767px) calc(100vw - 40px), 392px" width="490" height="612" loading="lazy" alt="Usage in Real with sample data: the personal Claude account, Acme’s team account and a Codex account, each with its 5-hour window and its week, how much is used and when it resets."></div>
+          <figcaption><b>Usage</b> <span>Every account at once: its 5-hour window, its week, and what your chats used. Costs are estimates at API prices.</span></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec keys" id="words" aria-labelledby="keys-h">
     <div class="wrap">
       <div class="sec-head">
-        <h2 id="keys-h">Four things you’ll do all day.</h2>
+        <h2 id="keys-h">Say it once. Find it later.</h2>
       </div>
       <div class="keys-grid grid">
-        <div class="k-list" role="tablist" aria-label="Daily moves" aria-orientation="vertical">
-          <button class="k-tab" type="button" role="tab" id="kt-route" aria-controls="kp-route" aria-selected="true" data-k="route">
-            <span class="caps"><kbd>⌥</kbd><kbd>Space</kbd></span>
-            <span class="k-t">Route a task <span class="k-os">(Mac)</span></span>
-            <span class="k-d"><span>Over any app, type the task: Real suggests the chat that has the context and passes your words as they are.<span class="only-narrow"> In the picture a keyword match stands in for the router.</span></span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-route.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:30%;--fy:50%"></span>
+        <div class="k-list" role="tablist" aria-label="Notes and search" aria-orientation="vertical">
+          <button class="k-tab" type="button" role="tab" id="kt-voice" aria-controls="kp-voice" aria-selected="true" data-k="voice">
+            <span class="caps"><span class="k-btn k-rec"><i aria-hidden="true"></i>0:13</span></span>
+            <span class="k-t">Talk, and get notes</span>
+            <span class="k-d"><span>Record three thoughts in one go. Real writes them down and offers each as its own note in the project. Say “attach invoice.pdf”, and the file comes along.</span></span>
+            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-voice-928.webp" width="928" height="580" loading="lazy" alt="" style="--fx:100%;--fy:20%"></span>
+          </button>
+          <button class="k-tab" type="button" role="tab" id="kt-note" aria-controls="kp-note" aria-selected="false" tabindex="-1" data-k="note">
+            <span class="caps"><kbd class="k-mac">⇧</kbd><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd class="k-win">Shift</kbd><kbd>J</kbd></span>
+            <span class="k-t">Remember This</span>
+            <span class="k-d"><span>Select an agent’s words and keep them as a note with a link to the chat. Add to Chat hands it to any agent later; Remind Me brings it back on the day you pick.</span></span>
+            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-note-928.webp" width="928" height="580" loading="lazy" alt="" style="--fx:100%;--fy:0%"></span>
           </button>
           <button class="k-tab" type="button" role="tab" id="kt-find" aria-controls="kp-find" aria-selected="false" tabindex="-1" data-k="find">
             <span class="caps"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>K</kbd></span>
             <span class="k-t">Find any chat</span>
-            <span class="k-d"><span>By its name or anything said in it, older chats too, with the line that matched.</span></span>
+            <span class="k-d"><span>By anything you or the agent said in it, older chats too, with the line that matched.</span></span>
             <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-find-1280.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:50%;--fy:22%"></span>
           </button>
-          <button class="k-tab" type="button" role="tab" id="kt-space" aria-controls="kp-space" aria-selected="false" tabindex="-1" data-k="space">
-            <span class="caps"><span class="k-btn">Enter Acme</span></span>
-            <span class="k-t">A Space of its own</span>
-            <span class="k-d"><span>Its own folder, Claude and Codex accounts and, on a Mac, its own desktop with the browser tabs and editor you left there.</span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/space.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:15%;--fy:30%"></span>
-          </button>
-          <button class="k-tab" type="button" role="tab" id="kt-note" aria-controls="kp-note" aria-selected="false" tabindex="-1" data-k="note">
-            <span class="caps"><kbd class="k-mac">⇧</kbd><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd class="k-win">Shift</kbd><kbd>J</kbd></span>
-            <span class="k-t">Remember This, in AJournal</span>
-            <span class="k-d"><span>Keep a chat’s words as a note in the project’s AJournal. Notes hold text, pictures, files and voice; Remind Me brings one back in Needs you.</span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-note-928.webp" width="928" height="580" loading="lazy" alt="" style="--fx:100%;--fy:0%"></span>
+          <button class="k-tab" type="button" role="tab" id="kt-route" aria-controls="kp-route" aria-selected="false" tabindex="-1" data-k="route">
+            <span class="caps"><kbd>⌥</kbd><kbd>Space</kbd></span>
+            <span class="k-t">From any app <span class="k-os">(Mac)</span></span>
+            <span class="k-d"><span>The task field over whatever you have open. Type, send, and stay where you are.</span></span>
+            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-route.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:30%;--fy:50%"></span>
           </button>
         </div>
         <div class="k-stage">
           <div class="k-frame frame">
-            <div class="k-panel on" role="tabpanel" id="kp-route" aria-labelledby="kt-route"><figure>
-              <img src="../media/lab/keys-route.webp" width="1280" height="800" loading="lazy" alt="The ⌥Space palette over Notes: “add tests for login” goes to the write-tests chat in Acme / api, with three other chats as alternatives.">
-              <video muted playsinline preload="none" data-src="../media/lab/keys-route.mp4" aria-hidden="true"></video>
-              <figcaption class="k-note">Recorded on sample data, where a keyword match stands in for the router. In Real, Claude haiku on your default account picks the chat.</figcaption>
+            <div class="k-panel on" role="tabpanel" id="kp-voice" aria-labelledby="kt-voice"><figure>
+              <img src="../media/lab/keys-voice-928.webp" srcset="../media/lab/keys-voice-928.webp 928w, ../media/lab/keys-voice-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="AJournal beside the dark-mode chat: a 13-second recording with “3 ideas in this recording”, each with a headline and its time, and the button Split into 3 Notes.">
+              <figcaption class="k-note">On sample data. Real transcribes with the Codex you are signed in to; without it, with your own OpenAI key or with Whisper on your computer.</figcaption>
+            </figure></div>
+            <div class="k-panel" role="tabpanel" id="kp-note" aria-labelledby="kt-note" hidden><figure>
+              <img src="../media/lab/keys-note-928.webp" srcset="../media/lab/keys-note-928.webp 928w, ../media/lab/keys-note-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="Words selected in dark-mode’s terminal, and beside it the AJournal note they became: in Acme › website, “From dark-mode”, with a title and a line of text.">
+              <figcaption class="sr">Remember This.</figcaption>
             </figure></div>
             <div class="k-panel" role="tabpanel" id="kp-find" aria-labelledby="kt-find" hidden><figure>
               <img src="../media/lab/keys-find-1280.webp" srcset="../media/lab/keys-find-1280.webp 1280w" sizes="792px" width="1280" height="800" loading="lazy" alt="The ⌘K palette with “cookie” typed: it finds the fix-login-bug chat by a line said in it, with the line that matched.">
               <figcaption class="sr">Find any chat with ⌘K.</figcaption>
             </figure></div>
-            <div class="k-panel" role="tabpanel" id="kp-space" aria-labelledby="kt-space" hidden><figure>
-              <img src="../media/space.webp" width="1280" height="800" loading="lazy" alt="Entering the Space Acme: its own desktop opens with the browser tabs and the editor that were left there.">
-              <video muted playsinline preload="none" data-src="../media/space.mp4" aria-hidden="true"></video>
-              <figcaption class="sr">A Space of its own: Enter.</figcaption>
-            </figure></div>
-            <div class="k-panel" role="tabpanel" id="kp-note" aria-labelledby="kt-note" hidden><figure>
-              <img src="../media/lab/keys-note-928.webp" srcset="../media/lab/keys-note-928.webp 928w, ../media/lab/keys-note-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="Words selected in dark-mode’s terminal, and beside it the AJournal note they became: in Acme › website, “From dark-mode”, with a title and a line of text.">
-              <figcaption class="sr">Remember This, in AJournal.</figcaption>
+            <div class="k-panel" role="tabpanel" id="kp-route" aria-labelledby="kt-route" hidden><figure>
+              <img src="../media/lab/keys-route.webp" width="1280" height="800" loading="lazy" alt="The ⌥Space palette over Notes: “add tests for login” goes to the write-tests chat in Acme / api, with three other chats as alternatives.">
+              <video muted playsinline preload="none" data-src="../media/lab/keys-route.mp4" aria-hidden="true"></video>
+              <figcaption class="k-note">Recorded on sample data, where a keyword match stands in for the router.</figcaption>
             </figure></div>
           </div>
-          <p class="k-ctl"><button class="k-play" type="button" hidden>Pause</button><span class="k-cap" id="k-cap">Recorded on sample data, where a keyword match stands in for the router. In Real, Claude haiku on your default account picks the chat.</span></p>
+          <p class="k-ctl"><button class="k-play" type="button" hidden>Pause</button><span class="k-cap" id="k-cap">On sample data. Real transcribes with the Codex you are signed in to; without it, with your own OpenAI key or with Whisper on your computer.</span></p>
         </div>
       </div>
     </div>
@@ -221,12 +253,13 @@
         <h2 id="specs-h">What it is, and what it isn’t.</h2>
       </div>
       <dl class="sheet">
-        <div><dt>Agents</dt><dd>Claude Code, and Codex 0.172.0 or later. Codex chats don’t open in VS Code yet. Other agents are not tested.</dd></div>
-        <div><dt>Accounts</dt><dd>None for Real. Each Space can sign in to its own Claude and Codex accounts.</dd></div>
+        <div><dt>Agents</dt><dd>Claude Code, and Codex 0.172.0 or later. A Codex chat continues in a terminal with <code>codex resume</code> and doesn’t open in VS Code yet. Other agents are not tested.</dd></div>
+        <div><dt>Accounts</dt><dd>None for Real. Your Claude and Codex sign-ins stay on your computer.</dd></div>
         <div><dt>Privacy</dt><dd>No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.</dd></div>
         <div><dt>Network</dt><dd>The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.</dd></div>
         <div><dt>Notifications</dt><dd>The iPhone app’s are sealed by your Mac: the relay and Apple carry only “A chat is waiting for you”. An app you build yourself gets none through the public relay.</dd></div>
         <div><dt>Not included</dt><dd>No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer. No Linux desktop app; a Linux server is in the works.</dd></div>
+        <div><dt>Compared</dt><dd><a href="{{base}}compare/">Real next to ten other apps</a>, Claude Code desktop, Conductor and Happy among them, with links to what each one says about itself.</dd></div>
         <div><dt>Source</dt><dd>Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. The Mac app also bundles <code>ctx</code>, whose sources aren’t public yet.</dd></div>
       </dl>
     </div>
@@ -235,7 +268,6 @@
   <section class="sec dl" id="download" aria-labelledby="dl-h">
     <div class="wrap grid">
       <div class="dl-l">
-        <p class="state dl-st" id="dl-st" data-state="needs" hidden><i aria-hidden="true"></i><span></span></p>
         <h2 id="dl-h"><span>Stop reading code.</span> <span class="l2">Talk to your agents.</span></h2>
       </div>
       <div class="dl-r">
