@@ -1295,6 +1295,7 @@ function buildBoards(d) {
     els.splice(0, els.length, ...reroute(list, new Set([a.id])));
   };
   const text = (x, y, t, size = 20, color = '#1e1e1e') => els.push(fitText(newElement('text', x, y, { text: t, originalText: t, fontSize: size, strokeColor: color })));
+  if (DEMO) return demoBoards({ els, box, sticky, join, text, place });
 
   text(0, -110, 'Voice agent: where do the 900 ms go?', 36);
   text(0, -56, 'From the lab visit. Goal: first audio under 400 ms.', 18, '#868e96');
@@ -1340,6 +1341,79 @@ function buildBoards(d) {
   rbox(230, 150, 'Too many flags left on after GA', '#ffc9c9');
   const atlas = { id: 'mfatlasfx', title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
   return [voice, atlas];
+}
+// ?demo=simple: a board per Space about what its chats work on. The last box of the first one has room on its right,
+// where an agent's sticky note goes (__realDemo.stick, as `orbit sticky … --to`).
+function demoBoards({ els, box, sticky, join, text, place }) {
+  const now = Date.now();
+  const take = (id, title, where, age, rev) => {
+    const b = { id, title, ...place(...where), createdAt: now - age - 2 * DAY, updatedAt: now - age, rev, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
+    els.length = 0;
+    return b;
+  };
+  const blue = { backgroundColor: '#e7f5ff' };
+  const note = { strokeStyle: 'dashed', strokeWidth: 1, strokeColor: '#868e96' };
+  text(0, -112, 'Why do people get logged out?', 36);
+  text(0, -58, 'It happens after a refresh, and more often on phones.', 18, '#868e96');
+  const tab = box(0, 0, 170, 80, 'Browser tab', blue);
+  const api = box(260, 0, 170, 80, 'API', blue);
+  const cookie = box(520, 0, 170, 80, 'Session cookie', blue);
+  join(tab, api);
+  join(api, cookie);
+  join(tab, sticky(-15, 170, 'A sleeping tab comes back signed out'), note);
+  join(api, sticky(245, 170, 'It only says “401”. Say what happened', '#ffc9c9'), note);
+  join(cookie, sticky(505, 170, 'Who sets how long it lasts?', '#a5d8ff'), note);
+  const ring = newElement('freedraw', 0, 0, { strokeColor: '#e03131', strokeWidth: 2 });
+  const pts = [];
+  for (let i = 0; i <= 44; i++) {
+    const t = (i / 40) * Math.PI * 2 - 0.4;
+    pts.push([605 + Math.cos(t) * (112 + Math.sin(i) * 3), 40 + Math.sin(t) * (60 + Math.cos(i * 1.3) * 3)]);
+  }
+  Object.assign(ring, { x: pts[0][0], y: pts[0][1], points: pts.map(([x, y]) => [x - pts[0][0], y - pts[0][1]]) });
+  els.push(ring);
+  const login = take('mfloginfx', 'Logged out', ['acme', 'website'], 40 * MIN, 9);
+
+  text(0, -100, 'The launch page, top to bottom', 32);
+  const top = box(0, 0, 420, 90, 'One sentence and one real screenshot', blue);
+  const prices = box(0, 150, 420, 90, 'Free · Pro · Team', blue);
+  const ask = box(0, 300, 420, 90, 'Questions people ask', blue);
+  join(top, prices);
+  join(prices, ask);
+  join(prices, sticky(520, 130, 'Yearly first. Monthly is one tap away'), note);
+  join(ask, sticky(520, 290, 'Take them from the support mail', '#b2f2bb'), note);
+  const launch = take('mflaunchfx', 'Launch page', ['side', 'landing'], 5 * HOUR, 6);
+
+  text(0, -90, 'Learning to cook: five parts', 32);
+  ['Why now', 'The first week', 'One recipe', 'What I bought', 'A month later'].reduce((prev, t, i) => {
+    const b = box(i * 220, 0, 170, 80, t, i === 2 ? { backgroundColor: '#ffec99' } : blue);
+    if (prev) join(prev, b);
+    if (i === 2) join(b, sticky(i * 220 - 15, 160, 'The ten-minute pasta goes here', '#b2f2bb'), note);
+    return b;
+  }, null);
+  return [login, launch, take('mfcookfx', 'The cooking post', ['personal', 'blog'], 20 * HOUR, 4)];
+}
+// A sticky note from an agent, where the server puts it (lib/boards.js sticky): right of everything, joined to the box.
+function stickNote(d, title, text, to) {
+  const b = requireBoard(d, title);
+  const els = b.scene.elements;
+  const says = (e) => els.find((t) => t.type === 'text' && t.containerId === e.id)?.text.toLowerCase().includes(to.toLowerCase());
+  const target = to && els.find((e) => e.type !== 'text' && e.type !== 'arrow' && says(e));
+  const right = Math.max(...els.map((e) => e.x + Math.abs(e.width || 0)));
+  const c = newElement('rectangle', Math.round(right + 120), Math.round(target ? target.y - 20 : 0), { width: 200, height: 120, strokeColor: 'transparent', backgroundColor: '#b2f2bb', customData: { real: 'sticky', by: 'agent' } });
+  const t = newElement('text', c.x, c.y, { text, originalText: text, containerId: c.id, fontSize: 20, fontFamily: 2, strokeColor: '#1e1e1e' });
+  c.boundElements = [{ type: 'text', id: t.id }];
+  const { container, label } = layoutLabel(c, t);
+  let list = [...els, container, label];
+  if (target) {
+    const a = newElement('arrow', 0, 0);
+    list = bindEnd(bindEnd([...list, a], a.id, 'start', target), a.id, 'end', container);
+    list = reroute(list, new Set([a.id]));
+  }
+  b.scene = { ...b.scene, elements: list };
+  b.updatedAt = Date.now();
+  b.rev += 1;
+  emit({ type: 'board', board: { ...boardView(b), by: 'agent', sceneChanged: true } });
+  return container.id;
 }
 function boardsDb(d) {
   if (!d.boards) d.boards = buildBoards(d);
@@ -1700,7 +1774,13 @@ function proactiveDb() {
     const a = name ? chat(name) : null;
     return { id: `mo-${o.kind}-${name || o.projectId}`, spaceId: a?.spaceId || o.spaceId, projectId: a ? a.projectId : o.projectId, agentId: a?.id || null, confidence: 0.6, model: 'claude-haiku-4-5', status: 'shown', ...o, createdAt: now - (o.ago || 30) * MIN, shownAt: now - (o.ago || 30) * MIN };
   };
-  const moments = PROACTIVE ? [] : [
+  const moments = PROACTIVE ? [] : DEMO ? [
+    mk('write-tests', { kind: 'unfinished', action: 'send', ago: 18, title: 'Write the login tests', why: 'The agent said login is next and stopped there. Nobody came back to it.', evidence: 'Signup and orders are covered: 9 tests, all pass. Login is next.', draft: 'Go on with the login tests: signing in, a wrong password and an expired session. Run the whole suite.', confidence: 0.66 }),
+    mk(null, { kind: 'idea', action: 'new_chat', spaceId: 'acme', projectId: 'website', ago: 9, title: 'Try signing in on a phone in every build', why: 'Two chats this week fixed the login, and both times a person found the problem first.', evidence: 'Users get logged out after a page refresh. Find out why', draft: 'Add a check that signs in on a phone-sized screen, waits, reloads and is still signed in. Run it in every build.', confidence: 0.4 }),
+    mk('pricing-page', { kind: 'next_step', action: 'send', ago: 25, title: 'Look at the price switch on a phone', why: 'The page is done, but nobody has seen the switch on a small screen.', evidence: 'Done: Free, Pro and Team, with a switch for monthly or yearly prices.', draft: 'Open the pricing page at 390 pixels wide and check the monthly or yearly switch. Fix what does not fit.', confidence: 0.5 }),
+    { ...mk('rate-limits', { kind: 'next_step', action: 'send', ago: 150, title: 'Put the limit in the API docs', why: 'The limit works since yesterday, and the docs say nothing about it.', evidence: 'Done: 100 requests a minute per key, with a clear error message.', draft: 'Add the rate limit to the API docs: 100 requests a minute per key, and what to do after a 429.' }), status: 'snoozed', snoozedUntil: now + 3 * HOUR },
+    { ...mk('fix-login-bug', { kind: 'unfinished', action: 'send', ago: 26 * 60, title: 'Add a test for the refresh', why: 'The fix had no test.', evidence: 'the session cookie expired too early', draft: 'Add a test that reloads the page and is still signed in.' }), status: 'accepted', answer: 'sent', answeredAt: now - 25 * HOUR },
+  ] : [
     mk('ledger-flaky-tests', { kind: 'unfinished', action: 'send', ago: 50, title: 'Finish the CI-only sort test fix', why: 'The agent stopped on a failing check 5 hours ago and nobody came back to it.', evidence: 'sort.test.ts fails on CI only', draft: 'Pick up the CI-only failure of sort.test.ts: reproduce it with the CI locale and timezone, fix it and run the whole suite. Stop before pushing.', confidence: 0.64 }),
     mk('atlas-ui-polish', { kind: 'owed', action: 'draft', ago: 35, title: 'Check the sticky scroll in the test build', why: 'The agent finished PR #4821 and asked for a check by hand; no answer since.', evidence: 'Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.', draft: 'Checked the sticky scroll in the test build: …', confidence: 0.58 }),
     mk('atlas-context-window', { kind: 'next_step', action: 'send', ago: 20, title: 'Add a test for summarising old turns', why: 'Summaries work since yesterday, but nothing checks a chat that crosses the limit twice.', evidence: 'Summarise old turns when a chat gets close to the context limit', draft: 'Add a test where a chat crosses the context limit twice and check that both summaries keep the open tasks. Run it and the existing suite.', confidence: 0.47 }),
@@ -1709,12 +1789,12 @@ function proactiveDb() {
     { ...mk('atlas-evals', { kind: 'next_step', action: 'send', ago: 26 * 60, title: 'Rerun the evals with the old prompt', why: 'The staging drop was all in multi-tool questions.', evidence: 'the drop is all in multi-tool questions', draft: 'Rerun the eval suite with the old system prompt.' }), status: 'accepted', answer: 'sent', answeredAt: now - 25 * HOUR },
   ];
   proactive = {
-    spaces: PROACTIVE === 'off' ? {} : { northwind: 'high', research: 'light' },
+    spaces: PROACTIVE === 'off' ? {} : DEMO ? { acme: 'high', side: 'medium' } : { northwind: 'high', research: 'light' },
     projects: {},
     muted: {},
     quiet: { from: 22, to: 9 },
     moments,
-    today: { date: '', spaces: PROACTIVE === 'off' ? {} : { northwind: { looks: 6, costUsd: 0.021 }, research: { looks: 2, costUsd: 0.006 } } },
+    today: { date: '', spaces: PROACTIVE === 'off' ? {} : DEMO ? { acme: { looks: 5, costUsd: 0.016 }, side: { looks: 3, costUsd: 0.009 } } : { northwind: { looks: 6, costUsd: 0.021 }, research: { looks: 2, costUsd: 0.006 } } },
     looking: [],
   };
   return proactive;
@@ -2963,5 +3043,16 @@ if (DEMO) {
       emit({ type: 'spaces' });
     },
     agentId: (name) => getDb().agents.find((x) => x.name === name)?.id || null,
+    // an agent's sticky note on a board, and a moment that Real finds while the visitor watches
+    stick: (title, text, to) => stickNote(getDb(), title, text, to),
+    moment(name, o) {
+      const p = proactiveDb();
+      const a = getDb().agents.find((x) => x.name === name);
+      const now = Date.now();
+      const m = { id: `mo-live-${p.moments.length}`, spaceId: a.spaceId, projectId: a.projectId, agentId: a.id, kind: 'next_step', action: 'send', confidence: 0.6, model: 'claude-haiku-4-5', status: 'shown', ...o, createdAt: now, shownAt: now };
+      p.moments.unshift(m);
+      emitProactive();
+      return m.id;
+    },
   };
 }
