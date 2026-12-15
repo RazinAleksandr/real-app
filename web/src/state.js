@@ -152,6 +152,7 @@ let state = {
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
   walls: cleanWalls(wls.get('walls', {})), // spaceId -> its Wall (the 'wall' tab): see "the Wall" below
+  wallKeys: 0, // counts the times the framed tile was asked for, also when it had the frame already (Wall.jsx gives it the keys)
   wallLayouts: cleanWallLayouts(wls.get('wallLayouts', [])), // the Wall layouts saved by name, for any Space
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
@@ -1657,6 +1658,10 @@ function releaseChat(id) {
 export function openWall() {
   if (state.isMobile) return;
   openTab('wall');
+  askWallKeys();
+}
+function askWallKeys() {
+  setState((s) => ({ wallKeys: s.wallKeys + 1 }));
 }
 
 // Add chats to a Wall (the focused screen's) and show it; one that is there already just gets the focus. at: the
@@ -1668,7 +1673,7 @@ export function addToWall(ids, { spaceId = focusedSpaceId(), at = null, open = t
   const fresh = [...new Set(ids)].filter((id) => !w.tiles.includes(id));
   const room = WALL_MAX - w.tiles.length;
   if (fresh.length > room) {
-    toast({ kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
+    toast({ key: 'wall-full', kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
   }
   const adding = fresh.slice(0, Math.max(0, room));
   const tiles = [...w.tiles];
@@ -1700,6 +1705,7 @@ function restoreWall(spaceId, w) {
   const now = wallOf(spaceId).tiles;
   setState({ walls: { ...state.walls, [spaceId]: w } });
   now.filter((id) => !w.tiles.includes(id)).forEach(releaseChat);
+  askWallKeys();
 }
 
 // A tile dragged onto another: they change places.
@@ -1732,6 +1738,7 @@ export function toggleWallZoom(spaceId, id = null) {
   const target = id || w.focus;
   if (!target) return;
   patchWall(spaceId, w.zoom === target ? { zoom: null, focus: target } : { zoom: target, focus: target });
+  askWallKeys();
 }
 export function setWallView(spaceId, id, view) {
   patchWall(spaceId, (w) => {
@@ -1760,11 +1767,14 @@ export function moveWallFocus(spaceId, dir) {
   // down from a row above the last, short one: its last tile spans the rest of that row
   else if (dir === 'down') j = row < Math.floor((n - 1) / cols) ? Math.min(n - 1, i + cols) : i;
   focusWallTile(spaceId, w.tiles[j]);
+  askWallKeys();
 }
 export function focusWallIndex(spaceId, n) {
   const w = wallOf(spaceId);
   const id = n === 9 ? w.tiles[w.tiles.length - 1] : w.tiles[n - 1];
-  if (id) focusWallTile(spaceId, id);
+  if (!id) return;
+  focusWallTile(spaceId, id);
+  askWallKeys();
 }
 
 // Quick ways to fill a Wall: what works or waits in its Space, what needs you anywhere, the chats open as its tabs.
@@ -1799,7 +1809,7 @@ export function fillWall(spaceId, presetId) {
   toast({
     title: `Wall: ${p.label}`,
     body: `${tiles.length} chat${tiles.length === 1 ? '' : 's'}${p.ids.length > WALL_MAX ? ` of ${p.ids.length} (the Wall shows up to ${WALL_MAX})` : ''}`,
-    actions: before.tiles.length ? [{ label: 'Undo', run: () => restoreWall(spaceId, before) }] : [],
+    actions: [{ label: 'Undo', run: () => restoreWall(spaceId, before) }],
     timeout: 6000,
   });
 }
@@ -1824,7 +1834,15 @@ export function loadWallLayout(spaceId, name) {
   if (known.length < l.tiles.length) toast({ kind: 'info', title: `Layout ${name}`, body: `${l.tiles.length - known.length} of its chats are gone or archived.` });
 }
 export function deleteWallLayout(name) {
-  setState({ wallLayouts: state.wallLayouts.filter((l) => l.name !== name) });
+  const at = state.wallLayouts.findIndex((l) => l.name === name);
+  if (at < 0) return;
+  const gone = state.wallLayouts[at];
+  setState({ wallLayouts: state.wallLayouts.filter((l) => l !== gone) });
+  const undo = () => {
+    const now = state.wallLayouts;
+    if (!now.some((l) => l.name === name)) setState({ wallLayouts: [...now.slice(0, at), gone, ...now.slice(at)] }); // unless the name was taken again
+  };
+  toast({ title: `Layout ${name} deleted`, actions: [{ label: 'Undo', run: undo }], timeout: 8000 });
 }
 
 // ⇧⌘I: the next chat that waits for an answer, the one waiting longest first (then round to the others: a chat
@@ -1836,7 +1854,10 @@ export function nextNeedsInput() {
     const sp = focusedSpaceId(st);
     const w = wallOf(sp, st);
     const waiting = longest(w.tiles.map((id) => agentById(id, st)).filter((a) => a?.status === 'needs_input')).map((a) => a.id);
-    if (waiting.length) return focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+    if (waiting.length) {
+      focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+      return askWallKeys();
+    }
   }
   const cur = activeAgent(st)?.id;
   const waiting = longest(st.agents.filter((a) => !a.archived && a.status === 'needs_input'));

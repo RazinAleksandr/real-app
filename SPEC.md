@@ -853,13 +853,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     wide enough), *Needs input* (amber; the tile is framed amber) or *Finished* (green outline: a turn ended since you
     last looked at it; focusing the tile clears it, as opening its tab does), Terminal | Chat, Zoom, "…" (the chat's
     menu) and ×. The view switch and buttons show on the focused tile and under the pointer. Chat view is the same
-    Chat view as on the phone (transcript and message field). A chat that is not running shows its Resume panel.
-  - **Focus and keys**: one tile has the focus (a brighter frame) and gets the keys, as a tab does; a click, Cmd+1–9
-    (tile N; 9 is the last; the numbers show while Cmd is held), Cmd+Alt+arrows (the next tile that way) move it.
+    Chat view as on the phone (transcript and message field; smaller in a tile under 300 px high, so messages stay in
+    view). A chat that is not running shows its Resume panel.
+  - **Focus and keys**: one tile has the focus and gets the keys, as a tab does. Its frame is the strongest grey
+    (`--fg-strong`), a waiting tile's too: that one keeps its amber title bar and *Needs input*. A click, Cmd+1–9
+    (tile N; 9 is the last; the numbers show while Cmd is held, the tabs then show none), Cmd+Alt+arrows (the next
+    tile that way) move it. The framed tile always has the keys: after a menu or a dialog opened from the Wall, a
+    click on a title bar or the Wall's bar, a swap, or Cmd+N of the tile already framed, they go back to it. In Chat
+    view they go to its message field; a tile with nothing to type in takes them from the others. A field outside the
+    Wall (the filter, a note) keeps its keys until a tile is chosen.
     Cmd+Shift+I goes to the chat that has waited longest for input, then the next (round, so a skipped one does not
     keep coming back); away from the Wall it opens that chat as a tab. Zoom (Cmd+Shift+Enter, the tile's button, or a
     double-click on its title bar): the tile fills the Wall and its terminal is resized like tmux's zoom; the bar
-    shows every chat as a chip (amber when waiting; a click zooms that one) and *All Tiles*. Cmd+1–9, the arrows and
+    shows every chat as a chip (amber when waiting; a click zooms that one; they wrap to more rows, so none is out of
+    view) and *All Tiles*. Cmd+1–9, the arrows and
     Cmd+Shift+I walk the zoom. Text size A−/A+ (9–18 px, `wallFontSize` in Settings) applies to the Wall's terminals
     only.
   - **Terminal sharing**: a chat has one terminal (`TermSession`); a tile and its tab can both show the chat, the
@@ -870,8 +877,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - **Kept** per Space in `localStorage` `orbit.walls` (`{[spaceId]: {tiles, cols, colSizes, rowSizes, zoom, focus,
     views}}`), with the tabs. **Layouts** (the bar's Layouts menu): *Save Layout As…* (a name; the tiles, columns,
     sizes and views), the saved ones (open on any Space's Wall, keeping only chats that still exist), *Delete a
-    Layout…*; `orbit.wallLayouts`, at most 30. Clear (the trash button) empties the Wall with Undo; the chats keep
-    running. No input goes to more than one chat at a time: there is no broadcast.
+    Layout…* (with Undo); `orbit.wallLayouts`, at most 30. Clear (the trash button) empties the Wall with Undo; the
+    chats keep running. No input goes to more than one chat at a time: there is no broadcast.
   - The tab shows *Wall* and, in amber, how many of its chats need input. Not in the narrow layout (the phone has its
     chat screen's **Next**, the next chat that needs input); Real for Windows has it through the same web UI.
 - **Command bar** (Cmd+K, VS Code palette style): what is typed searches chats, projects, Spaces and commands.

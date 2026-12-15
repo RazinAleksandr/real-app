@@ -4728,6 +4728,7 @@ button.c-branch-chip:hover {
 .c-text {
   flex: 1;
   min-width: 0;
+  min-height: 38px; /* 1 line, also after a Wall tile grew (its smaller field: the Wall's styles) */
   max-height: 148px; /* 6 lines; Chat.jsx COMPOSER_MAX */
   resize: none;
   padding: 7px 16px;
@@ -10677,7 +10678,7 @@ button.moment-title:hover {
 
 /* ---------------------------------------------------------------- the Wall (Wall.jsx)
    Chats side by side, each a live terminal. A tile's top edge and dot carry its status colour; one that waits for an
-   answer is framed amber, the focused one (it takes the keys) carries the accent. */
+   answer is framed amber, the focused one (it takes the keys) in the strongest grey: blue and amber are statuses. */
 .wall {
   flex: 1;
   min-height: 0;
@@ -10687,7 +10688,7 @@ button.moment-title:hover {
 }
 .wall-bar {
   flex: none;
-  height: 30px;
+  min-height: 30px; /* more while zoomed, when the chips take two rows */
   display: flex;
   align-items: center;
   gap: 6px;
@@ -10755,22 +10756,19 @@ button.moment-title:hover {
   padding: 0 6px;
 }
 
-/* zoomed: every chat of the Wall as a chip */
+/* zoomed: every chat of the Wall as a chip; they wrap, so one that waits for an answer is never out of view */
 .wall-chips {
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.wall-chips::-webkit-scrollbar {
-  display: none;
+  padding: 3px 0;
 }
 .wall-chip {
   flex: none;
-  max-width: 180px;
+  max-width: 160px;
   height: 22px;
   display: inline-flex;
   align-items: center;
@@ -10785,15 +10783,18 @@ button.moment-title:hover {
   color: var(--fg-strong);
   background: var(--bg-hover);
 }
-.wall-chip.on {
-  color: var(--fg-strong);
-  background: var(--bg-active);
-  border-color: var(--focus);
-}
 .wall-chip.warn {
   border-color: var(--status-needs);
   background: var(--warn-bg);
   color: var(--fg-strong);
+}
+.wall-chip.on {
+  color: var(--fg-strong);
+  border-color: var(--fg-strong);
+  box-shadow: inset 0 0 0 1px var(--fg-strong);
+}
+.wall-chip.on:not(.warn) {
+  background: var(--bg-active);
 }
 .wall-chip-name {
   overflow: hidden;
@@ -10862,8 +10863,13 @@ button.moment-title:hover {
 .wall-tile.st-unknown {
   --st: transparent;
 }
-.wall-tile.focused:not(.st-needs_input) {
-  border-color: var(--focus);
+/* after the statuses: the keys go here, a waiting tile too (its title bar and flag stay amber) */
+.wall-tile.focused {
+  border-color: var(--fg-strong);
+  box-shadow: 0 0 0 1px var(--fg-strong);
+}
+.wall-tile:focus {
+  outline: none; /* the frame says it */
 }
 .wall-tile.drop-on {
   outline: 2px dashed var(--tab-top);
@@ -10893,8 +10899,15 @@ button.moment-title:hover {
 .wall-tile.st-needs_input .wall-head {
   background: color-mix(in srgb, var(--status-needs) 16%, var(--bg-tabs));
 }
+.wall-tile.focused.st-needs_input .wall-head {
+  background: color-mix(in srgb, var(--status-needs) 38%, var(--bg-tab-active));
+}
+.wall-tile.focused.st-needs_input .wall-head :is(.wall-where, .wall-index, .icon-btn, .seg button) {
+  color: var(--fg-strong);
+}
 .wall-name {
-  flex: 0 1 auto;
+  flex: none; /* the Space / project gives way first: a name that shrinks by a fraction of a pixel gets an "…" */
+  max-width: 60%;
   min-width: 40px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -10991,6 +11004,59 @@ body.mod-held .wall-index {
   .wall-where,
   .wall-head .seg {
     display: none;
+  }
+  .wall-name {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+}
+/* a low tile in Chat view: a one-line banner and a small message field, so messages keep most of it */
+.wall-body {
+  container: wall-body / size;
+}
+@container wall-body (max-height: 300px) {
+  .c-list {
+    padding: 8px 10px 10px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .c-composer {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .c-banner {
+    padding: 0 4px 0 8px;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .c-banner-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-banner-btn {
+    height: 18px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .c-input-row {
+    gap: 4px;
+  }
+  .c-kbd,
+  .c-notes,
+  .c-send {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 0;
+  }
+  .c-text {
+    min-height: 26px;
+    max-height: 70px;
+    overflow-y: auto !important; /* it scrolls sooner than Chat.jsx's 6 lines */
+    padding: 1px 10px;
+    border-radius: 13px;
+    font-size: 13px;
   }
 }
 @container (max-width: 330px) {
