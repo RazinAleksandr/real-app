@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, activeTabKey, focusedSpaceId,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, toggleMobileList, activeTabKey, focusedSpaceId,
   openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
 import { isMac } from './lib.js';
@@ -11,7 +11,7 @@ import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
 import { JournalPanel } from './components/Journal.jsx';
 import Palette, { close as dismissPalette } from './components/Palette.jsx';
-import Mobile from './components/Mobile.jsx';
+import Mobile, { goTab } from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
@@ -30,11 +30,20 @@ import PairScreen from './components/Pair.jsx';
 import { RelayInstall, RelayPair, RelayWait, RelayBanner } from './components/RelayScreens.jsx';
 import { RELAY_MODE } from './api.js';
 
+// The desktop's keys that a wide mobile window has something for (a narrow one has only ⌘K).
+const WIDE_KEYS = {
+  KeyB: toggleMobileList,
+  KeyN: newAgentHere,
+  KeyG: () => openMapAt(),
+  KeyI: () => goTab('spaces', true),
+  ...(isMac && { KeyJ: () => goTab('journal') }),
+};
+
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.isMobile || windowOpen()) return;
+  if ((st.isMobile && !st.mobileWide) || windowOpen()) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -58,6 +67,14 @@ function onGlobalKey(e) {
   }
   if (!mod || e.altKey) return;
   const c = e.code;
+  if (st.isMobile) {
+    const run = !e.shiftKey && !st.mobile.newSpace && !st.newForm && WIDE_KEYS[c];
+    if (!run) return; // ⌘K is Mobile.jsx's
+    run();
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
   let handled = true;
   if (c === 'KeyK' && !e.shiftKey) (st.palette ? dismissPalette() : openPalette());
   else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
@@ -88,6 +105,7 @@ function onGlobalKey(e) {
 export default function App() {
   const boot = useApp((s) => s.boot);
   const isMobile = useApp((s) => s.isMobile);
+  const wide = useApp((s) => s.mobileWide);
   const sidebarVisible = useApp((s) => s.sidebarVisible);
   const journalOpen = useApp((s) => s.journalOpen);
   useEffect(() => {
@@ -127,7 +145,7 @@ export default function App() {
   }
 
   return (
-    <div className={isMobile ? 'app mobile' : journalOpen ? 'app journal-open' : 'app'}>
+    <div className={isMobile ? `app mobile${wide ? ' wide' : ''}` : journalOpen ? 'app journal-open' : 'app'}>
       {isMobile ? (
         <Mobile />
       ) : (

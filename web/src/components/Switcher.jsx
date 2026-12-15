@@ -8,11 +8,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, setOnMobileChatLeft, switchLayout } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
-import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
+import { NavBar, LargeTitle, useScrolled, pressBeside } from './MobileBars.jsx';
 import { useFocusReturn } from '../focus.js';
 
 const RECENT_KEY = 'recentChats';
@@ -33,6 +33,7 @@ function leave(id) {
   const s = id && peekSession(id);
   if (s && findTab(`agent:${id}`) < 0) s.disposeWhenDetached = true;
 }
+setOnMobileChatLeft(leave); // a wide window: another chat took its place on the right
 
 // Open a chat on top of the current one; one already on the way back is returned to instead.
 export function switchTo(id) {
@@ -61,6 +62,20 @@ export function backFromChat(agent) {
   setState({ mobile: { screen: to.screen, spaceId: to.spaceId || null, projectId: to.projectId ?? null, agentId: null, spacesAt: m.spacesAt } });
 }
 
+function leaveMobile() {
+  closeSwitcher();
+  switchLayout();
+}
+
+// ↓ and ↑ walk the field and the chats under it, as in the desktop's ⌘K; Enter opens the one with the focus.
+function walkRows(e) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const stops = [...e.currentTarget.querySelectorAll('input, .m-row')];
+  const next = stops[stops.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)];
+  e.preventDefault();
+  next?.focus();
+}
+
 // over: a note, the notes or a file is open under it.
 export const openSwitcher = (focus = false, over = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, over, nonce: Date.now() } } });
 const closeSwitcher = () => setState({ mobile: { ...getState().mobile, switcher: null } });
@@ -83,8 +98,9 @@ function Row({ a, hit, now, spaces, onPick, where = true }) {
   const event = a.lastReply || a.lastPrompt;
   const space = spaces.find((s) => s.id === a.spaceId);
   const snip = hit?.snippet;
+  const open = useApp((s) => s.mobileWide && s.mobile.agentId === a.id);
   return (
-    <button type="button" className="m-row m-row-home" onClick={() => onPick(a.id)}>
+    <button type="button" className={cx('m-row m-row-home', open && 'open')} aria-current={open || undefined} onClick={() => onPick(a.id)}>
       <StatusDot agent={a} />
       <div className="m-row-main">
         <div className="m-row-line">
@@ -125,10 +141,11 @@ export function Switcher({ tab = false }) {
   const sheet = useApp((s) => s.mobile.switcher);
   const sw = tab ? TAB : sheet;
   const focusAt = useApp((s) => (tab ? s.mobile.searchFocus : null));
-  const currentId = useApp((s) => (!tab && s.mobile.screen === 'agent' ? s.mobile.agentId : null));
+  const currentId = useApp((s) => (tab ? null : mobileChatId(s)));
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
   const trail = useApp((s) => s.mobile.trail) || [];
+  const wide = useApp((s) => s.mobileWide);
   const now = useNow();
   const showOther = useApp((s) => s.settings.showOther);
   const searchOn = useApp((s) => featureOn('sessionSearch', s)); // on hold: names and last messages only while off
@@ -178,8 +195,10 @@ export function Switcher({ tab = false }) {
   const current = currentId ? agentById(currentId) : null;
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
-    if (sw?.over) closeNoteSheet(); // the chat shows, not the note over it; the note saves its words as it closes
-    if (id === currentId) closeSwitcher();
+    // the chat shows, not the note over it; the note saves its words as it closes (a wide window: openAgent decides)
+    if (sw?.over && !wide) closeNoteSheet();
+    if (sw?.over) setState({ fileView: null }); // nor a file over it
+    if (id === currentId && !wide) closeSwitcher(); // in a wide window the Map or a note may be over it
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list
       switchTo(id);
@@ -220,6 +239,19 @@ export function Switcher({ tab = false }) {
     if (recent.length) sections.push({ key: 'recent', title: 'Recent', items: recent });
   }
 
+  // ⌘K holds the layout's command too: at the end of the lists, or by its words. Only a wide window has the choice.
+  const toDesktop = wide && !tab && (!text || (text.length > 2 && 'switch to desktop layout mobile mode'.includes(text.toLowerCase())));
+  const toDesktopRow = toDesktop && (
+    <button type="button" className="m-row m-back-to m-sw-layout" onClick={leaveMobile}>
+      <Icon name="desktop" size={16} />
+      <div className="m-row-main">
+        <div className="m-row-line">
+          <span className="m-row-name">Switch to Desktop Layout</span>
+        </div>
+      </div>
+    </button>
+  );
+
   const field = (
     <input
       ref={input}
@@ -227,7 +259,10 @@ export function Switcher({ tab = false }) {
       onChange={(e) => setQ(e.target.value)}
       onKeyDown={(e) => {
         const first = sections[0]?.items[0];
-        if (e.key === 'Enter' && text && first) pick(first.id);
+        if (e.key !== 'Enter' || !text || !(first || toDesktop)) return;
+        e.preventDefault(); // the focus goes back to the button it came from: this Enter must not press it
+        if (first) pick(first.id);
+        else leaveMobile();
       }}
       placeholder="Search chats"
       aria-label="Search chats"
@@ -259,7 +294,8 @@ export function Switcher({ tab = false }) {
           ))}
         </section>
       ))}
-      {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
+      {toDesktopRow}
+      {text && !toDesktop && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
     </>
   );
   if (tab) {
@@ -278,7 +314,7 @@ export function Switcher({ tab = false }) {
     );
   }
   return (
-    <div className="m-switcher" role="dialog" aria-label="Go to Chat">
+    <div className="m-switcher" role="dialog" aria-label="Go to Chat" onKeyDown={walkRows} onClick={pressBeside(closeSwitcher)}>
       <div className="m-switcher-top">
         <div className="m-search">
           <Icon name="search" size={15} />

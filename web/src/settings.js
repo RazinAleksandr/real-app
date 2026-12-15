@@ -11,6 +11,8 @@ export const DEFAULTS = {
   desktopNotify: false,
   // main screen
   showGuide: true,
+  // 'auto': mobile in a narrow window, desktop in a wide one; 'mobile': mobile in a wide window too
+  layout: 'auto',
   // terminal
   termFont: '', // '' = the system monospace font (SF Mono)
   fontSize: 13,

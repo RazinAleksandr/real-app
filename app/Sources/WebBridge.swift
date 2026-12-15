@@ -15,6 +15,13 @@ enum UpdateAction: String, Sendable {
     case check, download, install, notes
 }
 
+/// How the page is laid out (View → Mobile Layout).
+struct PageLayout: Equatable, Sendable {
+    var mobile = false
+    /// Under 768 px the page is always mobile.
+    var narrow = false
+}
+
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
     case enterSpace(spaceId: String)
@@ -33,6 +40,8 @@ enum BridgeMessage: Equatable, Sendable {
     case openFile(path: String)
     /// A folder link in a chat: a click opens it in Finder.
     case openFolder(path: String)
+    /// The page's layout, for View → Mobile Layout: its checkmark, and whether the window is too narrow for another one.
+    case layout(PageLayout)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
     /// A window in the Space's Windows list: show it (switch to its desktop, raise it) or go to desktop n.
@@ -81,6 +90,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "openFolder":
             guard let path = text("path") else { return nil }
             self = .openFolder(path: path)
+        case "layout":
+            guard let mobile = fields["mobile"] as? Bool, let narrow = fields["narrow"] as? Bool else { return nil }
+            self = .layout(PageLayout(mobile: mobile, narrow: narrow))
         case "ready":
             self = .ready(page: text("page"))
         case "showSpaceWindow":
@@ -142,6 +154,11 @@ struct BridgeCall: Equatable, Sendable {
 
     static func openSettings() -> BridgeCall {
         BridgeCall("openSettings", [])
+    }
+
+    /// View → Mobile Layout: to the mobile layout, or back to the desktop one.
+    static func switchLayout() -> BridgeCall {
+        BridgeCall("switchLayout", [])
     }
 
     /// The zoom level (1 = 100 %); `announce` when the user just changed it, so the page shows it for a moment.
