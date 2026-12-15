@@ -468,7 +468,7 @@ function SpaceView() {
       >
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
-          {space.title}
+          <span className="pane-title-text">{space.title}</span>
           {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another computer in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>

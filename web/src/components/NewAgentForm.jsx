@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
@@ -46,7 +46,9 @@ export default function NewAgentForm({ form, space }) {
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
-      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
+      // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
+      // tabs: there Create asks for the sign-in at once (the server refuses the chat until then) and opens the chat.
+      if (!isCodex && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
