@@ -670,9 +670,8 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     el.style.setProperty('--pb', `${b}px`);
     phone.screen.style.height = `${844 * s}px`;
   }
-  function openPhone(btn, chat) {
+  function openPhone(btn) {
     phone.opener = btn;
-    phone.chat = chat || null;
     sizePhone();
     updateDialog();
     phone.dlg.showModal();
@@ -690,7 +689,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       }
     }
     if (!phone.embed) phoneLoad();
-    else if (phone.embed.live && chat) phone.embed.app.openChat(chat);
+    else if (phone.embed.live) phone.embed.app.openChat('dark-mode');
   }
   async function phoneLoad() {
     const e = (phone.embed = makeEmbed('dialog', phone.screen, 'view=home', null));
@@ -711,11 +710,9 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     if (phone.embed !== e) return;
     e.quiet(false); // the dialog is the only thing on the screen
     applyAnswer(e);
-    if (phone.chat) {
-      e.app.openChat(phone.chat);
-      for (let i = 0; i < 20 && activeChat(e.doc) !== phone.chat; i++) await sleep(50);
-      await sleep(250);
-    }
+    e.app.openChat('dark-mode');
+    for (let i = 0; i < 20 && activeChat(e.doc) !== 'dark-mode'; i++) await sleep(50);
+    await sleep(250);
     if (phone.embed !== e) return;
     phone.screen.classList.add('live-on');
   }
@@ -727,7 +724,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     done.hidden = !a;
     $('[data-see]').hidden = !a;
     $('#pdlg-t').textContent = !a ? 'Real in a phone’s browser' : narrowMq.matches ? 'The Mac has it too' : 'Answered';
-    if (!a) hint.innerHTML = phone.chat ? '<b>dark-mode</b> waits for you. Tap an answer.' : 'Tap <b>dark-mode</b> under Needs you, then tap an answer.';
+    if (!a) hint.innerHTML = '<b>dark-mode</b> waits for you. Tap an answer.';
     else done.textContent = `“${a.label}” is in the session now, so the Mac has it too.`;
   }
   phone.dlg.addEventListener('close', () => {
@@ -747,12 +744,10 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     if (ev.target === phone.dlg) phone.dlg.close();
   });
   $('[data-close]', phone.dlg).addEventListener('click', () => phone.dlg.close());
-  for (const b of $$('[data-open-phone]')) b.addEventListener('click', () => openPhone(b, b.dataset.openPhone));
-  // a tap on the card's waiting chat opens it there, as it would in Real; anywhere else on the card, the list
+  // straight to the waiting chat's question; its back button leads to the list
+  for (const b of $$('[data-open-phone]')) b.addEventListener('click', () => openPhone(b));
   $('.card').addEventListener('click', (ev) => {
-    if (ev.target.closest('button')) return;
-    const r = $('.card .ring').getBoundingClientRect();
-    openPhone($('.card .try'), ev.clientY > r.top && ev.clientY < r.bottom ? 'dark-mode' : '');
+    if (!ev.target.closest('button')) openPhone($('.card .try'));
   });
   addEventListener('resize', () => {
     if (phone.dlg.open) sizePhone();
