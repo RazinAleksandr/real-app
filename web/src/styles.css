@@ -8171,7 +8171,7 @@ a.jn-asked-name:hover {
 }
 .jh .jh-done {
   flex: none;
-  width: 48px;
+  width: 40px;
   height: 48px;
   display: grid;
   place-items: center;
@@ -8186,7 +8186,8 @@ a.jn-asked-name:hover {
 .jh .jh-due-open {
   flex: 1;
   min-width: 0;
-  padding: 8px 14px 8px 0;
+  padding: 8px 14px 8px 8px;
+  border-radius: 12px;
 }
 .jh-due-title {
   display: block;
@@ -8277,6 +8278,7 @@ a.jn-asked-name:hover {
   background: color-mix(in srgb, var(--space, var(--fg-muted)) 17%, transparent);
 }
 .jh .jh-shelf-open {
+  border-radius: 12px;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -8491,15 +8493,22 @@ a.jn-asked-name:hover {
   color: var(--fg-muted);
 }
 .jh-where {
+  flex: 0 20 auto; /* a long name gives way first */
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 5px;
   font-size: 12px;
   color: var(--fg-muted);
+}
+.jh-where > :last-child:not(svg) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.jh-where > :is(.jn-dot, svg) {
+  flex: none;
 }
 .jh-where.in {
   font-weight: 500;
@@ -8510,9 +8519,16 @@ a.jn-asked-name:hover {
   height: 6px;
 }
 .jh-foot .jn-nr-meta {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
   font-size: 12px;
+}
+@container (max-width: 340px) {
+  .jh-foot:has(.jn-remind-tag) .jh-when {
+    display: none; /* the narrowest pane: the reminder says when */
+  }
 }
 .jh-foot .jn-nr-meta:empty {
   display: none;
@@ -8527,8 +8543,12 @@ a.jn-asked-name:hover {
   flex: none;
   margin-left: auto;
 }
+.jh ~ .jn-sheet .jn-m-foot .jn-place-btn {
+  max-width: 100%; /* the note's place takes the room the pane has */
+}
 .jh .jh-dots {
   flex: none;
+  margin-left: auto;
   width: 34px;
   height: 34px;
   display: grid;
@@ -9863,7 +9883,7 @@ a.jn-asked-name:hover {
   color: inherit;
 }
 /* the notes of a group on a card */
-.journal-panel .m-card {
+.journal-panel .jn-group-notes {
   --sep: 14px;
   margin: 0 12px;
   border-radius: 16px;

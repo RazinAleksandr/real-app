@@ -351,13 +351,14 @@ function PlaceName({ note, inSpace = false }) {
   if (!sp)
     return (
       <span className="jh-where">
-        <Icon name="tray" size={11} /> Unsorted
+        <Icon name="tray" size={11} />
+        <span>Unsorted</span>
       </span>
     );
   return (
     <span className="jh-where in" style={accentOf(sp.id)} title={`${sp.title} › ${note.projectId ? projectTitle(sp, note.projectId) : 'General'}`}>
       <span className="jn-dot" />
-      {note.projectId ? projectTitle(sp, note.projectId) : inSpace ? 'General' : sp.title}
+      <span>{note.projectId ? projectTitle(sp, note.projectId) : inSpace ? 'General' : sp.title}</span>
     </span>
   );
 }

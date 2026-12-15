@@ -686,7 +686,7 @@ export function toggleJournal(open = !state.journalOpen) {
       const pane = document.querySelector('.journal-panel');
       if (!pane || pane.contains(document.activeElement)) return;
       // focusVisible: a ring even when the mouse was used last (WebKit shows none for a focus made by a script then)
-      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex]') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex], .jh-row') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
     });
   } else if (!open && was) {
     const back = journalReturn;
