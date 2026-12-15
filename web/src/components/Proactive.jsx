@@ -14,9 +14,9 @@ import { useNow, Spinner } from './common.jsx';
 // What each level does, in one sentence each (the slider shows the one under the thumb).
 export const LEVEL_TEXT = {
   off: 'Real does not look at the chats of this Space.',
-  light: 'Only what is stuck: a question you owe, or work an agent left broken. Up to 2 a day, no notifications.',
-  medium: 'Also the next step after finished work. Up to 4 a day; a notification only when a chat waits for your answer.',
-  high: 'Also ideas for new work, and a look every morning. Up to 8 a day; notifications for all but ideas.',
+  light: 'Only what is stuck (a question you owe, broken work): up to 2 a day, never a notification.',
+  medium: 'Also the next step after finished work: up to 4 a day, a notification only when a chat waits for you.',
+  high: 'Also ideas for new work and a look every morning: up to 8 a day, notifications for all but ideas.',
 };
 const LEVEL_NAME = { off: 'Off', light: 'Light', medium: 'Medium', high: 'High' };
 const YES_LABEL = { send: 'Yes, send', draft: 'Yes, type it', new_chat: 'Yes, new chat…' };
@@ -91,7 +91,6 @@ export function ProactivePanel({ mobile = false }) {
   const asked = useApp((s) => s.proactiveSpace);
   const [spaceId, setSpaceId] = useState(null);
   useEffect(() => setSpaceId(asked), [open, asked]);
-  const sid = spaceId && real.some((sp) => sp.id === spaceId) ? spaceId : real.some((sp) => sp.id === selected) ? selected : real[0]?.id;
 
   useEffect(() => {
     if (!open || mobile) return undefined;
@@ -99,7 +98,11 @@ export function ProactivePanel({ mobile = false }) {
       if (ref.current?.contains(e.target) || e.target.closest?.('.context-menu, .orb-btn, .toast')) return;
       toggleProactivePanel(false);
     };
-    const key = (e) => e.key === 'Escape' && !getState().contextMenu && toggleProactivePanel(false);
+    const key = (e) => {
+      if (e.key !== 'Escape' || getState().contextMenu) return;
+      toggleProactivePanel(false);
+      document.querySelector('.orb-btn')?.focus();
+    };
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('keydown', key);
     return () => {
@@ -109,7 +112,14 @@ export function ProactivePanel({ mobile = false }) {
   }, [open, mobile]);
 
   if (!open || !p) return null;
-  const moments = p.moments || [];
+  // The panel shows one Space: the one asked for or clicked, else the focused moment's, else this window's Space when
+  // something waits there (or nowhere), else the first Space where something waits. The chips count what waits.
+  const waiting = (id) => (p.moments || []).filter((m) => m.status === 'shown' && m.spaceId === id).length;
+  const has = (id) => id && real.some((sp) => sp.id === id);
+  const focusSpace = (p.moments || []).find((m) => m.id === focus)?.spaceId;
+  const busy = real.find((sp) => waiting(sp.id))?.id;
+  const sid = has(spaceId) ? spaceId : has(focusSpace) ? focusSpace : has(selected) && (waiting(selected) || !busy) ? selected : busy || real[0]?.id;
+  const moments = (p.moments || []).filter((m) => m.spaceId === sid);
   const now = moments.filter((m) => m.status === 'shown').sort((a, b) => (b.id === focus) - (a.id === focus) || b.shownAt - a.shownAt);
   const later = moments.filter((m) => m.status === 'snoozed').sort((a, b) => a.snoozedUntil - b.snoozedUntil);
   const earlier = moments.filter((m) => ['accepted', 'dismissed'].includes(m.status)).slice(0, 6);
@@ -139,12 +149,14 @@ export function ProactivePanel({ mobile = false }) {
         <div className="pv-spaces" role="tablist" aria-label="Space">
           {real.map((sp) => {
             const lv = proactiveLevel(sp.id, null, { proactive: p }).level;
+            const n = waiting(sp.id);
             return (
               <button key={sp.id} type="button" role="tab" aria-selected={sp.id === sid} className={cx('pv-space', sp.id === sid && 'on')}
                 style={{ '--space': spaceAccent(spaces, sp.id, theme) }} onClick={() => setSpaceId(sp.id)} title={`${sp.title}: ${LEVEL_NAME[lv]}`}>
                 <span className="pv-space-mark">{initials(sp.title)}</span>
                 <span className="pv-space-name">{sp.title}</span>
                 <span className={cx('pv-space-level', lv !== 'off' && 'on')}>{LEVEL_NAME[lv]}</span>
+                {n > 0 && <span className="pv-space-count" aria-label={`${n} waiting`}>{n}</span>}
               </button>
             );
           })}
@@ -209,6 +221,8 @@ export function LevelSlider({ spaceId, level }) {
   const onKey = (e) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') set(PROACTIVE_LEVELS[Math.min(3, i + 1)]);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') set(PROACTIVE_LEVELS[Math.max(0, i - 1)]);
+    else if (e.key === 'Home') set(PROACTIVE_LEVELS[0]);
+    else if (e.key === 'End') set(PROACTIVE_LEVELS[3]);
     else return;
     e.preventDefault();
   };
@@ -248,9 +262,7 @@ function whereOf(mo, spaces) {
   const a = mo.agentId ? agentById(mo.agentId) : null;
   const space = spaces.find((sp) => sp.id === mo.spaceId);
   const project = mo.projectId ? projectTitle(space, mo.projectId) : 'General';
-  // the orb lists the moments of every Space: name the Space when there are several
-  const where = spaces.filter((sp) => !sp.virtual && sp.id !== 'other').length > 1 && space ? ` · ${space.title}` : '';
-  return { a, space, label: a ? `${a.name} · ${project}${where}` : `New chat in ${project}${where}` };
+  return { a, space, label: a ? `${a.name} · ${project}` : `New chat in ${project}` };
 }
 
 function laterMenu(e, mo) {
@@ -316,7 +328,7 @@ export function MomentCard({ mo, variant = 'list', onCollapse }) {
       {mo.why && <p className="moment-why">{mo.why}</p>}
       <blockquote className={cx('moment-draft', full && 'full')} onClick={() => setFull(!full)} title={full ? undefined : 'Show all'}>
         <span className="moment-draft-label">{action === 'new_chat' ? 'First message' : action === 'draft' ? 'You finish' : 'Message'}</span>
-        {mo.draft}
+        <span className="moment-draft-text">{mo.draft}</span>
       </blockquote>
       {why && mo.evidence && (
         <p className="moment-evidence">

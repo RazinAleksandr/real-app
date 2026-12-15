@@ -534,7 +534,8 @@ export class Brain extends EventEmitter {
   }
 
   // Every waiting moment through the gate (deliver, keep waiting, drop, or resolved because its chat moved on); a shown
-  // or snoozed one whose chat moved on is resolved too, and one nobody answered for 3 days expires.
+  // or snoozed one whose chat moved on is resolved too, one nobody answered for 3 days expires, and one its level no
+  // longer allows (turned off or down, or its kind muted) is dropped.
   async regate() {
     const now = this.now();
     let dirty = false;
@@ -548,7 +549,11 @@ export class Brain extends EventEmitter {
       if (m.status === 'shown' || m.status === 'snoozed') {
         const agent = m.agentId ? this.registry.get(m.agentId) : null;
         let end = null;
-        if (m.agentId && (!agent || agent.archived)) end = ['resolved', agent ? 'chat_archived' : 'chat_gone'];
+        const level = levelOf(this.levels, m.spaceId, m.projectId);
+        if (level === 'off') end = ['dropped', 'level_off'];
+        else if (!LEVEL_RULES[level].kinds.includes(m.kind)) end = ['dropped', `kind_not_in_${level}`];
+        else if ((this.levels.muted[m.spaceId] || []).includes(m.kind)) end = ['dropped', 'kind_muted'];
+        else if (m.agentId && (!agent || agent.archived)) end = ['resolved', agent ? 'chat_archived' : 'chat_gone'];
         else if (agent && m.basisActive && (agent.lastActive || 0) > m.basisActive + MOVED_ON_MS) end = ['resolved', 'chat_moved_on'];
         else if (m.status === 'shown' && now - m.shownAt > TTL_MS) end = ['expired', 'unanswered', m.seenAt ? 'ignored_seen' : null];
         if (end) {
@@ -624,9 +629,11 @@ export class Brain extends EventEmitter {
     return { action, agentId: agent?.id || null, spaceId: m.spaceId, projectId: m.projectId, draft: m.draft, name: m.kind === 'idea' ? m.title : null, moment: this.view(m) };
   }
 
-  // Yes. `via`: what happened (sent, draft, new_chat).
-  accept(id, { via } = {}) {
+  // Yes. `via`: what happened (sent, draft, new_chat); `agentId`: the chat an idea started, where its rating is asked.
+  accept(id, { via, agentId = null } = {}) {
     const m = this.get(id);
+    if (!['shown', 'snoozed', 'pending'].includes(m.status)) throw new HttpError(409, { error: 'answered', message: 'This moment was already answered.' });
+    if (agentId && !m.agentId) m.agentId = agentId;
     m.answeredAt = this.now();
     m.answer = via || 'yes';
     this.close(m, 'accepted', 'yes', 'accepted');
@@ -670,6 +677,7 @@ export class Brain extends EventEmitter {
       if (!muted.includes(m.kind)) muted.push(m.kind);
       this.saveState(this.state);
       this.addToProfile(m.spaceId, `No more "${m.kind}" moments in this Space.`);
+      this.regate().catch((e) => console.error('[orbit] brain:', e.message)); // the others of that kind go too
     }
     if (comment && String(comment).trim()) {
       m.comment = clip(comment, 1000);

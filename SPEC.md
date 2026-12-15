@@ -323,7 +323,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
 | POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
 | POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
-| POST | `/api/proactive/moments/:id/yes` | `{edit?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. 409 `chat_working` while the chat works (only Edit First then), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answered`, 404 `not_found` |
 | POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
 | POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
@@ -1127,12 +1127,16 @@ digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card). In `
   that notifies goes as `{type:'suggestion', suggestion}` over `/ws/events` (Real.app posts a macOS notification; a
   browser tab with desktop notifications on shows one), Web Push and APNs to the phones (`url: ./?suggestion=<id>`). The
   click calls `orbitApp.openSuggestion(id)` / opens `?suggestion=<id>`: the moment's chat with its card, or the panel on
-  an idea. Every change broadcasts `{type:'proactive', proactive}`.
+  an idea. The orb counts the moments of every Space; its panel shows one Space at a time (its chips count what waits
+  in each and it opens on one where something waits). In a low window the card scrolls so the chat's input stays clear.
+  Every change broadcasts `{type:'proactive', proactive}`.
 - **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
   for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
-  `new_chat`: the New chat form with the first message, the user starts it), **Later** (in 1 hour, this evening,
-  tomorrow morning), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?" 0–5
-  with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it.
+  `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,
+  Cancel leaves it waiting), **Later** (in 1 hour, this evening, tomorrow morning; never inside quiet hours: it comes
+  back when they end), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?"
+  0–5 with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it; one its level no longer
+  allows (the Space or project turned off or down, its kind muted) is dropped at once, so the orb stops counting it.
 - **6. Memory**, in `ORBIT_HOME/brain/`: `moments.json` (the last 500: `pending` → `shown` → `accepted` \| `dismissed` \|
   `snoozed` (back to `pending` at its time) \| `resolved` \| `expired` \| `dropped`; answer, rating, comment;
   `suggestions.json` of the first version is migrated), `learning.json` (a Beta(a, b) per Space and kind, prior 3/3,

@@ -5,7 +5,7 @@ import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
-  openNewForm, onOpenSuggestion, onMomentPlan, openMoment,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
@@ -268,11 +268,12 @@ onOpenSuggestion((id) => openSuggestion(id));
 
 // Yes on a moment: the server sent the draft (open the chat to watch it work), or it is typed into the chat for the
 // user to finish (draft; on the phone page it goes into the Chat view's message field), or the New chat form opens in
-// the moment's project with it (an idea). Nothing more is sent here.
+// the moment's project with it (an idea, taken only when that chat starts). Nothing more is sent here.
 onMomentPlan((plan) => {
   if (plan.action === 'new_chat') {
     const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-    openNewForm({ spaceId: plan.spaceId, projectId: plan.projectId || null, name, prompt: plan.draft });
+    toggleProactivePanel(false);
+    openNewForm({ spaceId: plan.spaceId, projectId: plan.projectId || null, name, prompt: plan.draft, momentId: plan.moment?.id || null });
     return;
   }
   if (!plan.agentId) return;

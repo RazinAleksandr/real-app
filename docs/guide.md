@@ -452,7 +452,8 @@ turns it on (restart Real).
 - **The orb** at the top right of the window (on the phone, at the top of the home screen) is the one place to look.
   Grey ring: off. Quiet: nothing waits. Turning: Real is looking. Bright with a number: moments wait for you. Grey
   sphere: quiet hours. Click it for its panel.
-- **The level**: in the panel, pick a Space and move the slider. **Off** looks at nothing. **Light**: only what is stuck
+- **The level**: in the panel, pick a Space (the number on its chip is what waits there; the panel shows that Space's
+  moments) and move the slider, or use the arrow keys, Home and End. **Off** looks at nothing. **Light**: only what is stuck
   (a question you owe, broken work), up to 2 a day, no notifications. **Medium**: also the next step after finished
   work, up to 4 a day, a notification only when a chat waits for your answer. **High**: also ideas for new work and a
   look every morning, up to 8 a day, notifications for all but ideas. A project follows its Space; right-click it and
@@ -461,12 +462,13 @@ turns it on (restart Real).
   message it would send, and **Why this?** quotes what it found in the chat.
   - **Yes, send** sends the message to the chat as yours. **Edit first** types it into the chat for you to change.
   - **Yes, type it** (a question you owe, or a chat that waits on its own question) only types it: you finish and send.
-  - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it.
+  - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it. Cancel
+    keeps the idea for later.
   - **Later**: in an hour, this evening or tomorrow morning. **No**: already done, not useful, or no more like this in
     the Space (the panel lists those; click one to take it back).
   - After a Yes, the chat asks how useful it was, 0 to 5, with a comment if you like. Real reads it.
-- A moment goes away by itself after 3 days, or when you carry on in that chat. The panel keeps **Later** and
-  **Earlier** (answered, with their rating).
+- A moment goes away by itself after 3 days, when you carry on in that chat, or when you turn its Space down or off. The
+  panel keeps **Later** (never back inside quiet hours) and **Earlier** (answered, with their rating).
 - **Quiet hours** (22:00–9:00 unless you change them at the bottom of the panel): no looks and no moments; what comes
   up waits for the morning. It also waits while the chat works and when your account has used more than 80 % of its
   5-hour window.

@@ -257,6 +257,26 @@ async function unitChecks() {
   try { brain.feedback(id4, { rating: 7 }); } catch (err) { bad5 = err; }
   check('a rating 0–5 and a comment: kept; a rating outside 0–5 → 400 bad_rating', brain.find(id4).rating === 1 && brain.profile('acme').includes('rated 1/5') && bad5?.body?.error === 'bad_rating');
 
+  // A shown moment its level no longer allows leaves: the Space turned down, a kind muted, the Space turned off.
+  const shownMo = (n, kind) => ({ id: `drop-${n}`, key: `drop-${n}`, spaceId: 'acme', projectId: 'api', agentId: null, kind, title: n, why: n, status: 'shown', shownAt: clock, createdAt: clock, confidence: 0.6 });
+  brain.setLevel({ spaceId: 'acme', level: 'high' });
+  brain.moments.push(shownMo('a', 'idea'), shownMo('b', 'owed'), shownMo('c', 'owed'), shownMo('d', 'unfinished'));
+  brain.setLevel({ spaceId: 'acme', level: 'medium' });
+  await sleep(20);
+  const downIdea = { ...brain.find('drop-a') };
+  brain.dismiss('drop-b', { reason: 'mute' });
+  await sleep(20);
+  const mutedOther = { ...brain.find('drop-c') };
+  const kept = brain.find('drop-d').status;
+  brain.unmute('acme', 'owed');
+  brain.setLevel({ spaceId: 'acme', level: 'off' });
+  await sleep(20);
+  check('a shown moment its level no longer allows leaves: an idea when the Space goes down to Medium, the other moments of a muted kind, all of them when the Space is turned off',
+    downIdea.status === 'dropped' && downIdea.closedReason === 'kind_not_in_medium' && brain.find('drop-b').status === 'dismissed' && mutedOther.status === 'dropped'
+    && mutedOther.closedReason === 'kind_muted' && kept === 'shown' && brain.find('drop-d').status === 'dropped' && brain.find('drop-d').closedReason === 'level_off',
+    JSON.stringify([downIdea.status, downIdea.closedReason, mutedOther.status, mutedOther.closedReason, kept, brain.find('drop-d').closedReason]));
+  brain.setLevel({ spaceId: 'acme', level: 'light' });
+
   // The day's cap of looks, quiet hours for a look.
   brain.setQuiet({ from: 12, to: 14 });
   let badQuiet = null;
@@ -363,8 +383,12 @@ async function serverChecks() {
   check('the day\'s looks and cost are in the picture', snap.data.today.spaces.bdemo.looks === 1 && snap.data.today.spaces.bdemo.costUsd === 0.0042, JSON.stringify(snap.data.today));
   const seen = await api('POST', `/api/proactive/moments/${mo.id}/seen`);
   const yes = await api('POST', `/api/proactive/moments/${mo.id}/yes`, {});
-  check('Yes on an idea: the New chat form in its project with the draft, nothing created; the moment is accepted',
-    seen.data.seenAt > 0 && yes.data.action === 'new_chat' && yes.data.projectId === 'alpha' && yes.data.draft.startsWith('Try a slower retry') && yes.data.name === 'Try the slower retry in alpha' && yes.data.moment.status === 'accepted', JSON.stringify(yes.data).slice(0, 200));
+  const waits = (await api('GET', '/api/proactive')).data.moments.find((x) => x.id === mo.id);
+  check('Yes on an idea: the New chat form in its project with the draft, nothing created; the idea still waits (Cancel in the form keeps it)',
+    seen.data.seenAt > 0 && yes.data.action === 'new_chat' && yes.data.projectId === 'alpha' && yes.data.draft.startsWith('Try a slower retry') && yes.data.name === 'Try the slower retry in alpha' && yes.data.moment.status === 'shown' && waits?.status === 'shown', JSON.stringify(yes.data).slice(0, 200));
+  const taken = await api('POST', `/api/proactive/moments/${mo.id}/yes`, { started: 'c0ffee00-new-chat' });
+  check('the idea is taken once its chat starts, and that chat is where its rating is asked',
+    taken.data.moment.status === 'accepted' && taken.data.moment.answer === 'new_chat' && taken.data.moment.agentId === 'c0ffee00-new-chat', JSON.stringify(taken.data.moment).slice(0, 200));
   const twice = await api('POST', `/api/proactive/moments/${mo.id}/yes`, {});
   const later = await api('POST', `/api/proactive/moments/${mo.id}/later`, {});
   check('an answered moment: Yes and Later again → 409 answered', twice.status === 409 && twice.data.error === 'answered' && later.status === 409);

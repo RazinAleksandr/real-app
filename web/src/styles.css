@@ -9470,10 +9470,9 @@ a.jn-file-name:hover {
 }
 .pv-spaces {
   display: flex;
+  flex-wrap: wrap; /* every Space in view */
   gap: 6px;
   padding: 8px 16px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .pv-space {
   display: inline-flex;
@@ -9514,6 +9513,20 @@ a.jn-file-name:hover {
 }
 .pv-space-level.on {
   color: var(--fg-muted);
+}
+.pv-space-count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  margin-right: -4px;
+  background: color-mix(in srgb, var(--orb-2) 18%, transparent);
+  color: var(--fg-strong);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pv-level {
@@ -9752,24 +9765,29 @@ button.moment-title:hover {
   color: var(--fg);
 }
 .moment-draft {
-  display: -webkit-box;
   margin: 9px 0 0;
   padding: 6px 10px 7px;
-  overflow: hidden;
   border-left: 2px solid var(--orb-2);
   border-radius: 0 6px 6px 0;
   background: var(--bg-code);
   font-size: 12px;
   line-height: 1.45;
   color: var(--fg);
-  white-space: pre-wrap;
   cursor: pointer;
+}
+/* the message itself is clamped (with its ellipsis), not the box with its label */
+.moment-draft-text {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-wrap;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
 }
 .moment-draft.full {
-  display: block;
   cursor: default;
+}
+.moment-draft.full .moment-draft-text {
+  display: block;
 }
 .moment-draft-label {
   display: block;
@@ -9820,6 +9838,10 @@ button.moment-title:hover {
   right: 18px;
   z-index: 20;
   width: min(440px, calc(100% - 36px));
+  /* never over the chat's input at the bottom (about 8 rows stay free): in a low window the card scrolls */
+  max-height: calc(100% - 160px);
+  display: flex;
+  flex-direction: column;
   animation: moment-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes moment-in {
@@ -9829,12 +9851,15 @@ button.moment-title:hover {
   }
 }
 .moment-chat {
+  min-height: 0;
+  overflow-y: auto;
+  /* the gradient edge as a background, so it stays put when the card scrolls */
   border-color: transparent;
-  background: color-mix(in srgb, var(--bg-menu) 96%, transparent);
+  background:
+    linear-gradient(var(--bg-menu), var(--bg-menu)) padding-box,
+    linear-gradient(135deg, var(--orb-1), var(--orb-2) 55%, var(--orb-3)) border-box;
   box-shadow: 0 16px 44px var(--shadow);
-  backdrop-filter: blur(14px);
 }
-.moment-chat::before,
 .moment-mobile::before {
   content: '';
   position: absolute;
@@ -10006,7 +10031,7 @@ button.moment-title:hover {
   border-color: transparent;
   background: var(--bg-widget);
 }
-.moment-mobile .moment-draft {
+.moment-mobile .moment-draft-text {
   -webkit-line-clamp: 3;
 }
 .moment-mobile .moment-actions .btn {

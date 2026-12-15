@@ -517,10 +517,13 @@ async function api(req, res, url, auth = {}) {
       const id = decodeURIComponent(mm[1]);
       const b = await readBody(req);
       // Yes is the user's word: only now does a moment's draft reach its chat (sent, or typed in for the user to finish).
+      // An idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
+      // Cancel leaves it waiting.
       if (mm[2] === 'yes') {
         const plan = brain.plan(id, { edit: b.edit === true });
+        if (plan.action === 'new_chat' && typeof b.started !== 'string') return plan;
         if (plan.action === 'send') await agents.send(plan.agentId, plan.draft, true);
-        return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action }) };
+        return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? b.started : null }) };
       }
       if (mm[2] === 'later') return brain.later(id, { until: b.until });
       if (mm[2] === 'no') return brain.dismiss(id, { reason: b.reason, comment: b.comment });
