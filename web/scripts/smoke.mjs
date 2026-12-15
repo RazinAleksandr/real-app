@@ -3233,6 +3233,14 @@ try {
     } finally { await p.close(); }
   });
 
+  for (const [name, box] of [['Add Computer', '.cs-dialog'], ['Connect iPhone', '.ph-dialog']]) {
+    await check(`${name} from "+": the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () =>
+      keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`, async (p) => {
+        await p.click('.ab-add');
+        await p.click(`.cm-item:has-text("${name}…")`);
+      }, box));
+  }
+
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
     const p = await ctx.newPage();
