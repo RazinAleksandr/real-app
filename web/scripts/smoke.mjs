@@ -7318,15 +7318,14 @@ try {
       expect(await p.evaluate(() => document.activeElement?.placeholder === 'Filter chats'), 'the Wall took the keys from the filter');
       await p.dragAndDrop(head, `${tile(names[1])} .wall-name`);
       await lands('a swap');
-      // a tile in Chat view: ⌘1 puts the keys in its message field, none reach the terminal that had them
+      // a tile in Chat view: ⌘1 puts the keys in its message field at once, none reach the terminal that had them
       await p.click(`${tile(names[0])} .icon-btn[title="More"]`, { force: true });
       await p.click('.context-menu .cm-item:has-text("Show Chat View")');
       await p.waitForSelector(`${tile(names[0])} .c-text`);
       await p.click(`${tile(me)} .xterm-screen`);
       await p.evaluate(() => (globalThis.__orbitFakeKills = []));
       await p.keyboard.press(`${mod}+Digit1`);
-      await keysIn(names[0], '.c-text', 'Chat view, ⌘1');
-      await p.keyboard.type('to the chat');
+      await p.keyboard.type('to the chat'); // no wait: the first letter counts too
       const field = await p.inputValue(`${tile(names[0])} .c-text`);
       await p.keyboard.press('Control+KeyU');
       await p.waitForTimeout(60);
@@ -7356,6 +7355,31 @@ try {
       // the keyboard's choice goes over selected text: ⌘ and the tile's number
       await p.keyboard.press(`${mod}+Digit1`);
       await keysIn(names[0], '.c-text', '⌘1 while text was selected');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: what is typed right after ⌘1–9, ⌥⌘ arrows or ⇧⌘I goes to the tile they chose, on a busy page too; none to the chat that had the keys', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      // a busy page runs its timers late, after the keys that are waiting
+      await p.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms || 200, ...a); });
+      for (const [key, from] of [[`${mod}+Digit1`, 3], [`${mod}+Alt+ArrowLeft`, 1], [`${mod}+Shift+KeyI`, 3]]) {
+        await p.click(`${tile(names[from])} .xterm-screen`);
+        await p.waitForTimeout(300);
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.press(key);
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        const to = await focusedTile(p);
+        await p.waitForTimeout(60);
+        const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join());
+        expect(to !== names[from] && got === `${to}:keys`, `${key} from ${names[from]} to ${to}: the keys went to ${got || 'nowhere'}`);
+      }
     } finally {
       await ctx.close();
     }
