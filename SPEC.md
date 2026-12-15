@@ -496,7 +496,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the Space it was opened from, with the menu "which notes" and the place on each row.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
   written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
-  on `pagehide` or when the page hides, with `keepalive`: Quit in Real.app tells the page nothing), one save after
+  on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the app's
+  `orbitApp.saveAll()` saves the words before the server stops: `onBeforeQuit` in `web/src/app.js`), one save after
   another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
   More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
   (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
