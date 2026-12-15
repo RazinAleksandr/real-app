@@ -12,10 +12,13 @@ TEST IT WITHOUT AN ACCOUNT: THE DEMO
 6. Click "Leave the Demo" at the bottom left to go back.
 
 WITH A REAL AGENT (optional)
-Install Claude Code (https://docs.anthropic.com/en/docs/claude-code) or Codex (https://github.com/openai/codex) and sign in with your own account. In Real, click + on the left, choose a folder, then New chat.
+Install Claude Code (https://docs.anthropic.com/en/docs/claude-code) or Codex (https://github.com/openai/codex) and sign in with your own account. Before the first chat, run "claude --dangerously-skip-permissions" once in a terminal and accept its warning: Claude Code asks for this once on a new PC, and until then Real cannot start a chat. In Real, click + on the left, choose a folder, then New chat.
 
 WHY THE PACKAGE STARTS PROCESSES AND MENTIONS CMD AND POWERSHELL
-Real is a terminal for these agents. It opens a Windows pseudo console and runs the agent in it, as Windows Terminal does. Node.js and the terminal library node-pty, both included, therefore contain the names cmd.exe, powershell.exe, bash and reg, which the optional "Blocked executables" test of the Windows App Certification Kit lists. Real itself starts only its own server, the agents and the tools the user's chats call for; it does not try to get around any restriction, for example of Windows in S mode, where it does not work.
+Real is a terminal for these agents. It opens a Windows pseudo console and runs the agent in it, as Windows Terminal does. Node.js and the terminal library node-pty, both included, therefore contain the names cmd.exe, powershell.exe, bash and reg, which the optional "Blocked executables" test of the Windows App Certification Kit lists. Real itself starts only its own server, the agents and the tools the user's chats call for; it does not try to get around any restriction of Windows. We have not tested it on Windows in S mode, which does not run command-line programs such as these agents.
+
+THE AGENTS' PERMISSIONS
+By default Real starts Claude Code with --dangerously-skip-permissions and Codex with --dangerously-bypass-approvals-and-sandbox: they edit files and run commands in the user's project without asking first. The description says this, and the user can change both in %USERPROFILE%\.config\orbit\config.json (claudeArgs, codexArgs). Claude Code shows the mode under the chat.
 
 WHERE FILES ARE
 At the first start Real copies its server and Node.js from the package to its own data folder (%LOCALAPPDATA%\Packages\<package>\LocalCache\runtime), checks every file against the SHA-256 list in the package at each start, and runs them from there. This way the agents it starts use the user's normal AppData, the same as in any terminal. No code is downloaded. Uninstalling Real removes this folder. The user's chats, settings and notes stay in their profile (.config\orbit, .claude, .codex).

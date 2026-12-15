@@ -1972,7 +1972,7 @@ function transcript(agent, cols) {
 
 function inputBox(cols) {
   const rule = `${GREY}${'─'.repeat(Math.max(10, cols))}${RESET}`;
-  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}${DEMO ? '? for shortcuts' : '⏵⏵ bypass permissions on (shift+tab to cycle)'}${RESET}${ESC}2A\r${ESC}3G`;
+  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}⏵⏵ bypass permissions on (shift+tab to cycle)${RESET}${ESC}2A\r${ESC}3G`;
 }
 
 // Codex's TUI: a ">_ OpenAI Codex" box, "›" for prompts, "•" for what it does and says.
@@ -2007,13 +2007,13 @@ function exchange(text, cols, codex) {
   if (codex) {
     let out = '';
     wrap(text, cols - 4).forEach((l, i) => (out += `${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}\r\n`));
-    return `${out}\r\n\u2022 ${GREY}(fixtures)${RESET} Got it. In a live session Codex would now work on this.\r\n\r\n`;
+    return `${out}\r\n\u2022 ${GREY}(${DEMO ? 'demo' : 'fixtures'})${RESET} Got it. In a live session Codex would now work on this.\r\n\r\n`;
   }
   let out = '';
   wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
   out += '\r\n';
-  out += `⏺ ${GREY}(fixtures)${RESET} Got it. In a live session Claude Code would now work on this.\r\n`;
-  out += `  Start the Real server to attach to real background agents.\r\n\r\n`;
+  out += `⏺ ${GREY}(${DEMO ? 'demo' : 'fixtures'})${RESET} Got it. In a live session Claude Code would now work on this.\r\n`;
+  out += DEMO ? '\r\n' : `  Start the Real server to attach to real background agents.\r\n\r\n`;
   return out;
 }
 
