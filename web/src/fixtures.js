@@ -24,7 +24,7 @@ const FIXTURE_SSH_HOSTS = [
   { host: 'build-box', hostName: 'build.example', user: 'dev' },
   { host: 'gpu', hostName: 'gpu.example', user: null },
 ];
-const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
+const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0', host: 'server' }] : [];
 const LAB_SPACE_DEFS = [
   { id: `lab~${LAB}`, title: 'Lab', root: '/home/dev/lab', chromeProfile: null, projects: ['models', 'pipeline'], titles: {}, windows: null, machine: LAB },
 ];
@@ -511,6 +511,7 @@ function usageView() {
       today: claude(0, 0, []),
       week: claude(0, 0, []),
     }),
+    ...(a.agent === 'claude' && a.problem === 'not_installed' ? { limits: { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] } } : null),
   }));
   return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
 }
@@ -602,6 +603,7 @@ function loginView(l) {
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
   if (kind === 'antigravity') return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
+    if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
       agent: kind,
@@ -1949,14 +1951,14 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     if (host === 'gpu') throw new FixtureHttpError(404, { host, error: 'no_real', docs: 'https://github.com/RazinAleksandr/real-app/blob/main/docs/self-hosting.md', message: 'gpu has no Real yet.' });
     if (host !== 'build-box') throw new FixtureHttpError(401, { host, error: 'ssh_auth', message: `${host} did not accept your SSH key. Real signs in with your keys only, never a password: check that ssh ${host} works in Terminal without one (ssh-add for a key with a passphrase).` });
     const short = 'Cn5rT2vy';
-    const mc = { id: `${short}Qp8wLm3xK0dHs6`, short, name: 'build-box', ssh: 'build-box', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' };
+    const mc = { id: `${short}Qp8wLm3xK0dHs6`, short, name: 'build-box', ssh: 'build-box', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0', host: 'server' };
     d.machines = [...d.machines.filter((x) => x.id !== mc.id), mc];
     emit({ type: 'machines' });
     return { ...mc };
   }
   if (path === '/api/machines' && method === 'POST') {
     if (!/[#?&]pair=v1\./.test(body?.link || '')) throw new FixtureHttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that computer.' });
-    const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0' };
+    const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0', host: null };
     d.machines = [...d.machines.filter((x) => x.id !== added.id), added];
     emit({ type: 'machines' });
     return { ...added };
@@ -2822,6 +2824,19 @@ globalThis.__orbitFixtureUnknown = (name) => {
   if (!a) return false;
   a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
   emitAgents(); return a.id;
+};
+
+// Test hook: an agent's CLI is removed from this computer (nothing is known of its logins then), or installed on it.
+const withCli = new Map(); // account id -> what it was with the CLI
+globalThis.__orbitFixtureInstalled = (kind, installed) => {
+  for (const a of getDb().accounts.filter((x) => x.agent === kind)) {
+    if (installed) Object.assign(a, withCli.get(a.id));
+    else {
+      withCli.set(a.id, { problem: null, ...a });
+      Object.assign(a, { loggedIn: false, email: null, orgId: null, orgName: null, plan: null, problem: 'not_installed' });
+    }
+  }
+  emit({ type: 'spaces' });
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).

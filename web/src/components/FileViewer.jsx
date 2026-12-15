@@ -6,7 +6,7 @@ import { useApp, setState } from '../state.js';
 import { api, fileText, fileUrl, fileBlob, RELAY_MODE, isFixtures } from '../api.js';
 import { isApp, post } from '../app.js';
 import { openInVscode, openFileLink, isHtml } from '../filelinks.js';
-import { hostCaps } from '../lib.js';
+import { hostCaps, isMac } from '../lib.js';
 import { stepInside, windowOpen } from '../focus.js';
 // The frame has its own opaque origin. Only the viewer’s keyboard handler gets a fresh script nonce.
 // The file supplies markup and inline styles; its scripts, form submissions and network requests are disabled.
@@ -246,10 +246,10 @@ function Viewer({ view: request }) {
             {!isMobile && <span className="fv-dir">{dirOf(view.path)}</span>}
           </div>
           {!error && <div className="seg fv-mode" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')} title="Preview (⇧⌘V)">
+            <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')} title={isMac ? 'Preview (⇧⌘V)' : 'Preview'}>
               Preview
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'raw'} className={mode === 'raw' ? 'on' : ''} onClick={() => setMode('raw')} title="Raw (⇧⌘V)">
+            <button type="button" role="tab" aria-selected={mode === 'raw'} className={mode === 'raw' ? 'on' : ''} onClick={() => setMode('raw')} title={isMac ? 'Raw (⇧⌘V)' : 'Raw'}>
               Raw
             </button>
           </div>}

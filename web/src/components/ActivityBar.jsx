@@ -9,7 +9,7 @@ import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { proactiveMenuItems, openNewSpaceMenu } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
+import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -54,8 +54,8 @@ export default function ActivityBar() {
     openContextMenu(e.clientX, e.clientY, [
       { label: 'Open', run: () => selectSpace(sp.id) },
       beside.includes(sp.id)
-        ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
-        : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+        ? { label: 'Close This Side', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id) }
+        : { label: 'Open Beside', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
       !RELAY_MODE && { label: 'Add Computer…', run: () => openConnectServer() },
@@ -105,7 +105,7 @@ export default function ActivityBar() {
               data-space={sp.id}
               className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop', mc && mc.status !== 'online' && 'offline')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${mc ? ` · ${machineLine(mc)}` : ''}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              title={`${sp.title}${mc ? ` · ${machineLine(mc)}` : ''}${notes.length ? ` — ${notes.join(', ')}` : ''}\n${ALT_CLICK}: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(SPACE_DND, sp.id);

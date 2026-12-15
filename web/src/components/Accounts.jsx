@@ -4,11 +4,12 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
+import { copy } from '../menus.js';
 import {
   useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts,
 } from '../state.js';
 import {
-  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, spaceAccount,
+  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
   AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost, agentKindOf,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -17,7 +18,7 @@ import { useFocusReturn } from '../focus.js';
 // The Space header shows one chip per installed agent. Signed-out accounts open sign-in directly.
 export function AccountChip({ space }) {
   if (!space?.account) return null;
-  const chips = AGENT_KINDS.map((k) => [k, spaceAccount(space, k)]).filter(([, acc]) => acc && acc.problem !== 'not_installed');
+  const chips = AGENT_KINDS.map((k) => [k, spaceAccount(space, k)]).filter(([, acc]) => acc && !notInstalled(acc));
   return (
     <div className="acct-chips">
       {chips.map(([kind, acc]) => (
@@ -98,16 +99,30 @@ export function ChatAgentMark({ agent }) {
   );
 }
 
+// No Claude Code on the Space's computer (machine: another one): what to run there (a click copies it). Real offers it
+// as soon as it is there.
+export function InstallClaude({ machine = null }) {
+  const { where, command } = claudeInstall(machine);
+  return (
+    <p className="install-cli">
+      {machine ? `Claude Code is not installed on ${machine.name}. Run this there, in ${where}:` : `Claude Code is not installed. Run this in ${where}:`}
+      <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
+        <code>{command}</code>
+      </button>
+    </p>
+  );
+}
+
 // New chat form: the account the chat runs on. The Space's by default; with more than one account of the agent, a
 // list to run this one chat on another ("Account: Fabrikam" when there is nothing to pick; the email is in the tooltip).
 export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
   const all = useApp((s) => s.accounts);
   const own = spaceAccount(space, kind);
-  const choices = (all || []).filter((a) => accountKind(a) === kind);
+  const choices = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind); // another machine's are not listed here
   const acc = choices.find((a) => a.id === value) || own;
-  if (!acc) return null;
+  if (!acc || notInstalled(acc)) return null; // the form says how to install it
   const problem = accountProblem(acc);
-  const out = isSignedOut(acc) || acc.problem === 'not_installed';
+  const out = isSignedOut(acc);
   const identity = kind === 'antigravity'
     ? ['Google', acc.email || (acc.loggedIn == null ? problem || 'Checking sign-in…' : null)].filter(Boolean).join(' · ')
     : `Account: ${accountLabel(acc)}`;
@@ -133,12 +148,10 @@ export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
       {!pick && <span className="nf-account-text">{identity}</span>}
       {out && (
         <>
-          <span className="nf-account-out">{pick ? '' : '· '}{problem?.toLowerCase() || 'not signed in'}{acc.problem === 'not_installed' ? '' : ' ·'}</span>
-          {acc.problem !== 'not_installed' && (
-            <button type="button" className="link" onClick={() => openSignIn(space.id, acc.id)}>
-              Sign in
-            </button>
-          )}
+          <span className="nf-account-out">{pick ? '' : '· '}{problem?.toLowerCase() || 'not signed in'} ·</span>
+          <button type="button" className="link" onClick={() => openSignIn(space.id, acc.id)}>
+            Sign in
+          </button>
         </>
       )}
     </div>
@@ -185,9 +198,14 @@ export function AccountDialog() {
   return <AccountDialogOuter key={d.nonce} spaceId={d.spaceId} initial={d.agent || 'claude'} />;
 }
 
+// The agents a Space can use: with an account there, and their CLI installed.
+const installedKinds = (space) => AGENT_KINDS.filter((k) => spaceAccount(space, k) && !notInstalled(spaceAccount(space, k)));
+
 // One page per coding agent; switching the agent starts that page afresh.
 function AccountDialogOuter({ spaceId, initial }) {
-  const [kind, setKind] = useState(initial);
+  const kinds = installedKinds(useApp((s) => s.spaces.find((x) => x.id === spaceId)));
+  const [picked, setKind] = useState(initial);
+  const kind = kinds.includes(picked) ? picked : kinds[0] || picked;
   return <AccountDialogInner key={kind} spaceId={spaceId} kind={kind} setKind={setKind} />;
 }
 
@@ -213,7 +231,8 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   if (!space) return null;
   const list = defaultFirst(loaded?.filter((a) => accountKind(a) === kind) || accountsFromSpaces(spaces, kind));
   const name = AGENT_SHORT[kind];
-  const kinds = AGENT_KINDS.filter(k => spaceAccount(space, k) && spaceAccount(space, k).problem !== 'not_installed');
+  const kinds = installedKinds(space);
+  const missing = notInstalled(spaceAcc);
   // A Space with an account of its own (not the default, used by no other Space) has nothing to separate: "+ Separate
   // account" would give it the same folder. It signs that account in to another login instead.
   const own = list.find((a) => a.id === current);
@@ -224,8 +243,8 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const chosen = list.find((a) => a.id === choice) || null;
   const unchanged = choice === current;
   const signInOnly = unchanged && isSignedOut(spaceAcc);
-  const signInAgain = unchanged && ownAccount && !signInOnly;
-  const willSignIn = choice === 'new' || isSignedOut(chosen);
+  const signInAgain = unchanged && ownAccount && !signInOnly && !missing;
+  const willSignIn = !missing && (choice === 'new' || isSignedOut(chosen));
 
   const apply = async () => {
     if (busy) return;
@@ -334,6 +353,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
             </button>
           )}
         </div>
+        {missing && kind === 'claude' && <InstallClaude />}
         <p className="acct-note">
           {google ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.' : kind === 'codex'
             ? 'New Codex chats in this Space use this account. A Codex chat keeps the account it started with: its history lives there.'
@@ -375,15 +395,17 @@ function SignInInner({ si }) {
   const spaces = useApp((s) => s.spaces);
   // Add Account: the server makes the account's folder when the sign-in starts (and removes it if it does not finish).
   const isNew = si.accountId === 'new';
-  const [newKind, setNewKind] = useState(si.agent || 'claude');
+  const [pickedKind, setNewKind] = useState(si.agent || 'claude');
   const [accountId, setAccountId] = useState(isNew ? null : si.accountId);
   const [started, setStarted] = useState(null); // the account POST …/login answered with
   const known = useApp((s) => accountById(accountId, s));
   const accounts = useApp(s => s.accounts);
-  const kinds = AGENT_KINDS.filter(k => k === 'claude' || accounts?.some(a => accountKind(a) === k && a.problem !== 'not_installed'));
+  const kinds = accounts ? AGENT_KINDS.filter((k) => accounts.some((a) => accountKind(a) === k && !notInstalled(a))) : ['claude'];
+  const newKind = kinds.includes(pickedKind) ? pickedKind : kinds[0] || pickedKind;
   const space = spaces.find((x) => x.id === si.spaceId) || null;
   const kind = isNew ? newKind : known ? accountKind(known) : String(si.accountId).startsWith('codex-') ? 'codex' : accountKind({ id: si.accountId });
   const google = kind === 'antigravity';
+  const missing = kind === 'claude' && (accounts || []).some((a) => accountKind(a) === kind && notInstalled(a)); // nothing to sign in with
   const loginCommand = google ? 'agy login' : kind === 'codex' ? 'codex login' : 'claude auth login';
   const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === accountId).map((x) => x.title);
   const [method, setMethod] = useState('claude'); // 'claude' | 'sso'
@@ -587,7 +609,18 @@ function SignInInner({ si }) {
           </>
         )}
 
-        {phase === 'choose' && kind === 'claude' && (
+        {phase === 'choose' && missing && (
+          <>
+            <InstallClaude />
+            <div className="btn-row right">
+              <button type="button" ref={startRef} className="btn" onClick={cancel}>
+                Close
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase === 'choose' && kind === 'claude' && !missing && (
           <>
             {isNew && (
               <p className="si-codex si-orgs">

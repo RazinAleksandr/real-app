@@ -5,7 +5,7 @@ import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder } from '../app.js';
-import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost } from '../lib.js';
+import { suggestSpaceFolders, folderTitle, shortPath, cx, hostName, isServerHost } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { FolderBrowser } from './FolderBrowser.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -30,7 +30,7 @@ const WHERE_STATE = { offline: 'offline', connecting: 'connecting…', failed: '
 // one and comes back to this dialog with it picked.
 function WhereRow({ machine, onPick, onAdd }) {
   const machines = useApp((s) => s.machines);
-  const here = isServerHost() ? 'This computer' : 'This Mac';
+  const here = isServerHost() ? 'This computer' : `This ${hostName()}`;
   if (!machines.length && !onAdd) return null; // a phone through the relay, and no other computer
   return (
     <>

@@ -1,6 +1,8 @@
 // User settings: their defaults and the terminal font helpers. The values live in localStorage
 // ('orbit.settings') and change through updateSettings / resetSettings in state.js.
 
+import { isMac } from './lib.js';
+
 export const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
 
 export const DEFAULTS = {
@@ -14,7 +16,7 @@ export const DEFAULTS = {
   // 'auto': mobile in a narrow window, desktop in a wide one; 'mobile': mobile in a wide window too
   layout: 'auto',
   // terminal
-  termFont: '', // '' = the system monospace font (SF Mono)
+  termFont: '', // '' = the system monospace font
   fontSize: 13,
   termFontWeight: 'normal',
   termLineHeight: 1.15,
@@ -50,7 +52,7 @@ export const FONT_PRESETS = [
   'Courier New',
 ];
 
-export const fontLabel = (name) => name || 'System (SF Mono)';
+export const fontLabel = (name) => name || (isMac ? 'System (SF Mono)' : 'System');
 
 /** The CSS font-family for the terminal: the chosen font first, the system stack as the fallback. */
 export function termFontFamily(settings) {
