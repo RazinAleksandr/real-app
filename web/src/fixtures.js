@@ -271,8 +271,8 @@ function buildState() {
       token: 'f3c9a1d27b6e4c0d9a8b51e2',
       urls: [],
     },
-    // Reach Real from anywhere (relay): off until turned on; one phone paired earlier
-    relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
+    // Reach Real from anywhere (relay): off until turned on (?remote=on: on already); one phone paired earlier
+    relay: { enabled: new URLSearchParams(globalThis.location?.search || '').get('remote') === 'on', offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
     trusted: new Set(),
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
@@ -2135,7 +2135,10 @@ globalThis.__orbitFixtureFinish = (name) => {
   if (!a) return false;
   a.status = 'idle';
   a.lastActive = Date.now();
-  if (a.answered) a.lastReply = 'Done: the change is in place.';
+  if (a.answered) {
+    a.lastReply = 'Done: the change is in place.';
+    if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
+  }
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
