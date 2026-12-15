@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#181818" />
+    <meta name="robots" content="noindex, nofollow">
+    <title>Real (sample data)</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('orbit.theme') || 'system';
+          if (t === 'system') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          document.documentElement.dataset.theme = t;
+          // the palette panel page (Orbit.app, ⌥Space) is transparent around its card
+          if (/[?&]palette=1(&|$)/.test(location.search)) document.documentElement.classList.add('palette-page');
+        } catch (e) {}
+      })();
+    </script>
+    <script>(function shim() {
+  var q = new URLSearchParams(location.search);
+  // Only ever the built-in sample data: with fixtures=1 the app never asks a server (no /api, no WebSocket).
+  if (q.get('fixtures') !== '1' || !q.has('demo')) {
+    q.set('fixtures', '1');
+    if (!q.has('demo')) q.set('demo', 'simple');
+    history.replaceState(null, '', location.pathname + '?' + q + location.hash);
+  }
+  var theme = q.get('theme');
+  if (theme !== 'dark' && theme !== 'light') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  try {
+    // Each copy has its own storage, in memory: fresh on every load, nothing left on this origin, and several copies on
+    // one page don't read or clear each other's tabs.
+    var kept = new Map();
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+      getItem: function (k) { return kept.has(String(k)) ? kept.get(String(k)) : null; },
+      setItem: function (k, v) { kept.set(String(k), String(v)); },
+      removeItem: function (k) { kept.delete(String(k)); },
+      clear: function () { kept.clear(); },
+      key: function (i) { return Array.from(kept.keys())[i] || null; },
+      get length() { return kept.size; },
+    } });
+    localStorage.setItem('orbit.theme', JSON.stringify(theme));
+    if ((q.get('view') || 'map') === 'map') localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: ['map'], active: 'map' }]));
+  } catch (e) { /* storage off: the app starts on its defaults */ }
+  // In a page's iframe the app's own focus and scrollIntoView would move that page and take the visitor's keyboard:
+  // focus waits until the page says the visitor is inside (window.__liveQuiet = false), and scrolling stays in the app's
+  // own lists. This runs before the app, which scrolls its active tab into view as it starts.
+  if (window.parent !== window) {
+    window.__liveQuiet = true;
+    // Safari stops animation frames in an iframe that is off the screen, and the app needs them to start and to draw
+    // the Map: it takes the page's own.
+    window.requestAnimationFrame = function (fn) { return window.parent.requestAnimationFrame(function () { fn(performance.now()); }); };
+    window.cancelAnimationFrame = function (id) { window.parent.cancelAnimationFrame(id); };
+    // os=mac: the copy in the Mac frame has a Mac's keys on every visitor's computer
+    if (q.get('os') === 'mac') Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: function () { return 'MacIntel'; } });
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {
+      if (!window.__liveQuiet) focus.call(this, { preventScroll: true });
+    };
+    Element.prototype.scrollIntoView = function (o) {
+      var block = o === false ? 'end' : (o && o.block) || 'start';
+      for (var p = this.parentElement; p; p = p.parentElement) {
+        var cs = getComputedStyle(p);
+        var tall = p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(cs.overflowY);
+        var wide = p.scrollWidth > p.clientWidth + 1 && /auto|scroll/.test(cs.overflowX);
+        if (!tall && !wide) continue;
+        var a = this.getBoundingClientRect(), b = p.getBoundingClientRect();
+        var up = a.top - b.top, down = a.bottom - b.bottom, left = a.left - b.left, right = a.right - b.right;
+        if (tall) p.scrollTop += block === 'start' ? up : block === 'end' ? down : block === 'center' ? (up + down) / 2 : up < 0 ? up : down > 0 ? down : 0;
+        if (wide) p.scrollLeft += left < 0 ? left : right > 0 ? right : 0;
+        return;
+      }
+    };
+  }
+  // No service worker and no permission prompts on the site's origin (push, desktop notifications, the microphone).
+  var refuse = function () { return Promise.reject(new DOMException('Not available in this demo', 'NotAllowedError')); };
+  try { if (navigator.serviceWorker) navigator.serviceWorker.register = refuse; } catch (e) {}
+  try { if (window.Notification) Notification.requestPermission = function () { return Promise.resolve('denied'); }; } catch (e) {}
+  try { if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = refuse; } catch (e) {}
+  // The phone layout's header says "1 working · 1 need input · fixtures": drop the last part.
+  var queued = false;
+  new MutationObserver(function () {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () {
+      queued = false;
+      document.querySelectorAll('.m-title-sub, .m-large-sub, .m-nav-sub').forEach(function (el) {
+        if (el.textContent.indexOf(' · fixtures') >= 0) el.textContent = el.textContent.replace(' · fixtures', '');
+      });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+})()</script>
+    <style>.sb-fixtures,.map-hints .tag-warn,.guide-demo,.m-notify,.m-section:has(+ .m-notify),button[title^="Record Voice"]{display:none!important}</style>
+    <script type="module" crossorigin src="./assets/index-CgjEg30S.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-DRW34idl.js">
+    <link rel="modulepreload" crossorigin href="./assets/react-Dk6Ki17D.js">
+    <link rel="modulepreload" crossorigin href="./assets/xterm-CG6iizb9.js">
+    <link rel="modulepreload" crossorigin href="./assets/Journal-Dr1Xp6WX.js">
+    <link rel="modulepreload" crossorigin href="./assets/menus-DCSxLOyg.js">
+    <link rel="modulepreload" crossorigin href="./assets/styles-DJOmd5qM.js">
+    <link rel="stylesheet" crossorigin href="./assets/style-BnJN36mh.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

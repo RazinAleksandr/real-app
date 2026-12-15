@@ -1,0 +1,21 @@
+<!-- The bar of every page, and the same links in the menu under 900 px. The sections are the home page's. -->
+<header class="bar" id="bar">
+  <div class="bar-in">
+    <a class="brand" href="{{homeTop}}"><img src="{{base}}icon.svg" width="22" height="22" alt="">Real</a>
+    <nav class="nav" aria-label="[[Main||Главное меню]]">
+      <a href="{{homeAt}}#map">Map</a><a href="{{homeAt}}#board">Board</a><a href="{{homeAt}}#ajournal">AJournal</a><a href="{{homeAt}}#proactive">Proactive</a><a href="{{iphoneHref}}"{{curIphone}}>iPhone</a><a href="{{homeAt}}#faq">[[FAQ||Вопросы]]</a><a href="{{blogHref}}"{{curBlog}}>[[Blog||Блог]]</a>
+    </nav>
+    <div class="bar-end">
+      {{langs}}
+      <a class="gh" href="{{repo}}" rel="noopener" aria-label="[[Source code on GitHub||Исходный код на GitHub]]">{{gh}}<span class="gh-t">GitHub</span></a>
+      <a class="btn btn-primary btn-sm" href="{{homeAt}}#download">[[Download||Скачать]]</a>
+      <details class="menu" id="menu">
+        <summary aria-label="[[Menu||Меню]]"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="m1" d="M3 7h14"/><path class="m2" d="M3 13h14"/></svg></summary>
+        <nav class="menu-in" aria-label="[[Menu||Меню]]">
+          <a href="{{homeAt}}#map">Map</a><a href="{{homeAt}}#board">Board</a><a href="{{homeAt}}#ajournal">AJournal</a><a href="{{homeAt}}#proactive">Proactive</a><a href="{{iphoneHref}}"{{curIphone}}>iPhone</a><a href="{{homeAt}}#faq">[[FAQ||Вопросы]]</a><a href="{{blogHref}}"{{curBlog}}>[[Blog||Блог]]</a><a href="{{homeAt}}#download">[[Download||Скачать]]</a>
+          <div class="menu-end"><a class="gh" href="{{repo}}" rel="noopener">{{gh}}GitHub</a>{{langs}}</div>
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>
