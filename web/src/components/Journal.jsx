@@ -9,13 +9,13 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft,
 } from '../state.js';
-import { api, noteFileUrl } from '../api.js';
+import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
 import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
-import { noteItems, excerptItem, messageWith } from '../attachments.js';
+import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
 
 
@@ -119,11 +119,19 @@ export async function addNotesToChat(notes, part = null, a = activeAgent()) {
   }
   const composer = [...document.querySelectorAll('.c-chat[data-chat]')].find((el) => el.dataset.chat === a.id);
   const s = peekSession(a.id);
-  if (composer) composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: items }));
-  else if (s && s.container && s.status === 'open') s.pasteAttachments(items);
+  let added = items;
+  if (composer) {
+    const there = readAttached(a.id);
+    added = items.filter((it) => !there.some((c) => c.key === it.key));
+    composer.dispatchEvent(new CustomEvent('orbit-attach', { detail: added }));
+  } else if (s && s.container && s.status === 'open') {
+    added = s.newAttachments(items);
+    s.pasteAttachments(added);
+  }
   else jumpToAgent(a.id, '', items);
   const what = part ? 'Selection' : notes.length === 1 ? 'Note' : `${notes.length} notes`;
-  toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
+  if (!added.length) toast({ title: `Already in the message to ${a.name}`, body: 'It is attached once; press Enter to send it.', timeout: 3500 });
+  else toast({ title: `${what} attached to ${a.name}`, body: 'In the message, not sent: add your words or press Enter.', timeout: 3500 });
   return true;
 }
 
@@ -202,15 +210,17 @@ function SelectionAttach() {
 
 // ------------------------------------------------------------------ reminders
 
-// Remind Me: the times Mail offers (in an hour, tonight, tomorrow morning, next week), at 9 AM like Reminders.
+// Remind Me: the times Mail offers (in an hour, tonight, tomorrow morning, next week), at 9 AM like Reminders. Before
+// 5 AM the night is still yesterday's (as Things counts it): Tomorrow is this morning, and Tonight is gone.
 export function remindPresets(now = Date.now()) {
   const d = new Date(now);
+  const night = d.getHours() < 5;
   const at = (days, h) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, 0, 0, 0).getTime();
   const toMonday = (8 - d.getDay()) % 7 || 7;
   return [
     { label: 'In 1 Hour', at: now + 3600e3 },
-    d.getHours() < 20 && { label: 'Tonight', at: at(0, 21) },
-    { label: 'Tomorrow', at: at(1, 9) },
+    !night && d.getHours() < 20 && { label: 'Tonight', at: at(0, 21) },
+    { label: 'Tomorrow', at: at(night ? 0 : 1, 9) },
     { label: 'Next Week', at: at(toMonday, 9) },
   ].filter(Boolean);
 }
@@ -618,6 +628,145 @@ export function VoiceTile({ src, name = '', start, seekRef = null }) {
   );
 }
 
+// The files a speaker asked for in a recording and what became of each, as the best voice tools show what they did
+// (a quiet receipt under the words, never a dialog). A found file says where it came from, and another of the files
+// found swaps in from its menu; two files with that name or a near match wait for a pick (amber: it needs you); a
+// name found nowhere says so, with Choose File… to add it. × answers "none".
+export const openRequests = (n) => (n?.fileRequests || []).filter((r) => r.status === 'choose' || r.status === 'missing');
+// A screenshot is known by when it was taken (its file name is long and says the same).
+const requestName = (r, now = Date.now()) => {
+  const c = r.status === 'attached' && r.picked != null ? r.candidates[r.picked] : null;
+  if (c && r.kind === 'screenshot') return `Screenshot, ${writtenWhen(c.mtime, now)}`;
+  return c ? c.name : r.attached || r.said;
+};
+
+function FileRequests({ note, now }) {
+  const picker = useRef(null);
+  const forReq = useRef(null);
+  const [busy, setBusy] = useState(null);
+  const shown = (note.fileRequests || []).filter((r) => r.status !== 'dismissed');
+  if (!shown.length) return null;
+  const answer = async (r, body) => {
+    setBusy(r.id);
+    try {
+      upsertNote(await api.answerFileRequest(note.id, r.id, body));
+    } catch (e) {
+      errorToast(e, 'Could not change the file');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const choose = (r) => {
+    forReq.current = r;
+    picker.current?.click();
+  };
+  const chosen = async (e) => {
+    const file = e.target.files?.[0];
+    const r = forReq.current;
+    e.target.value = '';
+    if (!file || !r) return;
+    setBusy(r.id);
+    try {
+      const withFile = await uploadNoteFile(note.id, file, file.name);
+      upsertNote(await api.answerFileRequest(note.id, r.id, { attachment: withFile.attachments.at(-1).name }));
+    } catch (err) {
+      errorToast(err, 'Could not add the file');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const menu = (e, r) => {
+    const [x, y] = at(e);
+    openContextMenu(x, y, [
+      ...r.candidates.map((c, i) => ({
+        label: r.kind === 'screenshot' ? `Screenshot, ${writtenWhen(c.mtime, now)}` : c.name,
+        kbd: c.where,
+        hint: `${c.name} · ${c.where} · ${writtenWhen(c.mtime, now)}`,
+        checked: r.status === 'attached' && r.picked === i,
+        run: () => answer(r, { pick: i }),
+      })),
+      { separator: true },
+      { label: 'Choose File…', icon: 'file', run: () => choose(r) },
+      { label: 'None', icon: 'close', run: () => answer(r, { dismiss: true }) },
+    ]);
+  };
+  return (
+    <div className="jn-asked" role="group" aria-label="Files asked for in the recording">
+      <div className="jn-asked-head">
+        <Icon name="mic" size={11} />
+        Asked for in the recording
+      </div>
+      <ul className="jn-asked-list">
+        {shown.map((r) => {
+          const got = r.status === 'attached';
+          const c = got && r.picked != null ? r.candidates[r.picked] : null;
+          const file = got && note.attachments.find((f) => f.name === r.attached);
+          const more = r.candidates.length - (c ? 1 : 0);
+          return (
+            <li key={r.id} className={cx('jn-asked-row', r.status)} aria-label={`${r.said}: ${got ? 'attached' : r.status === 'choose' ? 'pick a file' : 'not found'}`}>
+              <span className="jn-asked-icon" aria-hidden="true">
+                <Icon name={got ? 'check' : r.status === 'choose' ? 'search' : 'file'} size={12} />
+              </span>
+              <span className="jn-asked-what">
+                {got && file ? (
+                  <a className="jn-asked-name" href={noteFileUrl(note, file)} target="_blank" rel="noreferrer" title={c ? `${c.name} · you asked for “${r.said}”` : `You asked for “${r.said}”`}>
+                    {requestName(r, now)}
+                  </a>
+                ) : (
+                  <span className="jn-asked-name" title={`You asked for “${r.said}”`}>
+                    {got ? requestName(r, now) : r.kind === 'screenshot' ? 'Screenshot' : r.said}
+                  </span>
+                )}
+                <span className="jn-asked-where">
+                  {got ? (c ? c.where : 'Added by you') : r.status === 'choose' ? `${r.candidates.length} found, pick one` : 'Not found'}
+                </span>
+              </span>
+              {busy === r.id && <Spinner size={11} />}
+              {got && more > 0 && (
+                <button type="button" className="jn-asked-btn" onClick={(e) => menu(e, r)} title="Swap in another file found for it">
+                  {more} more
+                  <Icon name="chevronDown" size={10} />
+                </button>
+              )}
+              {r.status === 'choose' && (
+                <button type="button" className="jn-asked-btn needs" onClick={(e) => menu(e, r)}>
+                  Pick
+                  <Icon name="chevronDown" size={10} />
+                </button>
+              )}
+              {r.status === 'missing' && (
+                <button type="button" className="jn-asked-btn needs" onClick={() => choose(r)}>
+                  Choose File…
+                </button>
+              )}
+              <button type="button" className="jn-x" aria-label={got ? `Remove ${requestName(r)}` : `Dismiss ${r.said}`} title={got ? 'Remove the file' : 'Not needed'} onClick={() => answer(r, { dismiss: true })}>
+                <Icon name="close" size={9} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <input ref={picker} type="file" hidden onChange={chosen} />
+    </div>
+  );
+}
+
+// An idea's files in the split offer, before it becomes a note: what was found (grey) and what was not (amber).
+function AskedChips({ requests }) {
+  const list = (requests || []).filter((r) => r.status !== 'dismissed');
+  if (!list.length) return null;
+  return (
+    <span className="jn-asked-chips">
+      {list.map((r) => (
+        <span key={r.id} className={cx('jn-asked-chip', r.status)} title={`You asked for “${r.said}”`}>
+          <Icon name={r.status === 'attached' ? (r.kind === 'screenshot' ? 'image' : 'paperclip') : 'search'} size={10} />
+          {r.status === 'attached' ? requestName(r) : `${r.kind === 'screenshot' ? 'Screenshot' : r.said}${r.status === 'missing' ? ' not found' : '?'}`}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 // Several ideas in one recording: their headlines (editable) and times; Split makes a note of each (the first goes in
 // this note when it was empty), Keep One Note leaves it whole.
 function SplitOffer({ note, file, seek }) {
@@ -667,6 +816,7 @@ function SplitOffer({ note, file, seek }) {
                 aria-label={`Headline of idea ${i + 1}`}
                 onChange={(ev) => setRows((xs) => xs.map((x) => (x.id === r.id ? { ...x, title: ev.target.value } : x)))}
               />
+              <AskedChips requests={e.requests} />
               {e.id === note.id && <span className="jn-split-here">this note</span>}
               {e.saved && e.id !== note.id && (
                 <button type="button" className="jn-link" onClick={() => openNoteSheet({ id: e.id })}>
@@ -1104,8 +1254,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const rec = useRecorder((file) => save({ recording: file, close: closing.current }));
 
   useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
+  // A new note: the cursor in its words. An open one takes the keyboard without a cursor (Esc closes it, Tab goes on).
   useEffect(() => {
     if (!note) ta.current?.focus();
+    else if (!mobile) root.current?.focus({ preventScroll: true });
   }, []);
   useLayoutEffect(() => {
     const el = ta.current;
@@ -1136,7 +1288,28 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   useEffect(() => () => {
     const l = latest.current;
     if (finished.current || !l.dirty || (l.note && !getState().notes.some((n) => n.id === l.note.id))) return;
-    saveNote(l.payload());
+    saveNote(l.payload()).then((r) => r && keepNoteDraft(null));
+  }, []);
+  // A reload, a closed window or Quit never reaches Back: the words are kept on this device as you type (and once more
+  // as the page goes), and saved at the next start (state.js restoreNoteDraft).
+  const keepDraft = () => {
+    const l = latest.current;
+    if (finished.current) return;
+    if (!l.dirty || l.empty) return keepNoteDraft(null);
+    const p = l.payload();
+    keepNoteDraft({ id: p.id || null, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
+  };
+  useEffect(() => {
+    const t = setTimeout(keepDraft, 250);
+    return () => clearTimeout(t);
+  }, [title, text, place]);
+  useEffect(() => {
+    window.addEventListener('pagehide', keepDraft);
+    window.addEventListener('beforeunload', keepDraft);
+    return () => {
+      window.removeEventListener('pagehide', keepDraft);
+      window.removeEventListener('beforeunload', keepDraft);
+    };
   }, []);
 
   // recording: a take to add (saved with the note); close: the note is done.
@@ -1144,6 +1317,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     if (busy) return null;
     if (!recording && (note ? !dirty : empty)) {
       finished.current = true;
+      keepNoteDraft(null);
       if (close) onClose();
       return note;
     }
@@ -1154,6 +1328,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     setBusy(false);
     if (!r) return null;
     finished.current = true;
+    keepNoteDraft(null);
     if (close) onClose();
     else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
     return r;
@@ -1210,13 +1385,16 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     ...kept.filter((f) => f.kind === 'audio').map((f) => ({ key: `k:${f.name}`, file: f, src: noteFileUrl(note, f), remove: () => setRemoved((r) => [...r, f.name]) })),
     ...files.filter((f) => f.kind === 'audio').map((f) => ({ key: f.key, file: { name: f.name }, src: f.url, local: true, remove: () => dropFile(f.key) })),
   ];
+  // A file the speaker asked for is listed with its request (where it came from, what else was found).
+  const asked = new Set((note?.fileRequests || []).filter((r) => r.status === 'attached').map((r) => r.attached));
   const others = [
-    ...kept.filter((f) => f.kind === 'file').map((f) => ({ key: `k:${f.name}`, name: f.name, href: noteFileUrl(note, f), title: f.projectPath || f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
+    ...kept.filter((f) => f.kind === 'file' && !asked.has(f.name)).map((f) => ({ key: `k:${f.name}`, name: f.name, href: noteFileUrl(note, f), title: f.projectPath || f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
     ...files.filter((f) => f.kind === 'file').map((f) => ({ key: f.key, name: f.name, remove: () => dropFile(f.key) })),
     ...paths.map((p) => ({ key: p.key, name: p.name, title: p.path, remove: () => setPaths((xs) => xs.filter((x) => x.key !== p.key)) })),
   ];
   const suggested = note?.suggestedFiles?.paths || [];
-  const hasAttachments = images.length + recordings.length + others.length + suggested.length > 0;
+  const requests = (note?.fileRequests || []).filter((r) => r.status !== 'dismissed').length;
+  const hasAttachments = images.length + recordings.length + others.length + suggested.length + requests > 0;
   const keep = (e) => e.preventDefault(); // a button press keeps the cursor where it is
 
   const reminder = note ? note.remindAt || null : remindAt;
@@ -1239,7 +1417,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const [x, y] = at(e);
     const sel = ta.current && ta.current.selectionEnd > ta.current.selectionStart ? ta.current.value.slice(ta.current.selectionStart, ta.current.selectionEnd).trim() : null;
     if (!note) {
-      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), onClose()) }]);
+      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), keepNoteDraft(null), onClose()) }]);
       return;
     }
     openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));
@@ -1251,6 +1429,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   return (
     <div
       ref={root}
+      tabIndex={-1}
       data-path-drop=""
       className={cx('jn-editor', over && 'over')}
       onKeyDown={onKey}
@@ -1453,6 +1632,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
                 onAddText={(words) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n\n${words}` : words))}
               />
             ))}
+            {requests > 0 && <FileRequests note={note} now={Date.now()} />}
             {(others.length > 0 || suggested.length > 0) && (
               <div className="jn-att-files">
                 {others.map((f) => (
@@ -1546,6 +1726,19 @@ export function NoteSheet({ inPanel = false }) {
   useEffect(() => {
     if (gone) closeNoteSheet(); // deleted on another device
   }, [gone]);
+  // Closed from the keyboard, the keyboard goes back to the note in the list (else the list's first note).
+  const shown = useRef(null);
+  useEffect(() => {
+    if (sheet) shown.current = sheet.id || '';
+    else if (shown.current != null && inPanel) {
+      const id = shown.current;
+      shown.current = null;
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      const pane = document.querySelector('.journal-panel');
+      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex]'))?.focus({ preventScroll: true });
+    }
+  }, [sheet]);
   if (!sheet || gone) return null;
   return (
     <div className={cx('jn-sheet', inPanel && 'in-panel')} role="dialog" aria-label={note ? 'Note' : 'New note'}>
@@ -1835,8 +2028,14 @@ function NoteMarks({ note, thumb = false }) {
   const images = note.attachments.filter((f) => f.kind === 'image').length;
   const files = note.attachments.filter((f) => f.kind === 'file').length;
   const busy = audio.some((f) => WORKING.includes(f.voice?.status) || splitOffer(f));
+  const open = openRequests(note).length;
   return (
     <>
+      {open > 0 && (
+        <span className="jn-nr-mark needs" title={`${open} ${open === 1 ? 'file' : 'files'} asked for in the recording ${open === 1 ? 'needs' : 'need'} you: pick or add ${open === 1 ? 'it' : 'them'}`}>
+          <Icon name="paperclip" size={11} />?
+        </span>
+      )}
       {!busy && audio.length > 0 && (
         <span className="jn-nr-mark" title={`${audio.length} recording${audio.length === 1 ? '' : 's'}`}>
           <Icon name="mic" size={11} />

@@ -391,8 +391,7 @@ function accountsView() {
 
 function usageView() {
   const now = Date.now();
-  const H = 3600e3;
-  const claude = (cost, tok, models) => ({ cost, tokens: tok, unpricedTokens: 0, models });
+    const claude = (cost, tok, models) => ({ cost, tokens: tok, unpricedTokens: 0, models });
   const codex = (tok, models) => ({ input: tok * 0.8, cached: tok * 0.5, output: tok * 0.2, reasoning: 0, tokens: tok, models });
   const byId = {
     default: {
@@ -939,17 +938,46 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
-// What Real hears in a recording made here: three ideas, a few seconds each; the last names a project file.
+// The files a speaker asked for, as lib/voice-requests.js finds them: the newest screenshots on the Desktop, a name
+// found twice (pick one), a name found nowhere.
+const SHOTS = [0.3, 26, 50].map((h, i) => ({ from: 'screenshots', name: `Screenshot 2026-12-14 at ${['10.05.12', '09.41.03', '08.17.55'][i]}.png`, where: 'Desktop', size: 412000 - i * 9000, mtime: Date.now() - h * HOUR }));
+const ask = {
+  shot: () => ({ id: newNoteId(), kind: 'screenshot', said: 'screenshot', status: 'attached', picked: 0, candidates: SHOTS }),
+  file: (said, where, h = 30) => ({ id: newNoteId(), kind: 'file', said, status: 'attached', picked: 0, candidates: [{ from: 'downloads', name: said, where, size: 2400, mtime: Date.now() - h * HOUR }] }),
+  twice: (said, a, b) => ({ id: newNoteId(), kind: 'file', said, status: 'choose', picked: null, candidates: [{ from: 'project', path: `docs/${a}`, name: a, where: 'docs', size: 81000, mtime: Date.now() - 3 * HOUR }, { from: 'downloads', name: b, where: 'Downloads', size: 79000, mtime: Date.now() - 52 * HOUR }] }),
+  missing: (said) => ({ id: newNoteId(), kind: 'file', said, status: 'missing', picked: null, candidates: [] }),
+};
+// A recording's files asked for, on its note (as lib/journal-voice.js attaches them): the found ones copied in.
+function attachAsked(n, requests) {
+  if (!requests?.length) return;
+  const out = requests.map((r) => {
+    if (r.status !== 'attached' || r.picked == null) return { ...r, attached: null };
+    const c = r.candidates[r.picked];
+    const f = { ...attachment(freeName(n, c.name), { url: /\.(png|jpe?g)$/i.test(c.name) ? DESK : null, size: c.size }), request: r.id };
+    n.attachments.push(f);
+    return { ...r, attached: f.name };
+  });
+  n.fileRequests = [...(n.fileRequests || []), ...out];
+}
+function freeName(n, raw) {
+  let name = raw;
+  for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
+  return name;
+}
+
+// What Real hears in a recording made here: three ideas, a few seconds each; the second asks for files, the last names
+// a project file.
 const HEARD = [
   { start: 0, end: 4.2, text: 'Rerun the multi-tool evals with the old system prompt before we decide on a rollback.', title: 'Rerun the multi-tool evals', topic: 'Evals' },
-  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week for the streaming vocoder tests.', title: 'Book the A100 node', topic: 'GPU time' },
+  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week; attach gpu-schedule.pdf, vocoder-results.csv and the screenshot from my desktop.', title: 'Book the A100 node', topic: 'GPU time',
+    requests: () => [ask.twice('gpu-schedule.pdf', 'gpu-schedule.pdf', 'gpu-schedule.pdf'), ask.missing('vocoder-results.csv'), ask.shot()] },
   { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
 ];
 const blankNote = (n) => !n.title.trim() && !n.text.trim();
 // A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
 function heardVoice(n, ideas = HEARD) {
   const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
-  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [] }));
+  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [], requests: x.requests?.() || [] }));
   if (blankNote(n)) entries[0].id = n.id;
   return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
 }
@@ -986,11 +1014,14 @@ function buildNotes(d) {
     files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })],
     more: { suggestedFiles: { paths: ['reports/latency-report.pdf'] } },
   });
+  const callAsked = [ask.file('latency-notes.txt', 'Downloads'), ask.shot(), ask.twice('budget sheet', 'lab-budget-2026.xlsx', 'budget-draft.xlsx'), ask.missing('vocoder-benchmarks.csv')];
   call.attachments[0].voice = {
     key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
-    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' }],
-    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 1, files: [], projectFiles: ['reports/latency-report.pdf'], saved: true }],
+    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' },
+      { start: 4, end: 6.5, text: 'Attach latency-notes.txt, the screenshot from my desktop, the budget sheet and vocoder-benchmarks.csv.' }],
+    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 2, files: [], projectFiles: ['reports/latency-report.pdf'], requests: callAsked, saved: true }],
   };
+  attachAsked(call, callAsked);
   return [
     mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], {
       reason: 'About the eval drop atlas-evals is looking at',
@@ -1161,6 +1192,28 @@ function notesRoute(d, method, path, q, body) {
     }
     return noteView(d, n);
   }
+  // A file asked for in a recording: another one found, one the user added, or none.
+  const asked = path.match(/^\/api\/notes\/([^/]+)\/file-requests\/([^/]+)$/);
+  if (asked && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(asked[1]));
+    const r = (n.fileRequests || []).find((x) => x.id === decodeURIComponent(asked[2]));
+    if (!r) throw new FixtureHttpError(404, { error: 'not_found', message: 'This file request is gone. Reopen the note.' });
+    let next;
+    let added = null;
+    if (Number.isInteger(body?.pick)) {
+      const c = r.candidates[body.pick];
+      if (!c) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose one of the files found for this request.' });
+      added = { ...attachment(freeName(n, c.name), { url: /\.(png|jpe?g)$/i.test(c.name) ? DESK : null, size: c.size }), request: r.id };
+      next = { ...r, status: 'attached', picked: body.pick, attached: added.name };
+    } else if (typeof body?.attachment === 'string') next = { ...r, status: 'attached', picked: null, attached: body.attachment };
+    else next = { ...r, status: 'dismissed', picked: null, attached: null };
+    const old = r.attached && r.attached !== next.attached ? r.attached : null;
+    n.attachments = [...n.attachments.filter((f) => !(old && f.name === old && f.request === r.id)), ...(added ? [added] : [])];
+    n.fileRequests = n.fileRequests.map((x) => (x.id === r.id ? next : x));
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+    return noteView(d, n);
+  }
   // A recording: transcribe it (again), make notes of its ideas, keep it one note, or stop transcribing.
   const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
   if (voice) {
@@ -1178,14 +1231,19 @@ function notesRoute(d, method, path, q, body) {
         const from = v.passages[entry.first];
         const to = v.passages[entry.last];
         const fields = { title: edit.title, topic: edit.topic, text: edit.text, ...(entry.projectFiles?.length ? { suggestedFiles: { paths: entry.projectFiles } } : {}) };
-        if (entry.id === n.id) Object.assign(n, fields);
-        else {
+        if (entry.id === n.id) {
+          Object.assign(n, fields);
+          attachAsked(n, entry.requests);
+        } else {
           const now = Date.now();
+          // When it was said, as lib/journal-voice.js keeps it: the recording's start plus the passage's place in it.
+          const said = Math.min(now, Math.round((file.addedAt || n.createdAt) - (v.passages.at(-1)?.end || 0) * 1000 + from.start * 1000));
           const child = {
-            id: entry.id, ...fields, createdAt: now, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            id: entry.id, ...fields, createdAt: said, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
             recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
             attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
           };
+          attachAsked(child, entry.requests);
           notes.unshift(child);
           emitNote(d, child);
         }
@@ -1197,6 +1255,7 @@ function notesRoute(d, method, path, q, body) {
       if (blankNote(n)) {
         const files = [...new Set(v.entries.flatMap((e) => e.projectFiles || []))];
         Object.assign(n, { title: v.title || v.entries[0].title, text: v.entries.map((e) => e.text).join('\n\n'), ...(files.length ? { suggestedFiles: { paths: files } } : {}) });
+        for (const e of v.entries) attachAsked(n, e.requests);
       }
       file.voice = { ...v, kept: true, entries: v.entries.map((e) => (e.id === n.id ? { ...e, saved: true } : e)) };
     } else if (!v || ['error', 'stopped'].includes(v.status)) transcribeLater(d, n, file);
@@ -1266,7 +1325,9 @@ function notesRoute(d, method, path, q, body) {
   m = path.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (m && method === 'DELETE') {
     const n = requireNote(d, decodeURIComponent(m[1]));
-    n.attachments = n.attachments.filter((f) => f.name !== decodeURIComponent(m[2]));
+    const name = decodeURIComponent(m[2]);
+    n.attachments = n.attachments.filter((f) => f.name !== name);
+    if (n.fileRequests) n.fileRequests = n.fileRequests.map((r) => (r.attached === name ? { ...r, status: 'dismissed', picked: null, attached: null } : r));
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);

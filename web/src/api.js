@@ -188,6 +188,8 @@ export const api = {
   voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
   stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
   attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
+  // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
+  answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
   createNote: (body) => request('POST', '/api/notes', body),
   updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),

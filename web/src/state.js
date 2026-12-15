@@ -228,7 +228,8 @@ export function inboxItems(s = state, now = Date.now()) {
   return items.sort((x, y) => y.ts - x.ts);
 }
 // A note's reminder has come: it is back in Needs you.
-export const isDue = (n, now = Date.now()) => !!n.remindAt && n.remindAt <= now;
+// A reminder that came: its time has passed, or the server said so (reminded): pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
@@ -623,9 +624,35 @@ export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+    restoreNoteDraft();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
+}
+
+// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
+// the next start saves it (Open shows it). Its words only; a picture not saved yet stays where it came from.
+export function keepNoteDraft(draft) {
+  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
+  else {
+    try { localStorage.removeItem('orbit.noteDraft'); } catch { /* private mode */ }
+  }
+}
+let draftRestored = false;
+async function restoreNoteDraft() {
+  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  draftRestored = true;
+  const d = ls.get('noteDraft', null);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  if (!note) return; // kept for the next start
+  keepNoteDraft(null);
+  toast({
+    title: d.id ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    body: (note.title || note.text || '').slice(0, 80),
+    timeout: 8000,
+    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
 export function upsertNote(note) {
@@ -636,8 +663,24 @@ function dropNote(id) {
 }
 
 // AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
+// Opened (⌘J, its button), the pane takes the keyboard: the open note, else its first note (Tab goes on from there);
+// closed, the keyboard goes back where it was.
+let journalReturn = null;
 export function toggleJournal(open = !state.journalOpen) {
+  const was = state.journalOpen;
+  if (open && !was) journalReturn = document.activeElement;
   setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  if (open && !was) {
+    requestAnimationFrame(() => {
+      const pane = document.querySelector('.journal-panel');
+      if (!pane || pane.contains(document.activeElement)) return;
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex]') || pane.querySelector('button'))?.focus({ preventScroll: true });
+    });
+  } else if (!open && was) {
+    const back = journalReturn;
+    journalReturn = null;
+    if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
+  }
 }
 // Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
 // { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).

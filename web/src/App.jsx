@@ -103,7 +103,7 @@ export default function App() {
   }
 
   return (
-    <div className={isMobile ? 'app mobile' : 'app'}>
+    <div className={isMobile ? 'app mobile' : journalOpen ? 'app journal-open' : 'app'}>
       {isMobile ? (
         <Mobile />
       ) : (

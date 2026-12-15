@@ -2210,7 +2210,7 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 .palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 350;
 }
 .palette {
   position: absolute;
@@ -2362,9 +2362,11 @@ mark.match {
 
 /* ---------------------------------------------------------------- overlays */
 
+/* Layers from the bottom: the open note full screen (.jn-sheet 200), a picture full size (.jn-viewer 300), Go to Chat
+   (350), a dialog (400), toasts (450), a menu (500). Whatever opens from the note stays above it. */
 .context-menu {
   position: fixed;
-  z-index: 60;
+  z-index: 500;
   min-width: 200px;
   background: var(--bg-menu);
   border: 1px solid var(--border-widget);
@@ -2411,12 +2413,30 @@ mark.match {
   position: fixed;
   right: 12px;
   bottom: 32px;
-  z-index: 70;
+  z-index: 450;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 380px;
   max-width: calc(100vw - 24px);
+}
+/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone at
+   the top, as iOS drops a banner, clear of the tab bar and the message field. */
+.app.journal-open .toasts {
+  right: calc(360px + 12px);
+}
+@media (max-width: 980px) {
+  .app.journal-open .toasts {
+    right: calc(320px + 12px);
+  }
+}
+.app.mobile .toasts {
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  bottom: auto;
+  left: 12px;
+  right: 12px;
+  width: auto;
+  max-width: none;
 }
 .toast {
   display: flex;
@@ -2528,7 +2548,7 @@ mark.match {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 400;
   background: rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: flex-start;
@@ -6589,6 +6609,9 @@ html.palette-page #root {
 
 /* AJournal is a pane like the others: the pane head, a list of notes by day, the open note over the list. Theme
    tokens only; amber is a reminder that has come (it needs you), blue a recording being made or transcribed. */
+.jn-editor:focus {
+  outline: none; /* it holds the keyboard for Esc and Tab; the note itself shows it is open */
+}
 .journal-panel {
   position: relative;
   width: 360px;
@@ -7048,6 +7071,7 @@ html.palette-page #root {
 .jn-att-img:hover .jn-x,
 .jn-rec-card:hover .jn-x,
 .jn-file:hover .jn-x,
+.jn-asked-row:hover .jn-x,
 .jn-x:focus-visible,
 .mobile .jn-x {
   opacity: 1;
@@ -7329,6 +7353,148 @@ a.jn-file-name:hover {
 .jn-file.suggested:hover {
   border-color: var(--fg-muted);
   color: var(--fg-strong);
+}
+
+/* What the voice understood: the files asked for in a recording, each with what became of it. Found files are quiet
+   (grey, where they came from); one that needs a pick or was not found is amber, the colour of "needs you". */
+.jn-asked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+}
+.jn-asked-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.jn-asked-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jn-asked-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+}
+.jn-asked-row + .jn-asked-row {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.jn-asked-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-muted);
+}
+.jn-asked-row.choose .jn-asked-icon,
+.jn-asked-row.missing .jn-asked-icon {
+  background: color-mix(in srgb, var(--status-needs) 16%, transparent);
+  color: var(--status-needs);
+}
+.jn-asked-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0;
+}
+.jn-asked-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--fg-strong);
+  text-decoration: none;
+}
+a.jn-asked-name:hover {
+  text-decoration: underline;
+}
+.jn-asked-where {
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.jn-asked-row.choose .jn-asked-where,
+.jn-asked-row.missing .jn-asked-where {
+  color: var(--status-needs);
+}
+.jn-asked-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.jn-asked-btn:hover {
+  color: var(--fg-strong);
+  border-color: var(--fg-muted);
+}
+.jn-asked-btn.needs {
+  border-color: color-mix(in srgb, var(--status-needs) 55%, transparent);
+  color: var(--status-needs);
+}
+.jn-asked-btn.needs:hover {
+  background: color-mix(in srgb, var(--status-needs) 12%, transparent);
+}
+.jn-asked-row .jn-x {
+  position: static;
+  flex: none;
+}
+/* in the split offer, under an idea's headline */
+.jn-split-list li {
+  flex-wrap: wrap;
+}
+.jn-asked-chips {
+  order: 10;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 22px;
+}
+.jn-asked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  height: 18px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+.jn-asked-chip.choose,
+.jn-asked-chip.missing {
+  background: color-mix(in srgb, var(--status-needs) 14%, transparent);
+  color: var(--status-needs);
+}
+.jn-nr-mark.needs {
+  color: var(--status-needs);
 }
 
 /* recording: at the foot of the note, blue while it runs */
