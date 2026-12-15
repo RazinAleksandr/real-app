@@ -152,6 +152,7 @@ let state = {
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
   walls: cleanWalls(wls.get('walls', {})), // spaceId -> its Wall (the 'wall' tab): see "the Wall" below
+  wallKeys: 0, // counts the times the framed tile was asked for, also when it had the frame already (Wall.jsx gives it the keys)
   wallLayouts: cleanWallLayouts(wls.get('wallLayouts', [])), // the Wall layouts saved by name, for any Space
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
@@ -1657,6 +1658,10 @@ function releaseChat(id) {
 export function openWall() {
   if (state.isMobile) return;
   openTab('wall');
+  askWallKeys();
+}
+function askWallKeys() {
+  setState((s) => ({ wallKeys: s.wallKeys + 1 }));
 }
 
 // Add chats to a Wall (the focused screen's) and show it; one that is there already just gets the focus. at: the
@@ -1700,6 +1705,7 @@ function restoreWall(spaceId, w) {
   const now = wallOf(spaceId).tiles;
   setState({ walls: { ...state.walls, [spaceId]: w } });
   now.filter((id) => !w.tiles.includes(id)).forEach(releaseChat);
+  askWallKeys();
 }
 
 // A tile dragged onto another: they change places.
@@ -1732,6 +1738,7 @@ export function toggleWallZoom(spaceId, id = null) {
   const target = id || w.focus;
   if (!target) return;
   patchWall(spaceId, w.zoom === target ? { zoom: null, focus: target } : { zoom: target, focus: target });
+  askWallKeys();
 }
 export function setWallView(spaceId, id, view) {
   patchWall(spaceId, (w) => {
@@ -1760,11 +1767,14 @@ export function moveWallFocus(spaceId, dir) {
   // down from a row above the last, short one: its last tile spans the rest of that row
   else if (dir === 'down') j = row < Math.floor((n - 1) / cols) ? Math.min(n - 1, i + cols) : i;
   focusWallTile(spaceId, w.tiles[j]);
+  askWallKeys();
 }
 export function focusWallIndex(spaceId, n) {
   const w = wallOf(spaceId);
   const id = n === 9 ? w.tiles[w.tiles.length - 1] : w.tiles[n - 1];
-  if (id) focusWallTile(spaceId, id);
+  if (!id) return;
+  focusWallTile(spaceId, id);
+  askWallKeys();
 }
 
 // Quick ways to fill a Wall: what works or waits in its Space, what needs you anywhere, the chats open as its tabs.
@@ -1844,7 +1854,10 @@ export function nextNeedsInput() {
     const sp = focusedSpaceId(st);
     const w = wallOf(sp, st);
     const waiting = longest(w.tiles.map((id) => agentById(id, st)).filter((a) => a?.status === 'needs_input')).map((a) => a.id);
-    if (waiting.length) return focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+    if (waiting.length) {
+      focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+      return askWallKeys();
+    }
   }
   const cur = activeAgent(st)?.id;
   const waiting = longest(st.agents.filter((a) => !a.archived && a.status === 'needs_input'));
