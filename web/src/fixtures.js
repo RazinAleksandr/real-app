@@ -885,6 +885,7 @@ function answerQuestion(a, keys) {
   const opt = m && last?.role === 'question' ? last.question.options[m[1].length / 3] : null;
   if (!opt) return;
   addMsg(a, { role: 'user', text: opt.label });
+  Object.assign(a, { asked: a.lastPrompt, answered: opt.label });
   a.status = 'working';
   a.lastActive = Date.now();
   emitAgents();
@@ -1795,6 +1796,7 @@ export async function fixtureRequest(method, rawPath, body) {
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
+        if (a.status === 'needs_input') Object.assign(a, { asked: a.lastPrompt, answered: body.text });
         a.lastPrompt = body?.text || a.lastPrompt;
         if (resumes && a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
@@ -1899,7 +1901,7 @@ const DEMO_TOOL = {
 };
 function demoTranscript(agent, w, cols) {
   const L = [];
-  wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+  wrap(agent.asked || agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
   L.push('');
   if (DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
   if (agent.status === 'needs_input') {
@@ -1907,8 +1909,13 @@ function demoTranscript(agent, w, cols) {
     L.push(...box([`${BOLD}Should dark mode follow the system setting?${RESET}`, '', `${BLUE}❯${RESET} 1. Yes, follow the system`, '  2. No, start in light mode'], Math.max(24, Math.min(cols - 1, 52)), BLUE));
     return L;
   }
-  if (agent.lastReply) L.push(...said(agent.lastReply, w), '');
-  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} ${AMBER}Working…${RESET} ${GREY}(12s · esc to interrupt)${RESET}`, '');
+  if (agent.answered) {
+    L.push(...said('The toggle is ready. One question first: should dark mode follow the system setting?', w), '');
+    wrap(agent.answered, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+    L.push('');
+  }
+  if (agent.lastReply && !(agent.answered && agent.status === 'working')) L.push(...said(agent.lastReply, w), '');
+  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} ${AMBER}Working…${RESET} ${GREY}(${agent.answered ? '2s' : '12s'} · esc to interrupt)${RESET}`, '');
   return L;
 }
 
@@ -2128,6 +2135,7 @@ globalThis.__orbitFixtureFinish = (name) => {
   if (!a) return false;
   a.status = 'idle';
   a.lastActive = Date.now();
+  if (a.answered) a.lastReply = 'Done: the change is in place.';
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
