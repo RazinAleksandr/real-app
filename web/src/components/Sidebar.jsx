@@ -16,7 +16,8 @@ import {
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
-import { StatusDot, useNow, Spinner, IconButton, Kbd, useFocusReturn } from './common.jsx';
+import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
-import { Spinner, useFocusReturn } from './common.jsx';
+import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.

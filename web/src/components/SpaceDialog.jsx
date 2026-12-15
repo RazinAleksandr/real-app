@@ -4,7 +4,8 @@ import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
-import { Spinner, useFocusReturn } from './common.jsx';
+import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

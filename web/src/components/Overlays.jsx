@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
-import { Spinner, useFocusReturn } from './common.jsx';
+import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {

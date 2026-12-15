@@ -11,7 +11,8 @@ import { api } from '../api.js';
 import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
-import { StatusDot, Marked, useNow, useFocusReturn } from './common.jsx';
+import { StatusDot, Marked, useNow } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
