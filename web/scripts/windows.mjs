@@ -157,3 +157,36 @@ export async function picksOverNote(url) {
     }
   }
 }
+
+// Keys typed with no wait after a command that shows another tab reach its terminal, the first one too.
+export async function typesAfterTabKeys(url) {
+  for (const name of Object.keys(engines)) {
+    const ctx = await (await launch(name)).newContext({ viewport: { width: 1280, height: 820 } });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    const shown = () => p.locator('.tab.active').first().innerText().then((t) => t.trim().split('\n')[0]);
+    try {
+      await p.goto(url);
+      for (const chat of ['atlas-main', 'atlas-evals', 'aiops-mcp-tools']) {
+        await p.click(`.row-agent:has-text("${chat}")`);
+        await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && !document.querySelector('.term-status'));
+      }
+      // a busy page runs its timers late, after the keys that are waiting
+      await p.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms || 200, ...a); });
+      const first = await p.locator('.tab').evaluateAll((l) => l.findIndex((t) => t.innerText.includes('atlas-main')) + 1);
+      for (const key of [`Meta+${first}`, 'Meta+Shift+BracketRight', 'Meta+Shift+BracketLeft', 'Meta+w']) {
+        await p.waitForTimeout(300);
+        const was = await shown();
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.press(key);
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForTimeout(60);
+        const [now, got] = [await shown(), await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join())];
+        if (now === was || got !== `${now}:keys`) throw new Error(`${name}: ${key} from ${was} to ${now}: the keys went to ${got || 'nowhere'}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+}

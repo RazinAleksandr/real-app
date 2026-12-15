@@ -623,7 +623,8 @@ function TerminalView({ agent, active, mobile }) {
 
   useEffect(() => {
     if (active && !mobile && !getState().palette) {
-      const t = setTimeout(() => session.focus(), 0);
+      session.focus(); // at once: after ⌘1–9 or ⌘W the next key can come before any timer, and would be lost
+      const t = setTimeout(() => session.focus(), 0); // and after a click, which moves the focus itself
       return () => clearTimeout(t);
     }
     return undefined;

@@ -4,7 +4,7 @@ import { chromium, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press } from './windows.mjs';
+import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press, typesAfterTabKeys } from './windows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -5473,6 +5473,7 @@ try {
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }
+    await check('tabs: what is typed right after ⌘1–9, ⇧⌘[, ⇧⌘] or ⌘W goes to the tab it shows, on a busy page too (WebKit, Chromium)', () => typesAfterTabKeys(`http://127.0.0.1:${PORT}/?fixtures=1`));
     await check('narrow window: ⌘K over a note being written: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
   }
 
