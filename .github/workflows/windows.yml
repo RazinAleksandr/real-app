@@ -421,7 +421,7 @@ jobs:
           Get-AppxPackage $env:PACKAGE_NAME | Remove-AppxPackage
           if (Get-AppxPackage $env:PACKAGE_NAME) { throw 'the package is still installed' }
           if (Test-Path "$env:LOCALAPPDATA\Packages\$env:FAMILY") { throw "its data folder is still there: $(Get-ChildItem "$env:LOCALAPPDATA\Packages\$env:FAMILY" -Recurse -File | Select-Object -First 5)" }
-          if (-not (Test-Path "$env:USERPROFILE\.config\orbit\contexts.json")) { throw "the user's Spaces went with it" }
+          if (-not (Test-Path "$env:USERPROFILE\.config\contexts\contexts.json")) { throw "the user's Spaces went with it" }
           if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Real\Real.exe")) { throw "the installer's version went with it" }
           Write-Host "removed, with its copy of the server; the Spaces and the installer's version stay"
 
