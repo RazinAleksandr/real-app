@@ -10,7 +10,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [⌘K: send a request to the right chat](#k-send-a-request-to-the-right-chat)
 - [Spaces: enter and close](#spaces-enter-and-close)
 - [Lay out your folders](#lay-out-your-folders): repositories, worktrees, project instructions
-- [An account per Space](#an-account-per-space)
+- [Agent accounts](#agent-accounts)
 - [VS Code](#vs-code)
 - [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -131,8 +131,17 @@ The Wall is for a wide window. On the phone, the chat screen's **Next** goes to 
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
-  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send; in a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. In a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
+- **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
+  Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
+  name and prompt blank. The Space header and New Chat show the Google account. Click **Sign in** to open Google
+  in your browser. Finish any first-run setup and folder trust in the terminal. **Accounts → Antigravity** shows
+  the one Google login shared across Spaces on this computer. **Usage** shows the quota used and reset time for
+  each model group the CLI reports. On iPhone, choose Antigravity in New Chat and use Terminal for setup prompts.
+  The dot stays blue while a command, background task or subagent runs. After your first message you can stop and
+  resume the conversation, or use **Copy Resume Command** to open it from a terminal. Real lists the Antigravity
+  conversations you started here. Closing a tab leaves the terminal running. Stopping an empty session discards it.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -277,9 +286,11 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
   link the file once yourself: `ln -s api-main/AGENTS.md ~/work/acme/api/AGENTS.md`. Codex reads it at start; it
   points to one branch's copy, and it breaks if that copy goes.
 
-## An account per Space
+## Agent accounts
 
-Space header → account chip, or "…" → *Claude account…*.
+Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
+Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
+computer running Real. **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -291,7 +302,7 @@ Space header → account chip, or "…" → *Claude account…*.
 - Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
   organizations of the same name adds the start of the organization id.
 - Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
-- Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
+- The server uses `claude auth login`, `codex login` or `agy login` for the agent you selected.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
   gets **+ Separate account for this Space** instead.)
@@ -540,9 +551,9 @@ turns it on (restart Real).
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
-- **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
-  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
+- Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
+  are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
+  status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
@@ -691,13 +702,14 @@ about the folder it runs in, `orbit board` reads a board.
 
 ## Usage: limits and cost per account
 
-The gauge in the left bar (or *Open Usage* in ⌘K) shows every account: its 5-hour window and its week, how much of
-each is used and when it resets, and what the chats used today and in the last 7 days.
+Click the gauge in the left bar or choose *Open Usage* in ⌘K to see the limits and reset times each agent reports.
 
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
-- Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
+- Antigravity shows the share of Google quota used for each model group and when it resets. All Spaces share
+  this quota. The CLI does not provide daily token totals.
+- Every account has a card, including ones no Space uses. Separate account folders live in `~/.claude-accounts` (Claude) or
   `~/.codex-accounts` (Codex). Hidden and `*.lock` folders there are not accounts.
 - `/login` typed in a chat signs in that chat's account folder (its Space's), not a new one: every chat of the Spaces
   on that account switches with it. To add another login use **Add Account…**. When a folder's login changes outside
@@ -706,8 +718,9 @@ each is used and when it resets, and what the chats used today and in the last 7
 - One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
   folder's part. The same email in another organization or team is another account with a card of its own.
-- **Add Account…** (top right; also in Settings → General and in ⌘K) signs in another account without touching the
-  others. Pick Claude Code or Codex, press Start and sign in in the browser. If your login is in several organizations
+- **Add Account…** is available at the top right, in Settings → General and in ⌘K. Choose Antigravity to check or
+  sign in to the shared Google account. To add a separate account, pick Claude Code or Codex, press Start and
+  sign in in the browser. If your login is in several organizations
   or teams, add an account for each one and choose the organization on the sign-in page. A sign-in you cancel leaves
   nothing behind. To use the new account in a Space, pick it in the Space's account dialog.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is

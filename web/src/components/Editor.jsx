@@ -13,7 +13,7 @@ import {
   visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, WALL_KBD } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, AGENT_SHORT, agentKindOf, resumeCommand, WALL_KBD } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
 
@@ -286,7 +286,7 @@ function tabInfo(key, agents, historyAgents, spaceId) {
     agent: a,
     icon: <StatusDot agent={a} />,
     // a tab is status and name; which agent runs the chat is in the tooltip (the chat list shows its mark)
-    title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[a.agentKind === 'codex' ? 'codex' : 'claude']}\n${shortPath(a.cwd)}` : id,
+    title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[agentKindOf(a)]}\n${shortPath(a.cwd)}` : id,
   };
 }
 
@@ -641,7 +641,7 @@ function DormantPanel({ agent, takeFocus = true }) {
         <button type="button" ref={btn} className="btn primary" onClick={resume} disabled={busy}>
           {busy ? <Spinner size={10} /> : <Icon name="play" size={12} />} Resume
         </button>
-        <button type="button" className="btn" onClick={() => copy(agent.agentKind === 'codex' ? `codex resume ${agent.id}` : `claude --resume ${agent.id}`, 'Resume command copied')}>
+        <button type="button" className="btn" onClick={() => copy(resumeCommand(agent), 'Resume command copied')}>
           Copy resume command
         </button>
       </div>
@@ -690,7 +690,7 @@ function TerminalView({ agent, active, mobile, fontSize }) {
   const untrusted = info && info.reason === 'untrusted';
   // ... and with reason "not_signed_in" when the account is signed out.
   const notSignedIn = info && info.reason === 'not_signed_in';
-  const codex = agent.agentKind === 'codex';
+  const agentName = AGENT_SHORT[agentKindOf(agent)];
 
   return (
     <div className="term-wrap">
@@ -718,10 +718,10 @@ function TerminalView({ agent, active, mobile, fontSize }) {
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
-                    ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
+                    ? `This ${agentName} account is not signed in. Sign in, then Real attaches again.`
                     : info?.reason === 'session exited'
-                      ? `${codex ? 'Codex' : 'Claude'} exited. Reconnect to resume the chat.`
-                      : codex
+                      ? `${agentName} exited. Reconnect to resume the chat.`
+                      : agentKindOf(agent) !== 'claude'
                         ? info?.reason || 'Reconnect to resume the chat.'
                       : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
@@ -730,7 +730,7 @@ function TerminalView({ agent, active, mobile, fontSize }) {
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => openSignIn(agent.spaceId, codex ? agent.account || undefined : undefined, { resolve: (ok) => ok && session.reconnect() })}
+                  onClick={() => openSignIn(agent.spaceId, agentKindOf(agent) === 'claude' ? undefined : agent.account || agent.agentKind, { resolve: (ok) => ok && session.reconnect() })}
                 >
                   Sign in…
                 </button>

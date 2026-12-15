@@ -11,7 +11,7 @@ import {
   run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, branchFlags, trustFolder } from './lib/agents.js';
+import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -21,9 +21,10 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
+import { antigravityRuntime } from './lib/antigravity.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -68,6 +69,10 @@ const boards = new Boards().load();
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
   codexAccounts: () => listAccounts('codex'),
+  antigravityAccount: async () => {
+    await refreshStatus(null, 'antigravity');
+    return listAccounts('antigravity')[0];
+  },
   claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
   claudePricesFile: (dir) => (dir ? path.join(dir, '.claude.json') : path.join(HOME, '.claude.json')),
   codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
@@ -77,7 +82,7 @@ const usage = new Usage({
   cacheFile: path.join(ORBIT_HOME, 'usage-cache.json'),
   accountOfClaudeFile: ({ sessionId, cwd }) => {
     const a = registry.agents.get(sessionId);
-    if (a?.account && a.agentKind !== 'codex') return a.account;
+    if (a?.account && a.agentKind === 'claude') return a.account;
     return accountForSpace(a?.spaceId || (cwd ? locate(cwd).spaceId : null), 'claude').id;
   },
 });
@@ -211,7 +216,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
-      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex') },
+      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex'), antigravity: spaceAccount(s.id, 'antigravity') },
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -598,13 +603,16 @@ async function api(req, res, url, auth = {}) {
   }
   // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
   if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  if (m === 'GET' && p === '/api/accounts') {
+    await refreshStatus(null, 'antigravity');
+    return { accounts: listAccounts(), loginChanges: loginChanges() };
+  }
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    if (b.agent && b.agent !== 'claude' && b.agent !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    if (b.agent && !AGENT_KINDS.includes(b.agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
     const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
@@ -880,7 +888,7 @@ codexRuntime.on('exit', (proc) => {
   registry.refresh().catch(() => {});
 });
 codexRuntime.on('activity', proc => registry.updateCodex(proc));
-codexRuntime.on('notice', ev => registry.notifyCodex(ev));
+codexRuntime.on('notice', ev => registry.notifyNative(ev));
 // /fork, /resume and /new switch the terminal between distinct threads. Only the open view follows it.
 codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse }) => {
   // a chat started with no message got its real id: the notes sent to it follow
@@ -889,6 +897,23 @@ codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse 
   if (source && source.id !== to) registry.setFlags(to, branchFlags(source, branchedAt));
   registry.updateCodex(codexRuntime.get(to), true);
   broadcast({ type: 'agent_renamed', from, to, reuse });
+  registry.refresh(true).catch(() => {});
+});
+antigravityRuntime.on('exit', (proc) => {
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+antigravityRuntime.on('notice', ev => registry.notifyNative(ev));
+antigravityRuntime.on('activity', () => registry.rebuild());
+antigravityRuntime.on('renamed', ({ from, to, pending }) => {
+  if (pending) {
+    journalWork.rename(from, to);
+    registry.moveFlags(from, to);
+  }
+  const { cwd, startedAt } = antigravityRuntime.get(to);
+  registry.setFlags(to, { antigravity: { cwd, startedAt } });
+  registry.rebuild();
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
   registry.refresh(true).catch(() => {});
 });
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
@@ -988,7 +1013,7 @@ async function termSocket(ws, url) {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
           // refit: the view is shown again; its size wins back over other attach clients of the session
-          if (p?.codex) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
+          if (p?.shared) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
           else if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
@@ -1019,7 +1044,8 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
-  if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
+  const runtime = terminalRuntime(agent.agentKind);
+  if (runtime) return runtimeTerm(runtime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
   try {
     p = spawnAttach(agent, { cols, rows });
   } catch (e) {
@@ -1041,7 +1067,7 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
+// A viewer shares the interactive agent's PTY, and closing the view leaves
 // the session running.
 function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
   const view = runtime.attach(id, {
@@ -1053,7 +1079,7 @@ function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
     return;
   }
   // The socket handlers call write / resize / kill on the "pty"; kill only detaches this viewer.
-  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), codex: true });
+  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), shared: true });
   ws.on('close', view.close);
   for (const s of pending) view.write(s);
 }
@@ -1140,6 +1166,7 @@ function shutdown() {
   closeAllSenders();
   stopAllLogins();
   codexRuntime.stopAll();
+  antigravityRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

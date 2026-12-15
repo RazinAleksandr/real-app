@@ -11,7 +11,7 @@ import {
   openContextMenu, openQuickPick, updateSettings, openAgent, WALL_MAX, WALL_COLS,
 } from '../state.js';
 import { agentMenuItems } from '../menus.js';
-import { cx, stateOf, STATE_LABEL, STATUS_ORDER, projectTitle, spaceAccent, MOD, AGENT_DND, AGENT_NAMES, WALL_KBD } from '../lib.js';
+import { cx, stateOf, STATE_LABEL, STATUS_ORDER, projectTitle, spaceAccent, MOD, AGENT_DND, AGENT_NAMES, agentKindOf, WALL_KBD } from '../lib.js';
 import { StatusDot, IconButton } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat } from './Chat.jsx';
@@ -489,7 +489,7 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
       <header
         className="wall-head"
         draggable
-        title={agent ? `${agent.name} — ${STATE_LABEL[st]} · ${AGENT_NAMES[agent.agentKind === 'codex' ? 'codex' : 'claude']}\n${where}\nDrag onto another tile to change places · double-click to zoom` : id}
+        title={agent ? `${agent.name} — ${STATE_LABEL[st]} · ${AGENT_NAMES[agentKindOf(agent)]}\n${where}\nDrag onto another tile to change places · double-click to zoom` : id}
         onDragStart={(e) => {
           e.dataTransfer.setData(WALL_DND, JSON.stringify({ spaceId, id }));
           e.dataTransfer.effectAllowed = 'move';

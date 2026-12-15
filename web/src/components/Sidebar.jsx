@@ -13,7 +13,7 @@ import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, sortProjects, hostCaps, windowsByDesktop, windowsNeed,
+  AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects, hostCaps, windowsByDesktop, windowsNeed,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou } from '../app.js';
 import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
@@ -124,7 +124,7 @@ function agentTooltip(a, space) {
   const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
-  const kind = a.agentKind === 'codex' ? ' · Codex' : '';
+  const kind = agentKindOf(a) === 'claude' ? '' : ` · ${AGENT_SHORT[a.agentKind]}`;
   const branch = a.branchOf ? `\n${branchedFrom(a)}` : '';
   return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }

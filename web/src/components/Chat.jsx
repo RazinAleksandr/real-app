@@ -633,7 +633,7 @@ export function ChatView({ agent, chat }) {
       rows.push(
         <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
-          {canShareHere() && <button className="share-turn" onClick={() => showShare(agent.id, it.msg.id)}>Share from here…</button>}
+          {agent.agentKind !== 'antigravity' && canShareHere() && <button className="share-turn" onClick={() => showShare(agent.id, it.msg.id)}>Share from here…</button>}
         </div>,
       );
     } else if (it.kind === 'question' && it.msg.question) {

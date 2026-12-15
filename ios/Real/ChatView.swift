@@ -493,14 +493,14 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true) { return }
+    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true || agent?.isAntigravity == true) { return }
     Task { await deliver(text, sending) }
   }
 
   /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
   /// and a folder to trust is asked first.
   private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
-    if await chat.send(text, files: files, codex: agent?.isCodex == true, trusted: trusted, api: chatAPI) { return }
+    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: chatAPI) { return }
     draft = text
     attached = files
     if let e = chat.untrusted {
@@ -692,11 +692,13 @@ struct ChatView: View {
             model.tab = .map
           }
           // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
-          Button("Branch…", systemImage: "arrow.triangle.branch") {
-            branchName = ""
-            branching = true
+          if !agent.isAntigravity {
+            Button("Branch…", systemImage: "arrow.triangle.branch") {
+              branchName = ""
+              branching = true
+            }
+            .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           }
-          .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           Divider()
           Button("Archive", systemImage: "archivebox", role: .destructive) {
             Task { await model.patch(agent.id, ["archived": true]) }

@@ -76,7 +76,7 @@ function filesOf(all, registry) {
     const parent = a.branchOf && known.has(a.branchOf);
     const path = registry.meta.get(a.id)?.transcript;
     if (!path) return [];
-    const file = { chat: a.id, kind: codex ? 'codex' : 'claude', path, skip: !parent ? 0 : codex ? a.branchedAt || 0 : COPIED };
+    const file = { chat: a.id, kind: a.agentKind || 'claude', path, skip: !parent ? 0 : codex ? a.branchedAt || 0 : COPIED };
     // A Codex chat that went on in a new rollout after a rewind: its earlier rollouts are the same conversation.
     const before = codex ? rolloutPrefix(path)?.parts || [] : [];
     return [...before.map((part) => ({ ...file, path: part.file })), file];

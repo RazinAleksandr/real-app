@@ -40,6 +40,7 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -53,8 +54,8 @@ export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 // (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
 // so this sets the Path the system gave.
 const EXTRA_PATH = IS_WINDOWS
-  ? [path.join(HOME, '.local', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
-  : [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
+  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
 for (const dir of EXTRA_PATH.filter(Boolean)) {
   const parts = (process.env.PATH || '').split(path.delimiter);
   const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { codexAgentText, codexUserText } from './codex.js';
+import { antigravityMessage } from './chat.js';
 import { promptText } from './transcripts.js';
 import { PREFIX_MIN, indexColumns, snippet } from './history-text.js';
 import { rankChats } from './history-rank.js';
@@ -209,6 +210,8 @@ export class HistoryIndex {
   record(line, row) {
     if (row.kind === 'codex') {
       if (!line.includes('"event_msg"') || !(line.includes('_message"') || line.includes('Message"'))) return null;
+    } else if (row.kind === 'antigravity') {
+      if (!line.includes('"USER_INPUT"') && !line.includes('"PLANNER_RESPONSE"')) return null;
     } else {
       const user = line.includes('"type":"user"');
       if (user ? line.includes('"tool_result"') : !(line.includes('"type":"assistant"') && line.includes('"type":"text"'))) return null;
@@ -222,6 +225,10 @@ export class HistoryIndex {
     if (row.kind === 'codex') {
       text = codexUserText(o);
       if (!text) { text = codexAgentText(o); role = 1; }
+    } else if (row.kind === 'antigravity') {
+      const msg = antigravityMessage(o);
+      if (!msg) return null;
+      return { role: msg.role === 'user' ? 0 : 1, at: msg.ts, text: msg.text.slice(0, MAX_TEXT) };
     } else if (o.type === 'user') {
       text = promptText(o);
     } else if (o.type === 'assistant' && !o.isSidechain && Array.isArray(o.message?.content)) {

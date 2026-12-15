@@ -1,6 +1,6 @@
 # Orbit server
 
-A small Node daemon that lists and drives Claude Code agents (background sessions) organised as
+A small Node daemon that lists and drives Claude Code, Codex and Antigravity sessions organised as
 Space → Project → Agent. The contract with the UI is [`../SPEC.md`](../SPEC.md).
 
 Plain Node ESM, no build step. Dependencies: `ws`, `node-pty`, `qrcode`.
@@ -19,7 +19,7 @@ CLI (linked as `~/.local/bin/orbit`):
 
 ```sh
 orbit agents [--space S] [--all] [--json]
-orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID]
+orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
 orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
@@ -69,10 +69,13 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 |---|---|---|---|
 | GET | `/api/health` | | `{ok, version, scanMs, authed}` (no auth needed) |
 | GET | `/api/spaces` | | `Space[]` (+ a last virtual `{id:"other", virtual:true}`) |
+| GET | `/api/accounts` | | Sign-in state for Claude Code, Codex and the shared Google account if `agy` is installed |
+| POST | `/api/accounts/:id/login` | `{}` | Starts a browser sign-in. Use `antigravity` for the computer's Google account |
+| GET | `/api/usage` | `?refresh=1` | Limits by account, including model group quotas from `agy usage --json` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]`, most recent first; archived ones included with `archived:true` |
 | GET | `/api/agents/:id` | | `Agent` (id = sessionId or unique prefix) |
 | GET | `/api/graph` | `?space=` | `{nodes, edges}`; Space `other` only with `?space=other` |
-| POST | `/api/agents` | `{spaceId, projectId\|null, runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
+| POST | `/api/agents` | `{spaceId, projectId\|null, agentKind?: "claude"\|"codex"\|"antigravity", runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
 | POST | `/api/agents/:id/resume` | | `Agent` |
 | POST | `/api/agents/:id/stop` | | `{ok, output}` |
 | POST | `/api/agents/:id/send` | `{text, submit, from?}` | `{ok}`; `from` (sender sessionId) adds a `delegates` edge |

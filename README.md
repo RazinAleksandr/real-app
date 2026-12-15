@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Stop reading code. Talk to your agents.</b><br>
-  Real: Agent Spaces, a free, open-source Mac app for people who run many Claude Code and Codex sessions at once.
+  Real: Agent Spaces, a free, open-source Mac app for people who run Claude Code, Codex and Antigravity sessions together.
 </p>
 
 <p align="center">
@@ -27,8 +27,7 @@
 Real puts every coding-agent session you have into one window, sorted the way your work already is: by Space (a
 company, a client, research, your own projects), then by project folder, then by chat. You see which chat is working
 and which one waits for you, and one click takes you into the real session. Each Space can sign in to its own Claude
-and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
-session that you can also open from a terminal.
+and Codex accounts. Antigravity uses the computer's Google sign-in. Each chat stays a native terminal session.
 
 AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Add to <chat>** puts a note into the chat you are in.
 
@@ -116,8 +115,9 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 - Mac (Apple silicon, macOS 13.3 or later) and Windows (10 version 1903 or later, or 11; x64). On Windows there are
   no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel. On a Linux server Real runs
   without the Mac's windows and VS Code features ([docs/self-hosting.md](docs/self-hosting.md)).
-- Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
-  quits (they resume when you open them).
+- Install the [Antigravity CLI](https://antigravity.google/docs/cli/) (`agy`) to choose **Antigravity** in **New Chat**.
+  Real lists Antigravity chats started here. All Spaces share the CLI's Google account.
+- Codex and Antigravity chats run in Real and stop when Real quits. You can resume them with their history.
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume
   when you open or message them.
