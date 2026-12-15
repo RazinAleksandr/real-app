@@ -239,7 +239,8 @@ regardless.
 | GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
 | POST | `/api/boards` | `{title?, spaceId?, projectId?, scene?}` (≤ 20 MB) | `Board` with `scene`. `scene` is an Excalidraw scene (`{elements: [...], files?}`; an imported `.excalidraw` file); none: an empty one. 400 `bad_scene`, `bad_place`; 413 `too_large` (over 20,000 elements, a title over 200 characters) |
 | GET | `/api/boards/:ref` | `ref`: id or exact title | `Board` with `scene`; 404 `not_found`, 409 `ambiguous` (two boards of that title) |
-| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the whole scene after a pause in the edits, with `by` (its own random id) so it can tell its own saves from others' in the `board` events |
+| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the scene's elements after a pause in the edits (its pictures go apart, below), with `by` (its own random id) so it can tell its own saves from others' in the `board` events. The server keeps the pictures the elements use, adds any `scene.files` brings (an older page), drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
+| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged, no event; 400 `bad_files` |
 | DELETE | `/api/boards/:id` | | `{ok}`: the board's folder is removed |
 | PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
 | POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
@@ -602,11 +603,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     dropped (Finder in Real.app) is kept inside the board, at most 1600 px a side.
   - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
     `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
-  - Saving: the scene 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both when
-    the tab closes. Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window,
-    another app in front) sends the scene at once with `keepalive` (up to 64 KB; a bigger one goes as a plain request)
-    and keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the scene and the `rev` it was drawn on). The next load
-    takes the copy (and saves it) only while the server's board is still at that `rev`; otherwise the copy goes.
+  - Saving: the elements 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both
+    when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
+    Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window, another app in
+    front) keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the elements, any picture not on the server yet
+    when there is room for it, and the `rev` they were drawn on) and sends the elements at once with `keepalive`. A save
+    too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
+    as an access control error), and the copy covers it. The next load takes the copy (and saves it) only while the
+    server's board is still at that `rev`; otherwise the copy goes. When Real quits (⌘Q, which gives the page no
+    `pagehide`) the app calls `orbitApp.saveAll()` first (APP.md), and the board saves its elements, its pictures and
+    then its picture for agents.
   - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a
     pasted picture), into the input of the chat on screen beside the board, else of a chat picked from the open tabs
     and the Space's recent chats. The chat opens beside the board; the text says the board's name and the path of its

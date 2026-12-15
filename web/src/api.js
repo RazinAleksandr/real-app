@@ -67,10 +67,13 @@ export class ApiError extends Error {
 
 // keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
 // bigger body goes as usual (the board keeps a copy of it for the next load).
+export const KEEPALIVE_MAX = 60000;
 export async function request(method, path, body, { keepalive = false } = {}) {
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
+  keepalive = keepalive && (data?.length || 0) < KEEPALIVE_MAX;
   if (fixtures) {
     try {
-      return await fixtureRequest(method, path, body);
+      return await fixtureRequest(method, path, body, { keepalive });
     } catch (e) {
       if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
       throw e;
@@ -79,12 +82,11 @@ export async function request(method, path, body, { keepalive = false } = {}) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers['x-orbit-token'] = token;
-  const data = body !== undefined ? JSON.stringify(body) : undefined;
   let res;
   try {
     res = RELAY_MODE
       ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
-      : await fetch(path, { method, headers, body: data, keepalive: keepalive && (data?.length || 0) < 60000 });
+      : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -204,6 +206,8 @@ export const api = {
   board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
   createBoard: (body) => request('POST', '/api/boards', body),
   updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
+  // a board's pictures, each sent once: its saves carry only the elements
+  addBoardFiles: (id, files) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files }),
   deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {

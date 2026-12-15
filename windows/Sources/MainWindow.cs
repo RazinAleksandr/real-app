@@ -29,6 +29,8 @@ namespace Real
 
         /// The user closed the window for good (Quit), so closing must not just hide it.
         public bool Quitting;
+        /// Windows is shutting down or signing out: Quit does not wait for the page then.
+        public bool ShuttingDown;
         public event Action QuitRequested;
         /// The page posted `ready` (the self-test waits for it).
         public event Action PageReady;
@@ -124,7 +126,10 @@ namespace Real
             }
             if (!Quitting)
             {
-                // Windows is shutting down or signing out: quit properly, so the server stops cleanly.
+                // Windows is shutting down or signing out: quit properly, so the server stops cleanly. The page is
+                // asked to save first, without waiting: Windows does not wait for an app that holds the shutdown.
+                SaveAllNow();
+                ShuttingDown = true;
                 Quitting = true;
                 QuitRequested?.Invoke();
             }
@@ -524,6 +529,32 @@ namespace Real
         {
             if (web != null) _ = web.ExecuteScriptAsync(Script(method, args));
         }
+
+        /// Real is quitting: asks the page to save what it has not saved yet (orbitApp.saveAll(), a Promise; the page
+        /// gets no pagehide when the app quits) and waits for its answer {saved, failed}, at most `timeoutMs`. Null
+        /// when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way. ExecuteScriptAsync
+        /// does not wait for a Promise; the DevTools protocol's Runtime.evaluate does (awaitPromise).
+        public async Task<Dictionary<string, object>> SaveAll(int timeoutMs)
+        {
+            if (!pageReady || web == null) return null;
+            var expression = "window.orbitApp && window.orbitApp.saveAll ? window.orbitApp.saveAll() : null";
+            try
+            {
+                var call = web.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                    Json.Stringify(new Dictionary<string, object> { ["expression"] = expression, ["awaitPromise"] = true, ["returnByValue"] = true }));
+                if (await Task.WhenAny(call, Task.Delay(timeoutMs)) != call) return null;
+                var reply = Json.ParseObject(await call);
+                return reply?.Obj("result")?.Obj("value");
+            }
+            catch (Exception e)
+            {
+                Log.Error("saveAll", e);
+                return null;
+            }
+        }
+
+        /// The same call without waiting, when Windows is shutting down and gives no time for an answer.
+        public void SaveAllNow() => CallPageNow("saveAll");
 
         static string Script(string method, string[] args) =>
             $"window.orbitApp && window.orbitApp.{method} && window.orbitApp.{method}({string.Join(",", args)})";

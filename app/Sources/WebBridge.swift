@@ -238,6 +238,28 @@ final class WebBridge {
         pending.forEach(evaluate)
     }
 
+    /// Real is quitting: asks the page to save what it has not saved yet (`orbitApp.saveAll()`, a Promise; a WKWebView
+    /// page gets no pagehide when the app quits) and waits for its answer `{saved, failed}`, at most `timeout`
+    /// seconds. Nil when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way.
+    func saveAll(timeout: TimeInterval) async -> [String: Any]? {
+        guard isReady, let webView else { return nil }
+        let script = "return window.orbitApp && window.orbitApp.saveAll ? await window.orbitApp.saveAll() : null"
+        let once = Once()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
+            let finish: @MainActor ([String: Any]?) -> Void = { value in
+                guard !once.done else { return }
+                once.done = true
+                continuation.resume(returning: value)
+            }
+            webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                MainActor.assumeIsolated { finish((try? result.get()) as? [String: Any]) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                MainActor.assumeIsolated { finish(nil) }
+            }
+        }
+    }
+
     private func evaluate(_ call: BridgeCall) {
         guard let webView else { return }
         let name = self.name
@@ -245,6 +267,12 @@ final class WebBridge {
             if let error { Log.bridge.error("\(name): orbitApp.\(call.method) failed: \(error.localizedDescription)") }
         }
     }
+}
+
+/// Whether a wait (saveAll) has been answered: by the page or by its timeout, whichever comes first.
+@MainActor
+private final class Once {
+    var done = false
 }
 
 /// Forwards script messages to a bridge without retaining it, which breaks the cycle
