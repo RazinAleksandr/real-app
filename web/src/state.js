@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, IN_DEMO } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -306,7 +306,7 @@ export async function boot({ palette = false } = {}) {
 
   const params = new URLSearchParams(location.search);
   let fixtures = params.get('fixtures') === '1';
-  let reason = fixtures ? 'requested with ?fixtures=1' : '';
+  let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
   if (!fixtures) {
     const probe = await probeServer();

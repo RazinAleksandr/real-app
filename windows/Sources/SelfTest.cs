@@ -4,8 +4,9 @@
 // (every size in Real.ico, the window's, the exe's own), Launch at Login (under a test name), the instance pipe, then
 // the Microsoft Store version's rules (and, when it runs from the Store package, that what the server starts is outside
 // it), the bundled server (started, healthy, a Windows host), the web UI in WebView2 (loads, reaches `ready` through the
-// bridge, zooms, posts back), the event stream, and a clean stop.
-// Prints one line per check (to the console it was started from, and to --out) and exits 0 when all pass.
+// bridge, zooms, posts back, opens the demo and leaves it), the event stream, and a clean stop.
+// Prints one line per check (to the console it was started from, and to --out) and exits 0 when all pass. With --out it
+// also saves a picture of the demo next to that file (<name>.demo.png).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -374,6 +375,21 @@ namespace Real
                 return condition();
             }
 
+            /// A script that clicks the button with this text: true once there was one.
+            static string Press(string text) =>
+                $"(() => {{ const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '{text}'); if (b) b.click(); return !!b; }})()";
+
+            static async Task<bool> PageHas(MainWindow window, string script)
+            {
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 15000)
+                {
+                    if (await window.Web.ExecuteScriptAsync(script) == "true") return true;
+                    await Task.Delay(200);
+                }
+                return false;
+            }
+
             async Task Steps()
             {
                 var server = new ServerController(port);
@@ -419,6 +435,19 @@ namespace Real
                     Check("a bad openFile is ignored without harm", await Until(() => bridge.Contains("openFile"), 3000));
                     var title = await window.Web.ExecuteScriptAsync("document.querySelector('#root') && document.querySelector('#root').children.length > 0");
                     Check("the UI rendered", title == "true", title);
+
+                    // What someone without Claude Code or Codex can look at (the Store's testers too).
+                    Section("the demo");
+                    var readies = 0;
+                    window.PageReady += () => readies++;
+                    Check("Try the Demo is on the first screen", await PageHas(window, Press("Try the Demo")));
+                    Check("it opens the sample chats in this window", await Until(() => readies == 1, 30000)
+                        && await PageHas(window, "location.search.includes('demo=app') && document.body.innerText.includes('dark-mode')"));
+                    if (outFile != null)
+                        using (var shot = File.Create(Path.ChangeExtension(outFile, ".demo.png")))
+                            await window.Web.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, shot);
+                    Check("Leave the Demo goes back to Real", await PageHas(window, Press("Leave the Demo")) && await Until(() => readies == 2, 30000)
+                        && await PageHas(window, "location.search === '' && !document.body.innerText.includes('dark-mode')"));
                 }
                 window.Quitting = true;
                 window.CloseWebView();

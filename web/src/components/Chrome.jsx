@@ -1,6 +1,7 @@
 import Icon from '../icons.jsx';
 import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
-import { MOD, cx, STATUS_LABEL } from '../lib.js';
+import { MOD, cx, STATUS_LABEL, IN_DEMO } from '../lib.js';
+import { leaveDemo } from '../app.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
 
@@ -56,7 +57,11 @@ export function StatusBar() {
             <Icon name="graph" size={13} /> Map
           </button>
         )}
-        {fixtures && <span className="sb-item sb-fixtures" title="No server: demo data">Fixtures</span>}
+        {IN_DEMO ? (
+          <button type="button" className="sb-item sb-fixtures" onClick={() => leaveDemo()} title="Everything here is sample data. Click to go back to your own chats.">
+            Leave the Demo
+          </button>
+        ) : fixtures && <span className="sb-item sb-fixtures" title="No server: demo data">Fixtures</span>}
         {!fixtures && events !== 'open' && (
           <span className="sb-item sb-error" title="Live updates disconnected; retrying">
             {events === 'connecting' ? 'Connecting…' : 'Disconnected, retrying'}

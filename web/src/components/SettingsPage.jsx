@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { isApp, zoomApp, updateApp } from '../app.js';
+import { isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx } from '../lib.js';
+import { cx, IN_DEMO } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
 
 const SECTIONS = [
@@ -440,6 +440,8 @@ function useRows() {
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
               <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
+              {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>

@@ -459,5 +459,33 @@ jobs:
           path: |
             windows/build/Real.msix
             ${{ runner.temp }}/wack.xml
+            ${{ runner.temp }}/store-self-test*
           if-no-files-found: warn
+          retention-days: 30
+
+  # The Store listing's screenshots, from the sample world, with Windows' fonts: only when the workflow is run by hand.
+  pictures:
+    name: Microsoft Store pictures
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install chromium
+          npm run build
+      - run: node windows/store/screenshots.mjs --out "$env:RUNNER_TEMP\pictures"
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Real-store-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: error
           retention-days: 30

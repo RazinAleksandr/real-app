@@ -4188,6 +4188,44 @@ try {
     }
   });
 
+  await check('Try the Demo (Real for Windows): from the first screen to the sample chats and back; it asks nothing of the computer and keeps its layout apart', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.chrome = { ...(window.chrome || {}), webview: { postMessage: (m) => window.__posted.push(JSON.parse(JSON.stringify(m))) } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: leaving the demo shows the fixtures
+    // what the user's own Real remembers: everything but the demo's keys
+    const own = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('orbit.demo.')).sort()));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new&host=windows`);
+      await p.waitForSelector('.watermark-row:has-text("Try the Demo")');
+      await p.keyboard.press('Escape'); // the tour
+      await wait(300);
+      const before = await own();
+      await p.click('.watermark-row:has-text("Try the Demo")');
+      await p.waitForSelector('.row-agent:has-text("dark-mode")');
+      expect(/demo=app/.test(p.url()) && /host=windows/.test(p.url()), `the demo is at ${p.url()}`);
+      await p.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
+      await p.click('.row-agent:has-text("dark-mode")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('dark mode'));
+      expect(await own() === before, 'the demo changed what the user\'s Real remembers');
+      expect(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.demo.'))), 'the demo remembers nothing');
+      const types = await p.evaluate(() => [...new Set(window.__posted.map((m) => m.type))].sort().join());
+      expect(types === 'ready,theme', `the demo asked the app for: ${types}`);
+      // A notification of a real chat, clicked while the demo is open: back to Real, at that chat.
+      await p.evaluate(() => window.orbitApp.openAgent('0f0f0f0f-real-chat'));
+      await p.waitForURL((u) => !u.search.includes('demo') && !u.search.includes('fixtures'));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=app&host=windows`);
+      await p.click('.statusbar button:has-text("Leave the Demo")');
+      await p.waitForURL((u) => u.search === '');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {

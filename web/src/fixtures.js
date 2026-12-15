@@ -7,7 +7,8 @@ import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
-const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
+// `?fixtures=1&demo=app`: the same world, opened from Real itself (Try the Demo, lib.js IN_DEMO).
+const DEMO = ['simple', 'app'].includes(new URLSearchParams(globalThis.location?.search || '').get('demo'));
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 const MIN = 60 * 1000;
