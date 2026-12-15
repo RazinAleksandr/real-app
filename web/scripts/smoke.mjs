@@ -4305,7 +4305,8 @@ try {
       await m.keyboard.press('Meta+,');
       await m.click('[data-setting="layout"] button:text-is("Mobile")');
       await m.waitForSelector('.app.mobile.wide .m-frame.wide .m-home');
-      await m.waitForSelector('.toast:has-text("Mobile layout is on")');
+      const toast = await m.locator('.toast:has-text("Mobile layout is on")').boundingBox();
+      expect(toast.y > 100 && toast.x > 394 && toast.width <= 380, `the message covers a bar or the list: ${JSON.stringify(toast)}`);
       await m.reload();
       await m.waitForSelector('.app.mobile.wide .m-home');
       await m.click('.m-device .m-to-desktop');
@@ -4386,6 +4387,13 @@ try {
       await m.keyboard.press('Enter');
       await m.waitForSelector('.m-detail .m-title-text:text-is("voice-latency")');
       await m.waitForSelector('.m-list .m-project .m-large-title:text-is("voice-agents")');
+      await m.click('.m-tab[data-tab="map"]'); // the chat that is open already, from over the Map
+      await m.waitForSelector('.m-list.full .map-view');
+      await paletteOpen(m);
+      await m.keyboard.type('voice-latency');
+      await m.waitForSelector('.m-switcher .m-sw-found .m-row');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-detail .m-title-text:text-is("voice-latency")');
     });
   });
 

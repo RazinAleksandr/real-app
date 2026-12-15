@@ -191,7 +191,7 @@ export function Switcher({ tab = false }) {
   const current = currentId ? agentById(currentId) : null;
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
-    if (id === currentId) closeSwitcher();
+    if (id === currentId && !wide) closeSwitcher(); // in a wide window the Map or a note may be over it
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list
       switchTo(id);
@@ -252,8 +252,10 @@ export function Switcher({ tab = false }) {
       onChange={(e) => setQ(e.target.value)}
       onKeyDown={(e) => {
         const first = sections[0]?.items[0];
-        if (e.key === 'Enter' && text && first) pick(first.id);
-        else if (e.key === 'Enter' && text && toDesktop) leaveMobile();
+        if (e.key !== 'Enter' || !text || !(first || toDesktop)) return;
+        e.preventDefault(); // the focus goes back to the button it came from: this Enter must not press it
+        if (first) pick(first.id);
+        else leaveMobile();
       }}
       placeholder="Search chats"
       aria-label="Search chats"

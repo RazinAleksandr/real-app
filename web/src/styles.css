@@ -2418,6 +2418,14 @@ mark.match {
   width: 380px;
   max-width: calc(100vw - 24px);
 }
+/* A wide mobile window: under the chat's bar, clear of Terminal | Chat, Next, the message field and the tab bar. */
+.app.mobile.wide .toasts {
+  top: calc(env(safe-area-inset-top, 0px) + 106px);
+  bottom: auto;
+  left: auto;
+  right: 14px;
+  width: 360px;
+}
 .toast {
   display: flex;
   gap: 10px;
