@@ -4519,6 +4519,32 @@ try {
     }, { width: 1440, height: 900 });
   });
 
+  await check('mobile layout: the New chat form keeps what is typed in it when the layout changes, and has one Cancel there; a long Space › project in a row ends in "…"', async () => {
+    await wideMobile(async (m) => {
+      const form = () => m.evaluate(() => [document.querySelector('.new-form input.input')?.value, document.querySelector('.new-form .nf-prompt')?.value].join(' / '));
+      await m.keyboard.press('Meta+n');
+      await m.waitForSelector('.sidebar .new-form');
+      await m.fill('.new-form input.input', 'field notes');
+      await m.fill('.new-form .nf-prompt', 'Sum up the visits');
+      await m.setViewportSize({ width: 600, height: 834 });
+      await m.waitForSelector('.m-new-chat .new-form');
+      expect((await form()) === 'field notes / Sum up the visits', `in the mobile layout: ${await form()}`);
+      expect((await m.locator('.m-new-chat button:text-is("Cancel")').count()) === 1, `Cancel is there ${await m.locator('.m-new-chat button:text-is("Cancel")').count()} times`);
+      await m.setViewportSize({ width: 1194, height: 834 });
+      await m.waitForSelector('.sidebar .new-form');
+      expect((await form()) === 'field notes / Sum up the visits', `back on the desktop: ${await form()}`);
+      await m.keyboard.press('Escape');
+      await m.setViewportSize({ width: 400, height: 834 });
+      await m.waitForSelector('.m-home .m-row-where');
+      const cut = await m.locator('.m-home .m-row-where').first().evaluate((el) => {
+        el.append(' and a name far too long for a row of this width, whatever the font'.repeat(2));
+        const s = getComputedStyle(el);
+        return { over: el.scrollWidth > el.clientWidth, dots: s.textOverflow === 'ellipsis' && s.display === 'block' && s.overflowX === 'hidden' };
+      });
+      expect(cut.over && cut.dots, `a long path in a row: ${JSON.stringify(cut)}`);
+    }, { layout: null });
+  });
+
   // ---------------------------------------------------------------- Go to Chat
   await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
     const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });
