@@ -54,6 +54,7 @@ final class SelfTest {
         await testUpdater()
         await testLoginShell()
         await testServer()
+        await testQuitFromTask()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
         return failed == 0
     }
@@ -838,6 +839,33 @@ final class SelfTest {
         let answer = ready ? await bridge.saveAll(timeout: 2) : nil
         check("the web UI answers Quit's saveAll with {saved, failed}", ready && (answer?["failed"] as? Int) == 0 && answer?["saved"] != nil,
               ready ? "\(String(describing: answer))" : "the page never posted ready")
+    }
+
+    /// Quit from inside a Task (the alert of a server that did not start, --ui-smoke) hears the app delegate, which
+    /// answers from a Task of its own once the page is saved and the server stopped. The answer here is no.
+    private func testQuitFromTask() async {
+        section("Quit")
+        @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+            var answeredBy: String?
+            func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+                Task { answer("the delegate's Task") }
+                // a Quit that holds the main queue would wait for ever: the run loop lets it go
+                let timer = Timer(timeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated { self.answer("the timeout") } }
+                RunLoop.main.add(timer, forMode: .common)
+                return .terminateLater
+            }
+            private func answer(_ by: String) {
+                guard answeredBy == nil else { return }
+                answeredBy = by
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        let delegate = Delegate(), before = NSApp.delegate
+        NSApp.delegate = delegate
+        NSApp.quit()
+        _ = await Self.waitUntil(seconds: 5) { delegate.answeredBy != nil }
+        NSApp.delegate = before
+        check("Quit from a Task gets the app's answer", delegate.answeredBy == "the delegate's Task", delegate.answeredBy ?? "no answer")
     }
 
     /// Opening a second build used to kill the first one's server when this legacy file existed.
