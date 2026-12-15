@@ -162,7 +162,7 @@ export default function MapView({ visible, mobile = false }) {
   const [ready, setReady] = useState(false);
 
   const live = useRef({});
-  live.current = { range, query, focus, picked, mobile, theme, visible };
+  live.current = { range, query, focus, picked, mobile, small, theme, visible };
 
   // ------------------------------------------------------------------ overlay (HTML region labels)
 
@@ -230,6 +230,7 @@ export default function MapView({ visible, mobile = false }) {
   // Room left for the overlays: toolbar on top, legend and hints at the bottom, the card on the right.
   const padding = (tight) => {
     if (live.current.mobile) return { t: 50, r: 10, b: live.current.picked ? 200 : 12, l: 10 };
+    if (live.current.small) return { t: 108, r: 10, b: live.current.picked ? 260 : 12, l: 10 }; // two rows of tools; the card at the bottom
     const side = tight ? 36 : 28;
     return { t: 74, r: live.current.picked ? 356 : side, b: 66, l: side };
   };
@@ -1424,6 +1425,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
 
 function ChatCard({ agent: a, space, mobile, onClose }) {
   const source = branchSource(a);
+  const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const movable = canMoveProject(a);
@@ -1446,7 +1448,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     if (ok) setText('');
   };
   return (
-    <aside className={cx('map-card', mobile && 'sheet')} aria-label={`${a.name} details`}>
+    <aside className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
       <div className="mc-head">
         <StatusDot agent={a} />
         <span className="mc-name" title={a.name}>
