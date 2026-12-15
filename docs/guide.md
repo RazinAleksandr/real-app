@@ -75,8 +75,8 @@ watch a batch of agents and answer the ones that wait.
 - **Arrange**: chats go in reading order and the columns fit the window (Columns: Auto, 1–4). Drag the gaps between
   tiles to resize them (double-click makes them equal again), drag a tile's title bar onto another tile to swap them.
   Tiles never move on their own.
-- **Drive**: click a tile, or ⌘1–⌘9, or ⌥⌘ with an arrow, to give it the keys. ⇧⌘I goes to the chat that has waited
-  longest, then the next. ⇧⌘⏎ (or a double-click on the title bar) zooms the tile to the whole Wall and back; while
+- **Drive**: click a tile, or ⌘1–⌘9, or ⌥⌘ with an arrow, to give it the keys. Its frame is white (dark in
+  the light theme). ⇧⌘I goes to the chat that has waited longest, then the next. ⇧⌘⏎ (or a double-click on the title bar) zooms the tile to the whole Wall and back; while
   zoomed, the bar keeps every chat as a chip, amber when it waits. Terminal | Chat switches a tile to the chat view.
 - A tile that waits for you is framed amber with *Needs input*; *Finished* marks a chat that ended a turn since you
   last looked at it. The tab shows how many need input.

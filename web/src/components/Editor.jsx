@@ -9,7 +9,7 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf,
+  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, WALL_KBD } from '../lib.js';
@@ -358,6 +358,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const historyAgents = useApp((s) => s.historyAgents);
   const spaceId = useApp((s) => (pair ? group.space : s.selectedSpaceId));
   useApp((s) => s.walls); // the Wall's tab counts its chats that need input
+  const onWall = useApp((s) => activeTabKey(s) === 'wall'); // ⌘1–9 go to its tiles then, so the tabs show no numbers
   // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
   const soloFolded = useApp((s) => !pair && !!s.folded[s.selectedSpaceId]);
   const screenTabCount = useApp((s) => (pair ? group.tabs.length : s.groups.reduce((n, g) => n + g.tabs.length, 0)));
@@ -446,7 +447,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
               {info.icon}
               <span className="tab-label">{info.label}</span>
               {info.badge && <span className="tab-badge warn">{info.badge}</span>}
-              {i < 9 && <span className="tab-index">{i + 1}</span>}
+              {i < 9 && !onWall && <span className="tab-index">{i + 1}</span>}
               <button
                 type="button"
                 className="tab-close"

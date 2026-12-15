@@ -1244,7 +1244,7 @@ export function addToWall(ids, { spaceId = focusedSpaceId(), at = null, open = t
   const fresh = [...new Set(ids)].filter((id) => !w.tiles.includes(id));
   const room = WALL_MAX - w.tiles.length;
   if (fresh.length > room) {
-    toast({ kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
+    toast({ key: 'wall-full', kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
   }
   const adding = fresh.slice(0, Math.max(0, room));
   const tiles = [...w.tiles];
@@ -1375,7 +1375,7 @@ export function fillWall(spaceId, presetId) {
   toast({
     title: `Wall: ${p.label}`,
     body: `${tiles.length} chat${tiles.length === 1 ? '' : 's'}${p.ids.length > WALL_MAX ? ` of ${p.ids.length} (the Wall shows up to ${WALL_MAX})` : ''}`,
-    actions: before.tiles.length ? [{ label: 'Undo', run: () => restoreWall(spaceId, before) }] : [],
+    actions: [{ label: 'Undo', run: () => restoreWall(spaceId, before) }],
     timeout: 6000,
   });
 }
@@ -1400,7 +1400,15 @@ export function loadWallLayout(spaceId, name) {
   if (known.length < l.tiles.length) toast({ kind: 'info', title: `Layout ${name}`, body: `${l.tiles.length - known.length} of its chats are gone or archived.` });
 }
 export function deleteWallLayout(name) {
-  setState({ wallLayouts: state.wallLayouts.filter((l) => l.name !== name) });
+  const at = state.wallLayouts.findIndex((l) => l.name === name);
+  if (at < 0) return;
+  const gone = state.wallLayouts[at];
+  setState({ wallLayouts: state.wallLayouts.filter((l) => l !== gone) });
+  const undo = () => {
+    const now = state.wallLayouts;
+    if (!now.some((l) => l.name === name)) setState({ wallLayouts: [...now.slice(0, at), gone, ...now.slice(at)] }); // unless the name was taken again
+  };
+  toast({ title: `Layout ${name} deleted`, actions: [{ label: 'Undo', run: undo }], timeout: 8000 });
 }
 
 // ⇧⌘I: the next chat that waits for an answer, the one waiting longest first (then round to the others: a chat
