@@ -37,7 +37,9 @@ else if (argv[0] === 'agents') console.log(JSON.stringify(list()));
 else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions') && !fs.existsSync(${JSON.stringify(accepted)})) {
   console.error(${JSON.stringify(REFUSAL)});
   process.exitCode = 1;
-} else if (argv[0] === '--bg') {
+}
+else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
+else if (argv[0] === '--bg') {
   const id = '5555eeee';
   fs.writeFileSync(${JSON.stringify(jobs)}, JSON.stringify([...list(), { id, sessionId: id + '-0000-4000-8000-000000000001', kind: 'background', pid: ${process.pid}, cwd: process.cwd(), name: 'first-task', status: 'idle', startedAt: Date.now() }]));
   console.log('backgrounded · ' + id);
@@ -105,6 +107,12 @@ try {
     assert.equal((await space()).accounts.claude.problem, 'not_installed');
   });
   await test('a new chat says how to install it, not that no session id came back', async () => saysHow(await create()));
+  const routed = async () => (await call('POST', '/api/route', { text: 'add a discount to the shop', spaceId: 'demo' })).body;
+  await test('⌘K suggests a new chat and says why Claude did not choose, not how the call failed', async () => {
+    const r = await routed();
+    assert.deepEqual([r.target.kind, r.target.spaceId, r.confidence], ['new', 'demo', 0], JSON.stringify(r));
+    assert.equal(r.reason, 'No suggestion from Claude: Claude Code is not installed.');
+  });
   await test('Sign in and Add Account say it too, and leave no account folder behind', async () => {
     saysHow(await call('POST', '/api/accounts/default/login', {}));
     saysHow(await call('POST', '/api/accounts/new/login', { agent: 'claude' }));
@@ -152,6 +160,9 @@ try {
       return x.status !== 404 && x;
     }, 'the chat from history');
     saysRun(r, COMMAND);
+  });
+  await test('⌘K with a Claude that gives no answer (here: signed out): its raw error is not shown either', async () => {
+    assert.equal((await routed()).reason, 'No suggestion from Claude: it did not answer.');
   });
   fs.writeFileSync(accepted, ''); // the user did, in their own terminal
 

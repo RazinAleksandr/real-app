@@ -2180,6 +2180,7 @@ globalThis.__orbitFixtureLoginChange = (accountId, to) => {
   const change = { id: `chg-${accountId}-${Date.now()}`, accountId, label: labelOf(acc), spaces: accountsView().accounts.find((a) => a.id === accountId).spaces, from, to };
   d.loginChanges = [...(d.loginChanges || []).filter((c) => c.accountId !== accountId), change];
   emit({ type: 'account_login_changed', change });
+  emit({ type: 'spaces' }); // as the server does when a sign-in state changes
   return change;
 };
 

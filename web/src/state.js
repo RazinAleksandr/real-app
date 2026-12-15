@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { ALT_CLICK, setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, isSignedOut, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { ALT_CLICK, setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -509,7 +509,9 @@ function startEvents() {
   stopEvents = connectEvents({
     onState: (st, info) => {
       setState({ events: st });
-      if (st === 'open' && info?.reconnected) refresh().catch(() => {});
+      if (st !== 'open') return;
+      if (info?.reconnected) refresh().catch(() => {});
+      else refreshAccounts(); // a sign-in check that ended while the page loaded was told before this socket was open
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
@@ -1411,8 +1413,15 @@ export function rememberRunInCopy(space, project, value) {
 }
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
-export function defaultAgentKind(spaceId) {
+function defaultAgentKind(spaceId) {
   return ls.get('agentKind', {})[spaceId] === 'codex' ? 'codex' : 'claude';
+}
+// The agent a new chat in a Space starts with: the one picked (now, else there last time). One that is not installed
+// gives way to one that is.
+export function newChatKind(space, picked = null) {
+  const ready = (k) => !notInstalled(spaceAccount(space, k)) && (k === 'claude' || !!spaceAccount(space, k));
+  const wanted = picked || defaultAgentKind(space?.id);
+  return ready(wanted) ? wanted : AGENT_KINDS.find(ready) || 'claude';
 }
 export function rememberAgentKind(spaceId, kind) {
   ls.set('agentKind', { ...ls.get('agentKind', {}), [spaceId]: kind });
