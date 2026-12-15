@@ -8,7 +8,7 @@ final class ProactiveUITests: XCTestCase {
 
   private func launch(_ extra: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES"] + extra
+    app.launchArguments = ["-RealFixtures", "YES"] + (extra.contains("-RealProactive") ? [] : ["-RealProactive", "on"]) + extra
     app.launch()
     for name in ["Skip", "Close the List"] where app.buttons[name].waitForExistence(timeout: 1) { app.buttons[name].tap() }
     return app

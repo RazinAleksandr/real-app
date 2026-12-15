@@ -57,15 +57,15 @@ if (cmd === 'agents') {
     cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }]));
 } else if (cmd === '-p' && process.argv.some((a) => a.includes('silent_reason'))) {
   // the proactive layer's model (one moment a chat): its first look finds an idea and something owed in the running
-  // chat, the next one a step to send there
+  // chat, the second one a step to send there, the third nothing
   const fs = require('node:fs');
-  const first = !fs.existsSync(${JSON.stringify(LOOKED)});
-  fs.writeFileSync(${JSON.stringify(LOOKED)}, '1');
+  fs.appendFileSync(${JSON.stringify(LOOKED)}, '.');
+  const look = fs.statSync(${JSON.stringify(LOOKED)}).size;
   const m = (kind, title, draft, chat) => ({ kind, chat, project: null, title, why: 'It stopped yesterday.', evidence: 'attached', draft, confidence: 0.6 });
-  const out = { moments: first ? [m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)]
-    : [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000')], silent_reason: '' };
+  const out = { moments: look === 1 ? [m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)]
+    : look === 2 ? [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000')] : [], silent_reason: 'All handled.' };
   process.stdin.resume();
-  process.stdin.on('end', () => console.log(JSON.stringify({ structured_output: out, total_cost_usd: 0.001, duration_ms: 5, modelUsage: { 'stand-in': {} } })));
+  process.stdin.on('end', () => setTimeout(() => console.log(JSON.stringify({ structured_output: out, total_cost_usd: 0.001, duration_ms: 5, modelUsage: { 'stand-in': {} } })), 150));
 } else if (cmd === 'attach') {
   process.stdin.on('data', (d) => require('node:fs').appendFileSync(${JSON.stringify(TYPED)}, String(d)));
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;

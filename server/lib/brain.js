@@ -487,7 +487,10 @@ export class Brain extends EventEmitter {
 
   async run(spaceId, { signals = [], force = false } = {}) {
     if (this.running.has(spaceId)) return this.running.get(spaceId);
-    const p = this._run(spaceId, { signals, force }).finally(() => this.running.delete(spaceId));
+    const p = this._run(spaceId, { signals, force }).finally(() => {
+      this.running.delete(spaceId);
+      this.changed(); // also after a look that found nothing or was skipped: the windows stop saying "Looking…"
+    });
     this.running.set(spaceId, p);
     this.changed();
     return p;

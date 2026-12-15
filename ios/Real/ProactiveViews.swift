@@ -139,6 +139,7 @@ struct ProactiveSheet: View {
             Section("Now") { ForEach(p.waiting) { now($0) } }
           }
           Section {
+            if spaces.isEmpty { Text("Make a Space first: you turn this on for each Space.").foregroundStyle(.secondary) }
             ForEach(spaces) { SpaceLevel(space: $0, picture: p, open: $open, looked: $looked, error: $error) }
           } header: {
             Text("Spaces")

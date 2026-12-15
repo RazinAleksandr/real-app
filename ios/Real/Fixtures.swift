@@ -46,8 +46,9 @@ enum Fixtures {
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
     /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
     static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
-    /// `-RealProactive off | quiet | paused | looking | away | none`: the proactive layer off in every Space, with
-    /// nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac without it (no orb).
+    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer with moments waiting (as
+    /// without it), off in every Space, with nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac
+    /// without the layer (no orb).
     static var proactiveState: String? { UserDefaults.standard.string(forKey: "RealProactive") }
     /// `-RealOrb YES`: the home starts with the orb's sheet open.
     static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }

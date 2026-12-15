@@ -1235,7 +1235,7 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive: no orb when the server has no proactive layer; a grey orb when every Space is off', async () => {
+  await check('proactive: no orb when the server has no proactive layer; a grey orb when every Space is off; without a Space the panel says to make one', async () => {
     const p = await proactivePage('&proactive=none');
     try {
       await p.waitForSelector('.titlebar-right .help-btn');
@@ -1248,6 +1248,12 @@ try {
       await q.click('.orb-btn');
       await q.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
     } finally { await q.close(); }
+    const r = await proactivePage('&demo=new&proactive=off');
+    try {
+      await r.click('.orb-btn');
+      await r.waitForSelector('.pv-empty:has-text("Make a Space first")');
+      expect((await r.locator('.pv-slider').count()) === 0 && !/Off in this Space/.test(await r.locator('.pv-panel').innerText()), 'without a Space the panel speaks of one');
+    } finally { await r.close(); }
   });
 
   await check('proactive on the phone: the orb on the home screen opens a sheet; the card sits above the chat', async () => {

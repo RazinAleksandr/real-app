@@ -155,9 +155,9 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `-RealChatFile <name>` and a file, `-RealChatNotes '(<note id>,…)'` and those Journal notes as cards.
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
-- `-RealProactive off|quiet|paused|looking|away|none` shows the proactive layer off in every Space, with nothing
-  waiting, in its quiet hours, looking now, with the Mac away, or a Mac without it (no orb); without it four moments wait
-  (`a12`, `a8`, `a3` and an idea). `-RealOrb YES` starts with the orb's sheet open; `-RealPush <chat id>|idea` as if the
+- `-RealProactive on|off|quiet|paused|looking|away|none` shows the proactive layer with four moments waiting (`a12`,
+  `a8`, `a3` and an idea; the same without this argument), off in every Space, with nothing waiting, in its quiet hours,
+  looking now, with the Mac away, or a Mac without it (no orb). `-RealOrb YES` starts with the orb's sheet open; `-RealPush <chat id>|idea` as if the
   notification about that chat's moment, or about an idea, was tapped.
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what

@@ -9,7 +9,7 @@
 //   node test/brain.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -172,11 +172,13 @@ async function unitChecks() {
   });
   const state = { proactive: { spaces: {}, projects: {} } };
   let judged = 0;
+  let judgeMs = 0;
   let answer = { moments: [{ kind: 'unfinished', chat: 'g0000000', project: 'api', title: 'Finish g', why: 'It stopped', evidence: 'stopped', draft: 'Finish it', confidence: 0.6 }], silent_reason: 'rest is fine' };
   const brain = new Brain({
     registry: reg, state, saveState: () => {}, home: UNIT_HOME, now: () => clock,
     judge: async () => {
       judged++;
+      await sleep(judgeMs);
       return { out: answer, model: 'stub', costUsd: 0.005, ms: 3 };
     },
     context: async (spaceId, inScope) => ({ space: { title: 'Acme' }, chats: inScope.map((a) => ({ agent: a, messages: [] })), facts: [], notes: [], projectIds: ['api'] }),
@@ -304,11 +306,38 @@ async function unitChecks() {
   clock += 25 * 60e3;
   const capped = await brain.run('acme', {});
   check('the looks a day of the level (Light: 4) stop the judge until tomorrow', capped.skipped === 'looks_per_day');
+  // A look that finds nothing changes no moment: the windows must still hear that it is over.
+  {
+    answer = { moments: [], silent_reason: 'All handled.' };
+    judgeMs = 90;
+    const pictures = [];
+    const heard = () => pictures.push(brain.snapshot());
+    brain.on('changed', heard);
+    const before = brain.looks('acme').looks;
+    const none = await brain.run('acme', { force: true });
+    await sleep(90);
+    brain.off('changed', heard);
+    judgeMs = 0;
+    check('a look without a find: the windows hear it start and end, with the day\'s looks counted',
+      none.moments.length === 0 && pictures[0]?.looking.join() === 'acme' && pictures.length === 2 && pictures[1].looking.length === 0 && pictures[1].today.spaces.acme.looks === before + 1,
+      JSON.stringify(pictures.map((x) => x.looking)));
+  }
 
   const logLines = fs.readFileSync(path.join(UNIT_HOME, 'brain', 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const types = new Set(logLines.map((l) => l.type));
   check('the log says why: level, quiet, skip, judge (cost, silent reason), gate, outcome, feedback',
     ['level', 'quiet', 'skip', 'judge', 'gate', 'outcome', 'feedback'].every((t) => types.has(t)) && logLines.find((l) => l.type === 'judge').costUsd === 0.005 && logLines.find((l) => l.type === 'judge').silentReason === 'rest is fine', [...types].join(','));
+  // The stand-in for trying cards on live chats by hand reads this prompt: it must keep finding the chats in it.
+  {
+    const free = chat({ n: 'g', status: 'idle', lastActive: clock - 3600e3 });
+    const works = chat({ n: 'h', status: 'working', lastActive: clock });
+    const pchats = [free, works].map((a) => ({ agent: a, messages: [{ role: 'assistant', text: 'Two ways are open.' }] }));
+    const prompt = buildPrompt({ space: { title: 'Acme' }, chats: pchats, signals: [], now: clock });
+    const said = JSON.parse(execFileSync(process.execPath, [path.join(SERVER_DIR, 'test', 'claude-with-moments', 'judge.mjs')], { input: prompt, encoding: 'utf8', env: { ...process.env, MOMENTS_KIND: '', MOMENTS_CHATS: '' } }));
+    const bound = bindMoments(said.structured_output, { space: { id: 'acme' }, chats: pchats, projectIds: [], now: clock });
+    check('the stand-in of claude-with-moments: a moment in the free chat, none in the working one, and an idea',
+      bound.length === 2 && bound[0].agentId === free.id && bound[0].action === 'send' && bound[1].kind === 'idea', JSON.stringify(bound.map((m) => [m.kind, m.agentId])));
+  }
   check('moments, learning and the day are kept in ORBIT_HOME/brain', ['moments.json', 'learning.json', 'today.json'].every((f) => fs.existsSync(path.join(UNIT_HOME, 'brain', f))));
   brain.stop();
 
