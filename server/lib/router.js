@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { searchChats } from './history-search.js';
+import { notFound } from './launch.js';
 import { discoverProjects, getSpace, loadSpaces } from './spaces.js';
 import { CLAUDE_BIN, HttpError, ORBIT_HOME, relTime, run, saveState } from './util.js';
 
@@ -66,13 +67,17 @@ export class Router {
         '--no-session-persistence', '--strict-mcp-config', '--tools', ''],
       { cwd: ROUTER_DIR, timeout: TIMEOUT_MS, input: prompt },
     );
-    if (r.timedOut) return this.fallback(cards, space, agentId, matched, 'router timed out');
     let out;
     try {
       const data = JSON.parse(r.stdout);
       out = data.structured_output || (typeof data.result === 'string' ? JSON.parse(data.result) : null);
     } catch {}
-    if (!out || !out.kind) return this.fallback(cards, space, agentId, matched, `router failed: ${clip(r.stderr || r.stdout, 200)}`);
+    if (!out || !out.kind) {
+      const missing = notFound(r);
+      // The palette shows the reason; what the call printed is for the log.
+      if (!missing) console.error('[orbit] router:', r.timedOut ? 'timed out' : clip(r.stderr || r.stdout, 200));
+      return this.fallback(cards, space, agentId, matched, `No suggestion from Claude: ${missing ? 'Claude Code is not installed' : 'it did not answer'}.`);
+    }
 
     const map = (id8) => byShort.get(String(id8 || '').slice(0, 8).toLowerCase());
     const alternatives = (out.alternatives || []).map(map).filter(Boolean).map((a) => a.id);
@@ -90,7 +95,7 @@ export class Router {
         return { target: { kind: 'new', spaceId: sp.id, projectId: proj, name }, alternatives: alternatives.slice(0, 3), confidence, reason };
       }
     }
-    return this.fallback(cards, space, agentId, matched, 'router returned an unknown agent');
+    return this.fallback(cards, space, agentId, matched, 'No suggestion from Claude: it named a chat that is not here.');
   }
 
   fallback(cards, space, agentId, matched, reason) {

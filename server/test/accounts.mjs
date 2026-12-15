@@ -70,6 +70,9 @@ const { startLogin, getLogin, cancelLogin, listAccounts, refreshStatus, loginCha
 const events = [];
 accountEvents?.on('login_changed', (c) => events.push(['changed', c]));
 accountEvents?.on('login_resolved', (id) => events.push(['resolved', id]));
+let told = 0; // 'changed': the server tells the open windows to load the accounts again
+accountEvents?.on('changed', () => told++);
+const tells = async (d, kind) => { const n = told; await refreshStatus(d, kind); return told - n; };
 
 const signedIn = () => fs.writeFileSync(stateFile(dir), '{"loggedIn":true,"email":"old@corp.example","orgName":"Corp","authMethod":"claude.ai"}');
 const until = async (id, ms) => {
@@ -118,12 +121,12 @@ check('one login in two organizations of the same name: each has its organizatio
 const changesNow = () => (loginChanges ? loginChanges() : []);
 check('the first login Real sees in a folder is not a change', changesNow().length === 0 && events.length === 0, JSON.stringify(changesNow()));
 fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '33333333-cccc', orgName: 'Other Team', authMethod: 'claude.ai' }));
-await refreshStatus(teamA);
-await refreshStatus(teamA);
+const toldOther = [await tells(teamA), await tells(teamA)].join();
 let ch = changesNow().find((c) => c.accountId === 'team-a');
 check('a folder signed in to another login (e.g. /login in a chat) is reported once, with the old and the new login',
   ch && ch.from.orgId === '11111111-aaaa' && ch.to.orgName === 'Other Team' && events.filter(([t]) => t === 'changed').length === 1,
   JSON.stringify({ ch, events: events.length }));
+check('… and the open windows are told once, so they show it without a reload', toldOther === '1,0', toldOther);
 // Signed in to the old login again: settled.
 fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '11111111-aaaa', orgName: 'Lab Group', authMethod: 'claude.ai' }));
 await refreshStatus(teamA);
@@ -199,6 +202,32 @@ for (let i = 0; i < 20 && fs.existsSync(path.join(accountsDir, 'account-2')); i+
 check('… an added account whose sign-in fails is removed again (its shared items stay)',
   again.accountId === 'account-2' && l.state === 'failed' && !fs.existsSync(path.join(accountsDir, 'account-2')) && fs.existsSync(path.join(tmp, '.claude', 'projects')),
   `${again.accountId} ${l.state} exists=${fs.existsSync(path.join(accountsDir, 'account-2'))}`);
+
+// Signed out and in again outside Real: each change is told once, an unchanged state never.
+const loginNow = fs.readFileSync(stateFile(teamA), 'utf8');
+await refreshStatus(teamA);
+fs.writeFileSync(stateFile(teamA), '{"loggedIn":false}');
+const claudeTold = [await tells(teamA), await tells(teamA)];
+fs.writeFileSync(stateFile(teamA), loginNow);
+claudeTold.push(await tells(teamA), await tells(teamA));
+check('Claude signed out and in again outside Real: told once each time', claudeTold.join() === '1,0,1,0', claudeTold.join());
+// Codex: not installed, installed but signed out, signed in, another login.
+const codexDir = path.join(tmp, 'codex-accounts', 'work');
+fs.mkdirSync(codexDir, { recursive: true });
+const codexLogin = (email) => fs.writeFileSync(path.join(codexDir, 'auth.json'), JSON.stringify({ tokens: { id_token: `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.x` } }));
+const codexTold = [await tells(codexDir, 'codex')];
+fs.writeFileSync(process.env.ORBIT_CODEX_BIN, `#!/usr/bin/env node
+const ok = require('fs').existsSync(process.env.CODEX_HOME + '/auth.json');
+console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in');
+process.exit(ok ? 0 : 1);
+`, { mode: 0o755 });
+codexTold.push(await tells(codexDir, 'codex'));
+codexLogin('one@corp.example');
+codexTold.push(await tells(codexDir, 'codex'));
+codexLogin('two@corp.example');
+codexTold.push(await tells(codexDir, 'codex'), await tells(codexDir, 'codex'));
+check('Codex installed, signed in, then with another login: told once each time', codexTold.join() === '1,1,1,1,0', codexTold.join());
+check('… with the new login in the list', listAccounts('codex').find((a) => a.configDir === codexDir)?.email === 'two@corp.example');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${total - failed}/${total}`);
