@@ -5370,6 +5370,15 @@ try {
       expect((await state()) === 'switch Mobile layout true', `after a click: ${await state()}`);
       expect(JSON.stringify([await boxOf(m, sw), await boxOf(m, '.command-center')]) === at, 'the title bar moved');
       expect(!(await m.locator('.sidebar, .tabs, .statusbar').count()), 'the desktop is still around');
+      // the pictures beside it: a click on one chooses that layout, on the one in use it does nothing
+      await m.click(`${sw} .ls-phone`);
+      expect((await state()) === 'switch Mobile layout true', 'a click on the phone left the mobile layout');
+      await m.click(`${sw} .ls-desktop`);
+      await m.waitForSelector('.sidebar');
+      await m.click(`${sw} .ls-desktop`);
+      expect((await state()) === 'switch Mobile layout false', 'a click on the computer left the desktop layout');
+      await m.click(`${sw} .ls-phone`);
+      await m.waitForSelector('.app.simple .s-list');
       await m.reload();
       await m.waitForSelector('.app.simple .s-list');
       // Settings has the same choice, and the switch follows it
