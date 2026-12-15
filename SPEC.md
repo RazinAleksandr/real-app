@@ -488,7 +488,8 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   This dialog and Connect iPhone take the keyboard as they open (the host field, Done), so nothing typed reaches the
   chat under them, and give it back when they close (`useFocusReturn`); a chat's terminal does not take it from them.
   Tab and Shift+Tab go around their own controls (`keepTabInside`, one listener for every window over the page), and
-  the app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under them (`windowOpen`).
+  the app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under them (`windowOpen`). In the narrow window Cmd+K still
+  opens Go to Chat over a note, a chat's notes and a file.
   **New Space → Where**: This Mac ("This computer" on a server's page), then each computer by name; one that is not
   online is greyed with its state ("grace · offline") and cannot be picked; then Add Computer… (Esc there comes back
   to New Space with its name). Picking a computer clears the folder; Choose… then opens the folder browser on that
@@ -935,6 +936,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   `.modal-backdrop` needs nothing more, and the highest one gets the key. An HTML file's page passes its Tab on to the
   viewer. The app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under an open window, and a chat's terminal does not
   take the keyboard from it: both ask the same `windowOpen`. The palette is the exception, the shortcuts work in it.
+  In the narrow window a note, a chat's notes and a file are screens, not windows: Cmd+K opens Go to Chat over them
+  (layer 350). Esc goes back to them; a chat picked there closes the note, which saves its words.
 - **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space. Antigravity shows the computer’s Google login or starts

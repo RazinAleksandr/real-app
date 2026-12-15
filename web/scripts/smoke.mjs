@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spaceRows } from '../src/lib.js';
-import { chatMenu, closeEngines, command, keepsKeyboard, press } from './windows.mjs';
+import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press } from './windows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -3290,6 +3290,28 @@ try {
         await p.click(`.cm-item:has-text("${name}…")`);
       }, box));
   }
+  await check('narrow window: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.m-row-name');
+      await p.locator('.m-journal-btn, [data-tab="journal"]').first().click();
+      await p.locator('.m-journal :is(button[aria-label="New Note"], .jn-fab)').first().click();
+      await p.waitForSelector('.jn-sheet');
+      await p.keyboard.type('Ask about the cache');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'), null, { timeout: 2000 });
+      expect(await p.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.m-switcher')), 'Go to Chat is under the note');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.m-switcher', { state: 'detached' });
+      const words = await p.locator('.jn-sheet').evaluate((el) => [el.innerText, ...[...el.querySelectorAll('input, textarea')].map((x) => x.value)].join(' '));
+      expect(words.includes('Ask about the cache'), `the note says ${words.slice(0, 80)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
@@ -5502,6 +5524,56 @@ try {
       });
       expect(cut.over && cut.dots, `a long path in a row: ${JSON.stringify(cut)}`);
     }, { layout: null });
+  });
+
+  await check('mobile layout, wide: ⌘K beside an open note or over a file shows Go to Chat on top and closes neither; Esc gives the keyboard back to where it was; a chat picked there shows, a note it replaces keeps its words, the one in the third column stays', async () => {
+    const onTop = (m) => m.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.m-switcher'));
+    const words = (m) => m.locator('.m-detail .jn-sheet').evaluate((el) => [el.innerText, ...[...el.querySelectorAll('input, textarea')].map((x) => x.value)].join(' '));
+    const escape = async (m) => {
+      await m.keyboard.press('Escape');
+      await m.waitForSelector('.m-switcher', { state: 'detached' });
+    };
+    const pickChat = async (m, name) => {
+      await paletteOpen(m);
+      await m.keyboard.type(name);
+      await m.waitForFunction((n) => document.querySelector('.m-switcher .m-sw-found .m-row-name')?.innerText === n, name);
+      await m.keyboard.press('Enter');
+      await m.waitForSelector(`.m-detail .m-title-text:text-is("${name}")`);
+    };
+    await wideMobile(async (m) => {
+      // a note on the right of the list, being written
+      await m.click('.m-tab[data-tab="journal"]');
+      await m.locator('.m-journal button[aria-label="New Note"]').first().click();
+      await m.waitForFunction(() => document.activeElement?.closest('.m-detail .jn-sheet'));
+      await m.keyboard.type('Ask about the cache');
+      await paletteOpen(m);
+      expect(await onTop(m), 'Go to Chat is under the note');
+      expect((await m.locator('.m-detail .jn-sheet').count()) === 1, '⌘K closed the note');
+      await escape(m);
+      await m.keyboard.type(' first');
+      expect((await words(m)).includes('Ask about the cache first'), `after Esc the note says ${(await words(m)).slice(0, 80)}`);
+      await pickChat(m, 'aiops-mcp-tools');
+      expect((await m.locator('.jn-sheet').count()) === 0, 'the note is still over the chat');
+      await m.waitForSelector('.m-list .jn-note-row:has-text("Ask about the cache first")');
+      // a file over the chat
+      await m.locator('.m-detail .m-seg-btn:text-is("Chat")').click();
+      await m.locator('.m-detail .c-md a:text-is("README.md")').first().click();
+      await m.waitForSelector('.fv');
+      await paletteOpen(m);
+      expect(await onTop(m), 'Go to Chat is under the file');
+      await escape(m);
+      expect((await m.locator('.fv').count()) === 1, 'Esc closed the file too');
+      await pickChat(m, 'voice-latency');
+      await m.waitForSelector('.fv', { state: 'detached' });
+      // a note in the third column, beside the chat
+      await m.setViewportSize({ width: 1440, height: 900 });
+      await m.click('.m-tab[data-tab="spaces"]');
+      await m.click('.m-journal-btn');
+      await m.locator('.m-notes .jn-note-row').first().click();
+      await m.waitForSelector('.m-notes .jn-sheet');
+      await pickChat(m, 'voice-wakeword');
+      expect((await m.locator('.m-notes .jn-sheet').count()) === 1, 'the note beside the chat closed with another chat');
+    });
   });
 
   // ---------------------------------------------------------------- Go to Chat
@@ -8266,21 +8338,21 @@ try {
         await back(p, '.m-journal-btn');
         await p.click('.m-journal-btn');
         await p.locator('.m-journal button[aria-label="New Note"]').first().click();
-      }, '.jn-sheet', { narrow: true }],
+      }, '.jn-sheet', { narrow: true, goTo: true }],
       ['narrow window: a chat\'s Notes', async (p) => {
         await toChat(p);
         await p.click('.c-notes');
-      }, '.jn-picker', { narrow: true }],
+      }, '.jn-picker', { narrow: true, goTo: true }],
       ['narrow window: a Markdown file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("README.md")');
         await p.waitForSelector('.fv-md');
-      }, '.fv', { narrow: true }],
+      }, '.fv', { narrow: true, goTo: true }],
       ['narrow window: an HTML file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("View report")');
         await p.frameLocator('.fv iframe').locator('h1').waitFor();
-      }, '.fv', { narrow: true }],
+      }, '.fv', { narrow: true, goTo: true }],
     ];
     // Share from Here… and the question about unsaved files after Close: where the build has them.
     const p = await browser.newPage();
@@ -8295,6 +8367,7 @@ try {
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }
+    await check('narrow window: ⌘K over a note being written: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
   }
 
 } finally {
