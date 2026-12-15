@@ -9,7 +9,7 @@ import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps, WALL_KBD } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps, WALL_KBD, SITE_WALL } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -146,6 +146,7 @@ export default function ActivityBar() {
         <button type="button" className={cx('ab-item ab-board', boardActive && 'active-tab')} title="Board: sketch with boxes, arrows and sticky notes, then hand it to a chat" onClick={() => openBoard()}>
           <Icon name="board" size={22} strokeWidth={1.1} />
         </button>
+        {SITE_WALL && (
         <button
           type="button"
           className={cx('ab-item ab-wall', wallActive && 'active-tab', wallDrop && 'chat-drop')}
@@ -168,6 +169,7 @@ export default function ActivityBar() {
         >
           <Icon name="wall" size={22} strokeWidth={1.1} />
         </button>
+        )}
         <button
           type="button"
           className={cx('ab-item', visible && view === 'inbox' && 'active')}

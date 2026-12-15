@@ -316,9 +316,6 @@ function buildState() {
     delete a._branchName;
     delete a._holds;
   });
-  const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
-  const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
-    loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
   return {
     spaces,
     agents,
@@ -344,7 +341,6 @@ function buildState() {
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
-          google,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -352,7 +348,6 @@ function buildState() {
           { id: 'fabrikam-labs', agent: 'claude', configDir: `${HOME}/.claude-accounts/fabrikam-labs`, path: '~/.claude-accounts/fabrikam-labs', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0006', orgName: 'Fabrikam Labs', authMethod: 'claude.ai' },
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
-          google,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -488,11 +483,6 @@ function usageView() {
       limits: { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] },
       today: claude(0, 0, []),
       week: claude(12.8, 9.6e6, [{ model: 'claude-opus-5-5', cost: 12.8, tokens: 9.6e6 }]),
-    },
-    antigravity: {
-      limits: accountOfSpace(null, 'antigravity').loggedIn
-        ? { source: 'antigravity', asOf: now, available: true, more: [{ label: 'Gemini Models · Weekly', pct: 27, resetsAt: now + 98 * H }] }
-        : { source: 'antigravity', available: false, signedOut: true, more: [] },
     },
     codex: {
       plan: 'plus',
@@ -634,7 +624,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
+    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), },
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {

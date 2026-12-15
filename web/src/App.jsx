@@ -4,7 +4,7 @@ import {
   showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, activeTabKey, focusedSpaceId,
   openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
-import { isMac } from './lib.js';
+import { isMac, SITE_WALL } from './lib.js';
 import { keepTabInside } from './focus.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -66,7 +66,7 @@ function onGlobalKey(e) {
     if (st.palette) dismissPalette(); // gives the keyboard back first, so the form can do the same
     newAgentHere();
   } else if (c === 'KeyG' && !e.shiftKey) openMapAt();
-  else if (c === 'KeyE' && e.shiftKey === !isMac) openWall(); // ⌘E; Ctrl+Shift+E elsewhere (Ctrl+E: the line's end)
+  else if (SITE_WALL && c === 'KeyE' && e.shiftKey === !isMac) openWall(); // ⌘E; Ctrl+Shift+E elsewhere (Ctrl+E: the line's end)
   else if (c === 'KeyI' && e.shiftKey) nextNeedsInput();
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
   else if (c === 'Backslash') toggleSplit();

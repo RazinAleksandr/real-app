@@ -235,7 +235,7 @@ export default function UsagePage() {
         </div>
         <div className="us-top-right">
           {data && <span className="us-updated">Updated {ago(data.scannedAt || now)}</span>}
-          <button type="button" className="btn small us-add" onClick={() => openAddAccount('claude')} title="Sign in to Claude Code, Codex or Antigravity">
+          <button type="button" className="btn small us-add" onClick={() => openAddAccount('claude')} title="Sign in to Claude Code or Codex">
             <Icon name="plus" size={12} /> Add Account…
           </button>
           <button type="button" className="btn small" onClick={() => load(true)} disabled={busy}>
@@ -256,7 +256,7 @@ export default function UsagePage() {
         {data && (
           <p className="us-foot">
             Claude Code costs are estimates based on token counts and API prices. Your plan determines the bill.
-            Codex reports tokens and limits with each turn. Antigravity reports quota by model group.
+            Codex reports tokens and limits with each turn.
             Folders with the same login and organization share one card.
           </p>
         )}

@@ -6,7 +6,7 @@ import {
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
   addToWall, wallOf, focusedSpaceId,
 } from './state.js';
-import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
+import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, SITE_WALL } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -101,7 +101,7 @@ export function agentMenuItems(a, extra = []) {
     {
       label: wallOf(focusedSpaceId()).tiles.includes(a.id) ? 'Show on Wall' : 'Add to Wall',
       run: () => addToWall([a.id]),
-      hidden: getState().isMobile || !focusedSpaceId(),
+      hidden: !SITE_WALL || getState().isMobile || !focusedSpaceId(),
     },
     {
       label: 'Open in VS Code',

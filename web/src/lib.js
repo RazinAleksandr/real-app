@@ -451,7 +451,9 @@ export function savedAgoText(savedAt, now = Date.now()) {
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
 // 'not_installed' (missing CLI) or 'unavailable' (the sign-in check failed).
-export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
+// This branch builds the site's live windows: they show what the site names, so no Antigravity and no Wall here.
+export const AGENT_KINDS = ['claude', 'codex'];
+export const SITE_WALL = false;
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli' };

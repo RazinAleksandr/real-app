@@ -291,8 +291,8 @@ function useRows() {
         section: 'general',
         id: 'accounts',
         label: 'Accounts',
-        desc: 'Choose Claude and Codex accounts per Space. Antigravity shares one Google account across Spaces. Usage shows each account’s limits.',
-        keywords: 'claude codex antigravity google agy sign in login organization team usage limits',
+        desc: 'Choose Claude and Codex accounts per Space. Usage shows each account’s limits.',
+        keywords: 'claude codex sign in login organization team usage limits',
         control: (
           <span className="sp-btns">
             <button type="button" className="btn small sp-add-account" onClick={() => openAddAccount('claude')}>

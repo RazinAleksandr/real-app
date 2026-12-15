@@ -13,7 +13,7 @@ import {
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, SITE_WALL, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
@@ -206,7 +206,7 @@ function buildCommands(s) {
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
   // The Wall of the focused screen's Space (Wall.jsx): open it, fill it, a saved layout, zoom.
   const wallSpace = focusedSpaceId(s);
-  if (wallSpace && !s.isMobile) {
+  if (SITE_WALL && wallSpace && !s.isMobile) {
     cmds.push(
       { id: 'wall', label: 'Open Wall', kbd: WALL_KBD.open, run: () => openWall() },
       { id: 'next-needs', label: 'Go to the Next Chat That Needs Input', kbd: WALL_KBD.next, run: nextNeedsInput },
@@ -244,7 +244,7 @@ function buildCommands(s) {
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
-    { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
+    { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -717,7 +717,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
                 <kbd>{MOD.replace('+', '')}⏎</kbd> open to the side
               </span>
             )}
-            {!panel && (
+            {SITE_WALL && !panel && (
               <span>
                 <kbd>{WALL_KBD.add}</kbd> add to Wall
               </span>
