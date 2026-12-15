@@ -9287,23 +9287,6 @@ a.jn-asked-name:hover {
 .jn-add-more:hover {
   background: var(--accent-hover);
 }
-.journal-panel .jn-title-input {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-.journal-panel .jn-text {
-  font-size: 13.5px;
-  line-height: 1.6;
-}
-.journal-panel .jn-place-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--space, var(--fg)) 14%, transparent);
-  color: var(--fg-strong);
-  font-weight: 500;
-}
 
 /* which notes: segments; the notes by project under a head with the Space's dot */
 .jn-seg-wrap {
@@ -9373,74 +9356,146 @@ a.jn-asked-name:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.jn-list-view.ide .jn-group-head {
-  padding: 14px 18px 4px;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  font-weight: 600;
-  color: var(--fg-faint);
+/* AJournal on the Mac speaks the iPhone's language (ios/Real/JournalView.swift, and the narrow window): the grouped
+   background; a large title with how many notes and round buttons; sections with a bold head; each group's notes on a
+   card, its separators starting at the text. Spaces and projects keep their order, fold, and their heads stay on top
+   while their notes scroll (a project's under its Space's). */
+.journal-panel {
+  background: var(--m-bg);
 }
-/* Groups of notes in the IDE (the reminders that came; in All a Space, then its projects; else projects): each head
-   is a band of its own that stays on top while its notes scroll (a project's under its Space's), the notes sit inside
-   a line of the Space's colour, and a gap parts one group from the next, as the sections of VS Code's sidebar, Linear
-   and Things. */
-.jn-proj-head,
+.jn-head.jn-pane-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 8px 20px;
+}
+.jn-pane-title {
+  flex: 1;
+  min-width: 0;
+}
+.jn-pane-name {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 31px;
+  letter-spacing: 0.005em;
+  color: var(--fg-strong);
+}
+.jn-pane-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-round.jn-pane-round {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  color: var(--fg-strong);
+  box-shadow: none;
+}
+.m-round.jn-pane-round:hover {
+  background: var(--m-pressed);
+}
+/* the iPhone's toolbar: actions in the tint, Close plain like Back; Search on while its field shows */
+.m-round.jn-pane-round:not(.jn-pane-close) {
+  color: var(--m-tint);
+}
+.m-round.jn-pane-round.on {
+  background: var(--m-tint);
+  color: var(--m-on-tint);
+}
+.journal-panel .jn-search {
+  height: 34px;
+  margin: 0 12px 8px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 17px;
+  background: var(--m-fill);
+}
+.journal-panel .jn-search input {
+  font-size: 13.5px;
+}
+.journal-panel .jn-seg {
+  border-radius: 10px;
+  background: var(--m-fill);
+}
+.journal-panel .jn-seg-btn {
+  height: 26px;
+  border-radius: 8px;
+}
+.journal-panel .jn-seg-btn.on {
+  background: var(--m-card);
+}
+.journal-panel .jn-scroll {
+  padding-bottom: 16px;
+}
+/* a day, or the reminders that came */
+.jn-list-view.ide .jn-group-head {
+  position: static;
+  margin: 0;
+  padding: 14px 22px 7px;
+  background: none;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg-muted);
+}
 .jn-list-view.ide .jn-group.due .jn-group-head {
+  color: var(--status-needs);
+}
+/* a Space's and a project's head: the iPhone's folding section head */
+.jn-proj-head {
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
+  height: 36px;
   margin: 0;
-  padding: 0 16px 0 6px;
-  background: color-mix(in srgb, var(--fg) 6%, var(--bg-sidebar));
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  padding: 4px 20px 0 10px;
+  background: var(--m-bg);
 }
-.jn-list-view.ide .jn-group.due .jn-group-head {
-  gap: 7px;
-  padding-left: 14px;
-  font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--status-needs);
-}
-.jn-list-view.ide .jn-group + .jn-group {
-  margin-top: 16px;
-}
-/* a Space: the band in its colour, a little taller; its projects' bands stay under it */
 .jn-space-head {
-  height: 32px;
-  background: color-mix(in srgb, var(--space, var(--fg-faint)) 18%, var(--bg-sidebar));
-  border-color: color-mix(in srgb, var(--space, var(--fg-faint)) 35%, var(--border));
+  height: 46px;
+  padding-top: 10px;
 }
 .jn-space-group .jn-proj-group .jn-proj-head {
-  top: 32px;
+  top: 46px;
   z-index: 1;
-  height: 28px;
-  padding-left: 18px;
-  border-top: 0;
+  height: 34px;
+  padding-left: 14px;
 }
-.jn-list-view.ide .jn-space-group .jn-proj-group + .jn-proj-group {
-  margin-top: 6px;
+.jn-list-view.ide .jn-group + .jn-group {
+  margin-top: 4px;
+}
+.jn-list-view.ide .jn-space-group + .jn-space-group {
+  margin-top: 14px;
 }
 .jn-proj-chev {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  color: var(--fg-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  color: var(--fg-faint);
 }
 .jn-proj-chev:hover {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  background: var(--m-pressed);
   color: var(--fg);
+}
+.jn-fold-chev {
+  transition: transform 0.2s;
+}
+.jn-fold-chev.open {
+  transform: rotate(90deg);
 }
 .jn-proj-head-btn {
   display: inline-flex;
@@ -9448,23 +9503,23 @@ a.jn-asked-name:hover {
   gap: 7px;
   min-width: 0;
   padding: 2px 6px;
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: 8px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--fg-strong);
+  color: var(--fg-muted);
 }
 .jn-space-head .jn-proj-head-btn {
-  font-size: 13px;
+  font-size: 19px;
   font-weight: 700;
+  color: var(--fg-strong);
 }
 .jn-proj-head-btn:hover {
-  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  background: var(--m-pressed);
 }
 .jn-space-head .jn-dot {
   flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
+  width: 10px;
+  height: 10px;
 }
 .jn-proj-name,
 .jn-space-name {
@@ -9473,24 +9528,129 @@ a.jn-asked-name:hover {
   white-space: nowrap;
 }
 .jn-proj-head .jn-group-count,
-.jn-list-view.ide .jn-group.due .jn-group-head .jn-group-count {
-  font-size: 11px;
+.jn-list-view.ide .jn-group-head .jn-group-count {
+  font-size: 13px;
   font-weight: 500;
-  color: var(--fg-muted);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
 }
-/* the line under the chevron, in the Space's colour (grey for Unsorted, amber for the reminders) */
-.jn-group-notes {
-  margin: 4px 0 0 15px;
-  border-left: 2px solid color-mix(in srgb, var(--space, var(--fg-faint)) 55%, transparent);
+.jn-list-view.ide .jn-group.due .jn-group-head .jn-group-count {
+  color: inherit;
 }
-.jn-space-group .jn-proj-group .jn-group-notes {
-  margin-left: 27px;
+/* the notes of a group on a card */
+.journal-panel .m-card {
+  --sep: 14px;
+  margin: 0 12px;
+  border-radius: 16px;
 }
-.jn-group.due .jn-group-notes {
-  border-left-color: color-mix(in srgb, var(--status-needs) 55%, transparent);
+.journal-panel .m-card .jn-note-row.ide {
+  margin: 0;
+  padding: 11px 14px 12px;
+  border-radius: 0;
+  background: var(--m-card);
 }
-.jn-group-notes .jn-note-row.ide {
-  margin: 0 8px 0 4px;
+.journal-panel .m-card .jn-note-row.ide:hover {
+  background: var(--m-pressed);
+}
+.journal-panel .m-card .jn-note-row.ide:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.journal-panel .jn-note-row.ide .jn-nr-title {
+  font-size: 14.5px;
+  line-height: 19px;
+}
+.journal-panel .jn-note-row.ide .jn-nr-preview {
+  font-size: 13px;
+  line-height: 18px;
+  -webkit-line-clamp: 2;
+}
+.journal-panel .jn-note-row.ide .jn-nr-meta {
+  font-size: 11.5px;
+}
+.journal-panel .jn-note-row.ide .jn-nr-thumb {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 10px;
+}
+.journal-panel .jn-row-add {
+  border-radius: 13px;
+  background: var(--m-glass);
+  box-shadow: 0 0 0 0.5px var(--m-glass-border);
+}
+.journal-panel .jn-empty {
+  padding: 48px 28px;
+  text-align: center;
+}
+.journal-panel .jn-empty-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+.journal-panel .jn-empty-actions {
+  justify-content: center;
+}
+/* the open note in the pane: the iPhone's note, sized for the pane (round buttons 34 px) */
+.jn-sheet.in-panel {
+  background: var(--m-card);
+}
+.jn-ed-head.m-top.in-pane {
+  gap: 8px;
+  padding: 12px 12px 4px;
+}
+.jn-ed-head.m-top.in-pane .jn-m-date {
+  font-size: 14px;
+}
+.jn-ed-head.m-top.in-pane .jn-m-btn,
+.jn-m-foot.in-pane .jn-m-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+}
+.jn-m-foot.in-pane {
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+.jn-m-foot.in-pane .jn-place-btn {
+  height: 34px;
+  max-width: 220px;
+  padding: 0 14px;
+  border-radius: 17px;
+  font-size: 13px;
+}
+.jn-m-foot.in-pane .jn-menu {
+  max-height: 70vh;
+  font-size: 13px;
+}
+.journal-panel .jn-ed-body {
+  padding: 4px 22px 20px;
+}
+.journal-panel .jn-title-input {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.journal-panel .jn-text {
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.journal-panel .jn-add-bar {
+  margin: 0 12px 2px;
+}
+.journal-panel .jn-add-main,
+.journal-panel .jn-add-more {
+  height: 36px;
+}
+.journal-panel .jn-add-main {
+  border-radius: 18px 0 0 18px;
+  font-size: 13.5px;
+}
+.journal-panel .jn-add-main:only-child {
+  border-radius: 18px;
+}
+.journal-panel .jn-add-more {
+  width: 38px;
+  border-radius: 0 18px 18px 0;
 }
 
 /* ------------------------------------------------------------------ Board (components/Board.jsx) */
