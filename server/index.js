@@ -527,7 +527,7 @@ async function api(req, res, url, auth = {}) {
       if (mm[2] === 'yes') {
         const plan = brain.plan(id, { edit: b.edit === true });
         if (plan.action === 'new_chat' && typeof b.started !== 'string') return plan;
-        if (plan.action === 'send') await agents.send(plan.agentId, plan.draft, true);
+        if (plan.action === 'send') await brain.sendOnce(id, () => agents.send(plan.agentId, plan.draft, true));
         return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? b.started : null }) };
       }
       if (mm[2] === 'later') return brain.later(id, { until: b.until });

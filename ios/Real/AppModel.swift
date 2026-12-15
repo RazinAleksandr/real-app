@@ -54,7 +54,15 @@ final class AppModel {
     var projectId: String?
     /// Add to Chat… in a new chat: the note goes into its first message.
     var note: Note?
+    /// An idea of the proactive layer: its message and name, and the moment its chat answers once it has started.
+    var prompt = ""
+    var name = ""
+    var momentId: String?
   }
+  /// An idea's New chat, until the orb's sheet is gone.
+  var ideaChat: NewChat?
+  /// What Real noticed in the chats, and how much it looks (ProactiveStore.swift).
+  let proactive = ProactiveStore()
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
   private(set) var done: [String: Date] = [:]
@@ -495,6 +503,8 @@ final class AppModel {
     #endif
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
+    proactive.reset()
+    proactive.show(Fixtures.proactive?.placed { space in demoMachines.first { d in spaces.contains { $0.id == space + d.suffix } }?.suffix })
     tab = .spaces
   }
 
@@ -505,6 +515,7 @@ final class AppModel {
     linkedChats = [:]
     journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
+    proactive.reset()
     machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
     setSuffixes()
     for m in machines { connect(m, RelayClient(pairing: m.pairing)) }
@@ -571,6 +582,7 @@ final class AppModel {
       linkedChats = [:]
       (agents, spaces, loaded) = ([], [], false)
       journal.set([])
+      proactive.reset()
       return
     }
     if wasFirst {
@@ -581,6 +593,7 @@ final class AppModel {
       Task { await refresh() }
     }
     rebuild()
+    rebuildProactive()
   }
 
   /// With one machine, "Forget" as before: back to pairing.
@@ -700,6 +713,7 @@ final class AppModel {
       m.lastSeen = .now
     }
     rebuild()
+    await loadProactive(m)
     if machines.first === m { await journal.load(self.api) }
   }
 
@@ -721,6 +735,7 @@ final class AppModel {
     let deleted: Bool?
     let from: String?
     let to: String?
+    let proactive: Proactive?
   }
 
   private func openEvents(_ m: Machine) {
@@ -750,6 +765,8 @@ final class AppModel {
             self.rebuild()
           }
         }
+      // a moment came, was answered in another window or left; a level or the quiet hours changed
+      case "proactive": if let p = e.proactive { self.take(p, from: m) }
       default: break
       }
     }

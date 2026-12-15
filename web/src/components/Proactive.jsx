@@ -68,7 +68,7 @@ export function OrbButton() {
       className={cx('orb-btn', n > 0 && 'has', open && 'open')}
       onClick={() => toggleProactivePanel()}
       title={n ? `Proactive: ${n} moment${n === 1 ? '' : 's'} wait for your answer` : ORB_TITLE[state]}
-      aria-label={n ? `Proactive, ${n} moments` : 'Proactive'}
+      aria-label={n ? `Proactive, ${n} moment${n === 1 ? '' : 's'}` : 'Proactive'}
       aria-expanded={open}
     >
       <Orb state={state} />
@@ -133,7 +133,7 @@ export function ProactivePanel({ mobile = false }) {
         <Orb state={looking ? 'looking' : now.length ? 'has' : level === 'off' ? 'off' : 'quiet'} size={18} />
         <div className="pv-head-title">
           <b>Proactive</b>
-          <span className="pv-head-sub">{now.length ? `${now.length} moment${now.length === 1 ? '' : 's'} for you` : level === 'off' ? 'Off in this Space' : 'Nothing waits for you'}</span>
+          <span className="pv-head-sub">{now.length ? `${now.length} moment${now.length === 1 ? '' : 's'} for you` : !sid ? 'No Spaces yet' : level === 'off' ? 'Off in this Space' : 'Nothing waits for you'}</span>
         </div>
         {sid && level !== 'off' && (
           <button type="button" className="icon-btn" title={looking ? 'Looking…' : 'Look now: check this Space’s chats past the waiting'} disabled={looking} onClick={() => proactiveLook(sid)}>
@@ -183,7 +183,7 @@ export function ProactivePanel({ mobile = false }) {
         )}
         {!now.length && (
           <div className="pv-empty">
-            {level === 'off'
+            {!sid ? 'Make a Space first (+ → New Space…): you turn this on for each Space.' : level === 'off'
               ? 'Turn it on and Real will point out work that looks forgotten or half-done, right in its chat. You answer Yes, Later or No; nothing is sent without your Yes.'
               : 'When a chat looks forgotten or half-done, its card appears here and in the chat.'}
           </div>

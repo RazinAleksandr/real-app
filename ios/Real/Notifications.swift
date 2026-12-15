@@ -13,6 +13,18 @@ final class PushInbox {
   var token: String?
   /// The chat of a tapped notification and the machine that sent it (its hostId), until the app opens it.
   var chat: Tapped?
+  /// What it was about: needs_input · done · moment (set before `chat`).
+  var kind: String?
+  /// A moment without a chat (an idea) was tapped: the orb's sheet opens.
+  var idea = false
+
+  /// A notification was tapped. False: it is not about a chat or a moment.
+  func tapped(chat: Tapped?, kind: String?) -> Bool {
+    guard chat != nil || kind == "moment" else { return false }
+    self.kind = kind
+    if let chat { self.chat = chat } else { idea = true }
+    return true
+  }
 
   struct Tapped: Equatable {
     let id: String

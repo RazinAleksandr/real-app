@@ -760,9 +760,12 @@ export function proactiveLevel(spaceId, projectId = null, s = state) {
 export const liveMoments = (s = state) => (s.proactive?.moments || []).filter((m) => m.status === 'shown');
 export const momentOf = (agentId, s = state) => (agentId ? liveMoments(s).find((m) => m.agentId === agentId) || null : null);
 
+// The server answers a change with the settings only; the moments stay as they are until its `proactive` frame comes.
+const applyProactive = (settings) => setState((s) => ({ proactive: { ...s.proactive, ...settings } }));
+
 export async function setProactiveLevel(spaceId, projectId, level) {
   try {
-    setState({ proactive: await api.setProactiveLevel(spaceId, projectId || null, level) });
+    applyProactive(await api.setProactiveLevel(spaceId, projectId || null, level));
   } catch (e) {
     errorToast(e, 'Could not change the proactive level');
   }
@@ -770,7 +773,7 @@ export async function setProactiveLevel(spaceId, projectId, level) {
 
 export async function setProactiveQuiet(quiet) {
   try {
-    setState({ proactive: await api.setProactiveQuiet(quiet) });
+    applyProactive(await api.setProactiveQuiet(quiet));
   } catch (e) {
     errorToast(e, 'Could not change the quiet hours');
   }
@@ -778,7 +781,7 @@ export async function setProactiveQuiet(quiet) {
 
 export async function unmuteMoments(spaceId, kind) {
   try {
-    setState({ proactive: await api.unmuteProactive(spaceId, kind) });
+    applyProactive(await api.unmuteProactive(spaceId, kind));
   } catch (e) {
     errorToast(e, 'Could not turn it back on');
   }

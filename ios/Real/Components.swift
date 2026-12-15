@@ -105,6 +105,7 @@ struct ChatRow: View {
               .padding(.vertical, 1)
               .background(.quaternary, in: .capsule)
           }
+          MomentMark(chat: agent.id)
           Spacer(minLength: 8)
           TimelineView(.everyMinute) { ctx in
             Text(Theme.ago(agent.lastActiveDate, now: ctx.date))

@@ -56,6 +56,14 @@ enum Fixtures {
     static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
     /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
     static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
+    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer with moments waiting (as
+    /// without it), off in every Space, with nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac
+    /// without the layer (no orb).
+    static var proactiveState: String? { UserDefaults.standard.string(forKey: "RealProactive") }
+    /// `-RealOrb YES`: the home starts with the orb's sheet open.
+    static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }
+    /// `-RealPush <chat id> | idea`: a notification about that chat's moment (or about an idea) was tapped.
+    static var push: String? { UserDefaults.standard.string(forKey: "RealPush") }
   #endif
 
   static let pairing = Pairing(
@@ -157,6 +165,51 @@ enum Fixtures {
     }.joined()
   }
 
+  /// The proactive layer, as the web's fixture world: Northwind on High, Research on Light, Personal off; a fix left
+  /// on a failing check, a check by hand the user owes, the next step after finished work, an idea, one for later and
+  /// one answered.
+  static var proactive: Proactive? {
+    let full: Proactive = decode(
+      """
+      {"spaces":{"northwind":"high","research":"light"},"projects":{},"muted":{},"quiet":{"from":22,"to":9},"looking":[],
+       "today":{"spaces":{"northwind":{"looks":6,"costUsd":0.021},"research":{"looks":2,"costUsd":0.006}}},
+       "moments":[
+        {"id":"mo1","kind":"unfinished","spaceId":"northwind","projectId":"billing","agentId":"a12","action":"send","status":"shown","createdAt":\(ago(50)),"shownAt":\(ago(50)),
+         "title":"Finish the CI-only currency test fix","why":"The agent found the cause 5 hours ago and stopped; the test still fails.","evidence":"The currency test still fails on CI; I have not changed the formatter yet.",
+         "draft":"Make the currency formatter use the invoice’s locale, not the machine’s, then run the whole suite. Stop before pushing."},
+        {"id":"mo2","kind":"owed","spaceId":"northwind","projectId":"atlas","agentId":"a8","action":"draft","status":"shown","createdAt":\(ago(35)),"shownAt":\(ago(35)),
+         "title":"Check the stream fix on a slow connection","why":"The agent finished the fix and asked for a check by hand; no answer since.","evidence":"Before and after on a slow connection",
+         "draft":"Checked the stream on a slow connection: …"},
+        {"id":"mo3","kind":"next_step","spaceId":"northwind","projectId":"atlas","agentId":"a3","action":"send","status":"shown","createdAt":\(ago(20)),"shownAt":\(ago(20)),
+         "title":"Run the session-expiry test fifty times","why":"It passes now, but it used to fail once in a dozen runs.","evidence":"The session-expiry test now passes.",
+         "draft":"Run the session-expiry test fifty times with random order and tell me how many runs failed."},
+        {"id":"mo4","kind":"idea","spaceId":"northwind","projectId":"atlas","agentId":null,"action":"new_chat","status":"shown","createdAt":\(ago(12)),"shownAt":\(ago(12)),
+         "title":"Measure the cold start of atlas","why":"Two chats this week guessed at the start time; none measured it.","evidence":"probably the cold start again",
+         "draft":"Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet."},
+        {"id":"mo5","kind":"unfinished","spaceId":"northwind","projectId":"atlas","agentId":"a10","action":"send","status":"snoozed","createdAt":\(ago(200)),"shownAt":\(ago(200)),"snoozedUntil":\(ago(-120)),
+         "title":"Pick up the rate limits again","why":"The limits stopped before the friendly message.","evidence":"with a friendly message","draft":"Pick up the rate limits where they stopped."},
+        {"id":"mo6","kind":"unfinished","spaceId":"research","projectId":"evals","agentId":"a4","action":"send","status":"accepted","answer":"sent","createdAt":\(ago(1560)),"shownAt":\(ago(1560)),"answeredAt":\(ago(1500)),
+         "title":"Rerun the evals with the old prompt","why":"The drop was all in multi-tool questions.","evidence":"the drop is all in multi-tool questions","draft":"Rerun the eval suite with the old system prompt."}]}
+      """)
+    #if DEBUG
+      if world != nil { return nil }  // the moments are about the fixture world's chats
+      var p = full
+      switch proactiveState {
+      case "none": return nil
+      case "off": (p.spaces, p.moments) = ([:], [])
+      case "quiet": (p.moments, p.quiet) = ([], nil)
+      case "paused":
+        let h = Calendar.current.component(.hour, from: .now)
+        (p.moments, p.quiet) = ([], .init(from: h, to: (h + 11) % 24))
+      case "looking": p.looking = ["northwind"]
+      default: break
+      }
+      return p
+    #else
+      return full
+    #endif
+  }
+
   /// The first messages of the chats started in the demo, by id.
   nonisolated(unsafe) static var started: [String: String] = [:]
 
@@ -221,7 +274,7 @@ enum Fixtures {
       return decode(
         """
         [{"id":"m1","role":"user","ts":\(ago(60)),"text":"\(agents.first { $0.id == agentId }?.lastPrompt ?? "Hello")"},
-         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"Done. The change is on its branch, the checks pass."}]
+         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"\(lastReply(agentId))"}]
         """)
     }
     return decode(
@@ -245,6 +298,14 @@ enum Fixtures {
 
   // MARK: file links (atlas-streaming)
 
+  /// The end of the demo's other chats, in Chat and in Terminal; a moment's words (above) go by it.
+  private static func lastReply(_ agentId: String) -> String {
+    switch agentId {
+    case "a3": "The session-expiry test now passes. It depended on the clock; it has its own now."
+    case "a12": "I can reproduce it: the CI machine formats 1.234,50 where the test expects 1,234.50. The currency test still fails on CI; I have not changed the formatter yet."
+    default: "Done. The change is on its branch, the checks pass."
+    }
+  }
   static let streamingReply = """
     Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, \
     with a test in test/stream.test.ts.
@@ -588,11 +649,12 @@ enum Fixtures {
       out += box(shown, plain: q.map { String($0.prefix(w - 4)) })
       out += ["\(dim)  Enter to select · ↑/↓ to move · Esc to cancel\(off)"]
     } else {
-      out += ["\(bold)⏺\(off) Done. The change is on its branch, the checks pass.", ""]
+      out += ["\(bold)⏺\(off) \(lastReply(agentId))", ""]
       out += box([">"], plain: [">"])
       out += ["\(dim)  ? for shortcuts\(off)"]
     }
-    return "\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
+    // a cursor that does not blink ([2 q): a UI test waits for every animation to end
+    return "\u{1B}[2 q\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
   }
 
   /// A fixture photo: a whiteboard sketch (boxes, arrows, a red mark), as a photo of one would look.

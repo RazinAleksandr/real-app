@@ -403,7 +403,7 @@ public struct RealAPI {
   }
 
   /// An id as this machine knows it.
-  private func local(_ id: String) -> String { MachineId.strip(id, suffix) }
+  func local(_ id: String) -> String { MachineId.strip(id, suffix) }
 
   @discardableResult
   public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
