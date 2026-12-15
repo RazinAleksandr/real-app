@@ -188,6 +188,12 @@ const P = {
     </>
   ),
   fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  desktop: (
+    <>
+      <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.6" />
+      <path d="M8 11v2.5M5.25 13.5h5.5" />
+    </>
+  ),
   sidebar: (
     <>
       <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.2" />

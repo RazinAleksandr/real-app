@@ -236,7 +236,7 @@ export function Switcher({ tab = false }) {
   const toDesktop = wide && !tab && (!text || (text.length > 2 && 'switch to desktop layout mobile mode'.includes(text.toLowerCase())));
   const toDesktopRow = toDesktop && (
     <button type="button" className="m-row m-back-to m-sw-layout" onClick={leaveMobile}>
-      <Icon name="layout" size={16} />
+      <Icon name="desktop" size={16} />
       <div className="m-row-main">
         <div className="m-row-line">
           <span className="m-row-name">Switch to Desktop Layout</span>

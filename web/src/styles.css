@@ -3794,6 +3794,7 @@ button.sb-item:hover {
   height: min(760px, 84vh);
   margin-left: calc(min(600px, 100vw - 48px) / -2);
   border-radius: 22px;
+  outline: 1px solid var(--m-sep);
 }
 /* a press beside the sheet stays on it (MobileBars.jsx pressBeside), not on what is under the dimming */
 .app.wide .m-switcher::before {

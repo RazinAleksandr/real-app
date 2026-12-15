@@ -441,7 +441,7 @@ the activity bar opens AJournal on the right, beside the chat.
   **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C) and **Chat** (messages, steps and
   questions you answer with a tap). A chat opens in Terminal, as on the iPhone; the view you pick last is kept for
   the next chat. While a chat works, the dots in Chat say what it does now ("Running npm test"). The same page shows
-  in a Real window narrower than 768 px.
+  in a Real window narrower than 768 px, and in a wide one when you switch to it (next section).
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
@@ -480,6 +480,21 @@ the activity bar opens AJournal on the right, beside the chat.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 
+### The mobile layout on an iPad or a monitor
+
+Real shows the mobile layout by itself in a narrow window. You can also turn it on in a wide one, on a monitor or in an
+iPad's browser: **Settings → Appearance → Layout → Mobile**, or ⌘K and **Switch to Mobile Layout**, or on the Mac
+**View → Mobile Layout**. To come back: ⌘K and **Switch to Desktop Layout**, the same row in **This device** at the end
+of the Spaces screen, or the View menu. Each device remembers its choice.
+
+- Your chats, Search and AJournal are on the left, the open chat or note on the right. The Map takes the whole window.
+- **Hide List** (the button at the top left of a chat, or ⌘B) gives the chat the whole window; the same button brings
+  the list back. Drag the list's edge to make it wider or narrower.
+- A chat's AJournal button shows the project's notes beside the chat when the window is at least 1280 px wide, otherwise
+  in place of the list.
+- The open chat, what you have typed and the place you were reading stay when you switch, turn the iPad or make the
+  window narrow.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -491,7 +506,7 @@ the activity bar opens AJournal on the right, beside the chat.
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
 | ⇧⌘J | configure a Journal entry from the selected terminal text |
-| ⌘B | sidebar |
+| ⌘B | sidebar (in the mobile layout: the list) |
 | ⌘\ | move a tab to the second group |
 | ⌥⌘W | close all tabs |
 | ⌘, | settings |

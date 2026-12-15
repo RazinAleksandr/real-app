@@ -479,7 +479,7 @@ function MobileHome() {
             <div className="m-card">
               {wide && (
                 <button type="button" className="m-more m-add m-to-desktop" onClick={switchLayout}>
-                  <Icon name="layout" size={17} strokeWidth={1.4} /> Switch to Desktop Layout
+                  <Icon name="desktop" size={17} strokeWidth={1.4} /> Switch to Desktop Layout
                 </button>
               )}
               {!isApp() && <MobileNotify />}
