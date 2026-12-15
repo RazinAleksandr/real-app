@@ -394,8 +394,9 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
   ⌥Space; until it is done the note says *Placing…*. Your moves teach Auto.
 - **Attach** (the paperclip): a picture, a file or a voice recording. You can also drop files on the note or paste
-  them. Attachments are listed under the text: pictures as thumbnails (a click shows them full size), recordings as
-  players, files as chips.
+  them. Each is in the note at once, so a reload or Quit right after loses nothing; if Real could not take a file, the
+  note says so and tries again (**Try Again** does it now). A file can be up to 30 MB. Attachments are listed under the
+  text: pictures as thumbnails (a click shows them full size), recordings as players, files as chips.
 - **Record your voice** with the mic in a note. A bar at the bottom shows the time and the level: **Done** keeps the
   recording, **Cancel** (or Esc) throws it away; a take over 30 seconds asks first. macOS asks for the microphone once.
   Nothing else loses it: close the pane, make the window narrow, reload or quit while it records, and it is in the note,

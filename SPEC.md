@@ -282,8 +282,8 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST · DELETE | `/api/notes/:id/voice` | POST `{name}` \| `{name, entries: [{id, title, topic, text, files, selectedProjectFiles?}]}` \| `{name, keep: true}` · DELETE `?name=` | `Note` (the one with the recording). `{name}`: transcribe the recording (again: one not transcribed, stopped or failed; the words heard are kept). `entries`: Split, each chosen idea a note with its part of the audio (`excerpt.m4a`, `recording`), the files the speaker asked for and the mentioned project files as `suggestedFiles`; the idea with the note's own id fills this note (offered only for a blank note); safe to retry. `keep`: Keep One Note; a blank note takes a headline and every idea's words. Both answer the offer (`voice.kept`). DELETE: Stop transcribing (`voice.status: "stopped"`). 400 `bad_voice_topic`, 409 `voice_busy` (a split being saved), 409 `voice_file_changed` |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
-| POST | `/api/notes/:id/files?name=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`) |
-| POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
+| POST | `/api/notes/:id/files?name=&key=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`). `key` (optional, 8–64 letters, digits, `-`, `_`): the client's id for the file, kept with the attachment; one sent again with the same key is attached once |
+| POST | `/api/notes/:id/files/import` | `{path, key?}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
 | GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
@@ -710,22 +710,28 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the chat and Which Notes.
   - Keys: Tab and ↑ ↓ go through the rows, Enter opens, Esc clears the search, then goes Back, then closes the pane.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
-  written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
-  on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the app's
-  `orbitApp.saveAll()` saves the words before the server stops: `onBeforeQuit` in `web/src/app.js`), one save after
-  another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
-  More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
-  (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
-  that does not answer: the next start saves it and says so (Open). A copy whose words the server has already (the
-  page went before the answer came back) is dropped without a word; a new note set to Auto is placed then. Its menus, dialogs and
-  toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
-  (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
-  Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
-  (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the
-  title and the text; then its attachments in one list: pictures (a click shows them full size), recordings and files
-  (the project files a recording mentions as dashed "+ name" chips: a click attaches one). Files are added with
-  Attach (Picture…, File…, Voice Recording), dropped on the note or pasted. New Note → Discard Note in More. At the
-  foot (the Mac), **Add to <chat in focus>** with ▾ for Add to Another Chat…; with no chat in focus, Add to Chat….
+  written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at
+  once on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the
+  app's `orbitApp.saveAll()` saves the note before the server stops: `onBeforeQuit` in `web/src/app.js`), one save
+  after another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done,
+  and More → Discard Note deletes a new note already saved. A file is sent as it is added (a picture alone makes the
+  note), and an attachment taken out goes at once, so neither waits for Back; a new note left with nothing in it is
+  deleted. A file that takes longer than a moment shows a spinner. One the server did not take is red, a line under
+  the attachments says so (Try Again; it also goes again by itself every 10 s), and `saveAll` counts it as failed; one
+  over 30 MB is refused before it is sent. Until the note has it, a file is also kept on the device, as a recording is
+  (below; one from Finder stays where it was), and the next start puts it in its note; its `key` makes sure it is
+  there once. What is written is also kept on the device as it is typed (`orbit.noteDraft`, 0.25 s after typing stops
+  and at least every second; dropped once a save lands), for a server that does not answer: the next start saves it
+  and says so (Open). A copy whose words the server has already (the page went before the answer came back) is dropped
+  without a word; a new note set to Auto is placed then. Its menus, dialogs and toasts open above it (layers: note
+  200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu (Auto, the Spaces, a Space's
+  Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then Remind Me, Attach, the mic
+  and More. The body: when it was written and the reminder's chip; a due reminder's bar (Later, Done); the quote with
+  its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the title and the text; then its
+  attachments in one list: pictures (a click shows them full size), recordings and files (the project files a
+  recording mentions as dashed "+ name" chips: a click attaches one). Files are added with Attach (Picture…, File…,
+  Voice Recording), dropped on the note or pasted. New Note → Discard Note in More. At the foot (the Mac), **Add to
+  <chat in focus>** with ▾ for Add to Another Chat…; with no chat in focus, Add to Chat….
 - **Voice** is recorded in the note: the mic (or Attach › Voice Recording) shows a bar at the foot (a blue dot, the
   time, the level, Cancel, Done; Esc cancels, after 30 s with a question). Only Cancel and Discard Note (and deleting the
   note from its menu) throw a recording away. When the note goes without Done (the pane closed, another note opened, the
@@ -735,7 +741,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   did not answer, the next start puts it in its note (`restoreTakes`; a note of its own when that one is gone). The page
   that records holds a Web Lock, so another window does not take it. A new note's id is chosen by the page (`id` of
   `POST /api/notes`), so its words and its recording restored apart are one note. A save that fails keeps the recording in
-  the open note, to save again. Done saves the note with the recording, which
+  the open note, to save again. An added file's copy is kept there the same way (`keepFile`), whole. Done saves the note with the recording, which
   is transcribed at once (Stop; Transcribe again). Its card plays it; Transcript folds out its timed passages (a click
   plays from there); Add Transcript to Note copies the words into the text. A recording with several ideas offers them
   in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes

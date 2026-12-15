@@ -124,9 +124,10 @@ export async function uploadFile(blob, name) {
   return data;
 }
 
-// A note's attachment (Journal): the body is the file → the note with it.
-export async function uploadNoteFile(noteId, blob, name, signal) {
-  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
+// A note's attachment (Journal): the body is the file → the note with it. key: the file's id (takes.js fileKey), so one
+// sent again is attached once.
+export async function uploadNoteFile(noteId, blob, name, { key, signal } = {}) {
+  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}${key ? `&key=${encodeURIComponent(key)}` : ''}`;
   if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
   const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
   if (token) headers['x-orbit-token'] = token;
@@ -239,7 +240,7 @@ export const api = {
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
   // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
   noteForChat: (id, text) => request('POST', `/api/notes/${encodeURIComponent(id)}/for-chat`, text == null ? {} : { text }),
-  importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
+  importNoteFile: (id, path, key) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path, ...(key ? { key } : {}) }),
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
