@@ -290,7 +290,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   the cards has every Space, also the ones without notes (pale), and **All**. Click a Space or a project to see its
   notes as large cards, with their pictures and recordings; Back (‹, Esc) returns. Reminders that came are on top: the
   circle marks one done. The **+** writes a note where you are. Cards and projects keep their order: a new note moves
-  nothing.
+  nothing. On the computer AJournal stands on the right of the chat, in a narrow window over it; opened again, it is
+  where you left it.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
 - **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not

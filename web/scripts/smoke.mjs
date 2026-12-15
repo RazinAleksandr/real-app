@@ -4798,7 +4798,7 @@ try {
       await ctx.close();
     }
   });
-  await check('AJournal\'s home in a narrow window and in the wide mobile layout, as on the iPhone: the Spaces in their order with their projects, General last, Unsorted the last card; a Space without notes is dimmed in the row and has no card; a folded Space stays folded; the circle marks a reminder done; + clears the last row; Back keeps the place in the list; search looks in all notes, on a page in its own; Enter, the arrows, Esc and Go to Chat work from the keyboard', async () => {
+  await check('AJournal\'s home in the pane of the mobile layout, beside the chat and over a narrow window, as on the iPhone: the Spaces in their order with their projects, General last, Unsorted the last card; a Space without notes is dimmed in the row and has no card; a folded Space stays folded; the circle marks a reminder done; + clears the last row; Back keeps the place in the list; search looks in all notes, on a page in its own; Enter, the arrows, Esc and Go to Chat work from the keyboard', async () => {
     for (const [width, layout] of [[600, null], [1240, 'mobile']]) {
       const ctx = await browser.newContext({ viewport: { width, height: 720 }, colorScheme: 'dark' });
       if (layout) await ctx.addInitScript((l) => localStorage.getItem('orbit.settings') || localStorage.setItem('orbit.settings', JSON.stringify({ layout: l })), layout);
@@ -4811,8 +4811,16 @@ try {
       const at = `${width} px`;
       try {
         await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-        await m.click('.m-tab[data-tab="journal"]');
-        await m.waitForSelector('.jh-shelf');
+        await m.waitForSelector('.app.simple .s-list');
+        await m.keyboard.press('Meta+j');
+        await m.waitForSelector('.journal-panel .jh-shelf');
+        await m.locator('.journal-panel').evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished))); // it slides in
+        const pane = await m.locator('.journal-panel').boundingBox();
+        expect(Math.round(pane.x + pane.width) === width && (layout ? pane.width < 480 : pane.x === 0), `${at}, the pane: ${JSON.stringify(pane)}`);
+        expect((await focused()) === (await m.locator('.jh .jn-entry, .jh .jh-row').first().evaluate((el) => el.dataset.at || el.dataset.note)), `${at}: opened, the keyboard is on ${await focused()}`);
+        const side = await m.locator('.jh-shelf').first().boundingBox();
+        expect(Math.abs(side.x - pane.x - (pane.x + pane.width - side.x - side.width)) <= 1, `${at}: a card's margins differ: ${JSON.stringify([pane, side])}`);
+        expect(!(await m.locator('.jh .jn-scroll').evaluate((el) => [...el.querySelectorAll('.jh-body > :not(.jh-strip)')].some((x) => x.scrollWidth > el.offsetWidth))), `${at}: something runs out of the pane`);
         expect((await texts('.jh-shelf-name')).join() === 'Northwind,Research,Personal', `${at}, the Spaces: ${await texts('.jh-shelf-name')}`);
         expect((await texts('.jh-journal-name')).join() === 'All,Northwind,Research,Personal,Unsorted', `${at}, the row: ${await texts('.jh-journal-name')}`);
         const places = await texts('.jh-place-name');
@@ -4855,7 +4863,6 @@ try {
         await m.click('[aria-label="Hide projects of Northwind"]');
         await m.waitForSelector('.jh-place:has-text("Atlas")', { state: 'detached' });
         await m.reload();
-        await m.click('.m-tab[data-tab="journal"]');
         await m.waitForSelector('[aria-label="Show projects of Northwind"]');
         expect(!(await m.locator('.jh-place:has-text("Atlas")').count()), `${at}: the fold is gone after a reload`);
         await m.click('[aria-label="Show projects of Northwind"]');
@@ -4891,9 +4898,9 @@ try {
         await m.keyboard.press('Escape');
         await title('AJournal');
         await m.keyboard.press('Meta+k');
-        await m.waitForSelector('.m-switcher');
+        await m.waitForSelector('.palette');
         await m.keyboard.press('Escape');
-        await m.waitForSelector('.m-switcher', { state: 'detached' });
+        await m.waitForSelector('.palette', { state: 'detached' });
         await title('AJournal');
 
         // A reminder that came: its circle marks it done; the note stays in its project.
@@ -4902,12 +4909,99 @@ try {
         await m.click('.jh-place:has-text("voice-agents")');
         await m.waitForSelector('.jh-note:has-text("Vocoder needs 24 GB")');
 
-        // The open tab again: the home.
-        await m.click('.m-tab[data-tab="journal"]');
+        // Closed and opened again: the page it was on, where it was scrolled; then the note that was open, a new one too.
+        await title('voice-agents');
+        await m.click('.jh .m-back');
         await title('AJournal');
+        await scrollTo(120);
+        const place = () => m.evaluate(() => [document.querySelector('.jh .m-large-title')?.innerText, document.querySelector('.jh .jn-scroll')?.scrollTop, document.querySelector('.jn-sheet .jn-text')?.value ?? null].join('|'));
+        const again = async (how) => {
+          const was = await place();
+          await how();
+          await m.waitForSelector('.journal-panel', { state: 'detached' });
+          await m.waitForSelector('.app.simple :is(.s-list, .editor)');
+          await m.keyboard.press('Meta+j');
+          await m.waitForSelector('.journal-panel .jh');
+          await m.waitForTimeout(200);
+          expect((await place()) === was, `${at}: closed at ${was}, opened at ${await place()}`);
+        };
+        await again(() => m.click('.jh [aria-label="Close"]'));
+        await m.click('.jh-place:has-text("voice-agents")');
+        await title('voice-agents');
+        await again(() => m.keyboard.press('Meta+j'));
+        await m.locator('.jh-note .jh-note-title').first().click();
+        await m.waitForSelector('.jn-sheet');
+        await again(() => m.keyboard.press('Meta+j'));
+        await m.click('.jn-sheet [aria-label="Back"]');
+        await title('voice-agents');
+        await m.click('.jh-new');
+        await m.waitForSelector('.jn-sheet .jn-text');
+        await m.keyboard.type('Ask for the second lamp');
+        await m.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/notes'));
+        await m.waitForTimeout(200);
+        await again(() => m.keyboard.press('Meta+j'));
+        expect((await place()).endsWith('|Ask for the second lamp'), `${at}: the new note did not come back: ${await place()}`);
       } finally {
         await ctx.close();
       }
+    }
+  });
+  await check('The mobile layout on and off, and the window made narrow, while a note is written and a voice recorded: the same note, its words, the caret and the recording go on; a chat opened in a narrow window is over AJournal, which comes back as it was', async () => {
+    const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    try {
+      const m = await micBrowser.newPage({ permissions: ['microphone'], viewport: { width: 1370, height: 900 } });
+      m.setDefaultTimeout(8000);
+      watch(m);
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.home');
+      await m.keyboard.press('Meta+j');
+      await m.click('.journal-panel button[aria-label="New Note"]');
+      await m.waitForSelector('.jn-sheet .jn-text:focus');
+      await m.keyboard.type('Words before');
+      for (let i = 0; i < 3; i++) await m.keyboard.press('ArrowLeft');
+      const layouts = [
+        ['the mobile layout', () => m.click('.layout-switch'), '.app.simple:not(.narrow)'],
+        ['a narrow window', () => m.setViewportSize({ width: 600, height: 900 }), '.app.simple.narrow'],
+        ['a wide one', () => m.setViewportSize({ width: 1370, height: 900 }), '.app.simple:not(.narrow)'],
+        ['the desktop layout', () => m.click('.layout-switch'), '.app:not(.simple)'],
+      ];
+      await m.evaluate(() => (window.__text = document.querySelector('.jn-sheet .jn-text')));
+      for (const [name, go, app] of layouts) {
+        await go();
+        await m.waitForSelector(app);
+        const s = await m.evaluate(() => { const t = document.querySelector('.jn-sheet .jn-text'); return { same: t === window.__text, text: t?.value, caret: t?.selectionStart }; });
+        expect(s.same && s.text === 'Words before' && s.caret === 9, `${name}: the note being written is ${JSON.stringify(s)}`);
+      }
+      await m.click('.jn-sheet button[aria-label="Record Voice"]');
+      await m.waitForSelector('.jn-recorder .jn-rec-dot');
+      await m.evaluate(() => (window.__rec = document.querySelector('.jn-recorder')));
+      await m.waitForFunction(() => /0:0[1-9]/.test(document.querySelector('.jn-rec-time').innerText));
+      for (const [name, go, app] of layouts) {
+        const was = await m.innerText('.jn-rec-time');
+        await go();
+        await m.waitForSelector(app);
+        await m.waitForFunction((t) => document.querySelector('.jn-rec-time') && document.querySelector('.jn-rec-time').innerText > t, was);
+        expect(await m.evaluate(() => document.querySelector('.jn-recorder') === window.__rec), `${name}: the recording started over`);
+      }
+      await m.click('.jn-recorder button:has-text("Done")');
+      await m.waitForSelector('.jn-sheet .jn-rec-card');
+      expect((await m.inputValue('.jn-sheet .jn-text')) === 'Words before', 'the words are gone after the recording');
+
+      // A narrow window: AJournal covers it, a chat asked for is on view, and AJournal opens where it was.
+      await m.setViewportSize({ width: 600, height: 900 });
+      await m.waitForSelector('.app.simple.narrow .jn-sheet');
+      await m.keyboard.press('Meta+k');
+      await m.waitForSelector('.palette');
+      await m.keyboard.type('voice-latency');
+      await m.waitForTimeout(250);
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.journal-panel', { state: 'detached' });
+      await m.waitForSelector('.s-bar .s-name:has-text("voice-latency")');
+      await m.keyboard.press('Meta+j');
+      await m.waitForSelector('.journal-panel .jn-sheet .jn-text');
+      expect((await m.inputValue('.jn-sheet .jn-text')) === 'Words before', 'the note is not the one that was open');
+    } finally {
+      await micBrowser.close();
     }
   });
   await check('File links: a path in the terminal that is a file is a link: click = Quick Look, ⌘-click = open, right-click = Quick Look / Open / Open in VS Code / Copy Path (Real.app)', async () => {

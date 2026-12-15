@@ -8414,6 +8414,14 @@ a.jn-asked-name:hover {
 .jh-new:focus-visible {
   outline-offset: 2px !important;
 }
+/* a Space's head is one button with its chevron beside it: the ring goes around the head, not around the words */
+.jh .jh-shelf-open:focus-visible {
+  outline: none;
+}
+.jh-shelf-head:has(.jh-shelf-open:focus-visible) {
+  border-radius: 16px 16px 0 0;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
 .jh-insights {
   display: flow-root;
   margin: 0 20px 14px;

@@ -494,8 +494,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   month: pictures, title, up to six lines, the quote, recordings to play, then the project (when the page holds more
   than one), the reminder, when it was written and "…" (the note's menu, also on a right click and a long press). A
   page's search looks in its notes. Back goes to the page before, scrolled as it was left. The round + starts a note in
-  the place shown; it is away during a search, and the end of the list clears it. The pane opens on the home; a note in
-  it has Back. On the phone's page a chat's book button opens its project's notes, with Back to the chat and Which Notes.
+  the place shown; it is away during a search, and the end of the list clears it. The pane opens on the home the first
+  time and then where it was closed, with the page, its scroll and the open note (until a reload); in a narrow window
+  it covers the chat and closes with ×, or when a chat is opened. A note in it has Back, and goes on being written or
+  recorded when the layout changes. `toggleChatNotes(id)` opens the notes of one chat as a page of their own. On the phone's page a chat's book button opens its project's notes, with Back to the chat and Which Notes.
   Keys: Tab and ↑ ↓ go through the rows, Enter opens, Esc clears the search, then goes Back, then closes the pane.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
   written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
