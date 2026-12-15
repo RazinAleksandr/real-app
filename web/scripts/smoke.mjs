@@ -5436,9 +5436,11 @@ try {
         if (globalThis.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: tone });
       });
       const p = await ctx.newPage();
-      p.on('pageerror', (e) => errors.push(e.message));
-      // WebKit: a reload cuts the demo recording's waveform being read, an "access control checks" error
-      p.on('console', (m) => m.type() === 'error' && !/access control checks/.test(m.text()) && errors.push(m.text()));
+      // WebKit: a reload cuts the demo recording's waveform being read, an "access control checks" error (the console's,
+      // now and then the page's too)
+      const real = (text) => !/access control checks/.test(text) && errors.push(text);
+      p.on('pageerror', (e) => real(e.message));
+      p.on('console', (m) => m.type() === 'error' && real(m.text()));
       p.setDefaultTimeout(8000);
       const sent = (method = 'POST', re = '^/api/notes/[^/]+/files') => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)).map((r) => ({ path: r.path, size: r.body?.size || 0 })), { method, re });
       const open = async () => {
