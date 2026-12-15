@@ -14,8 +14,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-# The page shares the relay protocol and fixture history ranking with the server.
-COPY server/lib/noise.js server/lib/relay-wire.js server/lib/history-rank.js /src/server/lib/
+# The page shares the relay protocol, the merging of a board's changes and fixture history ranking with the server.
+COPY server/lib/noise.js server/lib/relay-wire.js server/lib/history-rank.js server/lib/board-merge.js /src/server/lib/
 RUN npm run build
 
 # ---- the server's dependencies (node-pty is compiled for Linux here) ----------------------------------------------

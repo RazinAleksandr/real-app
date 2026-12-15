@@ -2,22 +2,29 @@
 // Excalidraw. A board is placed in Space → project like a journal note; the server keeps it as a .excalidraw file
 // with its latest picture and its words for agents (server/lib/boards.js). From here a board, or the part of it
 // that is selected, goes into a chat's input as a picture with the path of its words, or into AJournal as a note.
-// The drawing model is board.js; this file is the editor: tools, selection, text editing, the view, saving.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// The drawing model is board.js; this file is the editor: tools, selection, text editing, the view, saving. The same
+// board can be open in several windows, and agents add to it: board-sync.js brings the changes together.
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, boardOnScreen, openBoard, createBoard, renameBoard, moveBoard, deleteBoard, saveBoardScene, toast, errorToast,
+  useApp, getState, boardOnScreen, openBoard, createBoard, renameBoard, moveBoard, deleteBoard, saveBoardElements, watchBoards, toast, errorToast,
   openContextMenu, openQuickPick, visibleSpaces, saveNote, agentById, openAgent, toggleJournal,
 } from '../state.js';
-import { api, uploadFile, uploadBoardImage, fileUrl, BOARD_CLIENT, KEEPALIVE_MAX } from '../api.js';
+import { api, uploadFile, uploadBoardImage, fileUrl, fitsKeepalive } from '../api.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
-import { isApp, post, onBeforeQuit } from '../app.js';
+import { isApp, appHost, post, onBeforeQuit } from '../app.js';
 import {
   STROKES, FILLS, STICKY, FONT_SIZES, SHAPES, LINEAR, LINE_HEIGHT, newElement, bump, bounds, unionBounds, hits, reroute, setLinearPoints,
-  bindTarget, bindEnd, fitText, layoutLabel, relabel, labelOf, isSticky, fontCss, newId, outline,
+  bindTarget, bindEnd, fitText, layoutLabel, relabel, labelOf, isSticky, fontCss, newId, outline, changeOf, applyChange, settle,
 } from '../board.js';
-import { cx, isMac, projectTitle, store } from '../lib.js';
+import { createSync } from '../board-sync.js';
+import { bound, indexed, indexAfter, indexBefore } from '../../../server/lib/board-merge.js';
+import { cx, isMac, MOD, projectTitle } from '../lib.js';
 import { Spinner } from './common.jsx';
+
+const SHIFT = isMac ? '⇧' : 'Shift+';
+const DEL = isMac ? '⌫' : 'Delete';
 
 const TOOLS = [
   { id: 'select', icon: 'bSelect', label: 'Select', key: 'V or 1', codes: ['KeyV', 'Digit1'] },
@@ -30,7 +37,7 @@ const TOOLS = [
   { id: 'freedraw', icon: 'pencil', label: 'Pen', key: 'P or 7', codes: ['KeyP', 'Digit7'] },
   { id: 'text', icon: 'bText', label: 'Text (or double-click anywhere)', key: 'T or 8', codes: ['KeyT', 'Digit8'] },
   { id: 'sticky', icon: 'bSticky', label: 'Sticky note', key: 'S or 9', codes: ['KeyS', 'Digit9'] },
-  { id: 'image', icon: 'image', label: 'Picture from a file (or paste one with ⌘V)', key: 'I', codes: ['KeyI'] },
+  { id: 'image', icon: 'image', label: `Picture from a file (or paste one with ${MOD}V)`, key: 'I', codes: ['KeyI'] },
   { id: 'eraser', icon: 'bEraser', label: 'Eraser', key: 'E or 0', codes: ['KeyE', 'Digit0'] },
 ];
 const DRAW_TOOLS = new Set(['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'sticky']);
@@ -38,12 +45,18 @@ const MIN_Z = 0.1;
 const MAX_Z = 5;
 const HANDLE = 8; // px on screen
 const HISTORY = 100;
+const PAUSE = 300; // ms without a change before a save, and at most LONGEST after the first unsaved one
+const LONGEST = 1200;
+const DRAFT_AGE = 7 * 24 * 3600 * 1000; // as long as the server remembers what was deleted (lib/boards.js)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const slug = (s) => String(s || 'board').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'board';
 
 // ------------------------------------------------------------------ the tab
 
-export default function BoardPane({ spaceId: groupSpace }) {
+let keysGiven = 0; // the last openBoard() whose board got the keyboard
+
+// active: its tab is the one in front, in the group in use.
+export default function BoardPane({ spaceId: groupSpace, active = false }) {
   const selected = useApp((s) => s.selectedSpaceId);
   const spaceId = groupSpace || selected;
   const loaded = useApp((s) => s.boardsLoaded);
@@ -64,12 +77,26 @@ export default function BoardPane({ spaceId: groupSpace }) {
     return () => { gone = true; };
   }, [id]);
 
+  // Opened by the user: the keyboard leaves the field it was in (a chat's terminal, say), and the editor takes it as
+  // soon as it is there.
+  const asked = useApp((s) => s.boardAsked);
+  useEffect(() => {
+    if (!active || asked === keysGiven) return;
+    keysGiven = asked;
+    if (typing()) document.activeElement.blur();
+  }, [active, asked]);
+
   if (!loaded) return <div className="pane-empty"><Spinner /></div>;
   if (!id) return <BoardsEmpty spaceId={spaceId} />;
   if (failed) return <div className="pane-empty">Could not open the board: {failed.message}</div>;
   if (!scene || scene.id !== id || !summary) return <div className="pane-empty"><Spinner /></div>;
-  return <BoardEditor key={id} board={summary} initial={scene} spaceId={spaceId} />;
+  return <BoardEditor key={id} board={summary} initial={scene} spaceId={spaceId} active={active} asked={asked} />;
 }
+
+// Is the keyboard in a field someone writes in? The board's own (where its keys arrive) is not one.
+const typing = (el = document.activeElement) => !!el && !el.classList.contains('board-keys') && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+// Does something cover the page (a dialog, the palette, a menu)? Then the keys are its.
+const covered = () => !!document.querySelector('.modal-backdrop, .palette-backdrop, .demo-backdrop, .context-menu');
 
 function BoardsEmpty({ spaceId }) {
   const space = useApp((s) => s.spaces.find((x) => x.id === spaceId));
@@ -86,7 +113,7 @@ function BoardsEmpty({ spaceId }) {
       <Icon name="board" size={40} strokeWidth={0.9} />
       <h2>Boards</h2>
       <p>Sketch an idea with boxes, arrows and sticky notes, then hand the picture to a chat or keep it as a note. Chats of
-        this {space && !space.virtual ? 'Space' : 'Mac'} can read its words with <code>orbit board</code>.</p>
+        this {space && !space.virtual ? 'Space' : 'computer'} can read its words with <code>orbit board</code>.</p>
       <div className="board-empty-actions">
         <button type="button" className="btn primary" onClick={make}>New Board</button>
         {others > 0 && <button type="button" className="btn" onClick={(e) => boardsMenu(e, null, spaceId)}>Open a Board…</button>}
@@ -186,19 +213,22 @@ async function pasteIntoChat(a, text, paths) {
 
 // ------------------------------------------------------------------ the editor
 
-function BoardEditor({ board, initial, spaceId }) {
+function BoardEditor({ board, initial, spaceId, active, asked }) {
   const spaces = useApp((s) => s.spaces);
   const dark = useApp((s) => s.resolvedTheme === 'dark');
-  // what this page drew just before it was left (a reload, a closed window) and the server never got
-  const [draft] = useState(() => takeDraft(board.id, initial.rev));
-  const fixOnLoad = useRef(false); // the drawing came laid out by someone else (an agent, Excalidraw): save our layout
-  const [els, setEls] = useState(() => {
-    const r = settle((draft?.scene || initial.scene).elements);
-    fixOnLoad.current = r.moved || !!draft;
-    return r.list;
+  const [me] = useState(newId); // this editor, in its saves and their events
+  const [start] = useState(() => {
+    const sync = createSync(initial.scene.elements);
+    // what a page drew just before it was left (a reload, a closed window) and the server never got
+    const kept = takeDrafts(board.id);
+    const drawn = sync.restore(initial.scene.elements.filter((e) => !e.isDeleted), kept.changes);
+    return { sync, kept, els: indexed(settle(drawn)) };
   });
-  const files = useRef({ ...(initial.scene.files || {}), ...(draft?.scene.files || {}) });
-  // the pictures the server has: each goes once (POST …/files), and the saves carry only the elements
+  const { sync } = start;
+  const [els, drawEls] = useState(start.els);
+  const [, redraw] = useReducer((n) => n + 1, 0);
+  const files = useRef({ ...(initial.scene.files || {}), ...start.kept.files });
+  // the pictures the server has: each goes once (POST …/files), and the saves carry only elements
   const onServer = useRef(new Set(Object.keys(initial.scene.files || {})));
   const sending = useRef(new Map()); // fileId → its upload
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
@@ -213,13 +243,16 @@ function BoardEditor({ board, initial, spaceId }) {
   const wrap = useRef(null);
   const ink = useRef(null);
   const keys = useRef(null);
+  const editor = useRef(null); // the open text field
   const drag = useRef(null);
-  const history = useRef({ past: [], future: [] });
+  const history = useRef({ past: [], future: [] }); // steps of this window (board.js changeOf), never someone else's
   const live = useRef({ els, view, sel, tool, editing });
   live.current = { els, view, sel, tool, editing };
   const space = useRef(false); // Space held: the view moves
   const pointer = useRef(null); // the last pointer position, in scene units (paste goes there)
-  const save = useRef({ timer: null, imageTimer: null, rev: initial.rev, dirty: false, inflight: false, saving: null, leaving: false, imageDirty: false, loaded: false, redraw: !!draft });
+  const save = useRef({ timer: null, since: 0, saving: null, leaving: false, imageTimer: null, imageDirty: false, rev: initial.rev, seen: initial.rev, asking: null, drafts: start.kept.keys });
+  const theirs = useRef(null); // the list as it was when a change from elsewhere came in: not a change of ours to save
+  const waiting = useRef([]); // …and those that came during a drag, which works on the list it began with
 
   // ---- view ----
   const toScene = useCallback((cx_, cy_) => {
@@ -250,96 +283,204 @@ function BoardEditor({ board, initial, spaceId }) {
   useLayoutEffect(() => fit(), [fit]);
 
   // ---- history and saving ----
+  // live.current.els is the drawing as of now; React draws it a moment later.
+  const setEls = useCallback((next) => {
+    const list = indexed(typeof next === 'function' ? next(live.current.els) : next);
+    live.current.els = list;
+    drawEls(list);
+  }, []);
   const commit = useCallback((next, { record = true, before = null } = {}) => {
-    if (record) {
+    const list = indexed(next);
+    const step = record ? changeOf(before || live.current.els, list) : [];
+    if (step.length) {
       const h = history.current;
-      h.past.push(before || live.current.els);
+      h.past.push(step);
       if (h.past.length > HISTORY) h.past.shift();
       h.future = [];
     }
-    setEls(next);
-  }, []);
-  const undo = () => {
-    const h = history.current;
-    if (!h.past.length) return;
-    h.future.push(els);
-    setEls(h.past.pop());
+    setEls(list);
+  }, [setEls]);
+  const travel = (from, to, back) => {
+    const step = from.pop();
+    if (!step) return;
+    to.push(step);
+    setEls(settle(applyChange(live.current.els, step, back)));
     setSel(new Set());
   };
-  const redo = () => {
-    const h = history.current;
-    if (!h.future.length) return;
-    h.past.push(els);
-    setEls(h.future.pop());
-    setSel(new Set());
-  };
+  const undo = () => travel(history.current.past, history.current.future, true);
+  const redo = () => travel(history.current.future, history.current.past, false);
 
-  const sceneOf = (list = live.current.els) => {
-    const used = new Set(list.filter((e) => e.type === 'image').map((e) => e.fileId));
-    const keep = Object.fromEntries(Object.entries(files.current).filter(([k]) => used.has(k)));
-    return { type: 'excalidraw', version: 2, source: 'real', elements: list, appState: { viewBackgroundColor: '#ffffff' }, files: keep };
-  };
+  const picturesOf = (list) => [...new Set(list.filter((e) => e.type === 'image' && e.fileId).map((e) => e.fileId))];
+  // The drawing as a file of its own.
+  const sceneOf = (list = live.current.els) => ({
+    type: 'excalidraw', version: 2, source: 'real', elements: bound(list), appState: { viewBackgroundColor: '#ffffff' },
+    files: Object.fromEntries(picturesOf(list).filter((fid) => files.current[fid]).map((fid) => [fid, files.current[fid]])),
+  });
   // The pictures the elements use that the server has not got: sent now, once each (an upload under way is awaited).
   const sendFiles = useCallback((ids) => {
     const fresh = ids.filter((fid) => files.current[fid] && !onServer.current.has(fid) && !sending.current.has(fid));
     const up = fresh.length
-      ? api.addBoardFiles(board.id, Object.fromEntries(fresh.map((fid) => [fid, files.current[fid]]))).then(
+      ? api.addBoardFiles(board.id, Object.fromEntries(fresh.map((fid) => [fid, files.current[fid]])), me).then(
           () => fresh.forEach((fid) => onServer.current.add(fid)),
           () => {}, // tried again when a save names it missing
         ).finally(() => fresh.forEach((fid) => sending.current.delete(fid)))
       : null;
     if (up) fresh.forEach((fid) => sending.current.set(fid, up));
     return Promise.all([...new Set(ids.map((fid) => sending.current.get(fid)).filter(Boolean))]);
+  }, [board.id, me]);
+
+  // A drag works on the list it began with, so nothing is saved or let in until it ends.
+  const dragging = () => !!drag.current && !['pan', 'marquee'].includes(drag.current.kind);
+  const unsaved = useCallback(() => sync.pending(live.current.els), [sync]);
+  const drawImage = useCallback(async () => {
+    const st = save.current;
+    if (!st.imageDirty || !ink.current) return;
+    st.imageDirty = false;
+    try {
+      const blob = await renderPng(ink.current, live.current.els);
+      if (blob) await uploadBoardImage(board.id, blob);
+    } catch {
+      /* the picture is a convenience for agents; the drawing itself is saved */
+    }
   }, [board.id]);
-  const unsentFiles = () => Object.fromEntries(Object.entries(sceneOf().files).filter(([fid]) => !onServer.current.has(fid)));
-  // What a save sends: the elements (the pictures go apart).
-  const saveSceneOf = () => {
-    const { files: _pictures, ...rest } = sceneOf();
-    return rest;
-  };
+  const imageSoon = useCallback((ms = 2500) => {
+    const st = save.current;
+    st.imageDirty = true;
+    clearTimeout(st.imageTimer);
+    st.imageTimer = setTimeout(drawImage, ms);
+  }, [drawImage]);
+
+  // take (below) and flush need each other: a save's answer comes in as a change from elsewhere does.
+  const takeRef = useRef(null);
   const flush = useCallback((opts) => {
     const st = save.current;
     clearTimeout(st.timer);
-    if (!st.dirty) return st.saving || Promise.resolve();
-    st.dirty = false;
-    st.inflight = true;
+    st.since = 0;
+    // one save at a time: the next one is made on top of its answer
+    if (st.saving && !opts?.keepalive) return st.saving.then(() => flush(opts));
+    const sent = unsaved().map((c) => c.el);
+    if (!sent.length) return Promise.resolve();
     const run = (async () => {
       try {
-        const b = await saveBoardScene(board.id, saveSceneOf(), opts);
-        if (b) st.rev = b.rev;
-        if (b?.missingFiles?.length) {
+        const b = await saveBoardElements(board.id, sent, me, opts);
+        heard(b.rev);
+        const first = new Set((b.elements || []).map((e) => e.id)); // changed by someone else before this save
+        takeRef.current([...sent.filter((e) => !first.has(e.id)), ...(b.elements || [])]);
+        if (b.missingFiles?.length) {
           b.missingFiles.forEach((fid) => onServer.current.delete(fid));
           await sendFiles(b.missingFiles);
         }
-        if (!st.dirty) dropDraft(board.id);
       } catch (e) {
-        st.dirty = true;
         if (!st.leaving) errorToast(e, 'Could not save the board');
       } finally {
-        st.inflight = false;
         if (st.saving === run) st.saving = null;
       }
     })();
     st.saving = run;
     return run;
-  }, [board.id, sendFiles]);
-  // Leaving the page (⌘R, a closed window, another app in front) does not wait for the pause in the edits. A copy
-  // stays in this browser (the elements and any picture not on the server yet) in case the save never arrives, and
-  // the next load takes it while the server has nothing newer. The save itself goes now only when keepalive can
+  }, [board.id, me, sendFiles, unsaved]);
+  const saveSoon = useCallback(() => {
+    const st = save.current;
+    const now = Date.now();
+    st.leaving = false; // someone draws: the page did not go after all
+    st.since = st.since || now;
+    clearTimeout(st.timer);
+    st.timer = setTimeout(() => dragging() || flush(), Math.max(0, Math.min(PAUSE, st.since + LONGEST - now)));
+  }, [flush]);
+
+  // The server counts the changes of a board; a window that missed one (rev jumps) asks for the whole board.
+  const heard = (rev) => {
+    const st = save.current;
+    if (rev === st.rev + 1) st.rev = rev;
+    st.seen = Math.max(st.seen, rev);
+  };
+  // The server's copies of elements: from another window, an agent, or the answer to a save of this one.
+  const take = useCallback((list, { full = false, picture = false } = {}) => {
+    if (dragging()) {
+      waiting.current.push([list, { full, picture }]);
+      return;
+    }
+    const st = save.current;
+    const ed = live.current.editing;
+    const before = live.current.els;
+    const next = sync.take(before, list, { full, held: ed && new Set([ed.id, ed.containerId]) });
+    if (next !== before) {
+      // drawn at once, so that the next click or key works on it and not on the list before
+      flushSync(() => {
+        setEls(settle(next));
+        theirs.current = live.current.els;
+        const here = new Set(live.current.els.map((e) => e.id));
+        setSel((cur) => ([...cur].every((id) => here.has(id)) ? cur : new Set([...cur].filter((id) => here.has(id)))));
+      });
+    }
+    if (picture) imageSoon(); // changed by no window that would draw it
+    if (unsaved().length) {
+      saveSoon();
+      imageSoon();
+    } else st.drafts.splice(0).forEach(dropDraft);
+  }, [sync, setEls, unsaved, saveSoon, imageSoon]);
+  takeRef.current = take;
+
+  const ask = useCallback(() => {
+    const st = save.current;
+    if (st.asking) return st.asking;
+    st.asking = api.board(board.id).then((b) => {
+      const pics = b.scene.files || {};
+      files.current = { ...files.current, ...pics };
+      Object.keys(pics).forEach((fid) => onServer.current.add(fid));
+      // older than a save of ours by now: only what it has is certain, not what it lacks
+      const current = b.rev >= st.seen;
+      st.rev = Math.max(st.rev, b.rev);
+      take(b.scene.elements, { full: current, picture: true });
+      redraw(); // a picture may have come for an element already drawn
+      return current;
+    }, () => true).then((current) => {
+      st.asking = null;
+      if (!current) ask();
+    });
+    return st.asking;
+  }, [board.id, take]);
+  useEffect(() => watchBoards((ev) => {
+    if (ev.id !== board.id) return;
+    const lacks = (fid) => !files.current[fid];
+    if (ev.files) {
+      if (ev.by !== me && picturesOf(live.current.els).some((fid) => lacks(fid) && ev.files.includes(fid))) ask();
+      return;
+    }
+    if (ev.by !== me && ev.elements) take(ev.elements, { picture: !ev.by || ev.by === 'agent' });
+    if (ev.by === me || !ev.sceneChanged || ev.elements) heard(ev.rev); // else too many to send: asked for below
+    if (ev.elements && picturesOf(ev.elements.filter((e) => !e.isDeleted)).some(lacks)) ask();
+  }), [board.id, me, take, ask]);
+  useEffect(() => {
+    if (board.rev <= save.current.rev) return undefined;
+    const t = setTimeout(() => board.rev > save.current.rev && ask(), 500); // unless the event is only a little late
+    return () => clearTimeout(t);
+  }, [board.rev, ask]);
+
+  // A copy of the unsaved changes in this browser, with any picture that is not on the server yet.
+  const keep = () => {
+    const changes = unsaved();
+    if (!changes.length) return;
+    const pics = picturesOf(changes.map((c) => c.el)).filter((fid) => files.current[fid] && !onServer.current.has(fid));
+    const key = keepDraft(board.id, me, changes, Object.fromEntries(pics.map((fid) => [fid, files.current[fid]])));
+    if (!save.current.drafts.includes(key)) save.current.drafts.push(key);
+  };
+  // Leaving the page (⌘R, a closed window, another app in front) does not wait for the pause in the edits. The copy
+  // stays in case the save never arrives, and the next load takes it. The save itself goes now only when keepalive can
   // carry it: a plain request would be cut off by the reload (WebKit reports that as an access control error), and
   // the copy covers it.
+  const endEdit = useRef(null);
   useEffect(() => {
     const send = () => {
-      const st = save.current;
-      if (!st.dirty) return;
-      if (JSON.stringify({ scene: saveSceneOf(), by: BOARD_CLIENT }).length < KEEPALIVE_MAX) flush({ keepalive: true });
-      else if (!st.leaving) flush();
+      const changes = unsaved();
+      if (!changes.length) return;
+      if (fitsKeepalive(JSON.stringify({ elements: changes.map((c) => c.el), by: me }))) flush({ keepalive: true });
+      else if (!save.current.leaving) flush();
     };
     const leave = () => {
-      const st = save.current;
-      st.leaving = true;
-      if (!st.dirty && !st.inflight) return;
-      keepDraft(board.id, st.rev, saveSceneOf(), unsentFiles());
+      endEdit.current(); // a text being written is part of the drawing
+      save.current.leaving = true;
+      keep();
       send();
     };
     const hidden = () => document.visibilityState === 'hidden' && send();
@@ -354,90 +495,75 @@ function BoardEditor({ board, initial, spaceId }) {
       window.removeEventListener('pageshow', back);
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [flush, board.id]);
-  const drawImage = useCallback(async () => {
-    const st = save.current;
-    if (!st.imageDirty || !ink.current) return;
-    st.imageDirty = false;
-    try {
-      const blob = await renderPng(ink.current, live.current.els);
-      if (blob) await uploadBoardImage(board.id, blob);
-    } catch {
-      /* the picture is a convenience for agents; the drawing itself is saved */
-    }
-  }, [board.id]);
+  }, [flush, unsaved, me]); // eslint-disable-line react-hooks/exhaustive-deps
   // Real quits (⌘Q): the app asks before it stops the server, as no pagehide comes (app.js onBeforeQuit). The drawing
   // and the pictures it uses reach the server, then its picture for agents, while the app waits.
   useEffect(() => onBeforeQuit(async () => {
     const st = save.current;
-    if (!st.dirty && !st.inflight && !st.imageDirty) return;
-    if (st.dirty || st.inflight) keepDraft(board.id, st.rev, saveSceneOf(), unsentFiles());
-    await sendFiles(Object.keys(sceneOf().files));
-    await flush();
-    if (st.dirty) throw new Error('The board could not be saved.');
+    endEdit.current();
+    if (!unsaved().length && !st.saving && !st.imageDirty) return;
+    keep();
+    await sendFiles(picturesOf(live.current.els));
+    for (let i = 0; i < 3 && (st.saving || unsaved().length); i++) await flush(); // again when someone else was first
+    if (unsaved().length) throw new Error('The board could not be saved.');
     if (st.imageDirty) await drawImage();
-  }), [flush, drawImage, sendFiles, board.id]);
+  }), [flush, drawImage, sendFiles, unsaved]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawn = useRef(null);
   useEffect(() => {
-    const st = save.current;
-    if (!st.loaded) {
-      // a drawing just loaded: saved again only when its labels or arrows had to be laid out here; drawn again when
-      // it has no picture yet or someone else changed it
-      st.loaded = true;
-      if (fixOnLoad.current) {
-        fixOnLoad.current = false;
-        st.dirty = true;
-        st.timer = setTimeout(flush, 700);
-      }
-      if ((st.redraw || !board.hasImage) && els.length) {
-        st.redraw = false;
-        st.imageDirty = true;
-        clearTimeout(st.imageTimer);
-        st.imageTimer = setTimeout(drawImage, 1500);
-      }
-      return;
+    if (!drawn.current) {
+      // a drawing just loaded: saved again only when labels or arrows had to be laid out here, or a copy of unsaved
+      // changes was there; drawn again when it has no picture yet
+      if (unsaved().length) saveSoon();
+      else save.current.drafts.splice(0).forEach(dropDraft); // it had arrived; later it would undo newer changes
+      if ((unsaved().length || !board.hasImage) && els.length) imageSoon(1500);
+    } else if (drawn.current !== els && els !== theirs.current) {
+      saveSoon();
+      imageSoon();
     }
-    st.dirty = true;
-    st.imageDirty = true;
-    clearTimeout(st.timer);
-    clearTimeout(st.imageTimer);
-    st.timer = setTimeout(flush, 700);
-    st.imageTimer = setTimeout(drawImage, 2500);
-  }, [els, flush, drawImage]);
+    drawn.current = els;
+  }, [els]); // eslint-disable-line react-hooks/exhaustive-deps
   // Closing the tab or switching boards: the last change is saved, and its picture is taken from the drawing while it
   // is still on the page (a layout effect's cleanup runs before React removes it).
   useLayoutEffect(() => () => {
+    keep(); // until the server has it
     flush();
     if (!save.current.imageDirty || !ink.current) return;
     const svg = sceneSvg(ink.current, live.current.els);
     if (svg) pngFromSvg(svg).then((blob) => uploadBoardImage(board.id, blob)).catch(() => {});
-  }, [flush, board.id]);
-
-  // Another window, the phone or an agent changed the drawing: take it, unless this window has unsaved work.
-  useEffect(() => {
-    const st = save.current;
-    if (!board.sceneChanged || board.by === BOARD_CLIENT || board.rev <= st.rev || st.dirty) return;
-    st.rev = board.rev;
-    api.board(board.id).then((b) => {
-      if (save.current.dirty) return;
-      files.current = { ...files.current, ...(b.scene.files || {}) };
-      Object.keys(b.scene.files || {}).forEach((fid) => onServer.current.add(fid));
-      const r = settle(b.scene.elements);
-      fixOnLoad.current = r.moved;
-      Object.assign(save.current, { loaded: false, redraw: true }); // not a change of ours: no save back, a new picture
-      setEls(r.list);
-      setSel((cur) => new Set([...cur].filter((sid) => b.scene.elements.some((e) => e.id === sid))));
-    }, () => {});
-  }, [board.rev, board.by, board.sceneChanged, board.id]);
+  }, [flush, board.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setTitle(board.title), [board.title]);
+
+  // ---- the keyboard ----
+  // The board in front has it from the start, and takes back a key pressed while nothing has it (after a click beside the
+  // board): never from a field someone writes in, nor from under a dialog.
+  const takeKeys = () => !typing() && !covered() && keys.current?.focus({ preventScroll: true });
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setTimeout(takeKeys, 0); // after what opened it has closed (the palette, a menu)
+    return () => clearTimeout(t);
+  }, [active, asked]);
+  const onKeyRef = useRef(null);
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.target !== document.body || covered()) return;
+      keys.current?.focus({ preventScroll: true });
+      onKeyRef.current(e);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active]);
+  // A click on one of the board's buttons leaves the keyboard on the canvas: the next key is a tool again.
+  const holdKeys = (e) => document.activeElement === keys.current && e.preventDefault();
 
   // ---- element helpers ----
   const selected = useMemo(() => els.filter((e) => sel.has(e.id)), [els, sel]);
-  const withLabels = (ids, list = els) => {
+  const withLabels = (ids, list = live.current.els) => {
     const out = new Set(ids);
     for (const e of list) if (e.type === 'text' && e.containerId && out.has(e.containerId)) out.add(e.id);
     return out;
   };
-  const topHit = (p, list = els) => {
+  const topHit = (p, list = live.current.els) => {
     const tol = 6 / live.current.view.z;
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i];
@@ -448,7 +574,7 @@ function BoardEditor({ board, initial, spaceId }) {
   };
   const remove = (ids) => {
     const all = withLabels(ids);
-    let next = els.filter((e) => !all.has(e.id));
+    let next = live.current.els.filter((e) => !all.has(e.id));
     // arrows that pointed at what is gone keep their place, untied
     next = next.map((e) => {
       if (!LINEAR.has(e.type)) return e.boundElements?.some((b) => all.has(b.id)) ? bump(e, { boundElements: e.boundElements.filter((b) => !all.has(b.id)) }) : e;
@@ -466,6 +592,7 @@ function BoardEditor({ board, initial, spaceId }) {
     const ids = new Map(list.map((e) => [e.id, newId()]));
     return list.map((e) => {
       const c = { ...e, id: ids.get(e.id), x: e.x + dx, y: e.y + dy, seed: Math.floor(Math.random() * 2 ** 31), version: 1, updated: Date.now() };
+      delete c.index; // its own place: on top
       if (c.containerId) c.containerId = ids.get(c.containerId) || null;
       c.boundElements = (e.boundElements || []).filter((b) => ids.has(b.id)).map((b) => ({ ...b, id: ids.get(b.id) }));
       if (c.startBinding) c.startBinding = ids.has(c.startBinding.elementId) ? { ...c.startBinding, elementId: ids.get(c.startBinding.elementId) } : null;
@@ -474,19 +601,23 @@ function BoardEditor({ board, initial, spaceId }) {
     });
   };
   const insert = (list) => {
-    commit([...els, ...list]);
+    commit([...live.current.els, ...list]);
     setSel(new Set(list.filter((e) => !(e.type === 'text' && e.containerId)).map((e) => e.id)));
   };
   const duplicate = () => {
     if (!selected.length) return;
     const all = withLabels(selected.map((e) => e.id));
-    insert(cloneEls(els.filter((e) => all.has(e.id)), 20, 20));
+    insert(cloneEls(live.current.els.filter((e) => all.has(e.id)), 20, 20));
   };
   const toFront = (front) => {
     const all = withLabels([...sel]);
-    const moving = els.filter((e) => all.has(e.id));
-    const rest = els.filter((e) => !all.has(e.id));
-    commit(front ? [...rest, ...moving] : [...moving, ...rest]);
+    const list = live.current.els;
+    const moving = list.filter((e) => all.has(e.id));
+    const rest = list.filter((e) => !all.has(e.id));
+    if (!rest.length) return;
+    let at = front ? rest.at(-1).index : rest[0].index;
+    const placed = (front ? moving : [...moving].reverse()).map((e) => bump(e, { index: (at = front ? indexAfter(at) : indexBefore(at)) }));
+    commit(front ? [...rest, ...placed] : [...placed.reverse(), ...rest]);
   };
 
   // A style change: the defaults for what comes next, and the selection.
@@ -516,25 +647,27 @@ function BoardEditor({ board, initial, spaceId }) {
     setSel(new Set([el.id]));
     setEditing({ id: el.id, isNew });
   };
-  const editLabel = (container, list = els, newContainer = false) => {
+  const editLabel = (container, list = live.current.els, newContainer = false) => {
     let label = labelOf(list, container);
     let next = list;
-    if (!label) {
+    const fresh = !label;
+    if (fresh) {
       label = newElement('text', container.x, container.y, { containerId: container.id, textAlign: 'center', verticalAlign: 'middle', strokeColor: isSticky(container) ? STROKES[0] : container.strokeColor, fontSize: style.fontSize, fontFamily: style.fontFamily });
       next = list.map((e) => (e.id === container.id ? bump(e, { boundElements: [...(e.boundElements || []), { type: 'text', id: label.id }] }) : e)).concat(label);
       setEls(next);
     }
     setSel(new Set([container.id]));
-    setEditing({ id: label.id, isNew: newContainer, newContainer: newContainer ? container.id : null, containerId: container.id });
+    setEditing({ id: label.id, isNew: fresh, newContainer: newContainer ? container.id : null, containerId: container.id });
   };
   const finishEdit = (text, byKey = false) => {
     const ed = live.current.editing;
     if (!ed) return;
+    live.current.editing = null;
     setEditing(null);
     // the keys go back to the board (its shortcuts, ⌘Z): at once after Esc, so the next key is a shortcut; after a
     // click, unless it went somewhere else
     if (byKey) keys.current?.focus({ preventScroll: true });
-    else setTimeout(() => (!document.activeElement || document.activeElement === document.body) && keys.current?.focus({ preventScroll: true }), 0);
+    else setTimeout(takeKeys, 0);
     const cur = live.current.els;
     const el = cur.find((e) => e.id === ed.id);
     if (!el) return;
@@ -558,6 +691,7 @@ function BoardEditor({ board, initial, spaceId }) {
     }
     commit(next, { before });
   };
+  endEdit.current = () => editor.current && finishEdit(editor.current.value);
 
   // ---- pictures ----
   const addImage = async (file, at) => {
@@ -757,6 +891,13 @@ function BoardEditor({ board, initial, spaceId }) {
   };
 
   const onPointerUp = (e) => {
+    const held = dragging();
+    endDrag(e);
+    if (!held) return;
+    for (const [list, how] of waiting.current.splice(0)) take(list, how); // what came meanwhile
+    if (unsaved().length) saveSoon();
+  };
+  const endDrag = (e) => {
     const d = drag.current;
     drag.current = null;
     setMarquee(null);
@@ -857,12 +998,11 @@ function BoardEditor({ board, initial, spaceId }) {
       ids = new Set([hit.id]);
       setSel(ids);
     }
-    const mod = isMac ? '⌘' : 'Ctrl+';
     if (!hit) {
       openContextMenu(e.clientX, e.clientY, [
         { label: 'Add Picture…', run: pickImage },
-        { label: 'Select All', kbd: `${mod}A`, run: () => setSel(new Set(els.filter((x) => !(x.type === 'text' && x.containerId)).map((x) => x.id))), disabled: !els.length },
-        { label: 'Fit the Board', kbd: '⇧1', run: () => fit() },
+        { label: 'Select All', kbd: `${MOD}A`, run: () => setSel(new Set(live.current.els.filter((x) => !(x.type === 'text' && x.containerId)).map((x) => x.id))), disabled: !els.length },
+        { label: 'Fit the Board', kbd: `${SHIFT}1`, run: () => fit() },
       ]);
       return;
     }
@@ -870,11 +1010,11 @@ function BoardEditor({ board, initial, spaceId }) {
       { label: 'Add to Chat…', run: () => toChat(ids) },
       { label: 'Copy as PNG', run: () => copyPng(ids) },
       { separator: true },
-      { label: 'Duplicate', kbd: `${mod}D`, run: duplicate },
+      { label: 'Duplicate', kbd: `${MOD}D`, run: duplicate },
       { label: 'Bring to Front', run: () => toFront(true) },
       { label: 'Send to Back', run: () => toFront(false) },
       { separator: true },
-      { label: 'Delete', kbd: '⌫', run: () => remove([...ids]) },
+      { label: 'Delete', kbd: DEL, run: () => remove([...ids]) },
     ]);
   };
 
@@ -920,7 +1060,7 @@ function BoardEditor({ board, initial, spaceId }) {
     const onPaths = (e) => {
       for (const [i, path] of (e.detail || []).entries()) {
         if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(path)) continue;
-        fetch(fileUrl(path)).then((r) => r.blob()).then((b) => addImage(new File([b], path.split('/').pop(), { type: b.type || 'image/png' }), pointer.current && [pointer.current[0] + i * 40, pointer.current[1] + i * 40]));
+        fetch(fileUrl(path)).then((r) => r.blob()).then((b) => addImage(new File([b], path.split(/[\\/]/).pop(), { type: b.type || 'image/png' }), pointer.current && [pointer.current[0] + i * 40, pointer.current[1] + i * 40]));
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -967,6 +1107,7 @@ function BoardEditor({ board, initial, spaceId }) {
     } else done = false;
     if (done) e.preventDefault();
   };
+  onKeyRef.current = onKeyDown;
   const onKeyUp = (e) => {
     if (e.code === 'Space') space.current = false;
   };
@@ -976,7 +1117,7 @@ function BoardEditor({ board, initial, spaceId }) {
     const all = withLabels([...sel]);
     const list = els.filter((x) => all.has(x.id));
     const used = new Set(list.filter((x) => x.type === 'image').map((x) => x.fileId));
-    const data = { type: 'excalidraw/clipboard', elements: list, files: Object.fromEntries(Object.entries(files.current).filter(([k]) => used.has(k))) };
+    const data = { type: 'excalidraw/clipboard', elements: bound(list), files: Object.fromEntries(Object.entries(files.current).filter(([k]) => used.has(k))) };
     e.clipboardData.setData('text/plain', JSON.stringify(data));
     if (cut) remove([...sel]);
   };
@@ -1083,7 +1224,7 @@ function BoardEditor({ board, initial, spaceId }) {
     openContextMenu(r.left, r.bottom + 2, [
       { label: 'Copy as PNG', run: () => copyPng(null), disabled: !els.length },
       isApp()
-        ? { label: 'Show in Finder', hint: 'The board\'s folder: board.excalidraw (opens in excalidraw.com), board.png and board.md', run: () => post('openFolder', { path: board.scenePath.replace(/\/[^/]+$/, '') }) }
+        ? { label: appHost() === 'windows' ? 'Show in File Explorer' : 'Show in Finder', hint: 'The board\'s folder: board.excalidraw (opens in excalidraw.com), board.png and board.md', run: () => post('openFolder', { path: board.scenePath.replace(/[\\/][^\\/]+$/, '') }) }
         : { label: 'Save as .excalidraw', hint: 'Opens in excalidraw.com', run: () => download('excalidraw') },
       !isApp() && { label: 'Save as PNG', run: () => download('png'), disabled: !els.length },
       !isApp() && { label: 'Save as SVG', run: () => download('svg'), disabled: !els.length },
@@ -1116,7 +1257,7 @@ function BoardEditor({ board, initial, spaceId }) {
 
   return (
     <div className="board">
-      <div className="board-head">
+      <div className="board-head" onMouseDown={(e) => e.target.closest('button') && holdKeys(e)}>
         <button type="button" className="icon-btn board-list-btn" title="Boards: switch, or make a new one" onClick={(e) => boardsMenu(e, board, spaceId)}>
           <Icon name="board" size={16} />
           <Icon name="chevronDown" size={12} />
@@ -1198,7 +1339,7 @@ function BoardEditor({ board, initial, spaceId }) {
             {marquee && <rect className="board-marquee" x={marquee.x1} y={marquee.y1} width={marquee.x2 - marquee.x1} height={marquee.y2 - marquee.y1} strokeWidth={1 / view.z} />}
           </g>
         </svg>
-        {editingEl && <TextEditor key={editingEl.id} el={editingEl} container={editingEl.containerId ? els.find((x) => x.id === editingEl.containerId) : null} view={view} dark={dark} onDone={finishEdit} />}
+        {editingEl && <TextEditor key={editingEl.id} el={editingEl} container={editingEl.containerId ? els.find((x) => x.id === editingEl.containerId) : null} view={view} dark={dark} field={editor} onDone={finishEdit} />}
         <textarea
           ref={keys}
           className="board-keys"
@@ -1215,7 +1356,7 @@ function BoardEditor({ board, initial, spaceId }) {
           onCut={(e) => onCopy(e, true)}
           onPaste={onPaste}
         />
-        <div className="board-tools" role="toolbar" aria-label="Board tools">
+        <div className="board-tools" role="toolbar" aria-label="Board tools" onMouseDown={holdKeys}>
           {TOOLS.map((t) => (
             <button key={t.id} type="button" className={cx('board-tool', tool === t.id && 'on')} title={`${t.label} — ${t.key}`} aria-label={t.label} aria-pressed={tool === t.id}
               onClick={() => (t.id === 'image' ? pickImage() : setTool(t.id))}>
@@ -1224,7 +1365,7 @@ function BoardEditor({ board, initial, spaceId }) {
           ))}
         </div>
         {showProps && (
-          <div className="board-props" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="board-props" onPointerDown={(e) => e.stopPropagation()} onMouseDown={holdKeys}>
             {hasStroke && (
               <Row label={hasText && !hasFill ? 'Colour' : 'Stroke'}>
                 {STROKES.map((c) => <Swatch key={c} color={c} on={cur.strokeColor === c} onClick={() => restyle({ strokeColor: c })} />)}
@@ -1267,25 +1408,25 @@ function BoardEditor({ board, initial, spaceId }) {
               <Row label="Layer">
                 <button type="button" className="board-opt" title="Bring to front" onClick={() => toFront(true)}><Icon name="arrowUp" size={14} /></button>
                 <button type="button" className="board-opt" title="Send to back" onClick={() => toFront(false)}><Icon name="arrowDown" size={14} /></button>
-                <button type="button" className="board-opt" title={`Duplicate (${isMac ? '⌘' : 'Ctrl+'}D)`} onClick={duplicate}><Icon name="copy" size={14} /></button>
-                <button type="button" className="board-opt" title="Delete (⌫)" onClick={() => remove([...sel])}><Icon name="trash" size={14} /></button>
+                <button type="button" className="board-opt" title={`Duplicate (${MOD}D)`} onClick={duplicate}><Icon name="copy" size={14} /></button>
+                <button type="button" className="board-opt" title={`Delete (${DEL})`} onClick={() => remove([...sel])}><Icon name="trash" size={14} /></button>
               </Row>
             )}
           </div>
         )}
-        <div className="board-zoom">
-          <button type="button" className="icon-btn" title={`Undo (${isMac ? '⌘' : 'Ctrl+'}Z)`} aria-label="Undo" disabled={!history.current.past.length} onClick={undo}><Icon name="undo" size={14} /></button>
+        <div className="board-zoom" onMouseDown={holdKeys}>
+          <button type="button" className="icon-btn" title={`Undo your last change (${MOD}Z)`} aria-label="Undo" disabled={!history.current.past.length} onClick={undo}><Icon name="undo" size={14} /></button>
           <button type="button" className="icon-btn" title={`Redo (${isMac ? '⇧⌘' : 'Ctrl+Shift+'}Z)`} aria-label="Redo" disabled={!history.current.future.length} onClick={redo}><Icon name="redo" size={14} /></button>
           <span className="board-zoom-sep" />
-          <button type="button" className="icon-btn" title="Zoom out (⌘ or pinch with the wheel)" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}><Icon name="minus" size={14} /></button>
+          <button type="button" className="icon-btn" title={`Zoom out (${isMac ? '⌘-scroll or pinch' : 'Ctrl+scroll'})`} aria-label="Zoom out" onClick={() => zoomAt(1 / 1.2)}><Icon name="minus" size={14} /></button>
           <button type="button" className="board-zoom-val" title="Back to 100%" onClick={() => zoomAt(1 / view.z)}>{Math.round(view.z * 100)}%</button>
           <button type="button" className="icon-btn" title="Zoom in" aria-label="Zoom in" onClick={() => zoomAt(1.2)}><Icon name="plus" size={14} /></button>
-          <button type="button" className="icon-btn" title="Fit the board (⇧1)" aria-label="Fit the board" onClick={() => fit()}><Icon name="fit" size={14} /></button>
+          <button type="button" className="icon-btn" title={`Fit the board (${SHIFT}1)`} aria-label="Fit the board" onClick={() => fit()}><Icon name="fit" size={14} /></button>
         </div>
         {!els.length && (
           <div className="board-hint">
             Pick a tool above, or double-click to write.<br />
-            Paste a picture with {isMac ? '⌘' : 'Ctrl+'}V. Agents add sticky notes with <code>orbit sticky</code>.
+            Paste a picture with {MOD}V. Agents add sticky notes with <code>orbit sticky</code>.
           </div>
         )}
       </div>
@@ -1293,47 +1434,45 @@ function BoardEditor({ board, initial, spaceId }) {
   );
 }
 
-// A board's drawing kept in this browser when the page was left before the server had it, with the rev it was drawn
-// on. It is taken back only while the server's board is still at that rev: a newer one (the save arrived, or someone
-// else saved since) wins, and the copy goes.
-const draftKey = (id) => `boardDraft.${id}`;
-function keepDraft(id, rev, scene, unsent = {}) {
-  const key = `orbit.${draftKey(id)}`;
+// A board's unsaved changes, kept in this browser when the page is left (board-sync.js pending), a copy per editor: two
+// windows can be left at once. → the key it is under
+const draftPrefix = (id) => `orbit.boardDraft.${id}`;
+function keepDraft(id, me, changes, files) {
+  const key = `${draftPrefix(id)}.${me}`;
   const at = Date.now();
-  try {
-    localStorage.setItem(key, JSON.stringify({ rev, scene: { ...scene, files: unsent }, at }));
-  } catch {
-    // no room for a picture that is still on its way (localStorage holds about 5 MB): the edits at least
+  // without the pictures when there is no room for them (localStorage holds about 5 MB): the edits at least
+  for (const pics of [files, {}]) {
     try {
-      localStorage.setItem(key, JSON.stringify({ rev, scene: { ...scene, files: {} }, at }));
+      localStorage.setItem(key, JSON.stringify({ changes, files: pics, at }));
+      break;
     } catch {
-      /* private mode */
+      /* no room, or private mode */
     }
   }
+  return key;
 }
-function dropDraft(id) {
+function dropDraft(key) {
   try {
-    localStorage.removeItem(`orbit.${draftKey(id)}`);
+    localStorage.removeItem(key);
   } catch {
     /* private mode */
   }
 }
-function takeDraft(id, rev) {
-  const d = store.get(draftKey(id), null);
-  if (d && d.rev === rev && Array.isArray(d.scene?.elements)) return d;
-  if (d) dropDraft(id);
-  return null;
-}
-
-// A drawing from elsewhere laid out as this page draws it: labels wrapped and centred in their shapes, arrows on the
-// outlines of what they join. → { list, moved: whether anything had to change }
-function settle(elements) {
-  const list = elements.filter((e) => !e.isDeleted);
-  const containers = list.filter((e) => e.type === 'text' && e.containerId).map((e) => e.containerId);
-  const fixed = reroute(relabel(list, containers));
-  const off = (a, b) => Math.abs((a || 0) - (b || 0)) > 0.5;
-  const moved = fixed.some((e, i) => e !== list[i] && (off(e.x, list[i].x) || off(e.y, list[i].y) || off(e.width, list[i].width) || off(e.height, list[i].height) || e.text !== list[i].text));
-  return { list: moved ? fixed : list, moved };
+// Every copy kept for a board. → { changes, files, keys: where they are, to be dropped once the server has the changes }
+function takeDrafts(id) {
+  const out = { changes: [], files: {}, keys: [] };
+  try {
+    for (const key of Object.keys(localStorage).filter((k) => k.startsWith(draftPrefix(id)))) {
+      out.keys.push(key);
+      const d = JSON.parse(localStorage.getItem(key));
+      if (!Array.isArray(d?.changes) || Date.now() - d.at > DRAFT_AGE) continue;
+      out.changes.push(...d.changes);
+      Object.assign(out.files, d.files);
+    }
+  } catch {
+    /* private mode, or a copy cut short */
+  }
+  return out;
 }
 
 function Row({ label, children }) {
@@ -1504,8 +1643,7 @@ const ElementNode = memo(function ElementNode({ el, file, uninvert, hidden }) {
 
 // ------------------------------------------------------------------ text editor
 
-function TextEditor({ el, container, view, dark, onDone }) {
-  const ref = useRef(null);
+function TextEditor({ el, container, view, dark, field: ref, onDone }) {
   const [value, setValue] = useState(el.originalText ?? el.text ?? '');
   const done = useRef(false);
   const finish = (byKey = false) => {

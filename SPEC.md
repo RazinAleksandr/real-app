@@ -116,7 +116,7 @@ which the existing `ctx` tool already handles.
   (once; one that came while the server was off is sent when it starts).
 - `~/.config/orbit/boards/<boardId>/` (Boards, `lib/boards.js`): `meta.json` (title, place, `createdAt`, `updatedAt`,
   `rev`, `imageAt`, `count`), `board.excalidraw` (the drawing in Excalidraw's file format, pictures inside as data URLs;
-  excalidraw.com and Obsidian's Excalidraw open it), `board.png` (its latest picture, drawn by the page: the server
+  excalidraw.com and Obsidian's Excalidraw open it; a deleted element stays 7 days, marked `isDeleted`), `board.png` (its latest picture, drawn by the page: the server
   cannot draw) and `board.md` (for agents: the place, the picture's path, every word on the board in reading order and
   the arrows as `"from" → "to"`).
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
@@ -285,8 +285,8 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
 | POST | `/api/boards` | `{title?, spaceId?, projectId?, scene?}` (≤ 20 MB) | `Board` with `scene`. `scene` is an Excalidraw scene (`{elements: [...], files?}`; an imported `.excalidraw` file); none: an empty one. 400 `bad_scene`, `bad_place`; 413 `too_large` (over 20,000 elements, a title over 200 characters) |
 | GET | `/api/boards/:ref` | `ref`: id or exact title | `Board` with `scene`; 404 `not_found`, 409 `ambiguous` (two boards of that title) |
-| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the scene's elements after a pause in the edits (its pictures go apart, below), with `by` (its own random id) so it can tell its own saves from others' in the `board` events. The server keeps the pictures the elements use, adds any `scene.files` brings (an older page), drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
-| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged, no event; 400 `bad_files` |
+| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, elements?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1 (unchanged when the save brought nothing new). `elements`: only the ones that changed (deleted ones with `isDeleted`), each with its `version` one above the board's copy it was made from and a random `versionNonce`. The server (`lib/board-merge.js`) puts each into the board, except one whose `version` is not above its own copy's: someone else changed that one first, and the answer has the board's copies in `elements`, for the page to put its change on and save again. The same save sent twice counts once. `scene`: a whole drawing in place of the board's (a script, an older page). `by`: the editor's random id, so it can tell its own saves from others' in the `board` events. The pictures go apart (below): the server keeps those the elements use, adds any `scene.files` brings, drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
+| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged; a `board` event names them in `files`; 400 `bad_files` |
 | DELETE | `/api/boards/:id` | | `{ok}`: the board's folder is removed |
 | PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
 | POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
@@ -422,9 +422,10 @@ WebSocket:
   and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
-  `{"type":"board","board":Board & {by, sceneChanged}}` when a board is made, renamed, moved or saved (`by`: the saving
-  page's id, `"agent"` for `orbit sticky`); `{"type":"board","id","deleted":true}` when one is deleted. An open board
-  takes another page's or an agent's drawing when it has no unsaved change of its own.
+  `{"type":"board","board":Board & {by, sceneChanged, elements?, files?}}` when a board is made, renamed, moved or saved
+  (`by`: the saving editor's id, `"agent"` for `orbit sticky`; `elements`: the changed ones, left out above 64 KB: then
+  an open board asks for the whole); `files`: ids of pictures that came.
+  `{"type":"board","id","deleted":true}` when one is deleted.
   `{"type":"agent_renamed","from","to","reuse"?:true}` when the native Codex terminal switches threads
   (`/new`, `/resume`, `/fork`). The open tab follows the terminal. With `reuse` the destination already has a
   terminal and the old socket closes. Each saved chat keeps its ID, name, pin, location and history. A new
@@ -810,7 +811,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
   A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm. A click on a terminal link is consumed by Real so a mouse-aware terminal program cannot open it a second time.
 - **Board tab** (the easel in the activity bar; palette: Open Board, Boards: New Board): a whiteboard, a small
-  Excalidraw drawn in SVG by `components/Board.jsx` over the model in `board.js` (no Excalidraw dependency: 15 kB
+  Excalidraw drawn in SVG by `components/Board.jsx` over the model in `board.js` (no Excalidraw dependency: 18 kB
   gzipped, lazy-loaded). It shows the board last opened on this Space's screen (`boardBySpace` in localStorage), else
   the Space's newest; none: an empty page with New Board. It stays mounted while its tab is open (undo and the view
   survive tab switches). The head: the boards menu (New Board, this Space's boards, then the others with their place),
@@ -819,7 +820,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   new board; Move to…; Delete Board…). Floating: the tools (Select V/1, Hand H or Space, Rectangle R/2, Diamond D/3,
   Ellipse O/4, Arrow A/5, Line L/6, Pen P/7, Text T/8, Sticky note S/9, Picture I, Eraser E/0), a properties panel
   for the selection or the tool (stroke colour, fill, width, solid or dashed, text size S/M/L/XL, font plain / hand /
-  code, layer, duplicate, delete), and undo/redo with the zoom (−, %, +, fit ⇧1).
+  code, layer, duplicate, delete), and undo/redo with the zoom (−, %, +, fit ⇧1). The board in front has the keyboard
+  as soon as it opens (a tool key works with no click first) and after a click on its buttons, but never takes it from
+  a field someone types in or from a dialog. Keys and hints are named as on the computer Real runs on (`MOD`, Shift+,
+  Delete and File Explorer on Windows).
   - Elements are Excalidraw's (rectangle, ellipse, diamond, arrow, line, freedraw, text, image), with a shape's label
     as a bound text and arrows bound to shapes at their ends; a sticky note is a filled rectangle with a label and
     `customData.real = "sticky"`. Drag draws; a click makes a shape of the usual size; Shift keeps squares and 15°
@@ -830,14 +834,19 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     dropped (Finder in Real.app) is kept inside the board, at most 1600 px a side.
   - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
     `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
-  - Saving: the elements 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both
-    when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
+  - Several windows and agents on one board (`board-sync.js`, the same rules as the server's `lib/board-merge.js`): a
+    save carries only the elements changed here, and other windows' and agents' changes come in with the `board` event
+    at once, or at the end of a drag. Of an element changed in two places, each side's fields stay (one moved it, the
+    other coloured it); of the same field the later save wins. A deleted element goes everywhere, except one whose text
+    is being written at that moment. The order of the stack is Excalidraw's fractional `index`. Undo and redo hold this
+    window's own steps, field by field, and leave what others did.
+  - Saving: the changed elements 0.3 s after the last change and at most 1.2 s after the first (`PATCH`), one save at a
+    time, the picture 2.5 s after (`PUT …/image`), and both when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
     Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window, another app in
-    front) keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the elements, any picture not on the server yet
-    when there is room for it, and the `rev` they were drawn on) and sends the elements at once with `keepalive`. A save
-    too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
-    as an access control error), and the copy covers it. The next load takes the copy (and saves it) only while the
-    server's board is still at that `rev`; otherwise the copy goes. When Real quits (⌘Q, which gives the page no
+    front) keeps a copy of the unsaved changes in `localStorage` (`orbit.boardDraft.<id>.<editor>`, with any picture not
+    on the server yet when there is room for it) and sends them at once with `keepalive`. A save too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
+    as an access control error), and the copy covers it. The next load puts the copy's changes on
+    the board as it is by then, saves them and drops the copy (one older than 7 days is only dropped). When Real quits (⌘Q, which gives the page no
     `pagehide`) the app calls `orbitApp.saveAll()` first (APP.md), and the board saves its elements, its pictures and
     then its picture for agents.
   - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a

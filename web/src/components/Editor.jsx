@@ -220,7 +220,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
         {hasBoard && (
           <div className="tab-pane" style={{ display: group.active === 'board' ? 'flex' : 'none' }}>
             <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
-              <BoardPane spaceId={group.space} />
+              <BoardPane spaceId={group.space} active={active && group.active === 'board'} />
             </Suspense>
           </div>
         )}

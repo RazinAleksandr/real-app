@@ -472,7 +472,7 @@ the picture to a chat or keep it as a note.
   of the whole Space for *General*, can read it.
 - Tools, at the top of the canvas: Select (V or 1), Hand (H, or hold Space), Rectangle (R), Diamond (D), Ellipse (O),
   Arrow (A), Line (L), Pen (P), Text (T), Sticky note (S), Picture (I) and Eraser (E). The digits 1–9 and 0 pick them
-  too.
+  too. The keys work as soon as the board is open, with no click on it first.
 - Drag to draw a shape; a click makes one of the usual size. Hold Shift for squares and straight angles. Draw an arrow
   from one shape to another and it stays joined to both when you move them.
 - Double-click a shape to write in it, a text to change it, or empty space to write there. Enter edits what is
@@ -481,7 +481,7 @@ the picture to a chat or keep it as a note.
   the arrow keys to nudge. ⌘D duplicates, ⌫ deletes, ⌘Z and ⇧⌘Z undo and redo. The panel on the left sets the colour,
   fill, line, text size and font of what is selected (or of what you draw next).
 - Scroll to move around; pinch or ⌘-scroll to zoom; ⇧1 fits the whole board. The buttons in the bottom left do the
-  same.
+  same. On Windows it is Ctrl for ⌘ and Shift for ⇧.
 - Paste a picture with ⌘V, or drop one from Finder. ⌘C and ⌘V also copy shapes to and from excalidraw.com.
 - **Add to Chat** puts the board, or only what you selected, into a chat's input as a picture, with the path of a file
   that lists every word on the board and its arrows. The chat beside the board gets it; otherwise pick one. Nothing is
@@ -491,10 +491,12 @@ the picture to a chat or keep it as a note.
   Obsidian becomes a new board), Move to… and Delete Board….
 - Agents use boards too: `orbit board "Voice latency"` prints its words, arrows and the path of its picture;
   `orbit sticky "Voice latency" "Try int8" --to "TTS vocoder"` adds a sticky note joined to the box that says
-  *TTS vocoder*. An open board shows it at once.
+  *TTS vocoder*. An open board shows it at once, also while you draw.
+- The same board can be open in two windows or tabs: what you draw in one appears in the other, and nothing is lost when
+  both change it at once. ⌘Z takes back only what you did in that window.
 - A board saves itself as you draw, also when you reload the page, close the window or quit Real right after a change.
 - Boards live in `~/.config/orbit/boards`, one folder per board: `board.excalidraw` (opens in excalidraw.com),
-  `board.png` and `board.md`. The board is on the Mac's window for now, not on the phone.
+  `board.png` and `board.md`. The phone does not show boards yet.
 
 ## Proactive
 
