@@ -603,6 +603,9 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-row');
       await change(m, other);
+      // On the phone toasts drop from the top, clear of the tab bar and the message field.
+      const box = await m.locator('.toast:has-text("Northwind: Claude account is now Other Org")').boundingBox({ timeout: 4000 });
+      expect(box && box.y < 120, `the phone toast at ${box?.y}`);
       await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     } finally {
@@ -3991,6 +3994,18 @@ try {
       await p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length > n, before);
       const all3 = await handoffs();
       expect(all3.length === 3 && new Set(all3).size === 1, `handoffs: ${all3}`);
+      // Its toast stays clear of the note's Add to bar (beside the pane, not over it).
+      await p.waitForSelector('.toast:has-text("attached to atlas-evals")');
+      const clear = await p.evaluate(() => {
+        const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.jn-sheet .jn-add-bar').getBoundingClientRect();
+        return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+      });
+      expect(clear, 'the toast covers Add to atlas-evals');
+      // Again, while it is still in the message: not attached twice; the toast says it is there.
+      const once = await pasted();
+      await p.click('.jn-sheet .jn-add-main');
+      await p.waitForSelector('.toast:has-text("Already in the message to atlas-evals")');
+      expect((await pasted()) === once, 'the note was attached twice');
       await p.waitForSelector('.jn-sheet .jn-title-input');
       expect((await p.locator('.jn-sheet .jn-remind-chip').count()) === 1, 'its reminder as a chip');
       // A selection in the note attaches on its own (an excerpt).
@@ -4782,6 +4797,18 @@ try {
       // Tap: the note full screen; an edit is saved with Done.
       await m.click(entry('Calibrate the plant-monitor'));
       await m.waitForSelector('.jn-sheet[aria-label="Note"]');
+      // Its menus (Remind Me, More) open over the full-screen note, where a tap reaches them.
+      const onTop = () => m.evaluate(() => {
+        const r = document.querySelector('.context-menu').getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.context-menu');
+      });
+      for (const b of ['Remind Me', 'More']) {
+        await m.click(`.jn-sheet button[aria-label="${b}"]`);
+        await m.waitForSelector('.context-menu');
+        expect(await onTop(), `the ${b} menu is under the note`);
+        await m.keyboard.press('Escape');
+        await m.waitForSelector('.context-menu', { state: 'detached' });
+      }
       await m.locator('.jn-sheet .jn-text').press('End');
       await m.keyboard.type(' today');
       await m.click('.jn-sheet .jn-back');
@@ -6011,9 +6038,13 @@ try {
       await p.click('.context-menu .cm-item:has-text("In 1 Hour")');
       await p.waitForFunction((n) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH').length > n, patches);
       const due = (await reqs('PATCH', '^/api/notes/')).pop().body.remindAt;
-      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) + 200); // just past it: the toast is still up
+      // Up to a second before it (the pages' 30 s clocks tick), then just past it, between ticks: the list moves the note
+      // into Reminders at once, with the toast and the Inbox, not at the next tick.
+      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) - 1000);
+      await p.clock.fastForward(1200);
       await p.waitForSelector('.toast:has-text("Reminder: Eval drop: rerun first")', { timeout: 4000 });
       await p.waitForSelector('.inbox-item.inbox-reminder:has-text("Eval drop")');
+      await p.waitForSelector('.journal-panel .jn-group.due .jn-entry:has-text("Eval drop")', { timeout: 1500 });
       await p.click('.toast:has-text("Reminder: Eval drop") button:has-text("Done")');
       await p.waitForSelector('.inbox-item.inbox-reminder', { state: 'detached' });
 
@@ -6119,7 +6150,194 @@ try {
     } finally { await m.close(); }
   });
 
-  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches', async () => {
+  await check('Notes in a chat\'s message stay chips when the terminal reflows (the sidebar hidden and shown, the window resized), never raw paths', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyK');
+      await p.keyboard.type('atlas-evals');
+      await p.waitForSelector('.palette .pal-item');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      for (const t of ['Eval drop', 'Atlas launch retro']) {
+        await p.hover(`.journal-panel .jn-entry:has-text("${t}")`);
+        await p.click(`.journal-panel .jn-entry:has-text("${t}") .jn-row-add`);
+        await p.waitForFunction((t) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length >= t, t === 'Eval drop' ? 1 : 2);
+      }
+      // After the reflow has settled (the chat redraws its screen a moment after a resize), the chips are there.
+      const chipped = async () => (await p.waitForTimeout(700), p.waitForFunction(() => {
+        const refs = ((document.querySelector('.xterm-rows')?.textContent || '').match(/@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md/g) || []).length;
+        const chips = [...document.querySelectorAll('.term-chip')].filter((el) => el.getBoundingClientRect().width > 0 && el.querySelector('.term-chip-in:not(.tail)')).length;
+        return refs === 2 && chips === 2;
+      }, null, { timeout: 1500 }));
+      await chipped();
+      for (const width of [1100, 1270, 1440]) {
+        await p.keyboard.press('Meta+KeyB');
+        await chipped();
+        await p.setViewportSize({ width, height: 900 });
+        await chipped();
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Remind Me after midnight: at 1:13 AM on a Tuesday, Tomorrow is this morning at 9 (not Wednesday) and Tonight is not offered', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.clock.install({ time: new Date(2026, 11, 15, 1, 13) });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
+      await p.click('.jn-sheet button[aria-label="Remind Me"]');
+      const items = await p.locator('.context-menu .cm-item').allTextContents();
+      const tomorrow = items.find((t) => t.startsWith('Tomorrow'));
+      expect(tomorrow && /9:00/.test(tomorrow) && !/Wed/.test(tomorrow), `Tomorrow: ${tomorrow}`);
+      expect(!items.some((t) => t.startsWith('Tonight')), `menu: ${items}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal from the keyboard: ⌘J takes the keyboard to the first note; Enter opens it with the keyboard in it; Esc closes it back to its row; ⌘J closes the pane and gives the keyboard back', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.locator('.sidebar input[placeholder^="Filter"]').focus();
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForFunction(() => document.activeElement?.matches('.journal-panel .jn-entry'));
+      const id = await p.evaluate(() => document.activeElement.dataset.note);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.jn-sheet[aria-label="Note"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction((id) => document.activeElement?.dataset.note === id, id);
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel', { state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.matches('.sidebar input[placeholder^="Filter"]'));
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal: a note being written survives a reload, a closed window or Quit (kept on this device as it is typed, saved at the next start); so does an edit not saved yet', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('Order the spare vocoder board before Friday');
+      await p.waitForTimeout(400);
+      await p.reload();
+      await p.waitForSelector('.toast:has-text("The note you were writing was saved")');
+      await p.waitForSelector('.journal-panel .jn-seg'); // the pane stays open after a reload
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Order the spare vocoder board")');
+      // An edit not saved yet: kept the same way, saved into the note.
+      await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
+      await p.locator('.jn-sheet .jn-text').evaluate((el) => (el.focus(), el.setSelectionRange(el.value.length, el.value.length)));
+      await p.keyboard.type(' Also book the room.');
+      await p.waitForTimeout(400);
+      await p.reload();
+      await p.waitForSelector('.toast:has-text("Your changes to a note were saved")');
+      const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
+      expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal: what is typed in a note reaches the server as you write (a pause, and every 2 s while it goes on) and at once when the page hides, since Quit in Real.app tells the page nothing; one note, placed by its whole words when done; Discard drops a note already saved', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.click('.jn-sheet .jn-place-btn');
+      await p.click('.jn-sheet .jn-menu .jn-menu-back');
+      await p.click('.jn-sheet .jn-menu [data-place="auto"]');
+      await p.waitForSelector('.jn-sheet .jn-place-btn[aria-label="Place: Auto"]');
+      await p.click('.jn-sheet .jn-text');
+      await p.keyboard.type('Call the venue about the projector');
+      await p.waitForTimeout(1100);
+      let made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 1 && made[0].body.text === 'Call the venue about the projector' && made[0].body.writing === true && !made[0].body.spaceId, `saved as typed: ${JSON.stringify(made)}`);
+      expect(await p.locator('.jn-sheet .jn-text').isVisible(), 'the note closed');
+      const id = await p.locator('.journal-panel .jn-entry:has-text("Call the venue")').first().getAttribute('data-note');
+      expect(!!id, 'the saved note is not in the list');
+      await p.keyboard.type(' and the mics');
+      await p.waitForTimeout(1100);
+      let patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text === 'Call the venue about the projector and the mics', `the next words: ${JSON.stringify(patched.map((r) => r.body.text))}`);
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'a second note was made');
+      // Typing that does not pause is saved too, every 2 s.
+      const before = patched.length;
+      await p.keyboard.type(' at noon, then confirm the room booking', { delay: 120 });
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.slice(before).some((r) => r.body.text.includes(' at noon') && !r.body.text.endsWith('room booking')), `nothing saved while typing went on: ${JSON.stringify(patched.slice(before).map((r) => r.body.text))}`);
+      // The page hides (the window closes, Quit): what was typed goes at once, before the pause.
+      await p.keyboard.type(' tomorrow');
+      await p.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await p.waitForTimeout(150);
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text.endsWith('room booking tomorrow'), `not saved as the page hid: ${patched.at(-1)?.body.text}`);
+      await p.evaluate(() => delete document.visibilityState);
+      // Done: placed by its whole words (Auto), the draft gone.
+      await p.waitForTimeout(700);
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      expect((await reqs('POST', `^/api/notes/${id}/place$`)).length === 1, 'Done did not place it by its words');
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'Done made another note');
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after Done');
+      // Discard Note on a note whose words were saved already: it is gone.
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('A thought to drop');
+      await p.waitForTimeout(1100);
+      made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 2, `the second note was not saved as typed: ${made.length}`);
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.click('.context-menu .cm-item:has-text("Discard Note")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/notes\/[^/]+$/.test(r.path)));
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("A thought to drop")', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
       const p = await micBrowser.newPage({ permissions: ['microphone'], viewport: { width: 1370, height: 900 } });
@@ -6130,6 +6348,8 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-seg');
       expect((await p.locator('.journal-panel').getByText('Record ideas').count()) === 0, 'a Record button outside notes');
+      // A note whose recording asked for files Real could not settle says so in the list (amber: it needs you).
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Call with the lab") .jn-nr-mark.needs');
       // The mic in a new note: Cancel discards the take (nothing saved); Done saves the note with it.
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.click('.jn-sheet button[aria-label="Record Voice"]');
@@ -6167,6 +6387,10 @@ try {
       // The fixture's recording with three ideas: a headline edited, one unchecked, Split into 2 Notes.
       await p.click('.journal-panel .jn-entry:has-text("3 ideas")');
       await p.waitForSelector('.jn-sheet .jn-split');
+      // What the voice understood, before the split: the second idea's files, found (grey) or not (amber).
+      const chips = p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip');
+      expect((await chips.count()) === 3 && (await p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip.choose, .jn-asked-chip.missing').count()) === 2,
+        `idea chips: ${await chips.allInnerTexts()}`);
       const titles = p.locator('.jn-sheet .jn-split-title');
       await titles.nth(1).click();
       await p.keyboard.press('Meta+A');
@@ -6182,6 +6406,33 @@ try {
       await child.waitFor();
       await child.click();
       await p.waitForSelector('.jn-sheet .jn-rec-line:has-text("Part of a longer recording")');
+      // In the new note: the screenshot attached (the newest), gpu-schedule.pdf found twice (pick one), the CSV not found.
+      const askedRow = (said) => p.locator(`.jn-sheet .jn-asked-row[aria-label^="${said}:"]`);
+      await p.waitForSelector('.jn-sheet .jn-asked');
+      expect((await askedRow('screenshot').getAttribute('class')).includes('attached') && (await askedRow('gpu-schedule.pdf').getAttribute('class')).includes('choose') &&
+        (await askedRow('vocoder-results.csv').getAttribute('class')).includes('missing') && (await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the requests in the note');
+      // Pick: one of the two files found attaches.
+      await askedRow('gpu-schedule.pdf').locator('.jn-asked-btn:has-text("Pick")').click();
+      await p.click('.context-menu .cm-item:has-text("gpu-schedule.pdf") >> nth=0');
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="gpu-schedule.pdf:"]');
+      // Another screenshot swaps in (the first leaves the note).
+      const shotBefore = await askedRow('screenshot').locator('.jn-asked-name').innerText();
+      await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
+      await p.locator('.context-menu .cm-item').nth(1).click();
+      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-name')?.textContent !== was, shotBefore);
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');
+      // Choose File… answers the one not found with a file the user picks.
+      const chooser = p.waitForEvent('filechooser');
+      await askedRow('vocoder-results.csv').locator('.jn-asked-btn:has-text("Choose File")').click();
+      await (await chooser).setFiles({ name: 'results.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') });
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="vocoder-results.csv:"] .jn-asked-where:text-is("Added by you")');
+      const fixed = (await reqs('POST', '/file-requests/')).map((r) => r.body);
+      expect(fixed.length === 3 && Number.isInteger(fixed[0].pick) && fixed[1].pick === 1 && fixed[2].attachment === 'results.csv', `answers: ${JSON.stringify(fixed)}`);
+      // × answers "none": the screenshot leaves the note and the row goes.
+      await askedRow('screenshot').hover();
+      await askedRow('screenshot').locator('.jn-x').click();
+      await askedRow('screenshot').waitFor({ state: 'detached' });
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 0, 'the dismissed screenshot stayed');
       await p.click('.jn-sheet .jn-rec-line .jn-link:has-text("Open It")');
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
     } finally { await micBrowser.close(); }

@@ -7,7 +7,7 @@ import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
 import { featureOn, openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
-import { noteItems, messageWith, isImagePath } from '../attachments.js';
+import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -277,22 +277,6 @@ function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
-  } catch {}
-}
-// …and what is attached to it (a pasted picture's preview lives only as long as the page).
-const attachKey = (id) => `orbit.chatAttach.${id}`;
-function readAttached(id) {
-  try {
-    const list = JSON.parse(localStorage.getItem(attachKey(id)) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-function saveAttached(id, items) {
-  try {
-    if (items.length) localStorage.setItem(attachKey(id), JSON.stringify(items.map(({ thumb, ...it }) => (thumb && !thumb.startsWith('blob:') ? { ...it, thumb } : it))));
-    else localStorage.removeItem(attachKey(id));
   } catch {}
 }
 

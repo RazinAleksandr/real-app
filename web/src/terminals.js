@@ -320,13 +320,17 @@ class TermSession {
     this.listeners = new Set();
     this.pending = null; // { text, items } to type once the prompt is up
     this.chips = new Map(); // key → { deco, marker }: notes' references shown as chips
+    this.unsent = new Map(); // ref → when: notes' references pasted into the message since the last Enter
     this.gotOutput = false;
     this.tail = '';
     this.decoder = new TextDecoder();
     this.container = null;
     this.disposeWhenDetached = false;
 
-    this.term.onData((d) => this.send(d));
+    this.term.onData((d) => {
+      if (d.includes('\r')) this.unsent.clear(); // Enter: the message is sent (or a new one begins)
+      this.send(d);
+    });
     this.term.onRender(() => this.scheduleChips());
     this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
@@ -367,7 +371,10 @@ class TermSession {
       },
       true,
     );
-    this.term.onResize(({ cols, rows }) => this.sendResize(cols, rows));
+    this.term.onResize(({ cols, rows }) => {
+      this.sendResize(cols, rows);
+      this.redrawChips(); // the rows reflow under the chips: drawn again where the references are now
+    });
     this.term.attachCustomKeyEventHandler((e) => {
       // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
       if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -522,6 +529,12 @@ class TermSession {
   // Attachments (attachments.js) into the input, not sent: each note's reference, then its pictures, each as its own
   // paste a moment apart, as files dropped one by one. A space closes Claude Code's "@" file list after a reference
   // and keeps the next one apart; Codex puts its own after a picture.
+  // The items not in the message yet: a note already there is not pasted again.
+  newAttachments(items) {
+    const kind = agentById(this.agentId)?.agentKind;
+    return items.filter((it) => !((it.kind === 'note' || it.kind === 'excerpt') && this.inMessage(noteRef(it, kind))));
+  }
+
   async pasteAttachments(items) {
     const kind = agentById(this.agentId)?.agentKind;
     const steps = items.flatMap((it) => (it.kind === 'note' || it.kind === 'excerpt' ? [{ ref: noteRef(it, kind) }, ...it.images.map((p) => ({ path: p }))] : [{ path: it.path }]));
@@ -530,6 +543,7 @@ class TermSession {
       if (i) await new Promise((r) => setTimeout(r, 250));
       if (st.ref) {
         this.term.paste(`${spaced ? '' : ' '}${st.ref} `);
+        this.unsent.set(st.ref, Date.now());
         spaced = true;
       } else {
         if (!spaced && kind !== 'codex') this.send(' ');
@@ -538,6 +552,24 @@ class TermSession {
       }
     }
     this.term.focus();
+  }
+
+  // A reference pasted since the last Enter and still in the message being written: the rows from the cursor up to
+  // the input box's top line (Claude Code draws one; at most 8 rows), a wrapped reference read across its rows. One
+  // pasted a moment ago counts before the chat has echoed it.
+  inMessage(ref) {
+    if (!this.unsent.has(ref)) return false;
+    if (Date.now() - this.unsent.get(ref) < 2000) return true;
+    const buf = this.term.buffer.active;
+    const rows = [];
+    for (let y = buf.baseY + buf.cursorY; y >= 0 && rows.length < 8; y--) {
+      const text = rowCells(buf.getLine(y), y)?.text || '';
+      if (text.includes('──')) break;
+      rows.unshift(text);
+    }
+    if (rows.join('').includes(ref)) return true;
+    this.unsent.delete(ref); // erased from the message
+    return false;
   }
 
   // A note's reference on screen, in the message being written or in the conversation, is shown as a chip with the
@@ -588,6 +620,13 @@ class TermSession {
             const marker = this.term.registerMarker(g.y - cursorY);
             const deco = marker && this.term.registerDecoration({ marker, x: g.x, width: g.w, layer: 'top' });
             if (!deco) return void marker?.dispose();
+            // xterm drops a marker whose row goes in a reflow or a trim: forget its chip, so the reference gets a new one.
+            marker.onDispose(() => {
+              if (this.chips.get(key)?.marker !== marker) return;
+              deco.dispose();
+              this.chips.delete(key);
+              this.scheduleChips();
+            });
             const part = segs.length === 1 ? null : k === 0 ? 'head' : 'tail';
             deco.onRender((el) => {
               if (!el.firstChild) fillChip(el, ref, part, k === main);
