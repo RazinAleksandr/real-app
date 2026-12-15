@@ -2193,7 +2193,7 @@ try {
     pg.on('pageerror', (e) => errors.push(e.message));
     pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   };
-  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready'));
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout')); // what it says at the start
   const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
 
   {
@@ -2215,7 +2215,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,selectSpace,spaceEvent,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2320,7 +2320,7 @@ try {
       });
 
       await check('app: View → Mobile Layout (orbitApp.switchLayout) goes there and back; the page tells the menu its layout, and that a narrow window has no other', async () => {
-        const last = async () => JSON.stringify((await posted(a)).filter((m) => m.type === 'layout').pop());
+        const last = async () => a.evaluate(() => JSON.stringify(window.__posted.filter((m) => m.type === 'layout').pop()));
         expect((await last()) === '{"type":"layout","mobile":false,"narrow":false}', `at first: ${await last()}`);
         await a.evaluate(() => window.orbitApp.switchLayout());
         await a.waitForSelector('.app.mobile.wide');
