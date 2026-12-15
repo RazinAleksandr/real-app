@@ -7208,9 +7208,16 @@ try {
       const names = await tileNames(p);
       const me = names[3];
       const head = `${tile(me)} .wall-name`;
+      // the Wall hands the keys over a moment after the action, later on a busy machine: wait for them, not for a time
+      const keysIn = (name, field, how) => p.waitForFunction(([n, f]) => {
+        const a = document.activeElement;
+        return a?.matches(f) && a.closest('.wall-tile')?.dataset.chat === n;
+      }, [name, field], { timeout: 5000 }).catch(async () => {
+        throw new Error(`${how}: the keys are in ${await p.evaluate(() => `${document.activeElement?.className} of ${document.activeElement?.closest('.wall-tile')?.dataset.chat || 'no tile'}`)}`);
+      });
       // what is typed next lands in the framed tile's terminal, and in no other
       const lands = async (how, name = me) => {
-        await p.waitForTimeout(60);
+        await keysIn(name, '.xterm-helper-textarea', how);
         expect((await focusedTile(p)) === name, `${how}: the frame is on ${await focusedTile(p)}`);
         await p.evaluate(() => (globalThis.__orbitFakeKills = []));
         await p.keyboard.type('keys');
@@ -7258,7 +7265,7 @@ try {
       await p.click(`${tile(me)} .xterm-screen`);
       await p.evaluate(() => (globalThis.__orbitFakeKills = []));
       await p.keyboard.press(`${mod}+Digit1`);
-      await p.waitForTimeout(60);
+      await keysIn(names[0], '.c-text', 'Chat view, ⌘1');
       await p.keyboard.type('to the chat');
       const field = await p.inputValue(`${tile(names[0])} .c-text`);
       await p.keyboard.press('Control+KeyU');
@@ -7288,8 +7295,7 @@ try {
       }
       // the keyboard's choice goes over selected text: ⌘ and the tile's number
       await p.keyboard.press(`${mod}+Digit1`);
-      await p.waitForTimeout(60);
-      expect(await p.evaluate((n) => document.activeElement?.matches('.c-text') && document.activeElement.closest('.wall-tile').dataset.chat === n, names[0]), '⌘1 left the keys off the message field while text was selected');
+      await keysIn(names[0], '.c-text', '⌘1 while text was selected');
     } finally {
       await ctx.close();
     }
@@ -7840,7 +7846,7 @@ try {
         await press(p, '.new-form .btn.primary');
       }, '[role="alertdialog"]', { back: '.new-form' }],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
-      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette'],
+      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {
         await press(p, '.space-menu-btn');
         await press(p, '.cm-item:has-text("Accounts…")');
@@ -7867,7 +7873,7 @@ try {
         await p.waitForSelector('.jn-att-img-open');
         await press(p, '.jn-att-img-open');
       }, '.jn-viewer', { back: '.jn-sheet' }],
-      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
+      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true, keys: false }], // ⌘K closes it
       ['narrow window: New Space', async (p) => {
         await back(p, '.m-new-space');
         await p.click('.m-new-space');
