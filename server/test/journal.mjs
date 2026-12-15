@@ -516,6 +516,13 @@ async function serverChecks() {
   const id = made.data.id;
   const placed = await waitFor(() => frames.find((f) => f.type === 'note' && f.note?.id === id && !f.note.placing), 5000);
   check('an event brings the placed note to every page', placed?.note.projectId === 'beta' && placed.note.placedBy === 'auto', JSON.stringify(placed?.note || frames.at(-1)).slice(0, 160));
+  // A note saved while it is typed (AJournal saves as you write): placed by its whole words when it is done, not by its first.
+  const typing = await api('POST', '/api/notes', { text: 'Fix the', context: { spaceId: 'jdemo' }, writing: true });
+  check('POST /api/notes while it is written (writing): no model call yet, where the user was', typing.status === 200 && typing.data.placing === false && typing.data.spaceId === 'jdemo' && typing.data.projectId === null, JSON.stringify(typing.data).slice(0, 160));
+  await api('PATCH', `/api/notes/${typing.data.id}`, { text: 'Fix the beta build script' });
+  const typed = await api('POST', `/api/notes/${typing.data.id}/place`, { context: { spaceId: 'jdemo' } });
+  check('…then Place puts it by its whole words', typed.status === 200 && typed.data.projectId === 'beta' && typed.data.placedBy === 'auto' && !typed.data.placing, JSON.stringify(typed.data).slice(0, 160));
+  await api('DELETE', `/api/notes/${typing.data.id}`);
 
   const audio = Buffer.from('0123456789');
   const up = await api('POST', `/api/notes/${id}/files?name=${encodeURIComponent('voice note.m4a')}`, audio, { 'content-type': 'audio/mp4' });

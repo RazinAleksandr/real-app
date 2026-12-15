@@ -5272,6 +5272,74 @@ try {
     }
   });
 
+  await check('AJournal: what is typed in a note reaches the server as you write (a pause, and every 2 s while it goes on) and at once when the page hides, since Quit in Real.app tells the page nothing; one note, placed by its whole words when done; Discard drops a note already saved', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.click('.jn-sheet .jn-place-btn');
+      await p.click('.jn-sheet .jn-menu .jn-menu-back');
+      await p.click('.jn-sheet .jn-menu [data-place="auto"]');
+      await p.waitForSelector('.jn-sheet .jn-place-btn[aria-label="Place: Auto"]');
+      await p.click('.jn-sheet .jn-text');
+      await p.keyboard.type('Call the venue about the projector');
+      await p.waitForTimeout(1100);
+      let made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 1 && made[0].body.text === 'Call the venue about the projector' && made[0].body.writing === true && !made[0].body.spaceId, `saved as typed: ${JSON.stringify(made)}`);
+      expect(await p.locator('.jn-sheet .jn-text').isVisible(), 'the note closed');
+      const id = await p.locator('.journal-panel .jn-entry:has-text("Call the venue")').first().getAttribute('data-note');
+      expect(!!id, 'the saved note is not in the list');
+      await p.keyboard.type(' and the mics');
+      await p.waitForTimeout(1100);
+      let patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text === 'Call the venue about the projector and the mics', `the next words: ${JSON.stringify(patched.map((r) => r.body.text))}`);
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'a second note was made');
+      // Typing that does not pause is saved too, every 2 s.
+      const before = patched.length;
+      await p.keyboard.type(' at noon, then confirm the room booking', { delay: 120 });
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.slice(before).some((r) => r.body.text.includes(' at noon') && !r.body.text.endsWith('room booking')), `nothing saved while typing went on: ${JSON.stringify(patched.slice(before).map((r) => r.body.text))}`);
+      // The page hides (the window closes, Quit): what was typed goes at once, before the pause.
+      await p.keyboard.type(' tomorrow');
+      await p.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await p.waitForTimeout(150);
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text.endsWith('room booking tomorrow'), `not saved as the page hid: ${patched.at(-1)?.body.text}`);
+      await p.evaluate(() => delete document.visibilityState);
+      // Done: placed by its whole words (Auto), the draft gone.
+      await p.waitForTimeout(700);
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      expect((await reqs('POST', `^/api/notes/${id}/place$`)).length === 1, 'Done did not place it by its words');
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'Done made another note');
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after Done');
+      // Discard Note on a note whose words were saved already: it is gone.
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('A thought to drop');
+      await p.waitForTimeout(1100);
+      made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 2, `the second note was not saved as typed: ${made.length}`);
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.click('.context-menu .cm-item:has-text("Discard Note")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/notes\/[^/]+$/.test(r.path)));
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("A thought to drop")', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {

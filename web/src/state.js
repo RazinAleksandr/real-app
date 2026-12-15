@@ -648,7 +648,7 @@ async function restoreNoteDraft() {
   if (!note) return; // kept for the next start
   keepNoteDraft(null);
   toast({
-    title: d.id ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
     body: (note.title || note.text || '').slice(0, 80),
     timeout: 8000,
     actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
@@ -745,18 +745,21 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }) {
+// writing: saved while it is still typed (the editor's autosave): no error toast (what was typed is kept on this device
+// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away.
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, keepalive = false } = {}) {
   let note;
+  const opts = { keepalive };
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), context: noteContext() });
+      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
     } else {
       const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
-      note = await api.updateNote(id, patch);
+      note = await api.updateNote(id, patch, opts);
       if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
@@ -771,7 +774,7 @@ export async function saveNote({ id, title = '', text = '', place, files = [], p
     }
     return note;
   } catch (e) {
-    errorToast(e, 'Could not save the note');
+    if (!writing) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
@@ -785,6 +788,16 @@ export async function moveNote(id, place) {
   } catch (e) {
     errorToast(e, 'Could not move the note');
     return null;
+  }
+}
+
+// A new note dropped (Discard Note) after its words were saved as they were typed: gone without asking.
+export async function discardNote(id) {
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+  } catch (e) {
+    errorToast(e, 'Could not discard the note');
   }
 }
 
