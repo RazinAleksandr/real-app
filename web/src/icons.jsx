@@ -200,6 +200,18 @@ const P = {
       <path d="m3.5 4 1 .75-1 .75" />
     </>
   ),
+  desktop: (
+    <>
+      <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.6" />
+      <path d="M8 11v2.5M5.25 13.5h5.5" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.2" />
+      <path d="M6 2.75v10.5" />
+    </>
+  ),
   layout: (
     <>
       <circle cx="8" cy="3.5" r="1.5" />

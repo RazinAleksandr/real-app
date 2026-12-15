@@ -228,6 +228,7 @@ export default function MapView({ visible, mobile = false }) {
 
   // Room left for the overlays: toolbar on top, legend and hints at the bottom, the card on the right.
   const padding = (tight) => {
+    if (live.current.mobile && getState().mobileWide) return { t: 78, r: 16, b: live.current.picked ? 200 : 92, l: 16 }; // a wide one is as tall as its Map: clear of the capsules and the tab bar
     if (live.current.mobile) return { t: 50, r: 10, b: live.current.picked ? 200 : 12, l: 10 };
     const side = tight ? 36 : 28;
     return { t: 74, r: live.current.picked ? 356 : side, b: 66, l: side };
