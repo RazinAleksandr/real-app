@@ -4,7 +4,7 @@ import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
 import { isApp, pickFolder } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
-import { Spinner } from './common.jsx';
+import { Spinner, useFocusReturn } from './common.jsx';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -84,6 +84,8 @@ function SpaceDialogInner({ d }) {
   const [error, setError] = useState('');
   const rootRef = useRef(null);
   const titleRef = useRef(null);
+  const dialogRef = useRef(null);
+  useFocusReturn(dialogRef);
   const app = isApp();
   const note = useFolderNote(renaming ? '' : root);
 
@@ -140,8 +142,8 @@ function SpaceDialogInner({ d }) {
   };
 
   return (
-    <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeNewSpace()}>
-      <div className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
+    <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeNewSpace())}>
+      <div ref={dialogRef} className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
         <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
         {!renaming && (
           <>

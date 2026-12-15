@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
-import { Spinner } from './common.jsx';
+import { Spinner, useFocusReturn } from './common.jsx';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -300,6 +300,7 @@ function QuickPickInner({ qp }) {
   const [text, setText] = useState('');
   const [sel, setSel] = useState(() => Math.max(0, qp.items.findIndex((i) => i.current)));
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   const q = text.trim();
   const items = q
     ? qp.items
@@ -337,7 +338,7 @@ function QuickPickInner({ qp }) {
     }
   };
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeQuickPick()}>
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeQuickPick())}>
       <div className="palette quick-pick" role="dialog" aria-label={qp.title}>
         <div className="qp-title">{qp.title}</div>
         <div className="pal-input-row">

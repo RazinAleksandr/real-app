@@ -11,7 +11,7 @@ import { api } from '../api.js';
 import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
-import { StatusDot, Marked, useNow } from './common.jsx';
+import { StatusDot, Marked, useNow, useFocusReturn } from './common.jsx';
 
 const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
@@ -121,6 +121,7 @@ export function Switcher() {
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null); // the chat search's answer for { q }
   const input = useRef(null);
+  useFocusReturn(input, !!sw?.focus); // opened to type in it (⌘K): back to the message being written
   const text = q.trim();
   useEffect(() => {
     if (!sw || !text) return undefined;

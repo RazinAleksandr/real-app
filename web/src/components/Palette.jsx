@@ -574,7 +574,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         selectSpace(item.space.id);
         return;
       case 'command':
-        close({ refocus: !['new-agent', 'new-orch'].includes(item.cmd.id) });
+        close();
         item.cmd.run(st);
         return;
       default:

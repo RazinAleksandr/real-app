@@ -593,6 +593,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Choosing a non-top suggestion posts `/api/route/feedback`.
   - Closed without opening a chat (Esc, Cmd+K again, a click outside, a command), it gives the keyboard back to where it
     was: a field with its caret, or the chat. When that is gone or was nowhere, the active chat's terminal gets it.
+    New Space, Rename Space, New Project, Open a Space Beside and New Chat give it back too when they close
+    (`useFocusReturn`), and so does the narrow window's Go to Chat opened with Cmd+K.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.

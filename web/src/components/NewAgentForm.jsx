@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
-import { Spinner } from './common.jsx';
+import { Spinner, useFocusReturn } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
@@ -21,6 +21,8 @@ export default function NewAgentForm({ form, space }) {
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
   const nameRef = useRef(null);
+  const formRef = useRef(null);
+  useFocusReturn(formRef);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -96,7 +98,7 @@ export default function NewAgentForm({ form, space }) {
 );
 
   return (
-    <div className="new-form" onKeyDown={onKey}>
+    <div ref={formRef} className="new-form" onKeyDown={onKey}>
       <div className="new-form-title">New chat</div>
       <input
         ref={nameRef}
@@ -193,7 +195,7 @@ export default function NewAgentForm({ form, space }) {
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
-        <button type="button" className="btn" onClick={() => closeNewForm()}>
+        <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>
           Cancel
         </button>
         <button type="button" className="btn primary" onClick={submit} disabled={busy}>

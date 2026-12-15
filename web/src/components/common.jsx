@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { MOD, cx, stateOf, STATE_LABEL } from '../lib.js';
 
 // A status dot. Pass the agent (preferred: "open" needs to know whether the process runs), a raw `status`,
@@ -46,6 +46,20 @@ export function Marked({ text, ranges }) {
   });
   out.push(text.slice(at));
   return out;
+}
+
+// For a window or a form that takes the keyboard (ref: its element): when it closes, the keyboard goes back to where it
+// was, unless it is somewhere else by then. open: for one that stays mounted while closed.
+export function useFocusReturn(ref, open = true) {
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const opener = document.activeElement;
+    const el = ref.current;
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || el?.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function Spinner({ size = 12 }) {
