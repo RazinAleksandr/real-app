@@ -300,6 +300,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   players, files as chips.
 - **Record your voice** with the mic in a note. A bar at the bottom shows the time and the level: **Done** keeps the
   recording, **Cancel** (or Esc) throws it away; a take over 30 seconds asks first. macOS asks for the microphone once.
+  Nothing else loses it: close the pane, make the window narrow, reload or quit while it records, and it is in the note,
+  up to that moment.
   Real transcribes it right away (**Stop** stops it, **Transcribe** starts again). **Transcript** shows the words with
   their times (a click plays from there); **Add Transcript to Note** copies them into the text.
 - **Several ideas in one recording**: Real offers them in the recording's card, e.g. *3 ideas in this recording*, with

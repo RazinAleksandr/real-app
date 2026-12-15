@@ -1,6 +1,6 @@
 // Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
 import { preview } from 'vite';
-import { chromium, devices } from 'playwright';
+import { chromium, webkit, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -5417,6 +5417,130 @@ try {
       await ctx.close();
     }
   });
+  // A recording being made is never lost without a word: only Cancel (or Discard Note) throws it away. Both engines:
+  // Real.app is WebKit, Real for Windows is Chromium. The microphone is a tone.
+  for (const engine of [chromium, webkit]) {
+    const which = engine === webkit ? 'WebKit' : 'Chromium';
+    const withMic = async (fn) => {
+      const b = await engine.launch();
+      const ctx = await b.newContext({ viewport: { width: 1370, height: 900 } });
+      await ctx.addInitScript(() => {
+        const tone = async () => {
+          const c = new AudioContext();
+          await c.resume();
+          const [o, d] = [c.createOscillator(), c.createMediaStreamDestination()];
+          o.connect(d);
+          o.start();
+          return d.stream;
+        };
+        if (globalThis.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: tone });
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      p.setDefaultTimeout(8000);
+      const sent = (method = 'POST', re = '^/api/notes/[^/]+/files') => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)).map((r) => ({ path: r.path, size: r.body?.size || 0 })), { method, re });
+      const open = async () => {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home');
+        if (!(await p.locator('.journal-panel').count())) await p.keyboard.press('Meta+KeyJ');
+        await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      };
+      const record = async (note, ms = 1000) => {
+        if (note) await p.click(`.journal-panel .jn-entry:has-text("${note}")`);
+        else await p.click('.journal-panel button[aria-label="New Note"]');
+        await p.click('.jn-sheet button[aria-label="Record Voice"]');
+        await p.waitForSelector('.jn-recorder .jn-rec-dot');
+        await p.waitForTimeout(ms);
+      };
+      const one = async (what, n = 1) => {
+        const files = await sent();
+        expect(files.length === n && files.every((f) => f.size > 1000), `${what}: ${JSON.stringify(files)}`);
+      };
+      try {
+        await open();
+        await fn({ p, ctx, sent, open, record, one });
+      } finally {
+        await b.close();
+      }
+    };
+    await check(`AJournal: a recording being made is saved in its note when the pane closes, another note opens, the window gets narrow or Real quits (${which})`, () => withMic(async ({ p, open, record, one, sent }) => {
+      const stopped = '.toast:has-text("The recording stopped and was saved")';
+      await record('Quarterly planning');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector(stopped);
+      await one('⌘J');
+      await open();
+      await record('Quarterly planning');
+      await p.evaluate(() => [...document.querySelectorAll('.journal-panel .jn-entry')].find((e) => !e.innerText.includes('Quarterly planning')).click());
+      await p.waitForSelector(stopped);
+      await one('another note');
+      // The narrow window: the words and the recording are one note, shown there.
+      await open();
+      await record(null);
+      await p.click('.jn-sheet .jn-text');
+      await p.keyboard.type('Said on the way');
+      await p.setViewportSize({ width: 600, height: 900 });
+      await p.waitForSelector(stopped);
+      await one('a narrow window');
+      expect((await sent('POST', '^/api/notes$')).length === 1, 'the words and the recording are two notes');
+      // Quit: the sound is on the server when the answer comes.
+      await p.setViewportSize({ width: 1370, height: 900 });
+      await open();
+      await record(null);
+      const answer = await p.evaluate(() => window.orbitApp.saveAll());
+      expect(answer?.failed === 0, `saveAll: ${JSON.stringify(answer)}`);
+      await one('Quit');
+    }));
+    await check(`AJournal: a recording being made survives a reload and a Quit the server does not answer: the next start puts it in its note, once; Cancel and Discard Note throw it away; another window leaves it alone (${which})`, () => withMic(async ({ p, ctx, sent, open, record, one }) => {
+      const restored = '.toast:has-text("The recording you were making was saved")';
+      await record('Quarterly planning', 2500);
+      await p.reload();
+      await p.waitForSelector(restored);
+      await one('a reload');
+      await p.click(`${restored} button:has-text("Open")`);
+      await p.waitForSelector('.jn-sheet .jn-voice');
+      const seconds = await p.evaluate(async () => {
+        const data = await (await fetch(document.querySelector('.jn-sheet .jn-voice audio').src)).arrayBuffer();
+        return (await new AudioContext().decodeAudioData(data)).duration;
+      });
+      expect(seconds > 1.5, `the recording plays ${seconds} s of 2.5`);
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForTimeout(600);
+      await one('the next start again', 0);
+      // Quit, and the server does not answer in the app's 2 s.
+      await open();
+      await record('Quarterly planning');
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      const answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
+      expect(answer === 'waited 2 s', `saveAll answered: ${JSON.stringify(answer)}`);
+      await p.reload();
+      await p.waitForSelector(restored);
+      await one('a Quit without an answer');
+      // Another window starts while this one records: it leaves the recording alone.
+      await open();
+      await record('Quarterly planning');
+      const q = await ctx.newPage();
+      await q.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await q.waitForSelector('.home');
+      await q.waitForTimeout(600);
+      expect(!(await q.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path.includes('/files')))), 'the other window took the recording');
+      await q.close();
+      await p.click('.jn-recorder button:has-text("Cancel")');
+      await p.waitForSelector('.jn-recorder', { state: 'detached' });
+      await p.click('.jn-sheet .jn-back');
+      await record(null);
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.click('.context-menu .cm-item:has-text("Discard Note")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await one('Cancel and Discard Note', 0);
+      await p.waitForTimeout(200);
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForTimeout(600);
+      await one('the start after Cancel and Discard Note', 0);
+    }));
+  }
   await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {

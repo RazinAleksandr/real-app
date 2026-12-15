@@ -5,6 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
+import { dropTake, eachLeftTake } from './takes.js';
 import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
@@ -631,7 +632,7 @@ export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
-    restoreNoteDraft();
+    restoreNoteDraft().then(restoreTakes);
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
@@ -650,6 +651,7 @@ async function restoreNoteDraft() {
   if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
   draftRestored = true;
   const d = ls.get('noteDraft', null);
+  if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
   if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
   // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
   // A new note set to Auto is placed by them, as Done would have.
@@ -659,7 +661,7 @@ async function restoreNoteDraft() {
     if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
     return;
   }
-  const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  const note = await saveNote({ id: d.id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
   if (!note) return; // kept for the next start
   keepNoteDraft(null);
   toast({
@@ -667,6 +669,28 @@ async function restoreNoteDraft() {
     body: (note.title || note.text || '').slice(0, 80),
     timeout: 8000,
     actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
+}
+// A recording a page left without its note (a reload, a crash, Quit with no answer in time): in its note now, or in a
+// note of its own when that one is gone. The server transcribes it as any other.
+function restoreTakes() {
+  return eachLeftTake(async ({ file, about }) => {
+    const there = about.id && state.notes.find((n) => n.id === about.id);
+    if (there?.attachments.some((f) => f.name === file.name)) return true; // it got there; the page went before the answer
+    const note = await saveNote(there
+      ? { id: there.id, files: [file] }
+      : { ...(about.fresh ? { newId: about.id || undefined, source: about.source, remindAt: about.remindAt || undefined } : {}), place: about.place || 'auto', files: [file] }, { quiet: true });
+    if (!note) {
+      toast({ kind: 'warn', title: 'A recording is not in its note yet', body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
+      return false;
+    }
+    toast({
+      title: 'The recording you were making was saved',
+      body: (note.title || note.text).slice(0, 80) || 'Its words come when it is transcribed.',
+      timeout: 8000,
+      actions: [{ label: 'Open', run: () => openNote(note.id) }],
+    });
+    return true;
   });
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
@@ -839,26 +863,29 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
 // writing: saved while it is still typed (the editor's autosave): no error toast (what was typed is kept on this device
-// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, keepalive = false } = {}) {
+// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away. quiet: no error
+// toast either, the caller says it. newId: the id a new note gets (a repeat finds the note it made). No title and text
+// for a note that is there: its words stay.
+export async function saveNote({ id, newId, title, text, place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, quiet = writing, keepalive = false } = {}) {
   let note;
   const opts = { keepalive };
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
+      note = await api.createNote({ ...(newId ? { id: newId } : {}), title: title || '', text: text || '', ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
     } else {
-      const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
+      const patch = { ...(title !== undefined ? { title } : {}), ...(text !== undefined ? { text } : {}), ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
-      note = await api.updateNote(id, patch, opts);
-      if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
+      note = Object.keys(patch).length ? await api.updateNote(id, patch, opts) : state.notes.find((n) => n.id === id);
+      if ((place === 'auto' || within) && (title?.trim() || text?.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
     upsertNote(note);
     for (const f of files) {
       note = await uploadNoteFile(note.id, f, f.name);
+      dropTake(f); // a recording: its note has it
       upsertNote(note);
     }
     for (const p of paths) {
@@ -867,7 +894,7 @@ export async function saveNote({ id, title = '', text = '', place, files = [], p
     }
     return note;
   } catch (e) {
-    if (!writing) errorToast(e, 'Could not save the note');
+    if (!quiet) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
