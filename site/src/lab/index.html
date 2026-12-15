@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>[[Real: the place where you and your coding agents work together||Real: место, где вы работаете вместе с агентами]]</title>
-<meta name="description" content="[[Real is the place you share with Claude Code and Codex: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone. Free and open source, for Mac and Windows, with your phone connected.||Real — общее место для вас, Claude Code и Codex. Карта показывает, кто чем занят, на доске вы пишете вместе, журнал читают все, а недоделанное не забывается. Бесплатно, код открыт, для Mac и Windows, телефон на связи.]]">
+<meta name="description" content="[[Real is the place you share with Claude Code and Codex: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone. Free and open source, for Mac and Windows, with your phone connected.||Real — общее место для вас, Claude Code и Codex. Карта показывает, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а недоделанное не забывается. Бесплатно, код открыт, для Mac и Windows, телефон на связи.]]">
 <!-- Real Lab v3 (exp/site-pattern-break): an experiment, never indexed and never linked from the site. One day with
      agents, told along a thread. Every fact is in this HTML as text, in English and Russian ([[en||ru]], resolved by
      build.mjs with the {{placeholders}}); the live app (/lab/app/, the real web UI on sample data), the posters and the
@@ -44,7 +44,7 @@
     <div class="world" id="world">
       <div class="say">
         <h1 id="h1"><span>[[Stop reading code.||Хватит читать код.]]</span> <span>[[Talk to your agents||Говорите с агентами]]<i class="dot0"><span class="sr">.</span></i></span></h1>
-        <p class="lede-w">[[Real is the place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.||Real — общее место для вас, <b>Claude Code</b> и <b>Codex</b>. На карте видно, кто чем занят, на доске вы пишете вместе, журнал читают все, а о недоделанном Real напомнит.]]</p>
+        <p class="lede-w">[[Real is the place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.||Real — общее место для вас, <b>Claude Code</b> и <b>Codex</b>. На карте видно, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а о недоделанном Real напомнит.]]</p>
         <div class="cta-w">
           {{dlPair}}
           <button class="watch" type="button" data-demo><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>[[40-second video||Видео, 40 секунд]]</button>
@@ -52,15 +52,15 @@
         <p class="meta">[[Free and open source||Бесплатно, код открыт]], MIT · {{dl}}[[version||версия]] {{version}}</p>
       </div>
       <figure class="pane p-map" id="map" data-piece="map">
-        <figcaption>{{icMap}}<b>Map</b><span>[[who is on what||кто чем занят]]</span><button class="open-p" type="button" aria-label="[[Open the Map in the whole app||Открыть Map во всём приложении]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <figcaption>{{icMap}}<b>Map</b><span>[[who is on what||кто чем занят]]</span><button class="open-p" type="button" aria-label="[[Open the Map in the whole app||Открыть Map в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
         <div class="slot"><img class="pb" src="{{base}}media/lab/w-map-before.webp" width="662" height="297" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="{{base}}media/lab/w-map-phone-350.webp 350w, {{base}}media/lab/w-map-phone-700.webp 700w, {{base}}media/lab/w-map-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="{{base}}media/lab/w-map-after.webp" width="662" height="297" loading="lazy" decoding="async" alt="[[The Map with sample data: the Acme Space with its projects api and website and their chats. fix-login-bug is at work, dark-mode waits for an answer. Beside it, Side project.||Карта на вымышленных данных: пространство Acme с проектами api и website и их чатами. fix-login-bug работает, dark-mode ждёт ответа. Рядом Side project.]]"></picture></div>
       </figure>
       <figure class="pane p-board" data-piece="board">
-        <figcaption>{{icBoard}}<b>Board</b><span>[[you both write on it||пишете вместе]]</span><button class="open-p" type="button" aria-label="[[Open the board in the whole app||Открыть доску во всём приложении]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <figcaption>{{icBoard}}<b>Board</b><span>[[you both write on it||пишете вместе]]</span><button class="open-p" type="button" aria-label="[[Open the board in the whole app||Открыть доску в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
         <div class="slot"><img class="pb" src="{{base}}media/lab/w-board-before.webp" width="648" height="337" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="{{base}}media/lab/w-board-phone-350.webp 350w, {{base}}media/lab/w-board-phone-700.webp 700w, {{base}}media/lab/w-board-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="{{base}}media/lab/w-board-after.webp" width="648" height="337" loading="lazy" decoding="async" alt="[[A board with sample data: “Why do people get logged out?”, Session cookie circled by hand, your sticky “Who sets how long it lasts?” and the agent’s answer: “It ends after 30 minutes. I can make it 30 days”.||Доска на вымышленных данных: «Why do people get logged out?», обведённая от руки Session cookie, ваш стикер «Who sets how long it lasts?» и ответ агента: «It ends after 30 minutes. I can make it 30 days».]]"></picture></div><p class="bead" aria-hidden="true"><i>⠹</i>fix-login-bug · [[working||работает]]</p>
       </figure>
       <figure class="pane p-journal" data-piece="journal">
-        <figcaption>{{icJournal}}<b>AJournal</b><span>[[you both read it||читают все]]</span><button class="open-p" type="button" aria-label="[[Open AJournal in the whole app||Открыть AJournal во всём приложении]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <figcaption>{{icJournal}}<b>AJournal</b><span>[[you both read it||читаете вместе]]</span><button class="open-p" type="button" aria-label="[[Open AJournal in the whole app||Открыть AJournal в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
         <div class="slot"><img class="pb" src="{{base}}media/lab/w-journal-before.webp" width="328" height="337" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="{{base}}media/lab/w-journal-phone-350.webp 350w, {{base}}media/lab/w-journal-phone-700.webp 700w, {{base}}media/lab/w-journal-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="{{base}}media/lab/w-journal-after.webp" width="328" height="337" loading="lazy" decoding="async" alt="[[AJournal with sample data: the notes of the website project, with the agent’s new one on top, “How long a login lasts”.||AJournal на вымышленных данных: заметки проекта website, сверху новая заметка агента «How long a login lasts».]]"></picture></div><p class="bead" aria-hidden="true"><i>⠹</i>fix-login-bug · [[on your board||на вашей доске]]</p>
       </figure>
       <figure class="pane p-pro" data-piece="proactive">
@@ -81,7 +81,7 @@
     <div class="wrap">
       <div class="sec-head grid">
         <div class="sh-l"><p class="when">09:20</p><h2 id="ask-h"><span>[[Type a task.||Напишите задачу.]]</span> <span>[[Real knows which agent to ask.||Real знает, кому её отдать.]]</span></h2></div>
-        <p class="sh-p">[[Press||Нажмите]] <span class="k-mac">⌘K</span><span class="k-win">Ctrl+K</span> [[and type it in your own words. Real searches your chats and picks the one that already has the context, even if it stopped days ago. You see its choice before anything is sent, and your words go as you typed them.||и напишите её своими словами. Real просмотрит ваши чаты и выберет тот, где уже есть контекст, даже если он остановился несколько дней назад. Выбор видно до отправки, а ваш текст уходит слово в слово.]]</p>
+        <p class="sh-p">[[Press||Нажмите]] <span class="k-mac">⌘K</span><span class="k-win">Ctrl+K</span> [[and type it in your own words. Real searches your chats and picks the one that already has the context, even if it stopped days ago. You see its choice before anything is sent, and your words go as you typed them.||и напишите задачу своими словами. Real просмотрит ваши чаты и выберет тот, где уже есть контекст, даже если он остановился несколько дней назад. Выбор видно до отправки, а ваш текст уходит слово в слово.]]</p>
       </div>
     </div>
 
@@ -167,7 +167,7 @@
         <p class="lead">[[A board sits next to the chat, and both of you can write on it.||Доска лежит рядом с чатом, и писать на ней можете вы оба.]]</p>
         <ol class="steps" id="board-steps">
           <li><button type="button" data-step="1"><b>[[You draw||Вы рисуете]]</b><span>[[Boxes, arrows, stickies, freehand. Shapes copy to and from Excalidraw.||Блоки, стрелки, стикеры, линии от руки. Фигуры копируются в Excalidraw и обратно.]]</span></button></li>
-          <li><button type="button" data-step="2"><b>[[Add to Chat||Add to Chat]]</b><span>[[The board goes into the chat’s input: the picture, and all its words and arrows. You add what to do.||Доска попадает в поле ввода чата: картинкой и всеми словами и стрелками. Вы дописываете, что сделать.]]</span></button></li>
+          <li><button type="button" data-step="2"><b>[[Add to Chat||Add to Chat]]</b><span>[[The board goes into the chat’s input: the picture, and all its words and arrows. You add what to do.||Доска попадает в поле ввода чата: картинка, все слова и стрелки. Вы дописываете, что сделать.]]</span></button></li>
           <li><button type="button" data-step="3"><b>[[It answers on the board||Агент отвечает на доске]]</b><span>[[With a sticky note of its own, joined to the box it is about.||Своим стикером, соединённым с тем блоком, о котором речь.]]</span></button></li>
         </ol>
         <p class="small">[[Any chat of the Space can read a board with <code>orbit board</code> and answer with <code>orbit sticky</code>. Boards are on the computer; the phone doesn’t show them yet.||Любой чат пространства читает доску командой <code>orbit board</code> и отвечает командой <code>orbit sticky</code>. Доски есть на компьютере, на телефоне их пока нет.]]</p>
@@ -331,7 +331,7 @@
   <section class="sec specs" id="specs" aria-labelledby="specs-h" data-say="[[the facts||факты]]">
     <div class="wrap">
       <div class="sec-head">
-        <h2 id="specs-h">[[What it is, and what it isn’t.||Что это такое и чем не является.]]</h2>
+        <h2 id="specs-h">[[What it is, and what it isn’t.||Что это и чего в нём нет.]]</h2>
       </div>
       <dl class="sheet">
         <div><dt>[[Agents||Агенты]]</dt><dd>[[Claude Code, and Codex 0.172.0 or later. A Codex chat continues in a terminal with <code>codex resume</code> and doesn’t open in VS Code yet. Other agents are not tested.||Claude Code и Codex 0.172.0 или новее. Чат Codex продолжается в терминале командой <code>codex resume</code> и пока не открывается в VS Code. Другие агенты не проверены.]]</dd></div>
