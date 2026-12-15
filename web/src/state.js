@@ -836,7 +836,9 @@ export function switchLayout() {
 // after you close the last one, and not in a narrow window, which shows the list.
 function openLastChat() {
   if (!state.simple || state.narrow || activeTabKey()) return;
-  const live = state.agents.filter((a) => !a.archived);
+  const all = state.agents.filter((a) => !a.archived);
+  const here = all.filter((a) => a.spaceId === state.selectedSpaceId); // stay in the Space on screen when it has chats
+  const live = here.length ? here : all;
   const id = recentChats().find((x) => live.some((a) => a.id === x)) || live.sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0))[0]?.id;
   if (id) openAgent(id);
 }
