@@ -103,14 +103,17 @@ export default function WallPane({ spaceId, visible, active }) {
   const lastSpan = n % cols ? cols - (n % cols) + 1 : 1;
 
   const focusView = wall.views[wall.focus];
+  // after the event that asked did its work; while the mouse is down in a tile not at all (it may select text): its
+  // release asks again
+  const giveSoon = (chosen) => setTimeout(() => !pressedRef.current && giveKeys(paneRef.current, chosen), 0);
   useEffect(() => {
-    if (!active || pressedRef.current) return undefined; // a press in a tile: once it is let go (it may select text)
-    const t = setTimeout(() => giveKeys(paneRef.current, true), 0);
+    if (!active) return undefined;
+    const t = giveSoon(true);
     return () => clearTimeout(t);
   }, [active, wall.focus, wall.zoom, focusView, asked]);
   useEffect(() => {
     if (!active || covered || !usedRef.current) return undefined;
-    const t = setTimeout(() => giveKeys(paneRef.current, false), 0);
+    const t = giveSoon(false);
     return () => clearTimeout(t);
   }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -122,7 +125,7 @@ export default function WallPane({ spaceId, visible, active }) {
     const release = () => {
       if (!pressedRef.current) return;
       pressedRef.current = false;
-      if (active) setTimeout(() => giveKeys(paneRef.current, false), 0); // after the click did its work
+      if (active) giveSoon(false);
     };
     const typed = () => (pressedRef.current = false); // a release that never came (outside the window) must not hold the keys
     document.addEventListener('keydown', typed, true);
