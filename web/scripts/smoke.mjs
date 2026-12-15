@@ -1123,6 +1123,12 @@ try {
       expect(!(await p.locator('.orb-count').count()), 'the orb still counts the moments of a Space that is off');
       await p.keyboard.press('End');
       await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'High');
+      // a toast while the panel is open stands to its left, over neither the panel nor its list
+      await p.click('.pv-head .icon-btn[title^="Look now"]');
+      await p.waitForSelector('.toast:has-text("Nothing new")', { timeout: 6000 });
+      const [toastRight, panelLeft] = await p.evaluate(() => [document.querySelector('.toast').getBoundingClientRect().right, document.querySelector('.pv-panel').getBoundingClientRect().left]);
+      expect(toastRight <= panelLeft, `the toast (right ${toastRight}) covers the panel (left ${panelLeft})`);
+      await p.focus('.pv-slider');
       await p.keyboard.press('Escape');
       await p.waitForSelector('.pv-panel', { state: 'detached' });
       expect(await p.evaluate(() => document.activeElement?.classList.contains('orb-btn')), 'Esc does not give the focus back to the orb');

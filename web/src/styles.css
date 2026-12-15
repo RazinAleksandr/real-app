@@ -8435,6 +8435,12 @@ a.jn-file-name:hover {
 }
 
 /* the panel under the orb */
+/* while the panel is open the toasts stand to its left, so neither covers the other */
+@media (min-width: 860px) {
+  body:has(.pv-panel:not(.pv-sheet)) .toasts {
+    right: 426px;
+  }
+}
 .pv-panel {
   position: fixed;
   top: 38px;
