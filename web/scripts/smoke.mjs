@@ -5481,6 +5481,9 @@ try {
       // Another screenshot swaps in (the first leaves the note).
       const shotBefore = await askedRow('screenshot').locator('.jn-asked-name').innerText();
       await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
+      // Each says its time, so that two of one day are told apart.
+      const shots = (await p.locator('.context-menu .cm-item').allInnerTexts()).filter((t) => t.includes('Screenshot'));
+      expect(shots.length === 3 && shots.every((t) => /\d:\d\d (AM|PM)/.test(t)), `the screenshots offered: ${JSON.stringify(shots)}`);
       await p.locator('.context-menu .cm-item').nth(1).click();
       await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-name')?.textContent !== was, shotBefore);
       expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');

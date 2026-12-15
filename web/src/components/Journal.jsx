@@ -641,7 +641,7 @@ export const openRequests = (n) => (n?.fileRequests || []).filter((r) => r.statu
 // A screenshot is known by when it was taken (its file name is long and says the same).
 const requestName = (r, now = Date.now()) => {
   const c = r.status === 'attached' && r.picked != null ? r.candidates[r.picked] : null;
-  if (c && r.kind === 'screenshot') return `Screenshot, ${writtenWhen(c.mtime, now)}`;
+  if (c && r.kind === 'screenshot') return shotLabel(c.mtime, now);
   return c ? c.name : r.attached || r.said;
 };
 
@@ -684,7 +684,7 @@ function FileRequests({ note, now }) {
     const [x, y] = at(e);
     openContextMenu(x, y, [
       ...r.candidates.map((c, i) => ({
-        label: r.kind === 'screenshot' ? `Screenshot, ${writtenWhen(c.mtime, now)}` : c.name,
+        label: r.kind === 'screenshot' ? shotLabel(c.mtime, now) : c.name,
         kbd: c.where,
         hint: `${c.name} · ${c.where} · ${writtenWhen(c.mtime, now)}`,
         checked: r.status === 'attached' && r.picked === i,
@@ -1993,6 +1993,13 @@ function writtenWhen(ms, now) {
   if (diff === 1) return 'Yesterday';
   if (diff > 1 && diff < 7) return d.toLocaleDateString('en-US', { weekday: 'short' });
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+// A screenshot by when it was taken, always with the time: several of one day are told apart by it.
+function shotLabel(ms, now) {
+  const time = timeOf(ms);
+  const when = writtenWhen(ms, now);
+  return `Screenshot, ${when === time ? time : `${when} ${time}`}`;
 }
 
 // A row's quick action (the IDE): Add to <the chat in focus>, or choose one.
