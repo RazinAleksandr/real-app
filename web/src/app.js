@@ -355,8 +355,8 @@ export function initBridge({ page = 'main' } = {}) {
   if (appHost() === 'mac') {
     let sent = null;
     const sendLayout = () => {
-      const { isMobile, mobileWide } = getState();
-      const now = { mobile: isMobile, narrow: isMobile && !mobileWide };
+      const { simple, narrow } = getState();
+      const now = { mobile: simple, narrow };
       if (sent && sent.mobile === now.mobile && sent.narrow === now.narrow) return;
       sent = now;
       post('layout', now);

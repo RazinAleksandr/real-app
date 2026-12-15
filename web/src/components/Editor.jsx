@@ -9,12 +9,13 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
+  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
+import { SimpleBar, SimpleChat } from './Simple.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -34,6 +35,8 @@ export default function Editor() {
   const theme = useApp((s) => s.resolvedTheme);
   const order = useApp((s) => visibleSpaces(s).map((sp) => sp.id).join('\n'));
   const folded = useApp((s) => s.folded);
+  // a narrow window's list or AJournal lies over it: it takes no keys then, and gets them back after
+  const covered = useApp((s) => s.narrow && (listShown(s) || s.journalOpen));
   const ref = useRef(null);
   const pair = groups.length === 2 && !!groups[0].space;
   const foldedSide = pair ? groups.findIndex((g) => folded[g.space]) : -1;
@@ -52,6 +55,7 @@ export default function Editor() {
       className={cx('editor', pair && 'pair', shown.current.slide && `slide-${shown.current.slide}`)}
       style={{ '--space': spaceAccent(spaces, pair ? groups[0].space : spaceId, theme) }}
       ref={ref}
+      inert={covered}
     >
       {groups.map((g, gi) =>
         gi === foldedSide ? null : (
@@ -60,7 +64,7 @@ export default function Editor() {
             <EditorGroup
               gi={gi}
               group={g}
-              active={gi === activeGroup}
+              active={gi === activeGroup && !covered}
               count={groups.length}
               pair={pair}
               accent={pair ? spaceAccent(spaces, g.space, theme) : null}
@@ -162,6 +166,8 @@ function readDrag(e) {
 function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer }) {
   const [zone, setZone] = useState(null); // 'center' | 'right'
   const hasMap = group.tabs.includes('map');
+  const simple = useApp((x) => x.simple);
+  const chatMode = useApp((x) => x.chatMode);
 
   const onDragOver = (e) => {
     if (!e.dataTransfer.types.includes(DND)) return;
@@ -188,7 +194,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
       style={accent ? { flex, '--space': accent } : { flex }}
       onMouseDownCapture={() => focusGroup(gi)}
     >
-      <TabStrip gi={gi} group={group} count={count} pair={pair} foldedPeer={foldedPeer} />
+      {simple ? <SimpleBar gi={gi} group={group} /> : <TabStrip gi={gi} group={group} count={count} pair={pair} foldedPeer={foldedPeer} />}
       <div
         className="group-body"
         onDragOver={onDragOver}
@@ -207,7 +213,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
         {group.active && group.active !== 'map' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
-            {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
+            {group.active.startsWith('agent:') ? simple && chatMode === 'chat' ? <SimpleChat id={group.active.slice(6)} active={active} /> : <AgentView id={group.active.slice(6)} active={active} /> : null}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
             {group.active === 'home' && <Home />}
@@ -242,7 +248,7 @@ function FirstMessage({ tab, active }) {
   );
 }
 
-function tabInfo(key, agents, historyAgents) {
+export function tabInfo(key, agents, historyAgents) {
   if (key.startsWith('draft:')) return { label: getState().chatDrafts[key]?.name || 'New chat', icon: <Icon name="plus" size={14} /> };
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };

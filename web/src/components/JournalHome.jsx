@@ -406,7 +406,6 @@ const cardWhen = (ms) => `${new Date(ms).toLocaleDateString('en-US', { month: 's
 function NoteCard({ note, now, place }) {
   const ref = useRef(null);
   const near = useNear(ref);
-  const shown = useApp((s) => s.mobileWide && s.noteSheet?.id === note.id); // a wide window shows it beside the list
   const { tapped, props } = useHold(() => noteMenuItems(note));
   useNoteDrop(ref, note);
   const of = (kind) => note.attachments.filter((f) => f.kind === kind);
@@ -422,7 +421,7 @@ function NoteCard({ note, now, place }) {
   return (
     <div
       ref={ref}
-      className={cx('jn-entry jh-note', shown && 'open', note.placing && 'placing')}
+      className={cx('jn-entry jh-note', note.placing && 'placing')}
       data-note={note.id}
       data-path-drop=""
       role="listitem"

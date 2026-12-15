@@ -378,7 +378,8 @@ function goToPlace(el, place) {
   return true;
 }
 
-export function ChatView({ agent, chat }) {
+// `onTerminal`: on a computer the chat's terminal takes the keys, so it is offered in place of the phone's key row.
+export function ChatView({ agent, chat, onTerminal = null }) {
   const id = agent.id;
   const list = useRef(null);
   const input = useRef(null);
@@ -752,11 +753,11 @@ export function ChatView({ agent, chat }) {
           <div className="c-banner" role="status">
             <span className="dot dot-needs_input" />
             <span className="c-banner-text">
-              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : 'It may be asking for permission: answer with the keys.'}
+              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : onTerminal ? 'It may be asking for permission: answer in the terminal.' : 'It may be asking for permission: answer with the keys.'}
             </span>
-            {!openQuestion && keysAllowed && !keys && (
-              <button type="button" className="c-banner-btn" onClick={() => setKeys(true)}>
-                Keys
+            {!openQuestion && (onTerminal || (keysAllowed && !keys)) && (
+              <button type="button" className="c-banner-btn" onClick={() => (onTerminal ? onTerminal() : setKeys(true))}>
+                {onTerminal ? 'Terminal' : 'Keys'}
               </button>
             )}
           </div>
@@ -775,18 +776,20 @@ export function ChatView({ agent, chat }) {
         {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
         {!readOnly && <AttachTray items={attached} onRemove={detach} />}
         <div className="c-input-row">
-          <button
-            type="button"
-            className={cx('c-kbd', keys && keysAllowed && 'on')}
-            aria-label="Keys"
-            aria-pressed={keys && keysAllowed}
-            title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
-            disabled={!keysAllowed}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => setKeys(!keys)}
-          >
-            <Icon name="keyboard" size={20} />
-          </button>
+          {!onTerminal && (
+            <button
+              type="button"
+              className={cx('c-kbd', keys && keysAllowed && 'on')}
+              aria-label="Keys"
+              aria-pressed={keys && keysAllowed}
+              title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
+              disabled={!keysAllowed}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => setKeys(!keys)}
+            >
+              <Icon name="keyboard" size={20} />
+            </button>
+          )}
           <button
             type="button"
             className={cx('c-notes', notesFor > 0 && 'has')}

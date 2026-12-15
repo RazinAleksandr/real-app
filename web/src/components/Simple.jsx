@@ -1,0 +1,140 @@
+// The mobile layout on a computer and a tablet (SPEC.md "The mobile layout"): the desktop with less around it. The list
+// of chats (the phone's, Mobile.jsx ListScreen) stands in the sidebar's place, and one bar with the open chat's name in
+// the place of the tabs. The editor, AJournal's pane and the activity bar are the desktop's own.
+import Icon from '../icons.jsx';
+import {
+  useApp, agentById, listBeside, listShown, setListWidth, showListOver, toggleSidebar, showSidebarView, activateTab, closeTab, closeOtherTabs,
+  openContextMenu, toggleJournal, setChatMode, openAgent,
+} from '../state.js';
+import { cx, MOD, isMac, STATUS_LABEL, projectTitle } from '../lib.js';
+import { agentMenuItems } from '../menus.js';
+import { StatusDot } from './common.jsx';
+import { ChatView, useChat } from './Chat.jsx';
+import { InboxView, RemoteView } from './Sidebar.jsx';
+import { ListScreen } from './Mobile.jsx';
+import { nextWaiting } from './Switcher.jsx';
+import { AgentView, tabInfo } from './Editor.jsx';
+
+// The list: the chats, or what the activity bar shows in the sidebar (Inbox, Remote). Beside the chat when both fit,
+// else over it; a narrow window shows the one or the other.
+export function SimpleList() {
+  const view = useApp((s) => s.sidebarView);
+  const width = useApp((s) => s.listWidth);
+  const over = useApp((s) => !listBeside(s));
+  const narrow = useApp((s) => s.narrow);
+  return (
+    <>
+      {over && !narrow && <div className="s-list-dim" onClick={() => showListOver(false)} />}
+      <aside className={cx('s-list', over && 'over')} style={{ width }} aria-label="Chats">
+        {view === 'space' && <ListScreen />}
+        {view === 'inbox' && <InboxView />}
+        {view === 'remote' && <RemoteView />}
+        {!over && <ListSash />}
+      </aside>
+    </>
+  );
+}
+
+function ListSash() {
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const left = el.parentElement.getBoundingClientRect().left;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-col');
+    const move = (ev) => setListWidth(ev.clientX - left);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      document.body.classList.remove('resizing-col');
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up, { once: true });
+    el.addEventListener('pointercancel', up, { once: true });
+  };
+  return <div className="sash sash-v" onPointerDown={onPointerDown} onDoubleClick={() => setListWidth(340)} />;
+}
+
+// The open chat in one bar: the list's button (Back in a narrow window), the name (a click lists everything open here,
+// as the tabs do on the desktop), Terminal or Chat, and the actions. The Map, a Board or Settings have none: the
+// activity bar says which is open, and they have their own tools.
+export function SimpleBar({ gi, group }) {
+  const spaceId = useApp((s) => group.space || s.selectedSpaceId);
+  const agents = useApp((s) => s.agents);
+  const historyAgents = useApp((s) => s.historyAgents);
+  const narrow = useApp((s) => s.narrow);
+  const listOn = useApp((s) => listShown(s));
+  const journalOpen = useApp((s) => s.journalOpen);
+  const mode = useApp((s) => s.chatMode);
+  const key = group.active || '';
+  const info = tabInfo(key, agents, historyAgents, spaceId);
+  const agent = info.agent;
+  const space = useApp((s) => (agent ? s.spaces.find((sp) => sp.id === agent.spaceId) : null));
+  const next = useApp((s) => (agent ? nextWaiting(s.agents, agent.id) : null));
+  const sub = agent ? [STATUS_LABEL[agent.status], space?.title, agent.projectId && projectTitle(space, agent.projectId)].filter(Boolean).join(' · ') : '';
+  if (!/^(agent|draft):/.test(key)) return null;
+  const openTabs = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openContextMenu(r.left, r.bottom + 2, [
+      ...group.tabs.map((k, i) => ({ label: tabInfo(k, agents, historyAgents, spaceId).label, kbd: i < 9 ? `${MOD}${i + 1}` : undefined, checked: k === key, run: () => activateTab(gi, k) })),
+      { separator: true },
+      { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
+      { label: 'Close Others', disabled: group.tabs.length < 2, run: () => closeOtherTabs(gi, key) },
+    ]);
+  };
+  const actions = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openContextMenu(r.right - 200, r.bottom + 2, agentMenuItems(agent).filter((i) => i.label !== 'Open'));
+  };
+  const listLabel = narrow ? 'Chats' : listOn ? 'Hide List' : 'Show List';
+  return (
+    <header className="s-bar">
+      {gi === 0 && (
+        <button type="button" className="s-btn s-list-btn" aria-label={listLabel} title={`${listLabel} (${MOD}B)`} onClick={() => (narrow ? showSidebarView('space', { toggle: false }) : toggleSidebar())}>
+          <Icon name={narrow ? 'back' : 'sidebar'} size={16} />
+        </button>
+      )}
+      <button type="button" className="s-title" title="What is open here" onClick={openTabs}>
+        {info.icon}
+        <span className="s-name">{info.label}</span>
+        {group.tabs.length > 1 && <Icon name="chevronDown" size={11} className="s-chev" />}
+        {sub && <span className="s-sub">{sub}</span>}
+      </button>
+      {next && (
+        <button type="button" className="s-next" onClick={() => openAgent(next.id)} title={`${next.name} needs input`} aria-label={`Next: ${next.name} needs input`}>
+          <StatusDot state="needs_input" /> <span className="s-next-label">Next</span>
+        </button>
+      )}
+      {agent && (
+        <div className="s-seg" role="tablist" aria-label="View">
+          {[['terminal', 'Terminal'], ['chat', 'Chat']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={mode === id} className={cx('s-seg-btn', mode === id && 'on')} onMouseDown={(e) => e.preventDefault()} onClick={() => setChatMode(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {narrow && (
+        <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={journalOpen} title={`AJournal${isMac ? ` (${MOD}J)` : ''}`} onClick={() => toggleJournal()}>
+          <Icon name="journal" size={16} />
+        </button>
+      )}
+      {agent && (
+        <button type="button" className="s-btn s-more" aria-label="Actions" title="Actions" onClick={actions}>
+          <Icon name="more" size={16} />
+        </button>
+      )}
+    </header>
+  );
+}
+
+// A chat as messages instead of its terminal. What needs the keys (a permission, a menu) is answered in the terminal.
+export function SimpleChat({ id, active }) {
+  const agent = useApp((s) => agentById(id, s));
+  const chat = useChat(id, !!agent, agent?.status === 'working');
+  if (!agent) return <AgentView id={id} active={active} />; // looks it up
+  return (
+    <div className="s-chat">
+      <ChatView agent={agent} chat={chat} onTerminal={() => setChatMode('terminal')} />
+    </div>
+  );
+}

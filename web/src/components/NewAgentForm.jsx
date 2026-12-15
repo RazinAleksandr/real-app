@@ -203,7 +203,7 @@ export default function NewAgentForm({ form, space }) {
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
-        {!getState().isMobile && ( // the phone's screen has Cancel at its top
+        {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top
           <button type="button" className="btn" onClick={() => closeNewForm()}>
             Cancel
           </button>
