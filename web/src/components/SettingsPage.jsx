@@ -8,7 +8,7 @@ import { isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo } from '../ap
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { cx, IN_DEMO } from '../lib.js';
-import { starNow, openRepo } from '../star.js';
+import { starNow, openRepo, openSupport } from '../star.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -442,6 +442,7 @@ function useRows() {
               <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
               {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
               {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
+              <button type="button" className="btn small" onClick={openSupport}>Report a Problem</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>

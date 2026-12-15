@@ -15,7 +15,7 @@ import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
   spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
-  isSignedOut,
+  isSignedOut, hostCaps,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { onPulse } from '../pulse.js';
@@ -1232,7 +1232,7 @@ function Legend() {
           <StatusDot state="open" /> open
         </span>
         <span className="lg-item" title="Open in another terminal, usually VS Code">
-          <StatusDot state="elsewhere" /> in VS Code
+          <StatusDot state="elsewhere" /> {hostCaps.vscode ? 'in VS Code' : 'elsewhere'}
         </span>
         <span className="lg-item" title="Claude is working (blinks)">
           <StatusDot state="working" /> working

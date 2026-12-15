@@ -1,0 +1,35 @@
+Real needs Claude Code (made by Anthropic) or Codex (made by OpenAI) on this PC, installed and signed in with your own account. They are separate programs; Real does not include them. Their answers are written live by generative AI and can be wrong, so check them before you rely on them. To look around first, choose Try the Demo: it needs neither.
+
+Real puts all your Claude Code and Codex chats into one window, sorted the way your work is: by Space (a company, a client, your own projects), then by project folder, then by chat. You see which chat is working and which one waits for you.
+
+YOUR REAL SESSIONS
+A chat in Real is the agent's own session in its own terminal. You can start it in Real and go on in another terminal, or the other way round. Chats you already have show up by themselves.
+
+WHO NEEDS YOU
+Blue is working, amber waits for your answer, green is open. The Inbox lists the chats that wait, and a Windows notification opens the right one.
+
+MAP
+All chats on one screen: Spaces are regions, projects are blocks inside them. Click to zoom in, double-click to open.
+
+SEARCH
+Ctrl+K finds a chat by its name or by what was said in it, and starts a new one.
+
+SIDE BY SIDE
+Two chats next to each other, in tabs you can move between the two sides.
+
+ACCOUNTS
+Each Space can use its own Claude or Codex account, so work and personal chats stay apart. The Usage page shows the limits of each account.
+
+AJOURNAL
+Notes for you and your agents, with pictures, files and voice recordings, filed by Space and project. A note can go into a chat's message or come back as a reminder.
+
+ON WINDOWS
+Closing the window keeps Real in the notification area, so you still hear from your chats. It can start when you sign in; you turn that on yourself.
+
+PRIVACY
+No account in Real, no analytics, no ads. Real runs on your PC and keeps its data there. Your chats go to Anthropic or OpenAI through their own programs, as they do without Real. Remote access from a phone is off until you turn it on.
+
+Real is free and open source under the MIT license: github.com/RazinAleksandr/real-app
+Help, problems, or an AI answer that should not be there: real-agents.dev/support
+
+Claude Code is made by Anthropic and Codex by OpenAI. Real is an independent app, not affiliated with or endorsed by either.

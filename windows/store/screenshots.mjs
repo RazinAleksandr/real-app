@@ -2,7 +2,7 @@
 //
 //   cd web && npm run build && cd .. && node windows/store/screenshots.mjs --out <folder outside the repository>
 //
-// 1-chat … 6-light: PNG, 2880 × 1620 (the Store takes 1366 × 768 to 3840 × 2160); logo-300: the app tile icon. Run it on
+// 1-chat … 6-light: PNG, 3840 × 2160 (the Store takes 1366 × 768 to 3840 × 2160); logo-300: the app tile icon. Run it on
 // Windows, where the page has Windows' fonts and keys: the `windows` workflow does when it is started by hand, and keeps
 // them as the Real-store-pictures artifact. Captions are in windows/store/listing.
 import { createRequire } from 'node:module';
@@ -24,7 +24,7 @@ const server = await preview({ root: path.join(root, 'web'), preview: { host: '1
 const browser = await chromium.launch();
 
 async function open(theme) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2, colorScheme: theme, locale: 'en-US' });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 3, colorScheme: theme, reducedMotion: 'reduce', locale: 'en-US' });
   await ctx.addInitScript((t) => {
     localStorage.setItem('orbit.theme', JSON.stringify(t));
     localStorage.setItem('orbit.settings', JSON.stringify({ showGuide: false }));
@@ -60,13 +60,16 @@ try {
   await page.click('.brand');
   await page.waitForSelector('.home-card');
   await shot(page, '3-home');
-  await chat(page, 'dark-mode');
-  await page.keyboard.press('ControlOrMeta+Backslash');
-  await chat(page, 'write-tests');
-  await shot(page, '4-side-by-side');
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.keyboard.type('login');
-  await shot(page, '5-palette');
+
+  const two = await open('dark');
+  await chat(two, 'write-tests');
+  await chat(two, 'dark-mode');
+  await two.keyboard.press('ControlOrMeta+Backslash'); // the chat on screen goes to the right
+  await two.waitForFunction(() => document.querySelectorAll('.xterm-rows').length >= 2);
+  await shot(two, '4-side-by-side');
+  await two.keyboard.press('ControlOrMeta+k');
+  await two.keyboard.type('login');
+  await shot(two, '5-palette');
 
   const light = await open('light');
   await chat(light, 'dark-mode');

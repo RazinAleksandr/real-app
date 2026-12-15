@@ -1972,7 +1972,7 @@ function transcript(agent, cols) {
 
 function inputBox(cols) {
   const rule = `${GREY}${'─'.repeat(Math.max(10, cols))}${RESET}`;
-  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}⏵⏵ bypass permissions on (shift+tab to cycle)${RESET}${ESC}2A\r${ESC}3G`;
+  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}${DEMO ? '? for shortcuts' : '⏵⏵ bypass permissions on (shift+tab to cycle)'}${RESET}${ESC}2A\r${ESC}3G`;
 }
 
 // Codex's TUI: a ">_ OpenAI Codex" box, "›" for prompts, "•" for what it does and says.
