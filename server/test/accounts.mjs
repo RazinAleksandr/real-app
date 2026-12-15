@@ -143,6 +143,20 @@ fs.writeFileSync(stateFile(teamA), JSON.stringify({ loggedIn: true, email: 'me@g
 await refreshStatus(teamA);
 if (changesNow()[0]) keepLoginChange(changesNow()[0].id);
 
+// The folder's .claude.json names its login: another one there is checked on the next list, not five minutes later.
+const seenBefore = events.length;
+fs.writeFileSync(stateFile(teamB), JSON.stringify({ loggedIn: true, email: 'me@group.example', orgId: '44444444-dddd', orgName: 'Blue Team', authMethod: 'claude.ai' }));
+fs.writeFileSync(path.join(teamB, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'me@group.example', organizationUuid: '44444444-dddd', organizationName: 'Blue Team' } }));
+let b;
+for (let i = 0; i < 25 && b?.orgName !== 'Blue Team'; i++) {
+  b = listAccounts('claude').find((a) => a.id === 'team-b');
+  await new Promise((r) => setTimeout(r, 200));
+}
+check('a /login in a chat shows in the list and is reported at once, without waiting for the next timed check',
+  b?.orgName === 'Blue Team' && b.label === 'Blue Team' && events.slice(seenBefore).some(([t, c]) => t === 'changed' && c.accountId === 'team-b'),
+  `${b?.orgName} ${events.length - seenBefore}`);
+if (changesNow()[0]) keepLoginChange(changesNow()[0].id);
+
 process.env.FAKE_LOGIN = 'switch';
 const others = Object.fromEntries([teamA].map((d) => [d, fs.readFileSync(stateFile(d), 'utf8')]));
 const runsBefore = runs().length;

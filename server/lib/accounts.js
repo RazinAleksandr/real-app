@@ -55,7 +55,7 @@ const CLAUDE_ACCOUNT_KEYS = new Set(['oauthAccount', 'knownAccounts', 'userID', 
   'orgModelDefaultCache', 'apiCreditLinkStatusCache', 'cachedExtraUsageDisabledReason', 'additionalModelCostsCache',
   'additionalModelOptionsCache', 'managedSettingsNoticeSeenOrg']);
 
-const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgId, orgName, authMethod, plan, problem, checkedAt}
+const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgId, orgName, authMethod, plan, problem, checkedAt, savedLogin}
 const checking = new Map(); // "<kind>:<dir>" -> Promise
 const expired = new Map(); // "codex:<dir>" -> when Codex said the saved login no longer works
 const logins = new Map(); // loginId -> login
@@ -66,6 +66,36 @@ export const accountEvents = new EventEmitter();
 const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
 const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
+
+// Where Claude Code keeps a config dir's state (its login's e-mail and organization, model prices…; no token).
+export const claudeStateFile = (configDir) => (configDir ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json'));
+
+// The login a Claude folder has now: the e-mail and organization in its .claude.json, which `claude auth status`
+// reports too. Comparing it costs a stat (and a read when the file changed), so Real sees a /login made in a chat at
+// once without running `claude`. A sign-in writes the organization's name last, after the token, so a status checked in
+// the middle of one is checked again.
+const savedLogins = new Map(); // configDir|'' -> {mtimeMs, size, login}
+function savedLogin(configDir) {
+  const file = claudeStateFile(configDir);
+  const k = configDir || '';
+  let st;
+  try { st = fs.statSync(file); } catch { return ''; }
+  const seen = savedLogins.get(k);
+  if (seen && seen.mtimeMs === st.mtimeMs && seen.size === st.size) return seen.login;
+  const state = readJson(file, null);
+  if (!state) return seen?.login || ''; // being written
+  const o = state.oauthAccount;
+  const login = o ? [o.emailAddress, o.organizationUuid, o.organizationName].join('\n') : '';
+  savedLogins.set(k, { mtimeMs: st.mtimeMs, size: st.size, login });
+  return login;
+}
+
+// The status was read for another login than the folder has now (or never read). Codex has no such record of its login.
+function loginMoved(configDir, kind) {
+  const st = status.get(key(configDir, kind));
+  return !st || (kind === 'claude' && st.savedLogin !== savedLogin(configDir));
+}
+const statusOld = (configDir, kind) => loginMoved(configDir, kind) || Date.now() - status.get(key(configDir, kind)).checkedAt > STATUS_TTL_MS;
 
 // The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
 // entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
@@ -139,7 +169,7 @@ function distinctLabels(list) {
 
 function describe(kind, id, configDir, spaces) {
   const st = status.get(key(configDir, kind));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) refreshStatus(configDir, kind);
+  if (statusOld(configDir, kind)) refreshStatus(configDir, kind);
   const fallback = configDir ? path.basename(configDir) : 'Default';
   const label = kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
   return {
@@ -182,14 +212,25 @@ export function accountDirs(kind = 'claude') {
   return listAccounts(kindOf(kind)).map((a) => a.configDir);
 }
 
+// The Claude accounts with the login each folder has now: one that changed since its last check is checked first (the
+// list alone shows the old one until a check in the background ends). `claude` runs only for those.
+export async function claudeAccountsNow() {
+  await Promise.all(accountDirs('claude').map(async (dir) => {
+    // Twice at most: a check that was already running may have started before the change.
+    for (let i = 0; i < 2 && loginMoved(dir, 'claude'); i++) await refreshStatus(dir, 'claude');
+  }));
+  return listAccounts('claude');
+}
+
 // Sign-in state of one account; concurrent calls share one run.
 export function refreshStatus(configDir, kind = 'claude') {
   kind = kindOf(kind);
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
+  const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
   const p = (kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
     .then((st) => {
-      if (st) status.set(k, { ...st, checkedAt: Date.now() });
+      if (st) status.set(k, { ...st, checkedAt: Date.now(), savedLogin: login });
       if (st && kind === 'claude') noteLogin(configDir, st);
       return status.get(k) || null;
     })
@@ -325,9 +366,9 @@ function linkClaudeShared(dir) {
     try { fs.lstatSync(dst); exists = true; } catch {}
     if (!exists && fs.existsSync(src)) linkShared(src, dst);
   }
-  const state = path.join(dir, '.claude.json');
+  const state = claudeStateFile(dir);
   if (!fs.existsSync(state)) {
-    const base = readJson(path.join(HOME, '.claude.json'), {}) || {};
+    const base = readJson(claudeStateFile(null), {}) || {};
     const kept = Object.fromEntries(Object.entries(base).filter(([k]) => !CLAUDE_ACCOUNT_KEYS.has(k)));
     fs.writeFileSync(state, JSON.stringify(kept, null, 2), { mode: 0o600 });
   }
@@ -603,7 +644,7 @@ export function stopAllLogins() {
 export async function requireSignedIn(configDir, kind = 'claude') {
   kind = kindOf(kind);
   let st = status.get(key(configDir, kind));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) st = await refreshStatus(configDir, kind);
+  if (statusOld(configDir, kind)) st = await refreshStatus(configDir, kind);
   if (kind === 'codex' && st?.problem === 'not_installed') {
     throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
   }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
   saveRemoteConfig,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
@@ -20,7 +20,7 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
@@ -47,10 +47,10 @@ const journalWork = new JournalWork(journal);
 const journalVoice = new JournalVoice(journal);
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
-  claudeAccounts: () => listAccounts('claude'),
+  claudeAccounts: () => claudeAccountsNow(),
   codexAccounts: () => listAccounts('codex'),
   claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
-  claudePricesFile: (dir) => (dir ? path.join(dir, '.claude.json') : path.join(HOME, '.claude.json')),
+  claudePricesFile: (dir) => claudeStateFile(dir),
   codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
   claudeEnv: (dir) => claudeEnv(dir),
   claudeBin: CLAUDE_BIN,
