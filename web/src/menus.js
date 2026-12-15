@@ -3,7 +3,8 @@
 import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt, featureOn, proactiveLevel, setProactiveLevel, addToWall, wallOf, focusedSpaceId,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
+  addToWall, wallOf, focusedSpaceId,
 } from './state.js';
 import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
@@ -147,26 +148,38 @@ export function agentMenuItems(a, extra = []) {
   ].filter((i) => !i.hidden);
 }
 
-// "Proactive: Off / Light / Medium" for a Space (its chats and every project without a level of its own) or for one
-// project. Only with the proactive brain on (features.proactive). The current level carries a check; a project that
-// follows its Space says so in the tooltip.
+// The proactive layer in a Space's menu (it opens the orb's panel on that Space) and in a project's (its own level, or
+// its Space's).
 export function proactiveMenuItems(spaceId, projectId = null) {
-  if (!featureOn('proactive') || !spaceId || spaceId === 'other') return [];
+  const st = getState();
+  if (!spaceId || spaceId === 'other' || !st.proactive) return [];
   const { level, own } = proactiveLevel(spaceId, projectId);
-  const hint = (lv) =>
-    lv === 'off' ? 'The proactive brain stays silent here.'
-      : lv === 'light' ? 'At most 2 suggestions a day: a chat that waits for you, or work an agent left unfinished.'
-        : 'At most 3 suggestions a day, also next steps and ideas.';
+  const name = (lv) => `${lv[0].toUpperCase()}${lv.slice(1)}`;
+  if (!projectId) return [{ separator: true }, { label: `Proactive: ${name(level)}…`, hint: 'Choose what Real points out in this Space’s chats.', run: () => toggleProactivePanel(true, null, spaceId) }];
+  const spaceLv = proactiveLevel(spaceId, null).level;
   return [
     { separator: true },
-    ...['off', 'light', 'medium'].map((lv) => ({
-      label: `Proactive: ${lv[0].toUpperCase()}${lv.slice(1)}`,
-      kbd: level === lv ? (own ? '✓' : '✓ Space') : undefined,
-      hint: hint(lv),
-      run: () => setProactiveLevel(spaceId, projectId, lv),
-    })),
+    {
+      label: `Proactive: ${name(level)}${own ? '' : ' (Space)'}…`,
+      hint: 'This project’s own level, or its Space’s.',
+      run: () => openQuickPick({
+        title: 'Proactive in this project',
+        placeholder: 'What Real points out in its chats',
+        items: [
+          { id: null, label: `Like the Space (${name(spaceLv)})`, detail: 'follows the Space’s level', current: !own },
+          ...PROACTIVE_LEVELS.map((lv) => ({ id: lv, label: name(lv), detail: LEVEL_HINT[lv], current: own && lv === level })),
+        ],
+        onPick: (item) => setProactiveLevel(spaceId, projectId, item.id),
+      }),
+    },
   ];
 }
+const LEVEL_HINT = {
+  off: 'Nothing',
+  light: 'Only what is stuck',
+  medium: 'Also next steps',
+  high: 'Also ideas, a look every morning',
+};
 
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [

@@ -356,8 +356,8 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
-the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: Enter opens a note, Esc closes
-it, ⌘J again goes back to where you were.
+the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: ↑ ↓ go from note to note, Enter
+opens one, Esc closes it, ⌘J again goes back to where you were.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
@@ -389,7 +389,8 @@ it, ⌘J again goes back to where you were.
   leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
   with one idea it is filled in at once.
 - **Files by voice**: say "attach invoice.txt and the screenshot from my desktop" in a recording. Real looks for the
-  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes your newest screenshot.
+  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes the newest screenshot you
+  took before the recording ended.
   Under the recording, **Asked for in the recording** shows what it understood: a file it found (grey, with where it
   came from; **2 more** swaps in another one it found), **Pick** when two files have that name, **Choose File…** when
   it found nothing (both amber), and × when you don't want it. A list row shows an amber paperclip until you have
@@ -469,28 +470,45 @@ the picture to a chat or keep it as a note.
 - Agents use boards too: `orbit board "Voice latency"` prints its words, arrows and the path of its picture;
   `orbit sticky "Voice latency" "Try int8" --to "TTS vocoder"` adds a sticky note joined to the box that says
   *TTS vocoder*. An open board shows it at once.
-- A board saves itself as you draw, also when you reload the page or close the window right after a change.
+- A board saves itself as you draw, also when you reload the page, close the window or quit Real right after a change.
 - Boards live in `~/.config/orbit/boards`, one folder per board: `board.excalidraw` (opens in excalidraw.com),
   `board.png` and `board.md`. The board is on the Mac's window for now, not on the phone.
 
-## Proactive (on hold)
+## Proactive
 
-Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
-coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
-for a project. It is off by default while on hold: `"features": {"proactive": true}` in
-`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+Real can look at the chats of a Space in the background and point out work worth coming back to: a chat that waits for
+your answer, work an agent left broken or half-done, the next step after finished work, an idea for new work. Each one
+is a **moment**, and it shows in the chat it is about. Nothing is sent until you say Yes.
 
-- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
-  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
-  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
-  next steps and ideas.
-- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
-  opens in its project with the draft. Nothing is sent until you send it.
-- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
-  5-hour window. What you ignore or close it suggests less of.
-- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
-  every 20 minutes per Space. It only reads.
-- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
+It is off by default while on hold: `"features": {"proactive": true}` in `~/.config/orbit/config.json` on the Mac
+turns it on (restart Real).
+
+- **The orb** at the top right of the window (on the phone, at the top of the home screen) is the one place to look.
+  Grey ring: off. Quiet: nothing waits. Turning: Real is looking. Bright with a number: moments wait for you. Grey
+  sphere: quiet hours. Click it for its panel.
+- **The level**: in the panel, pick a Space (the number on its chip is what waits there; the panel shows that Space's
+  moments) and move the slider, or use the arrow keys, Home and End. **Off** looks at nothing. **Light**: only what is stuck
+  (a question you owe, broken work), up to 2 a day, no notifications. **Medium**: also the next step after finished
+  work, up to 4 a day, a notification only when a chat waits for your answer. **High**: also ideas for new work and a
+  look every morning, up to 8 a day, notifications for all but ideas. A project follows its Space; right-click it and
+  choose **Proactive: …** to give it its own level.
+- **A moment** shows as a card over its chat (and a small orb on the chat's row). It says what and why, shows the
+  message it would send, and **Why this?** quotes what it found in the chat.
+  - **Yes, send** sends the message to the chat as yours. **Edit first** types it into the chat for you to change.
+  - **Yes, type it** (a question you owe, or a chat that waits on its own question) only types it: you finish and send.
+  - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it. Cancel
+    keeps the idea for later.
+  - **Later**: in an hour, this evening or tomorrow morning. **No**: already done, not useful, or no more like this in
+    the Space (the panel lists those; click one to take it back).
+  - After a Yes, the chat asks how useful it was, 0 to 5, with a comment if you like. Real reads it.
+- A moment goes away by itself after 3 days, when you carry on in that chat, or when you turn its Space down or off. The
+  panel keeps **Later** (never back inside quiet hours) and **Earlier** (answered, with their rating).
+- **Quiet hours** (22:00–9:00 unless you change them at the bottom of the panel): no looks and no moments; what comes
+  up waits for the morning. It also waits while the chat works and when your account has used more than 80 % of its
+  5-hour window.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002–0.004 a look, at most one
+  look every 20 minutes per Space and a few a day (the panel shows today's looks and their cost). It only reads.
+- Why it proposed something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 

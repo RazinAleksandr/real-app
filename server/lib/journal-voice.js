@@ -240,7 +240,7 @@ export class JournalVoice {
           e.spokenFiles = named.exact;
           e.projectFiles = [...new Set([...named.suggestions, ...matchFiles(index, quote)])];
           // What the speaker asked to attach, found or not: shown in the note, attached when the idea is saved.
-          e.requests = await resolveRequests({ index, names: e.requestedFiles, screenshotCount: e.requestedScreenshots, quote });
+          e.requests = await resolveRequests({ index, names: e.requestedFiles, screenshotCount: e.requestedScreenshots, quote, endedAt: this.file(id, name)?.addedAt });
         }
         // A blank note (only the recording) becomes the first idea.
         if (blank(this.journal.require(id))) entries[0].id = id;

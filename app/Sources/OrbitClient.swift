@@ -123,13 +123,13 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
         _ = try await request("api/notes/\(path)", method: "PATCH", data: body, as: Ack.self)
     }
 
-    /// A suggestion's notification was closed unopened (the proactive brain learns from it).
+    /// A moment's notification was closed unopened (the proactive layer learns from it).
     func closeSuggestion(_ id: String) async throws {
         struct Closed: Decodable { let id: String }
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("/")
         let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
-        _ = try await request("api/proactive/suggestions/\(path)/close", method: "POST", as: Closed.self)
+        _ = try await request("api/proactive/moments/\(path)/closed", method: "POST", as: Closed.self)
     }
 
     /// Raw GET, for checks of static files (self-test).

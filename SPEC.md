@@ -90,7 +90,7 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level} } }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: false, sessionSearch: false, proactive: false} }`
 - **Features on hold** (`features` in config.json, `CONFIG_DEFAULTS.features` in `lib/util.js`): built, but off by
   default while on hold, so a release from `main` ships without them. `true` turns one on (restart the server, or
@@ -103,8 +103,8 @@ which the existing `ctx` tool already handles.
     Off: ⌘K and Go to Chat match chat names (and last messages) only, the palette answers "the last chat about X" from
     the chat list (names, projects, last messages), `/api/agents/search` answers 404 `feature_off` (the iPhone keeps
     its own matches), and `/api/route` neither searches nor starts the search worker.
-  - `proactive`: the proactive brain (below, "Proactive (on hold)"). Off: it never starts, every `/api/proactive*`
-    route answers 404 `feature_off`, and the menus have no Proactive items.
+  - `proactive`: the proactive layer (below, "Proactive"). Off: it never starts, every `/api/proactive*` route answers
+    404 `feature_off`, and the page shows no orb, no moment cards and no Proactive menu items.
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
@@ -286,7 +286,8 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
 | POST | `/api/boards` | `{title?, spaceId?, projectId?, scene?}` (≤ 20 MB) | `Board` with `scene`. `scene` is an Excalidraw scene (`{elements: [...], files?}`; an imported `.excalidraw` file); none: an empty one. 400 `bad_scene`, `bad_place`; 413 `too_large` (over 20,000 elements, a title over 200 characters) |
 | GET | `/api/boards/:ref` | `ref`: id or exact title | `Board` with `scene`; 404 `not_found`, 409 `ambiguous` (two boards of that title) |
-| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the whole scene after a pause in the edits, with `by` (its own random id) so it can tell its own saves from others' in the `board` events |
+| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the scene's elements after a pause in the edits (its pictures go apart, below), with `by` (its own random id) so it can tell its own saves from others' in the `board` events. The server keeps the pictures the elements use, adds any `scene.files` brings (an older page), drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
+| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged, no event; 400 `bad_files` |
 | DELETE | `/api/boards/:id` | | `{ok}`: the board's folder is removed |
 | PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
 | POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
@@ -319,13 +320,17 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/push/apns` | `{token, topic, sandbox, key}` | the Real iPhone app turns on its notifications: its APNs device token (hex), its bundle id, `sandbox` for a development build, and a 32-byte key (base64) the notifications are sealed with. Only a phone through the relay (403 `relay_only`); 400 `bad_push_registration` |
 | DELETE | `/api/push/apns` | | that phone turns them off (also when it forgets the Mac) |
 | GET | `/api/health` | | `{ok, version, features: {journalActions, sessionSearch, proactive}}`: `features` says which features on hold are on |
-| GET | `/api/proactive` | `?space=` | `{levels, suggestions, learned}`: where the brain is on, the last suggestions (newest first) and what each Space's kinds have taught it. On hold: 404 `feature_off` unless `features.proactive` (all of `/api/proactive*`) |
-| PUT | `/api/proactive/level` | `{spaceId, projectId?, level}` | `level` is `off` \| `light` \| `medium` (400 `bad_level`). Kept in state.json; broadcasts `{type:'proactive', levels}`. Returns `{levels}` |
-| POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{suggestions, costUsd, model, silentReason}` or `{skipped}` |
-| POST | `/api/proactive/suggestions/:id/open` | | The click: `{action: 'chat'\|'new_chat', agentId, spaceId, projectId, draft, name}`. Nothing is sent or created: the page opens the chat with the draft typed, or the New chat form. 404 `not_found` |
-| POST | `/api/proactive/suggestions/:id/dismiss` | `{reason?}` | "No": not shown again for 14 days; a reason goes to the Space's profile the judge reads |
-| POST | `/api/proactive/suggestions/:id/close` | | Its notification was closed unopened (a weak "not now") |
-| POST | `/api/proactive/suggestions/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the suggestion and in the log; a comment goes to the Space's profile |
+| GET | `/api/proactive` | | `{spaces, projects, muted, quiet, moments, today, looking, learned}`: the levels, the kinds muted per Space, quiet hours, the moments shown, back later or answered in the last 7 days (newest first), today's looks and their cost per Space, the Spaces being looked at now, what each Space's kinds have taught it. 404 `feature_off` when `features.proactive` is false |
+| PUT | `/api/proactive/level` | `{spaceId, projectId?, level}` | `level` is `off` \| `light` \| `medium` \| `high`; a project's `null` follows its Space (400 `bad_level`). Kept in state.json; broadcasts `{type:'proactive', proactive}`. Returns the snapshot |
+| PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
+| POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
+| POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
+| POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
+| POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
+| POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
+| POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
@@ -659,10 +664,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the Space it was opened from, with the menu "which notes" and the place on each row.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
   written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
-  on `pagehide` or when the page hides, with `keepalive`: Quit in Real.app tells the page nothing), one save after
+  on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the app's
+  `orbitApp.saveAll()` saves the words before the server stops: `onBeforeQuit` in `web/src/app.js`), one save after
   another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
   More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
-  (`orbit.noteDraft`), for a server that does not answer: the next start saves it and says so (Open). Its menus, dialogs and
+  (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
+  that does not answer: the next start saves it and says so (Open). A copy whose words the server has already (the
+  page went before the answer came back) is dropped without a word; a new note set to Auto is placed then. Its menus, dialogs and
   toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
@@ -715,7 +723,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   project, then the Desktop, Downloads and Documents (one folder level down), and a screenshot among the newest in
   the folder macOS saves them to (`com.apple.screencapture location`, else the Desktop). One file with the name in
   the project, else one in those folders, is attached (`attached`, the others found to swap to); two with the name
-  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest. Files are
+  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest one taken
+  by the end of the recording (it may be transcribed later); the later ones are offered after the others. Files are
   read only when attached: a regular file inside one of those folders, no link out of it, 30 MB at most. The note
   shows the requests under its recording (**Asked for in the recording**: found ones grey with where they came from
   and **N more** to swap; **Pick** and **Choose File…** in amber; × for none), the split offer shows each idea's as
@@ -794,11 +803,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     dropped (Finder in Real.app) is kept inside the board, at most 1600 px a side.
   - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
     `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
-  - Saving: the scene 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both when
-    the tab closes. Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window,
-    another app in front) sends the scene at once with `keepalive` (up to 64 KB; a bigger one goes as a plain request)
-    and keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the scene and the `rev` it was drawn on). The next load
-    takes the copy (and saves it) only while the server's board is still at that `rev`; otherwise the copy goes.
+  - Saving: the elements 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both
+    when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
+    Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window, another app in
+    front) keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the elements, any picture not on the server yet
+    when there is room for it, and the `rev` they were drawn on) and sends the elements at once with `keepalive`. A save
+    too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
+    as an access control error), and the copy covers it. The next load takes the copy (and saves it) only while the
+    server's board is still at that `rev`; otherwise the copy goes. When Real quits (⌘Q, which gives the page no
+    `pagehide`) the app calls `orbitApp.saveAll()` first (APP.md), and the board saves its elements, its pictures and
+    then its picture for agents.
   - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a
     pasted picture), into the input of the chat on screen beside the board, else of a chat picked from the open tabs
     and the Space's recent chats. The chat opens beside the board; the text says the board's name and the path of its
@@ -1153,44 +1167,72 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
   the key (removing one of several machines unregisters only there). A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
 
-## Proactive (on hold)
+## Proactive
 
-Behind `features.proactive` (off by default; it does not go to `main` while on hold). A background brain that, where
-the user turned it on, notices work worth coming back to and suggests it as a notification. No assistant chat, no
-orchestrator: a click opens an existing chat with a draft typed in, or the New chat form in the project, and the user
-sends it. Nothing is ever sent to a chat on its own. Code: `server/lib/brain.js` (detector, gate, learning, the Brain),
-`server/lib/brain-io.js` (the judge call, the Space's digest).
+A background layer that, where the user turned it on, notices work worth coming back to (a question the user owes, work
+left broken or half-done, the next step after finished work, an idea for new work) and proposes it as a **moment** in
+the chat it is about. There is no assistant chat and no orchestrator chat: one entry point (the orb), and each moment
+lives in its target chat, or opens the New chat form in its project. Nothing is sent without the user's Yes. Code:
+`server/lib/brain.js` (detector, gate, learning, the Brain), `server/lib/brain-io.js` (the judge call, the Space's
+digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card). In `deploy` it sits behind
+`features.proactive`; the server answers 404 `feature_off` and the page shows no orb when it is off.
 
-- **Where it is on**: a level per Space and per project (`state.proactive`), set from the Space's and the project's
-  context menu (Proactive: Off / Light / Medium) or `PUT /api/proactive/level`. A project's own level wins over its
-  Space's; no level is off. Light: kinds `owed` and `unfinished`, at most 2 a day, 4 h apart. Medium: also `next_step`
-  and `idea`, at most 3 a day, 2 h apart.
-- **1. Detector** (no model), on every `agents` and `notify` event and once a minute: a chat in `needs_input` for 15
-  minutes or more (`waiting`), a `failed` chat, a turn that ended after 2 minutes of work or more (`finished`). Each
-  signal once. Signals of a Space wait 3 minutes for more (30 at most), then one judge call.
-- **2. Judge**: one call per Space, at most one every 20 minutes, skipped when the Space's account is over 80 % of its
-  5-hour window. Claude haiku with the Space's account: `claude -p --model haiku --output-format json --json-schema …
-  --no-session-persistence --strict-mcp-config --tools '' --settings '{"disableAllHooks":true}'`, in
-  `ORBIT_HOME/brain/judge`; a Space whose Claude account is signed out uses its Codex account (`codex exec
-  --ephemeral --sandbox read-only`, the cheapest model). It reads only: the last turns of the Space's chats active in
-  the last 7 days (at most 20), their status and continuation marks, git facts per project (branch, uncommitted files,
-  commits of the week), Journal notes, its own recent suggestions and their outcomes, the user's words about earlier
-  ones. It answers 0–3 suggestions `{kind, chat, project, title, body, evidence, draft, confidence}` and why it kept
-  quiet. About $0.002 a call.
-- **3. Gate** (no model), for each suggestion, in order: the level (off, kind not in it), older than 3 days, the chat
-  gone, archived or working, "no" to the same thing in the last 14 days, the same thing shown in the last 3 days, over
-  80 % of the window, a kind the user's reactions taught is useless (a Thompson sample under 0.2); then quiet hours
-  (22:00–9:00), the daily cap and the gap make it wait.
-- **4. Delivery**: `{type:'suggestion', suggestion}` over `/ws/events` (Real.app posts a macOS notification; a browser tab
-  with desktop notifications on shows one) and Web Push to the phones (`url: ./?suggestion=<id>`), like the chats'
-  own. The click calls `orbitApp.openSuggestion(id)` / opens `?suggestion=<id>` → `POST …/open`.
-- **5. Memory**, in `ORBIT_HOME/brain/`: `suggestions.json` (the last 500 with status `pending` → `delivered` →
-  `opened` \| `dismissed` \| `closed` \| `ignored` (3 days unopened) or `dropped`, rating, comment), `learning.json` (a
-  Beta(a, b) per Space and kind, prior 3/3, fading to it with a 3-week half-life: opened 1, a rating 4–5 1, 2–3 0.5,
-  0–1 0, closed 0.25, dismissed or ignored 0), `profile-<space>.md` (the user's words, read by the judge) and
-  `log.jsonl` (each decision: `level`, `skip`, `judge` with cost and why it kept quiet, `gate`, `outcome`, `feedback`).
-- Ratings and comments have an API and no UI yet.
+- **Levels**, per Space and per project (`state.proactive`; a project follows its Space unless it has its own; none is
+  off). Set from the orb's panel (a slider per Space), the Space's menu (Proactive: …, opens the panel) and the
+  project's menu (a quick pick with "Like the Space"), or `PUT /api/proactive/level`. A level decides which kinds can
+  come up, how many a day, which of them may notify and how often the judge looks; it never lets anything be sent
+  without the Yes.
 
+  | Level | Kinds | Moments a day | Notifies | Looks a day |
+  |---|---|---|---|---|
+  | off | none | 0 | none | 0 |
+  | light | `owed`, `unfinished` | 2 | none | 4 |
+  | medium | + `next_step` | 4 | `owed`, 2 h apart | 8 |
+  | high | + `idea`, a look every morning | 8 | all but `idea`, 45 min apart | 16 |
+
+- **1. Detector** (no model), on every `agents` and `notify` event and once a minute: a chat in `needs_input` for an
+  hour or more (`waiting`), a `failed` chat, a turn that ended after 2 minutes of work or more (`finished`), a reply
+  that hit a usage limit (`limit`), a chat silent for 18 hours to 10 days whose last reply leaves something open
+  (`quiet`). Each signal once. Signals of a Space wait 3 minutes for more (30 at most) and past quiet hours, then one
+  judge call.
+- **2. Judge**: one call per Space, at most one every 20 minutes and the level's looks a day, skipped when the Space's
+  account is over 80 % of its 5-hour window. Claude haiku with the Space's account: `claude -p --model haiku
+  --output-format json --json-schema … --no-session-persistence --strict-mcp-config --tools ''
+  --settings '{"disableAllHooks":true}'`, in `ORBIT_HOME/brain/judge`; a Space whose Claude account is signed out uses
+  its Codex account (`codex exec --ephemeral --sandbox read-only`, the cheapest model). It reads only: the signals in
+  words, the last turns of the Space's chats active in the last 7 days (at most 20), their status, git facts per
+  project (branch, uncommitted files, commits not pushed, commits of the week), up to 12 AJournal notes (reminders
+  first, with their time), its recent moments and the answers, the Space's profile (the user's words). The prompt names
+  the kinds the level allows. It answers 0–3 moments `{kind, chat, project, title, why, evidence, draft, confidence}`
+  (one per chat) and why it kept quiet. About $0.002–0.004 a call.
+- **3. Gate** (no model), for each moment, in order: the level (off, kind not in it), a kind the user muted in the
+  Space, older than 3 days, the chat gone or archived, the chat moved on since the look (resolved), "no" to the same
+  thing in the last 14 days, the same thing shown, snoozed or accepted in the last 3 days, a kind the answers taught is
+  useless (6+ answers averaging under 0.15); then a working chat, quiet hours (default 22:00–9:00) and the daily cap
+  make it wait. A delivered moment notifies only if its level lets that kind notify, the gap since the last
+  notification passed, and the answers have not taught that the kind is not worth a notification (4+ under 0.35).
+- **4. Delivery**: the moment shows in the orb (title bar; the phone's home top bar), as a card in its chat (over the
+  top right of the terminal, which keeps its size; above the phone's chat) and as a mark on the chat's row. A moment
+  that notifies goes as `{type:'suggestion', suggestion}` over `/ws/events` (Real.app posts a macOS notification; a
+  browser tab with desktop notifications on shows one), Web Push and APNs to the phones (`url: ./?suggestion=<id>`). The
+  click calls `orbitApp.openSuggestion(id)` / opens `?suggestion=<id>`: the moment's chat with its card, or the panel on
+  an idea. The orb counts the moments of every Space; its panel shows one Space at a time (its chips count what waits
+  in each and it opens on one where something waits). In a low window the card scrolls so the chat's input stays clear.
+  Every change broadcasts `{type:'proactive', proactive}`.
+- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
+  for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
+  `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,
+  Cancel leaves it waiting), **Later** (in 1 hour, this evening, tomorrow morning; never inside quiet hours: it comes
+  back when they end), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?"
+  0–5 with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it; one its level no longer
+  allows (the Space or project turned off or down, its kind muted) is dropped at once, so the orb stops counting it.
+- **6. Memory**, in `ORBIT_HOME/brain/`: `moments.json` (the last 500: `pending` → `shown` → `accepted` \| `dismissed` \|
+  `snoozed` (back to `pending` at its time) \| `resolved` \| `expired` \| `dropped`; answer, rating, comment;
+  `suggestions.json` of the first version is migrated), `learning.json` (a Beta(a, b) per Space and kind, prior 3/3,
+  fading to it with a 3-week half-life: accepted 1, Later 0.5, a second Later 0.3, already done 0.3, closed unopened
+  0.25, seen and unanswered 0.2, not useful or muted 0; a rating 4–5 1, 2–3 0.5, 0–1 0), `today.json` (looks and cost
+  per Space), `profile-<space>.md` (the user's words, read by the judge) and `log.jsonl` (each decision: `level`,
+  `skip`, `judge` with cost and why it kept quiet, `gate`, `outcome`, `feedback`).
 
 ## Non-goals for v1
 

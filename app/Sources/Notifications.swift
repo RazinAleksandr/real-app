@@ -24,7 +24,10 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         guard isSupported else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        JournalReminders.register()
+        // setNotificationCategories replaces the whole set, so the reminders' category and the proactive layer's go in
+        // one call. Closing a moment's notification unopened is a signal too, so the close is reported.
+        JournalReminders.register(with: [UNNotificationCategory(identifier: Self.suggestionCategory, actions: [],
+                                                                intentIdentifiers: [], options: [.customDismissAction])])
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             if let error { Log.app.error("notifications: \(error.localizedDescription)") }
             if !granted { Log.app.info("notifications are not allowed") }
@@ -67,12 +70,12 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [JournalReminders.identifier(noteId)])
     }
 
-    /// A suggestion of the proactive brain. Its click opens what the server says (nothing is sent to a chat).
+    /// A moment of the proactive layer. Its click opens the moment's chat with its card (nothing is sent to a chat).
     func post(_ suggestion: SuggestionNotice) {
         guard isSupported else { return }
         let content = UNMutableNotificationContent()
         content.title = suggestion.title
-        if let body = suggestion.body, !body.isEmpty { content.body = body.clipped(180) }
+        if let why = suggestion.why, !why.isEmpty { content.body = why.clipped(180) }
         content.categoryIdentifier = Self.suggestionCategory
         content.threadIdentifier = "proactive"
         content.userInfo = ["suggestionId": suggestion.id]

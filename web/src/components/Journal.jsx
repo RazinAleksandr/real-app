@@ -17,6 +17,7 @@ import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { onBeforeQuit } from '../app.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -25,6 +26,9 @@ const DAY = 864e5;
 // The open note's words are saved this long after typing stops, and at least this often while it goes on.
 const AUTOSAVE_PAUSE = 600;
 const AUTOSAVE_EVERY = 2000;
+// …and kept on this device (for a server that does not answer) this long after, and at least this often.
+const DRAFT_PAUSE = 250;
+const DRAFT_EVERY = 1000;
 const startOfDay = (ms) => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -1289,22 +1293,22 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // is placed by its whole words then, not by its first ones.
   const made = useRef(null);
   const sentPlace = useRef(note ? null : undefined);
-  const [, landed] = useState(0); // a render once a save lands: dirty reads the refs
-  const known = !!(note || made.current);
   const fixedPlace = (pl) => (pl && pl !== 'auto' && !pl.within ? pl : undefined);
-  const placeToSend = place !== sentPlace.current ? place ?? undefined : undefined;
-  const wordsDirty = known
+  // Asked when needed, not when drawn: a save that has just landed moved the refs.
+  const known = () => !!(note || made.current);
+  const placeToSend = () => (place !== sentPlace.current ? place ?? undefined : undefined);
+  const wordsDirty = () => (known()
     ? title.trim() !== base.current.title.trim() || text !== base.current.text || (!!fixedPlace(place) && place !== sentPlace.current)
-    : hasWords;
-  const dirty = known
-    ? wordsDirty || placeToSend !== undefined || files.length > 0 || paths.length > 0 || removed.length > 0
-    : !empty;
+    : hasWords);
+  const dirty = () => (known()
+    ? wordsDirty() || placeToSend() !== undefined || files.length > 0 || paths.length > 0 || removed.length > 0
+    : !empty);
   const payload = () => ({
-    id: note?.id || made.current || undefined, title, text, place: placeToSend, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
+    id: note?.id || made.current || undefined, title, text, place: placeToSend(), files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
     ...(!note && source ? { source } : {}), ...(!note && remindAt ? { remindAt } : {}),
   });
   const latest = useRef(null);
-  latest.current = { dirty, wordsDirty, empty, payload, note, place, fixedPlace, recording: rec.recording };
+  latest.current = { dirty, wordsDirty, empty, payload, note, place, recording: rec.recording };
 
   // Saves go one after another, each with what is written when its turn comes (the first may be making the note the
   // next ones change). 'words': the title and text as they are typed (and a place picked), nothing if they are saved;
@@ -1315,11 +1319,11 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       const l = latest.current;
       if (mode !== 'done') {
         if (finished.current) return null; // saved or dropped on the way out
-        if (!(mode === 'words' ? l.wordsDirty : l.dirty)) return null;
+        if (!(mode === 'words' ? l.wordsDirty() : l.dirty())) return null;
         if (l.note && !getState().notes.some((n) => n.id === l.note.id)) return null; // deleted meanwhile
       }
       const p = l.payload();
-      if (mode === 'words') Object.assign(p, { files: [], paths: [], removed: [], place: l.fixedPlace(p.place) });
+      if (mode === 'words') Object.assign(p, { files: [], paths: [], removed: [], place: fixedPlace(p.place) });
       if (recording) p.files = [...p.files, recording];
       sent.current = { title: p.title, text: p.text };
       const r = await saveNote(p, { writing: mode === 'words', keepalive });
@@ -1327,7 +1331,6 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       if (!l.note) made.current = r.id;
       base.current = { title: r.title || '', text: r.text || '' };
       if (p.place !== undefined) sentPlace.current = l.place;
-      landed((n) => n + 1);
       return r;
     });
     queue.current = run.catch(() => null);
@@ -1341,19 +1344,24 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const keepDraft = () => {
     const l = latest.current;
     if (finished.current) return;
-    if (!l.dirty || l.empty) return keepNoteDraft(null);
+    if (!l.dirty() || l.empty) return keepNoteDraft(null);
     const p = l.payload();
     keepNoteDraft({ id: p.id || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
   const since = useRef(0); // when the words began to differ from the saved ones
+  const copied = useRef(0); // when they began to differ from the copy on this device
   useEffect(() => {
-    const draft = setTimeout(keepDraft, 250);
-    if (!since.current) since.current = Date.now();
-    const wait = Math.max(0, Math.min(AUTOSAVE_PAUSE, since.current + AUTOSAVE_EVERY - Date.now()));
+    const now = Date.now();
+    if (!copied.current) copied.current = now;
+    if (!since.current) since.current = now;
+    const draft = setTimeout(() => {
+      copied.current = 0;
+      keepDraft();
+    }, Math.max(0, Math.min(DRAFT_PAUSE, copied.current + DRAFT_EVERY - now)));
     const auto = setTimeout(() => {
       since.current = 0;
-      send('words').then((r) => r && keepDraft());
-    }, wait);
+      send('words').then(() => keepDraft()); // saved: the copy goes; not saved (no answer): the copy stays up to date
+    }, Math.max(0, Math.min(AUTOSAVE_PAUSE, since.current + AUTOSAVE_EVERY - now)));
     return () => {
       clearTimeout(draft);
       clearTimeout(auto);
@@ -1374,13 +1382,21 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
+  // Real quits (⌘Q, Quit in the menu bar or the tray): no pagehide comes, so the app asks first and waits up to 2 s,
+  // shared with the boards (app.js onBeforeQuit). The words go in one short save; it resolves once the server has them.
+  useEffect(() => onBeforeQuit(async () => {
+    keepDraft();
+    await send('words');
+    if (latest.current.wordsDirty()) throw new Error('The note could not be saved');
+    keepDraft();
+  }), []);
 
   // recording: a take to add (saved with the note); close: the note is done.
   const save = async ({ close = false, recording = null } = {}) => {
     if (busy) return null;
     await queue.current; // a save of the words in flight first: it may be making the note
     const l = latest.current;
-    if (!recording && !l.dirty) {
+    if (!recording && !l.dirty()) {
       finished.current = true;
       keepNoteDraft(null);
       if (close) onClose();
@@ -1766,7 +1782,7 @@ export function NoteSheet({ inPanel = false }) {
       const a = document.activeElement;
       if (a && a !== document.body && a.isConnected) return;
       const pane = document.querySelector('.journal-panel');
-      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex]'))?.focus({ preventScroll: true });
+      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex]'))?.focus({ preventScroll: true, focusVisible: true });
     }
   }, [sheet]);
   if (!sheet || gone) return null;
@@ -2173,6 +2189,16 @@ function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
   );
 }
 
+// ↑ and ↓ go from note to note, as in a list of VS Code.
+function stepRows(e) {
+  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.altKey || !e.target.matches?.('.jn-entry[tabindex]')) return;
+  const rows = [...e.currentTarget.querySelectorAll('.jn-entry[tabindex]')];
+  const next = rows[rows.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
+  if (!next) return;
+  e.preventDefault();
+  next.focus({ focusVisible: true });
+}
+
 // The list: a head (AJournal, Search, New Note, Close), which notes (a menu), then the notes whose reminder has come,
 // then the rest by day. Search looks in every note. On the phone and in the narrow window it is the iPhone's AJournal:
 // a large title with how many notes, Which Notes and New Note as round buttons, the search field under the title,
@@ -2280,7 +2306,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
       ) : (
         <ScopeBar scope={scope} />
       )}
-      <div className="jn-scroll" role="list" aria-label="Notes" ref={scroll}>
+      <div className="jn-scroll" role="list" aria-label="Notes" ref={scroll} onKeyDown={stepRows}>
         {mobile && (
           <>
             <LargeTitle title="AJournal" sub={countLine} />

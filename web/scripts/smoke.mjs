@@ -603,9 +603,10 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-row');
       await change(m, other);
-      // On the phone toasts drop from the top, clear of the tab bar and the message field.
+      // On the phone toasts drop from the top, clear of the tab bar and the message field, and under the bar's buttons.
       const box = await m.locator('.toast:has-text("Northwind: Claude account is now Other Org")').boundingBox({ timeout: 4000 });
-      expect(box && box.y < 120, `the phone toast at ${box?.y}`);
+      const bar = await m.locator('.m-top').first().boundingBox();
+      expect(box && box.y < 140 && (!bar || box.y >= bar.y + bar.height - 1), `the phone toast at ${box?.y}, the bar to ${bar && bar.y + bar.height}`);
       await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     } finally {
@@ -1124,7 +1125,8 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive (on hold): with the flag off, no Proactive items in the Space and project menus', async () => {
+  await check('proactive (on hold): with the flag off, no orb and no Proactive items in the Space and project menus', async () => {
+    expect((await page.locator('.orb-btn').count()) === 0, 'an orb without the feature');
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the Space menu offers Proactive');
@@ -1133,42 +1135,6 @@ try {
     await page.waitForSelector('.cm-item:has-text("Copy Path")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the project menu offers Proactive');
     await page.keyboard.press('Escape');
-  });
-
-  await check('proactive (features=proactive): Off / Light / Medium for a Space and a project; a suggestion opens the New chat form with its draft', async () => {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    p.setDefaultTimeout(5000);
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive`);
-      await p.waitForSelector('.activity-bar');
-      if (!(await p.locator('.ab-space.selected[data-space="northwind"]').count())) await p.click('.ab-space[data-space="northwind"]');
-      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
-      await p.click('.space-menu-btn');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      const items = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts();
-      expect(items.length === 3 && /Off\s*✓/.test(items[0]), `Space items: ${items.join(' | ')}`);
-      await p.click('.cm-item:has-text("Proactive: Medium")');
-      const put = await p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'PUT' && r.path === '/api/proactive/level').pop()?.body);
-      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
-      await p.waitForTimeout(400); // the fixture answers after 160 ms
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Copy Path")');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      { const t = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts(); expect(/Medium\s*✓ Space/.test(t.join('|')), `the project does not say it follows its Space: ${t.join(' | ').replace(/\n/g, ' ')}`); }
-      await p.click('.cm-item:has-text("Proactive: Off")');
-      await p.waitForTimeout(400);
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Proactive: Off")');
-      expect(/Off\s*✓$/.test((await p.locator('.cm-item:has-text("Proactive: Off")').innerText()).trim()), 'the project\'s own Off is not checked');
-      await p.keyboard.press('Escape');
-      await p.evaluate(() => window.orbitApp.openSuggestion('sug-idea-1'));
-      await p.waitForSelector('.new-form .nf-prompt');
-      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
-      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
-      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/agents'))), 'a chat was created before the user confirmed');
-    } finally {
-      await p.close();
-    }
   });
 
   await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
@@ -1200,6 +1166,210 @@ try {
       await p.waitForFunction(() => document.querySelectorAll('.group').length === 2);
       await p.waitForSelector('.group:nth-of-type(2) .tab.active:has-text("write-tests")');
     } finally { await p.close(); }
+  });
+
+  // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
+  // chat (Yes / Later / No).
+  const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
+    const p = await browser.newPage(opts);
+    p.setDefaultTimeout(5000);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive${q}`);
+    await p.waitForSelector(opts.isMobile ? '.app' : '.activity-bar');
+    return p;
+  };
+  const fixtureReq = (p, method, path) => p.evaluate(([m, pa]) => (window.__orbitFixtureRequests || []).filter((r) => r.method === m && r.path === pa), [method, path]);
+
+  await check('proactive: one orb in the title bar with the count; its panel has the Spaces, the level slider and the moments', async () => {
+    const p = await proactivePage();
+    try {
+      await p.waitForSelector('.titlebar-right .orb-btn.has .orb-count');
+      expect((await p.locator('.titlebar-right .orb-btn').count()) === 1, 'not one orb');
+      expect((await p.locator('.orb-count').innerText()) === '4', `count: ${await p.locator('.orb-count').innerText()}`);
+      await p.click('.orb-btn');
+      await p.waitForSelector('.pv-panel .pv-slider');
+      const chips = await p.locator('.pv-space').allInnerTexts();
+      expect(chips.length === 3 && /Northwind\s*High/.test(chips[0]) && /Research\s*Light/.test(chips[1]) && /Personal\s*Off/.test(chips[2]), `Spaces: ${chips.join(' | ')}`);
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'High', 'Northwind is not at High');
+      expect(/ideas/.test(await p.locator('.pv-level-text').innerText()), 'High does not say it brings ideas');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 4, 'not 4 moments under Now');
+      expect((await p.locator('.pv-section:has-text("Later") .moment-row').count()) === 1, 'the snoozed moment is not under Later');
+      expect((await p.locator('.pv-section:has-text("Earlier") .moment-row .rating').count()) === 1, 'the answered moment has no rating');
+      // the keyboard moves the level: ← from High is Medium, for the Space shown
+      await p.focus('.pv-slider');
+      await p.keyboard.press('ArrowLeft');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'Medium');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
+      expect(/next step/i.test(await p.locator('.pv-level-text').innerText()), 'Medium does not say what it does');
+      // turned down, the Space's idea leaves (Medium has no ideas): 3 under Now and on the orb
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 3 && !(await p.locator('.pv-panel .moment.kind-idea').count()), 'the idea stayed at Medium');
+      // another Space's chip shows its own level; a click on Off's stop turns it off
+      await p.click('.pv-space:has-text("Research")');
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'Light', 'Research is not at Light');
+      await p.click('.pv-stop[aria-label="Off"]');
+      await p.waitForSelector('.pv-space:has-text("Research") .pv-space-level:not(.on)');
+      // quiet hours: a menu of ranges
+      await p.click('.pv-quiet');
+      await p.click('.cm-item:has-text("No Quiet Hours")');
+      await p.waitForSelector('.pv-quiet:has-text("No quiet hours")');
+      expect((await fixtureReq(p, 'PUT', '/api/proactive/quiet')).pop()?.body?.quiet === null, 'quiet hours not cleared');
+      // a Space that is off shows its own empty state, not the other Spaces' moments
+      await p.click('.pv-space:has-text("Personal")');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      expect(!(await p.locator('.pv-panel .moment').count()), 'another Space’s moments under Personal');
+      // Home turns Northwind off: its moments leave the panel and the orb; End puts it back at High
+      await p.click('.pv-space:has-text("Northwind")');
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Home');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      await p.waitForSelector('.titlebar-right .orb-btn:not(.has)');
+      expect(!(await p.locator('.orb-count').count()), 'the orb still counts the moments of a Space that is off');
+      await p.keyboard.press('End');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'High');
+      // a toast while the panel is open stands to its left, over neither the panel nor its list
+      await p.click('.pv-head .icon-btn[title^="Look now"]');
+      await p.waitForSelector('.toast:has-text("Nothing new")', { timeout: 6000 });
+      const [toastRight, panelLeft] = await p.evaluate(() => [document.querySelector('.toast').getBoundingClientRect().right, document.querySelector('.pv-panel').getBoundingClientRect().left]);
+      expect(toastRight <= panelLeft, `the toast (right ${toastRight}) covers the panel (left ${panelLeft})`);
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pv-panel', { state: 'detached' });
+      expect(await p.evaluate(() => document.activeElement?.classList.contains('orb-btn')), 'Esc does not give the focus back to the orb');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: the moment shows in its chat; Yes sends its message, then a line asks how useful it was', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat:has-text("Left unfinished")');
+      expect((await p.locator('.row-agent:has-text("ledger-flaky-tests") .moment-mark').count()) === 1, 'no mark on the chat row');
+      await p.waitForFunction(() => (window.__orbitFixtureRequests || []).some((r) => r.path === '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/seen'));
+      // the card hides to a pill and comes back
+      await p.click('.chat-moment .moment-hide');
+      await p.click('.chat-moment-pill');
+      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => /\/(send|input)$/.test(r.path)))), 'something was sent before Yes');
+      await p.click('.chat-moment .moment-yes:has-text("Yes, send")');
+      await p.waitForSelector('.toast:has-text("Sent to ledger-flaky-tests")');
+      await p.waitForSelector('.chat-moment', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes request');
+      await p.waitForSelector('.chat-rate .rating-n');
+      await p.click('.chat-rate .rating-n:has-text("4")');
+      await p.waitForSelector('.chat-rate', { state: 'detached' });
+      const fb = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/feedback')).pop()?.body;
+      expect(fb?.rating === 4, `feedback ${JSON.stringify(fb)}`);
+      expect((await p.locator('.orb-count').innerText()) === '3', 'the orb did not count down');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat');
+      await p.setViewportSize({ width: 1000, height: 360 });
+      await p.waitForTimeout(300);
+      const [card, view] = await p.evaluate(() => [document.querySelector('.chat-moment').getBoundingClientRect().bottom, document.querySelector('.agent-view').getBoundingClientRect().bottom]);
+      expect(card <= view - 140, `card bottom ${card}, chat bottom ${view}`);
+      expect(await p.evaluate(() => { const c = document.querySelector('.moment-chat'); return c.scrollHeight > c.clientHeight && getComputedStyle(c).overflowY === 'auto'; }), 'the card is cut instead of scrolling');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: a moment that waits on the user only types its draft; Later and No take their reasons', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("atlas-ui-polish")');
+      await p.waitForSelector('.chat-moment:has-text("Waiting on you")');
+      expect((await p.locator('.chat-moment .moment-yes').innerText()).trim() === 'Yes, type it', 'an owed moment offers to send');
+      expect((await p.locator('.chat-moment .moment-edit').count()) === 0, 'Edit first on a draft');
+      // Later → In 1 Hour
+      await p.click('.chat-moment .moment-later');
+      await p.click('.cm-item:has-text("In 1 Hour")');
+      await p.waitForSelector('.toast:has-text("Later")');
+      const later = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-owed-atlas-ui-polish/later')).pop()?.body;
+      expect(later && Math.abs(later.until - Date.now() - 3600e3) < 60e3, `later ${JSON.stringify(later)}`);
+      // No → No More "Idea" Here, from the orb; the panel says what is muted and takes it back
+      await p.click('.orb-btn');
+      const idea = p.locator('.pv-panel .moment.kind-idea');
+      await idea.locator('.moment-no').click();
+      await p.click('.cm-item:has-text("No More")');
+      await p.waitForSelector('.pv-muted .pv-chip:has-text("Idea")');
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/no')).pop()?.body?.reason === 'mute', 'not muted');
+      await p.click('.pv-muted .pv-chip');
+      await p.waitForSelector('.pv-muted', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/unmute')).pop()?.body?.kind === 'idea', 'not unmuted');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: Yes on an idea opens the New chat form with its first message, and nothing starts by itself', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.waitForSelector('.new-form .nf-prompt');
+      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
+      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
+      expect(!(await fixtureReq(p, 'POST', '/api/agents')).length, 'a chat was created before the user confirmed');
+      expect(!(await p.locator('.pv-panel').count()), 'the panel stays open over the form');
+      // Cancel: no chat, and the idea still waits
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      expect((await p.locator('.orb-count').innerText()) === '4', 'the idea was taken without a chat');
+      // Create: the idea is taken, with the new chat as where its rating is asked
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.click('.nf-agent [data-agent="codex"]'); // Northwind's Codex is signed in, its Claude is not
+      await p.click('.new-form .btn.primary');
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      const taken = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/yes')).pop()?.body;
+      const made = (await fixtureReq(p, 'POST', '/api/agents')).length;
+      expect(made === 1 && typeof taken?.started === 'string', `Yes after Create: ${JSON.stringify(taken)}, chats made ${made}`);
+      // a notification's link (the app's openSuggestion) opens the moment's chat
+      await p.evaluate(() => window.orbitApp.openSuggestion('mo-next_step-atlas-context-window'));
+      await p.waitForSelector('.tab.active:has-text("atlas-context-window")');
+      await p.waitForSelector('.chat-moment:has-text("Next step")');
+      // a project follows its Space or has its own level
+      await p.click('.row-project:has-text("atlas")', { button: 'right' });
+      await p.click('.cm-item:has-text("Proactive: High (Space)")');
+      await p.waitForSelector('.quick-pick .pal-item:has-text("Like the Space (High)")');
+      await p.click('.quick-pick .pal-item:has-text("Light")');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.projectId && put.level === 'light', `PUT ${JSON.stringify(put)}`);
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: no orb when the server has no proactive layer; a grey orb when every Space is off', async () => {
+    const p = await proactivePage('&proactive=none');
+    try {
+      await p.waitForSelector('.titlebar-right .help-btn');
+      await p.waitForTimeout(300);
+      expect((await p.locator('.orb-btn').count()) === 0, 'an orb without the feature');
+    } finally { await p.close(); }
+    const q = await proactivePage('&proactive=off');
+    try {
+      await q.waitForSelector('.orb-btn .orb-off');
+      await q.click('.orb-btn');
+      await q.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+    } finally { await q.close(); }
+  });
+
+  await check('proactive on the phone: the orb on the home screen opens a sheet; the card sits above the chat', async () => {
+    const p = await proactivePage('', { ...devices['iPhone 15 Pro'] });
+    try {
+      await p.waitForSelector('.m-orb.has .orb-count');
+      await p.click('.m-orb');
+      await p.waitForSelector('.pv-panel.pv-sheet .pv-slider');
+      await p.click('.pv-backdrop', { position: { x: 20, y: 20 } });
+      await p.waitForSelector('.pv-sheet', { state: 'detached' });
+    } finally { await p.close(); }
+    const q = await proactivePage('&suggestion=mo-unfinished-ledger-flaky-tests', { ...devices['iPhone 15 Pro'] });
+    try {
+      await q.waitForSelector('.chat-moment.mobile .moment-mobile:has-text("Finish the CI-only sort test fix")');
+      await q.click('.chat-moment.mobile .moment-yes');
+      await q.waitForSelector('.chat-moment.mobile', { state: 'detached' });
+      expect((await fixtureReq(q, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes from the phone');
+    } finally { await q.close(); }
   });
 
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
@@ -2360,7 +2530,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,saveAll,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -6232,6 +6402,12 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForFunction(() => document.activeElement?.matches('.journal-panel .jn-entry'));
       const id = await p.evaluate(() => document.activeElement.dataset.note);
+      // ↓ and ↑ go from note to note.
+      await p.keyboard.press('ArrowDown');
+      const second = await p.evaluate(() => document.activeElement?.dataset.note);
+      expect(second && second !== id && (await p.evaluate(() => document.activeElement.matches('.journal-panel .jn-entry'))), `↓ went to ${second}`);
+      await p.keyboard.press('ArrowUp');
+      expect((await p.evaluate(() => document.activeElement?.dataset.note)) === id, '↑ did not come back to the first note');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.jn-sheet[aria-label="Note"]');
       await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
@@ -6274,6 +6450,25 @@ try {
       const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
       expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
       expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+      // A copy of words the server has already (saved as they were typed; the page went before the answer came back):
+      // dropped at the next start without a word.
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      const row = p.locator('.journal-panel .jn-entry:has-text("Quarterly planning")').first();
+      const noteId = await row.getAttribute('data-note');
+      await row.click();
+      const words = { title: await p.locator('.jn-sheet .jn-title-input').inputValue(), text: await p.locator('.jn-sheet .jn-text').inputValue() };
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.evaluate((d) => localStorage.setItem('orbit.noteDraft', JSON.stringify(d)), { id: noteId, fresh: false, ...words, place: null, source: null, remindAt: null });
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForFunction(() => !localStorage.getItem('orbit.noteDraft'));
+      await p.waitForTimeout(600);
+      expect(!(await p.locator('.toast:has-text("were saved"), .toast:has-text("was saved")').count()), 'a toast about words the server had');
+      const sentAgain = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).length);
+      expect(!sentAgain, 'the words the server had were sent again');
     } finally {
       await ctx.close();
     }
@@ -6342,11 +6537,62 @@ try {
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/notes\/[^/]+$/.test(r.path)));
       await p.waitForSelector('.journal-panel .jn-entry:has-text("A thought to drop")', { state: 'detached' });
+      // A server that does not answer, and typing that never pauses: the words are kept on this device at least every
+      // second, for the next start to save.
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // typed in the page, a letter every 60 ms for 3 s (Playwright's own typing can pause longer under load)
+      await p.evaluate(() => new Promise((done) => {
+        const el = document.querySelector('.jn-sheet .jn-text');
+        const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
+        const words = 'Nobody answers while this is typed without a pause';
+        let i = 0;
+        const tick = setInterval(() => {
+          set.call(el, words.slice(0, ++i));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          if (i === words.length) (clearInterval(tick), done());
+        }, 60);
+      }));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(copy?.text?.startsWith('Nobody answers'), `no copy on this device: ${JSON.stringify(copy)}`);
     } finally {
       await ctx.close();
     }
   });
 
+
+  await check('AJournal: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the note being written, then answers', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const saves = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => (r.method === 'POST' && r.path === '/api/notes') || (r.method === 'PATCH' && /^\/api\/notes\/[^/]+$/.test(r.path))).map((r) => r.body.text));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // Nothing written yet: nothing to save, and the answer comes at once.
+      let answer = await p.evaluate(() => window.orbitApp.saveAll());
+      expect(answer?.saved === 1 && answer.failed === 0 && !(await saves()).length, `empty note: ${JSON.stringify(answer)}`);
+      // Quit right after typing, before the pause that saves it: the words are on the server when the answer comes.
+      await p.keyboard.type('Ask the lab for the A100 slot');
+      answer = await p.evaluate(() => window.orbitApp.saveAll());
+      let sent = await saves();
+      expect(answer?.saved === 1 && answer.failed === 0 && sent.at(-1) === 'Ask the lab for the A100 slot', `new note: ${JSON.stringify({ answer, sent })}`);
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'a copy stayed on this device after the quit save');
+      // A note the server does not answer for: the app gives up after 2 s and the copy on this device stays for the next start.
+      await p.keyboard.type(' on Tuesday');
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(answer === 'waited 2 s' && copy?.text === 'Ask the lab for the A100 slot on Tuesday', `silent server: ${JSON.stringify({ answer, copy })}`);
+    } finally {
+      await ctx.close();
+    }
+  });
   await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
@@ -6411,11 +6657,20 @@ try {
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
       const split = (await reqs('POST', '/voice$')).pop();
       expect(split.body.entries.length === 2 && split.body.entries[1].title === 'Book the A100 for Tuesday', `split: ${JSON.stringify(split.body)}`);
+      // The new note keeps when its idea was said (the recording, 25 minutes ago), not when it was split.
+      const minuteOf = async () => {
+        const m = (await p.locator('.jn-sheet .jn-ed-date, .jn-sheet .jn-m-date').first().innerText()).match(/(\d+):(\d+)\s*(AM|PM)/);
+        return m ? ((+m[1] % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] : NaN;
+      };
+      const recorded = await minuteOf();
       await p.click('.jn-sheet .jn-back');
       const child = p.locator('.journal-panel .jn-entry:has-text("Book the A100 for Tuesday")');
       await child.waitFor();
       await child.click();
       await p.waitForSelector('.jn-sheet .jn-rec-line:has-text("Part of a longer recording")');
+      const said = await minuteOf();
+      const apart = Math.abs(said - recorded) % 1440;
+      expect(Math.min(apart, 1440 - apart) <= 1, `the idea was said at minute ${said}, the recording at ${recorded}`);
       // In the new note: the screenshot attached (the newest), gpu-schedule.pdf found twice (pick one), the CSV not found.
       const askedRow = (said) => p.locator(`.jn-sheet .jn-asked-row[aria-label^="${said}:"]`);
       await p.waitForSelector('.jn-sheet .jn-asked');
@@ -6923,6 +7178,90 @@ try {
         await b.waitForTimeout(150);
         const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
         expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved at once: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+      await check('Board: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the last change, then answers', async () => {
+        await b.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await b.waitForTimeout(400);
+        const added = await three();
+        const answer = await b.evaluate(() => (window.orbitApp?.saveAll ? window.orbitApp.saveAll() : 'no saveAll'));
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
+        expect(answer?.saved >= 1 && answer.failed === 0, `answer: ${JSON.stringify(answer)}`);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved before the answer: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board with a big picture (a 7 MB screenshot): it goes to the server once; the saves after it carry only the
+  // elements; the copy kept on leaving the page fits in localStorage; nothing goes out then that a reload would cut.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await b.click('.ab-board');
+      await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      const boardReqs = () => b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith('/api/boards/')));
+      await check('Board: a pasted 7 MB picture goes to the server once (POST …/files); the saves after it carry only the elements', async () => {
+        const size = await b.evaluate(async () => {
+          const side = 1500;
+          const c = Object.assign(document.createElement('canvas'), { width: side, height: side });
+          const g = c.getContext('2d');
+          const d = g.createImageData(side, side);
+          for (let i = 0; i < d.data.length; i += 4) {
+            d.data[i] = Math.random() * 255;
+            d.data[i + 1] = Math.random() * 255;
+            d.data[i + 2] = Math.random() * 255;
+            d.data[i + 3] = 255;
+          }
+          g.putImageData(d, 0, 0);
+          const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }));
+          const keys = document.querySelector('.board-keys');
+          keys.focus();
+          keys.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          return blob.size;
+        });
+        await b.waitForSelector('.board-ink g[data-id] image', { timeout: 10000 });
+        await b.waitForTimeout(1500); // the save after the paste
+        const reqs = await boardReqs();
+        const uploads = reqs.filter((r) => r.method === 'POST' && r.path.endsWith('/files'));
+        const patches = reqs.filter((r) => r.method === 'PATCH' && r.body?.scene);
+        const heavy = patches.filter((r) => JSON.stringify(r.body).length > 100000);
+        expect(size > 4e6, `the picture is only ${size} bytes`);
+        expect(uploads.length === 1 && Object.values(uploads[0].body.files || {}).some((f) => f.dataURL?.length > 4e6), `uploads: ${uploads.length}`);
+        expect(patches.length >= 1 && heavy.length === 0, `${heavy.length} of ${patches.length} saves carry the picture (${heavy.map((r) => JSON.stringify(r.body).length).join(', ')} chars)`);
+      });
+      let sentOnLeave = null;
+      await check('Board: leaving the page with that picture: the copy kept in localStorage has the new shapes (it fits: no picture in it)', async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id)));
+        await b.mouse.click(ui.x + 1000, ui.y + 650);
+        for (const y of [80, 160, 240]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + 1000, ui.y + y);
+        }
+        const added = (await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id))).filter((id) => !before.has(id));
+        const n = (await boardReqs()).length;
+        // the copy as it is the moment the page goes (it is dropped once the save arrives)
+        const draft = await b.evaluate(() => {
+          window.dispatchEvent(new Event('pagehide'));
+          const k = Object.keys(localStorage).find((x) => x.startsWith('orbit.boardDraft.'));
+          return k ? JSON.parse(localStorage.getItem(k)) : null;
+        });
+        await b.waitForTimeout(150);
+        sentOnLeave = (await boardReqs()).slice(n);
+        const kept = draft?.scene?.elements?.map((e) => e.id) || [];
+        expect(added.length === 3 && added.every((id) => kept.includes(id)), `the copy has ${added.filter((id) => kept.includes(id)).length} of ${added.length} new shapes (${draft ? 'a copy' : 'no copy'})`);
+        expect(JSON.stringify(draft).length < 100000, `the copy is ${JSON.stringify(draft).length} chars`);
+      });
+      await check('Board: on pagehide nothing goes out that the reload would cut (WebKit: "access control checks"): the save goes with keepalive', async () => {
+        const sent = sentOnLeave || [];
+        expect(sent.length >= 1 && sent.every((r) => r.keepalive === true), `sent on pagehide: ${sent.map((r) => `${r.method} ${r.path} keepalive=${r.keepalive} ${JSON.stringify(r.body).length} chars`).join('; ') || 'nothing'}`);
       });
     } finally {
       await ctx.close();

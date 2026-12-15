@@ -425,6 +425,10 @@ async function unitChecks() {
   fs.writeFileSync(older, 'older shot');
   fs.writeFileSync(newer, 'newer shot');
   fs.utimesSync(older, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  // taken after the recording (a transcription may run later): offered, not attached
+  const afterRecording = path.join(HOME_DIR, 'Desktop', 'Screenshot 2026-12-14 at 10.20.00.png');
+  fs.writeFileSync(afterRecording, 'later shot');
+  fs.utimesSync(afterRecording, new Date(Date.now() + 10 * 60_000), new Date(Date.now() + 10 * 60_000));
   fs.writeFileSync(path.join(HOME_DIR, 'Downloads', 'invoice.txt'), 'invoice from downloads');
   fs.writeFileSync(path.join(HOME_DIR, 'Documents', 'budget-2026.xlsx'), 'budget');
   fs.writeFileSync(path.join(WORK, 'outside.txt'), 'outside');
@@ -436,9 +440,10 @@ async function unitChecks() {
   const budget = await recordInBlank('budget.wav');
   const req = (said) => voiceJournal.require(budget.id).fileRequests.find((r) => r.said === said);
   const content = (name) => fs.readFileSync(voiceJournal.filePath(budget.id, name).file, 'utf8');
-  check('requests: a name found once is attached (Downloads), the newest screenshot is attached with the others to swap to',
+  check('requests: a name found once is attached (Downloads), the newest screenshot taken by the end of the recording is attached with the others to swap to',
     req('invoice.txt')?.status === 'attached' && content(req('invoice.txt').attached) === 'invoice from downloads' &&
-    req('screenshot')?.status === 'attached' && content(req('screenshot').attached) === 'newer shot' && req('screenshot').candidates.length === 2,
+    req('screenshot')?.status === 'attached' && content(req('screenshot').attached) === 'newer shot' &&
+    req('screenshot').candidates.map((c) => c.name.slice(-12)).join() === '10.05.00.png,10.00.00.png,10.20.00.png',
     JSON.stringify(voiceJournal.require(budget.id).fileRequests?.map((r) => [r.said, r.status, r.attached])));
   check('requests: a near name waits for a tap, a name found nowhere and a link out of the folder are missing, a name not said is not a request',
     req('budget sheet')?.status === 'choose' && !req('budget sheet').attached && req('budget sheet').candidates[0].name === 'budget-2026.xlsx' &&
