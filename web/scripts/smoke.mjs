@@ -610,6 +610,7 @@ try {
     expect(first, 'no fixture hook');
     await page.waitForSelector(toastSel, { timeout: 4000 });
     // The server tells of the new state too: the Space header follows, and the question stays one.
+    await showSpace('northwind', 'Northwind');
     await page.waitForFunction(([sel, e]) => document.querySelector(sel)?.innerText.includes(e), [chip, other.email]);
     await wait(300);
     expect((await page.locator(toastSel).count()) === 1, 'the change was asked twice');
