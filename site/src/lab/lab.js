@@ -251,7 +251,7 @@
   function applyAnswer(e) {
     const a = sync.answer;
     if (!a || !e || !e.live || !e.w.__orbitFixtureType) return;
-    e.w.__orbitFixtureType('dark-mode', a.label);
+    typeInto(e, 'dark-mode', a.label); // marked as an echo, so that this copy doesn't pass it on as the visitor's own
     setTimeout(() => redrawTerminals(e), 60);
     const left = Math.max(300, ANSWER_MS - (Date.now() - a.at));
     setTimeout(() => e.live && sync.answer === a && e.w.__orbitFixtureFinish && e.w.__orbitFixtureFinish('dark-mode'), left);

@@ -201,6 +201,9 @@ await part('duo', async () => {
   const f = await stageOf(p, '#duo-mac');
   t('is in the Mac’s session', await until(f, () => /Yes, follow the system/.test(document.querySelector('.xterm-rows').textContent)));
   t('and in the terminal', /Yes, follow the system/.test(await p.textContent('#term')));
+  await p.waitForTimeout(1500);
+  const times = await f.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].filter((r) => /^> Yes, follow the system/.test(r.textContent)).length);
+  t('once, not once per copy of the app', times === 1, `${times} times`);
   await p.context().close();
 });
 
