@@ -101,6 +101,8 @@ try {
   add('rollback', [user('Prepare the rollback of the release'), reply('The rollback of the release is ready.')], { lastActive: 1 });
   for (const q of ['деплоя', 'кэшировать', 'логирование']) assert((await ids(q)).includes(q === 'логирование' ? 'ship-notes' : 'cache-layer'), `${q} finds its English word`);
   assert(!(await ids('выкатить')).includes('rollback'), '«выкатить» does not find a rollback');
+  add('ru-ops', [user('Включи логирование и надо кэшировать ответы'), reply('После деплоя воркера всё работает.')], { lastActive: 1 });
+  for (const q of ['logs', 'logging', 'caching', 'cache', 'deployment', 'deployments']) assert((await ids(q)).includes('ru-ops'), `${q} finds a Russian derived form`);
   assert.equal((await ids('scre', { prefix: true }))[0], 'drop', 'the last word is a prefix while typing');
   // a name with a hyphen, typed halfway: its last part is a prefix too, in the name and in the conversation
   const [typed] = await find('shell-be', { prefix: true });
