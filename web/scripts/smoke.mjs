@@ -5464,7 +5464,7 @@ try {
     const p = await browser.newPage();
     await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
     await p.locator('.row-agent').first().click({ button: 'right' });
-    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat']);
+    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat', { ring: false }]); // its own Tab (ShareChat.jsx) shows none in WebKit
     await p.keyboard.press('Escape');
     const close = (x) => press(x, '.sw-close');
     await close(p);

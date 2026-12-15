@@ -29,8 +29,9 @@ export const chatMenu = (item) => async (p) => {
 };
 
 // Opens the window over a chat that has the keyboard (narrow: over the chat's screen), walks it both ways, closes it
-// with Esc. back: where the keyboard is then, the chat unless the window opened from somewhere else.
-export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm' } = {}) {
+// with Esc. back: where the keyboard is then, the chat unless the window opened from somewhere else. ring: every control
+// shows that it has the keyboard.
+export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true } = {}) {
   for (const name of Object.keys(engines)) {
     const ctx = await (await launch(name)).newContext({ viewport: { width: narrow ? 700 : 1280, height: 820 } });
     const p = await ctx.newPage();
@@ -61,7 +62,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
           let a = await at();
           if (a.what.startsWith('iframe')) a = await p.waitForTimeout(60).then(at); // the page in it passes its Tab on by a message
           if (!a.inside) throw new Error(`${name}: ${key} ×${times} went to ${a.what}`);
-          if (!a.ring && !a.what.startsWith('iframe')) throw new Error(`${name}: ${key} ×${times} is on ${a.what} and nothing shows it`);
+          if (ring && !a.ring && !a.what.startsWith('iframe')) throw new Error(`${name}: ${key} ×${times} is on ${a.what} and nothing shows it`);
           if (times > 80) throw new Error(`${name}: ${key} does not go around`);
           known = seen.has(a.n) ? known + 1 : 0;
           seen.add(a.n);
