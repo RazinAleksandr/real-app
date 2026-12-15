@@ -3465,20 +3465,21 @@ try {
       const layout = () => p.locator('.journal-panel .jn-scroll').evaluate((el) => [...el.querySelectorAll('.jn-space-name, .jn-proj-name')].map((x) => (x.matches('.jn-space-name') ? `[${x.textContent}]` : x.textContent)).join(' '));
       const allOrder = await layout();
       expect(allOrder === '[Northwind] Atlas General [Research] voice-agents General [Personal] home-lab General [Unsorted]', `All: ${allOrder}`);
-      // Each group stands apart: its head a band of its own (not the pane's colour), its notes inside a line, a gap
-      // before the next Space.
+      // Each group stands apart, as the iPhone's sections: its head stays on top while its notes scroll, its notes on a
+      // card of their own (rounded, not the pane's colour), a gap before the next Space, a Space's head bigger than a
+      // project's.
       const look = await p.locator('.journal-panel .jn-proj-group').evaluateAll((gs) => gs.slice(0, 2).map((g) => {
         const head = g.querySelector('.jn-proj-head');
-        const notes = g.querySelector('.jn-group-notes');
+        const card = g.querySelector(':scope > .m-card');
+        const pane = getComputedStyle(document.querySelector('.journal-panel')).backgroundColor;
         return {
-          band: getComputedStyle(head).backgroundColor !== getComputedStyle(document.querySelector('.journal-panel')).backgroundColor,
           sticky: getComputedStyle(head).position === 'sticky',
-          line: !!notes && parseFloat(getComputedStyle(notes).borderLeftWidth) >= 1 && notes.querySelectorAll('.jn-note-row').length > 0,
+          card: !!card && getComputedStyle(card).backgroundColor !== pane && parseFloat(getComputedStyle(card).borderTopLeftRadius) >= 12 && card.querySelectorAll('.jn-note-row').length > 0,
         };
       }));
       const spaceGap = await p.locator('.journal-panel .jn-space-group').nth(1).evaluate((g) => parseFloat(getComputedStyle(g).marginTop));
-      const spaceBand = await p.locator('.journal-panel .jn-space-head').first().evaluate((h) => getComputedStyle(h).backgroundColor !== getComputedStyle(h.closest('.jn-space-group').querySelector('.jn-proj-group .jn-proj-head')).backgroundColor);
-      expect(look.every((x) => x.band && x.sticky && x.line) && spaceGap >= 12 && spaceBand, `groups: ${JSON.stringify({ look, spaceGap, spaceBand })}`);
+      const bigger = await p.locator('.journal-panel .jn-space-head').first().evaluate((h) => parseFloat(getComputedStyle(h.querySelector('.jn-space-name')).fontSize) > parseFloat(getComputedStyle(h.closest('.jn-space-group').querySelector('.jn-proj-name')).fontSize));
+      expect(look.every((x) => x.sticky && x.card) && spaceGap >= 12 && bigger, `groups: ${JSON.stringify({ look, spaceGap, bigger })}`);
       // Another chat in focus, in another Space: the same order.
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('voice-latency');
