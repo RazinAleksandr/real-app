@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Microsoft Store package (APP.md, "Microsoft Store"). msix.ps1 fills in the {{…}}: the name and the publisher
-     are the ones Partner Center gives the app. runFullTrust is the only capability: Real is a desktop program. -->
+<!-- The Microsoft Store package (APP.md, "Microsoft Store"). msix.ps1 fills in the values in double braces: the name
+     and the publisher are the ones Partner Center gives the app. runFullTrust is the only capability: Real is a desktop program. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
