@@ -41,6 +41,7 @@
   const STAGE_CSS = '.map-hints,.map-hints-btn{display:none!important}' +
     '.pal-item .conf,.pal-item.route .pal-reason:not(.pal-snippet){display:none!important}' +
     '.row-add,[data-lab-hide]{display:none!important}' +
+    '.sb-needs:not(.sb-warn),.sb-sep:has(+ .sb-needs:not(.sb-warn)){display:none!important}' + // an amber dot beside "0 need input"
     '.c-list{overscroll-behavior:auto!important}'; // at the chat's end the wheel goes on to the page
   const MAC_CSS = '.titlebar{padding-left:72px}.titlebar .brand{visibility:hidden}';
   // The phone stands in front of the first window's right side: the Map keeps clear of it.
@@ -273,7 +274,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       const t = $('[data-needs]', el);
       if (t) t.textContent = t.dataset[state];
     }
-    $('#dl-st span').innerHTML = state === 'needs' ? 'dark-mode still waits for your answer. <a href="#top">Answer it</a>' : state === 'working' ? 'dark-mode is working on your answer.' : 'You answered dark-mode. Nothing needs you now.';
+    $('#dl-st span').innerHTML = state === 'needs' ? 'dark-mode still waits for your answer. <a href="#top">Answer it</a>' : state === 'working' ? 'dark-mode is working on your answer.' : 'dark-mode is done. Nothing needs you.';
   }
   // The frames light up in the new colour, the one that answered first.
   function light(state, source) {
@@ -359,13 +360,45 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
     const s = Object.assign(stages[o.name] = {}, o, { embed: null, gate: null, gated: true, wanted: false, failed: 0 });
     new ResizeObserver(() => o.root.style.setProperty('--k', String(o.screen.clientWidth / o.vw))).observe(o.screen);
 
+    // A click on the picture, before the copy is there, waits for it: marked at once, passed on when the app is ready.
+    let early = null;
+    const drop = () => {
+      if (early) early.dot.remove();
+      early = null;
+    };
+    if (LIVE) {
+      o.screen.addEventListener('click', (ev) => {
+        if (o.root.classList.contains('live-on')) return;
+        const r = o.screen.getBoundingClientRect();
+        drop();
+        const dot = d.createElement('i');
+        dot.className = 'early';
+        early = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height, dot };
+        dot.style.left = `${100 * early.x}%`;
+        dot.style.top = `${100 * early.y}%`;
+        o.screen.append(dot);
+        s.failed = 0;
+        s.load();
+      });
+    }
+    const passOn = () => {
+      if (!early) return;
+      const { x, y } = early;
+      drop();
+      const r = o.screen.getBoundingClientRect();
+      s.open({ detail: 1, clientX: r.left + x * r.width, clientY: r.top + y * r.height });
+    };
+
     // One copy loads at a time: they share this origin's storage, and the main thread. A copy that fails tries once more.
     // After that it waits for the visitor to come back to it.
     s.load = () => {
       s.wanted = true;
       return (s.loading ||= (queue = queue.then(async () => {
         for (let i = 0; i < 2 && !s.embed && !h.classList.contains('text-only'); i++) if (await start()) return;
-        if (!s.embed) s.failed++;
+        if (!s.embed) {
+          s.failed++;
+          drop();
+        }
       }).finally(() => (s.loading = null))));
     };
     new IntersectionObserver((ents) => {
@@ -390,6 +423,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       s.close(false);
       o.root.classList.add('live-on');
       if (o.name === 'hero') $('#cap-live').hidden = false;
+      passOn();
       return true;
     }
     s.unload = () => {
@@ -442,7 +476,7 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
         if (term) term.querySelector('.xterm-helper-textarea')?.focus({ preventScroll: true });
         else if (t.focus && /^(INPUT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) t.focus({ preventScroll: true });
       } else if (ev) {
-        const first = (o.first && e.doc.querySelector(o.first)) || e.doc.querySelector('button.command-center, button');
+        const first = (o.first && e.doc.querySelector(o.first)) || e.doc.querySelector('.command-center');
         if (first) first.focus({ preventScroll: true });
       }
     };
@@ -532,8 +566,8 @@ const why = n ? 'Every screen has it, because they all show one session.' : 'The
       if (begun) return;
       begun = true;
       afterLoad(() => {
+        tel.load(); // the phone first: the page asks for an answer on it
         hero.load();
-        tel.load();
         near($('#duo'), '500px 0px', mac.load);
       });
     };
