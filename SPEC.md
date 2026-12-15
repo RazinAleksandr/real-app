@@ -880,7 +880,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - **Focus and keys**: one tile has the focus and gets the keys, as a tab does. Its frame is the strongest grey
     (`--fg-strong`), a waiting tile's too: that one keeps its amber title bar and *Needs input*. A click, Cmd+1–9
     (tile N; 9 is the last; the numbers show while Cmd is held, the tabs then show none), Cmd+Alt+arrows (the next
-    tile that way) move it. The framed tile always has the keys: after a menu or a dialog opened from the Wall, a
+    tile that way) move it. A command from the keyboard hands the keys over at once, not on a timer: the next letter must
+    not reach the chat that had them. The framed tile always has the keys: after a menu or a dialog opened from the Wall, a
     click on a title bar or the Wall's bar, a swap, or Cmd+N of the tile already framed, they go back to it. In Chat
     view they go to its message field; a tile with nothing to type in takes them from the others. A field outside the
     Wall (the filter, a note) keeps its keys until a tile is chosen.
