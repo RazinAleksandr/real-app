@@ -443,7 +443,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
   in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
-- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
+- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar; in Real for Windows, whose own title bar has the icon and the name, a home icon): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
   reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its
   colour, chats · projects, counts of need input / working / open, and its latest chat; the card selects the Space, the

@@ -1,17 +1,21 @@
 import Icon from '../icons.jsx';
 import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab, remoteAccess } from '../state.js';
+import { appHost } from '../app.js';
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
 
+// Real for Windows has a system title bar with the icon and the name right above this one, so here the button to Home is
+// a plain icon there.
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agent = useApp(activeAgent);
+  const windows = appHost() === 'windows';
   return (
     <header className="titlebar">
       <div className="titlebar-left">
-        <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide">
-          <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
+        <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide" aria-label={windows ? 'Home' : undefined}>
+          {windows ? <Icon name="home" /> : <><img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real</>}
         </button>
       </div>
       <button type="button" className="command-center" onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
