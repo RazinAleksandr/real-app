@@ -931,7 +931,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (WebKit's own Tab passes them over), and never reach the chat under it. One listener does it for all of them
   (`keepTabInside` in `focus.js`): it knows a window by its backdrop's class (`WINDOWS`), so a new dialog in a
   `.modal-backdrop` needs nothing more, and the highest one gets the key. An HTML file's page passes its Tab on to the
-  viewer.
+  viewer. The app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under an open window, and a chat's terminal does not
+  take the keyboard from it: both ask the same `windowOpen`. The palette is the exception, the shortcuts work in it.
 - **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space. Antigravity shows the computer’s Google login or starts

@@ -7840,7 +7840,7 @@ try {
         await press(p, '.new-form .btn.primary');
       }, '[role="alertdialog"]', { back: '.new-form' }],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
-      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette'],
+      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {
         await press(p, '.space-menu-btn');
         await press(p, '.cm-item:has-text("Accounts…")');
@@ -7867,7 +7867,7 @@ try {
         await p.waitForSelector('.jn-att-img-open');
         await press(p, '.jn-att-img-open');
       }, '.jn-viewer', { back: '.jn-sheet' }],
-      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
+      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true, keys: false }], // ⌘K closes it
       ['narrow window: New Space', async (p) => {
         await back(p, '.m-new-space');
         await p.click('.m-new-space');
