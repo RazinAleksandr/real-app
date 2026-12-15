@@ -158,6 +158,12 @@ extension NSApplication {
     func activateApp() {
         if #available(macOS 14.0, *) { activate() } else { activate(ignoringOtherApps: true) }
     }
+
+    /// Quits as ⌘Q does, also from inside a Task. `terminate(_:)` called there never returns: it waits for the app
+    /// delegate's answer, which comes from another Task, while this one holds the main queue. So the run loop calls it.
+    func quit() {
+        perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
 }
 
 extension String {
