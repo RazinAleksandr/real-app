@@ -93,6 +93,11 @@ try {
   add('fix-notes', [user('Посмотри логи после деплоя'), reply('Откатил релиз, в логах был баг кэша.')], { lastActive: 1 });
   for (const q of ['деплой', 'логи', 'баг', 'выкатить']) assert((await ids(q)).includes('ship-notes'), `${q} finds the English chat`);
   for (const q of ['deployed', 'logs', 'bugs', 'cache', 'rollback', 'releases']) assert((await ids(q)).includes('fix-notes'), `${q} finds the Russian chat`);
+  // other forms of a dictionary word: a noun's oblique case, a borrowed verb; «выкатить» is a rollout, not a rollback
+  add('cache-layer', [user('Plan the deployment of the cache layer'), reply('Caching is on.')], { lastActive: 1 });
+  add('rollback', [user('Prepare the rollback of the release'), reply('The rollback of the release is ready.')], { lastActive: 1 });
+  for (const q of ['деплоя', 'кэшировать', 'логирование']) assert((await ids(q)).includes(q === 'логирование' ? 'ship-notes' : 'cache-layer'), `${q} finds its English word`);
+  assert(!(await ids('выкатить')).includes('rollback'), '«выкатить» does not find a rollback');
   assert.equal((await ids('scre', { prefix: true }))[0], 'drop', 'the last word is a prefix while typing');
   // a name with a hyphen, typed halfway: its last part is a prefix too, in the name and in the conversation
   const [typed] = await find('shell-be', { prefix: true });
