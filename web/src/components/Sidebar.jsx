@@ -16,7 +16,8 @@ import {
   AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects, hostCaps, windowsByDesktop, windowsNeed,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou } from '../app.js';
-import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
+import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
@@ -95,19 +96,6 @@ export function RootMark({ agent, space }) {
       <Icon name="home" size={11} />
     </span>
   );
-}
-
-// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
-// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
-// what is dragged, so the chat is kept here until the drag ends.
-let dragged = null;
-function dragAgent(e, a) {
-  e.dataTransfer.setData(AGENT_DND, a.id);
-  e.dataTransfer.effectAllowed = 'move';
-  dragged = a.id;
-}
-function endDrag() {
-  dragged = null;
 }
 
 // The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
@@ -320,11 +308,7 @@ function SpaceView() {
   const dropProps = (r) => {
     const target = dropProject(r);
     if (target === undefined) return {};
-    const takes = (e) => {
-      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
-      const a = getState().agents.find((x) => x.id === dragged);
-      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
-    };
+    const takes = (e) => takesChat(e, space.id, target);
     return {
       onDragOver: (e) => {
         if (!takes(e)) return;
@@ -335,10 +319,7 @@ function SpaceView() {
       onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
       onDrop: (e) => {
         setDropOn(null);
-        if (!takes(e)) return;
-        e.preventDefault();
-        assignProject(dragged, target);
-        endDrag();
+        if (takes(e)) dropChat(e, target);
       },
     };
   };
@@ -346,16 +327,7 @@ function SpaceView() {
   const showMenu = (r, x, y) => {
     setCursor(r.key);
     if (r.type === 'win' || r.type === 'desk') {
-      // Real.app moves between desktops and windows; a browser only lists them.
-      const app = isApp();
-      const open = !!windowsOpen(space);
-      const many = windowsByDesktop(space).length > 1;
-      return openContextMenu(x, y, [
-        r.type === 'win' && { label: 'Show Window', run: () => showSpaceWindow(space.id, r.n, r.item.wid), disabled: !app || !open || !r.item.wid },
-        many && { label: `Go to Desktop ${r.n}`, run: () => showSpaceWindow(space.id, r.n), disabled: !app || !open },
-        r.type === 'win' && { separator: true },
-        r.type === 'win' && { label: 'Remove from Space', run: () => removeFromSpace(space.id, r.item), disabled: !app || !open || !r.item.wid },
-      ]);
+      return openContextMenu(x, y, windowMenuItems(space, r));
     }
     if (r.type === 'agent') openContextMenu(x, y, agentMenuItems(r.agent));
     else if (r.type === 'project') {
@@ -368,25 +340,7 @@ function SpaceView() {
 
   const withWindows = hasWindows(space);
   const busy = isBusyOp(op);
-  const spaceMenu = (x, y) =>
-    openContextMenu(x, y, [
-      { label: 'New Chat', kbd: `${MOD}N`, run: () => add(getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
-      !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
-      withWindows && { separator: true },
-      withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
-      withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      { separator: true },
-      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
-      { label: 'Show on Map', run: () => openMapAt(space.id) },
-      { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
-      { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
-      !space.virtual && { separator: true },
-      ...(!space.virtual ? proactiveMenuItems(space.id) : []),
-      !space.virtual && { separator: true },
-      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
-      !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
-    ]);
+  const spaceMenu = (x, y) => openContextMenu(x, y, spaceMenuItems(space));
 
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
   const winTip = (r) =>
@@ -815,9 +769,56 @@ function NewProjectRow({ space }) {
 // The line icon of a window in the Windows list.
 const WINDOW_ICONS = { chrome: 'globe', code: 'code', cursor: 'code', finder: 'folder' };
 
+// The menu of a window (r.type 'win') or a desktop in that list. Real.app moves between them; a browser only lists them.
+function windowMenuItems(space, r) {
+  const app = isApp();
+  const open = !!windowsOpen(space);
+  const many = windowsByDesktop(space).length > 1;
+  return [
+    r.type === 'win' && { label: 'Show Window', run: () => showSpaceWindow(space.id, r.n, r.item.wid), disabled: !app || !open || !r.item.wid },
+    many && { label: `Go to Desktop ${r.n}`, run: () => showSpaceWindow(space.id, r.n), disabled: !app || !open },
+    r.type === 'win' && { separator: true },
+    r.type === 'win' && { label: 'Remove from Space', run: () => removeFromSpace(space.id, r.item), disabled: !app || !open || !r.item.wid },
+  ];
+}
+
+// The Space's windows in the mobile layout's list, by desktop: the sidebar's rows in its size.
+export function WindowRows({ space }) {
+  const desks = windowsByDesktop(space);
+  const open = !!windowsOpen(space);
+  const menu = (r) => (e) => {
+    e.preventDefault();
+    openContextMenu(e.clientX, e.clientY, windowMenuItems(space, r));
+  };
+  return desks.map((d) => (
+    <div key={d.n} className="s-wins">
+      {desks.length > 1 && (
+        <div className="s-desk" onContextMenu={menu({ type: 'desk', n: d.n })}>
+          Desktop {d.n}
+          {open && space.windows.here === d.n && <span className="s-desk-here">here</span>}
+        </div>
+      )}
+      {d.items.map((w, i) => (
+        <button
+          key={`${w.wid || i}:${w.title}`}
+          type="button"
+          className={cx('s-win', !open && 'dim')}
+          title={[w.title, w.detail].filter(Boolean).join(' · ')}
+          onClick={() => isApp() && open && showSpaceWindow(space.id, d.n, w.wid)}
+          onContextMenu={menu({ type: 'win', n: d.n, item: w })}
+        >
+          <Icon name={WINDOW_ICONS[w.kind] || 'windowOpen'} size={14} />
+          <span className="s-win-name">{w.title}</span>
+          {w.detail && <span className="s-win-detail">{w.detail}</span>}
+        </button>
+      ))}
+    </div>
+  ));
+}
+
 // Window state and the Space actions: "3 desktops · 7 windows · saved 12s ago", then Enter / Close / Save.
 // While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
-function SpaceWindows({ space, op }) {
+export function SpaceWindows({ space, op }) {
   const open = windowsOpen(space);
   const busy = isBusyOp(op);
   const app = isApp();

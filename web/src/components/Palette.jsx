@@ -5,7 +5,7 @@ import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
   openConnectServer,
   openConnectPhone,
@@ -180,7 +180,9 @@ function buildCommands(s) {
     { id: 'close-others', label: 'Close Other Tabs', run: () => { const st = getState(); const g = st.groups[st.activeGroup]; if (g?.active) closeOtherTabs(st.activeGroup, g.active); } },
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
-  ];
+    // a narrow window has no room for the other one
+    !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
+  ].filter(Boolean);
   if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);

@@ -21,6 +21,7 @@ const GAP = 4; // px between tiles (the sashes sit in it)
 const HEAD = 26; // a tile's title bar
 const MIN_W = 300; // narrower than this a tile is unreadable: fewer columns instead
 const MIN_H = 150; // lower than this the Wall scrolls instead
+const NARROW_LINES = 12; // a narrow window's tile, one under another: enough to read the question and its answers
 export const WALL_FONT = { min: 9, max: 18, fallback: 12 };
 
 // Columns for n tiles in a width × height Wall: the count whose tiles hold the biggest 1.6:1 box (a terminal's
@@ -100,6 +101,7 @@ export default function WallPane({ spaceId, visible, active }) {
   const narrow = useApp((s) => s.narrow);
   const cols = wallColumns(n, box.w - 2 * GAP, box.h - 2 * GAP, narrow ? 0 : wall.cols);
   const rows = Math.max(1, Math.ceil(n / cols));
+  const minH = narrow ? Math.ceil(NARROW_LINES * fontSize * 1.45) + HEAD + 8 : MIN_H;
   useEffect(() => {
     noteWallGrid(spaceId, cols);
   }, [spaceId, cols]);
@@ -184,7 +186,7 @@ export default function WallPane({ spaceId, visible, active }) {
               ? { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }
               : {
                   gridTemplateColumns: fracs(wall.colSizes, cols).map((f) => `minmax(0, ${f}fr)`).join(' '),
-                  gridTemplateRows: fracs(wall.rowSizes, rows).map((f) => `minmax(${MIN_H}px, ${f}fr)`).join(' '),
+                  gridTemplateRows: fracs(wall.rowSizes, rows).map((f) => `minmax(${minH}px, ${f}fr)`).join(' '),
                 }
           }
           onDragOver={(e) => {

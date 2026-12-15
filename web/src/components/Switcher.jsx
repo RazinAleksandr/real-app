@@ -8,22 +8,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
 import { peekSession } from '../terminals.js';
-import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
+import { projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
 import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
 import { useFocusReturn } from '../focus.js';
 
-const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
 const RESULTS = 50;
-
-// The chats opened on this device, the last first (kept for Recent and "Back to").
-export const recentChats = () => store.get(RECENT_KEY, []);
-export function noteOpened(id) {
-  store.set(RECENT_KEY, [id, ...recentChats().filter((x) => x !== id)].slice(0, 20));
-}
 
 // The chats a Back from the open chat goes through: opened from a chat by the switcher or Next.
 const trailOf = () => getState().mobile.trail || [];
