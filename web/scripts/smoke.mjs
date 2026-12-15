@@ -4638,14 +4638,14 @@ try {
       expect(at.seen, `a lower window hides the open chat: ${JSON.stringify(at)}`);
       const idle = ['atlas-streaming', 'doc-search-tool', 'atlas-ui-polish', 'query-helper'];
       for (const name of idle.slice(0, 3)) await m.evaluate((n) => window.__orbitFixtureType(n, 'go'), name);
-      await m.waitForTimeout(400);
+      await m.waitForTimeout(2600); // the rows hold their place for 2 s, then move
       at = await where();
       expect(at.seen, `chats that started pushed the open one out: ${JSON.stringify(at)}`);
       await m.locator('.s-list .m-scroll').evaluate((x) => (x.scrollTop = x.scrollHeight));
       await m.waitForTimeout(200);
       const away = await where();
       await m.evaluate((n) => window.__orbitFixtureType(n, 'go'), idle[3]);
-      await m.waitForTimeout(400);
+      await m.waitForTimeout(2600);
       expect(!away.seen && Math.abs((await where()).top - away.top) < 80 && !(await where()).seen, `the list came back though it was scrolled away: ${JSON.stringify([away, await where()])}`);
       await m.setViewportSize({ width: 1440, height: 900 });
       await m.locator('.s-list .m-space-row:has-text("Northwind")').first().click();

@@ -44,23 +44,35 @@ export function SimpleList() {
 // comes into view.
 function useFollowOpenChat() {
   const id = useApp((s) => (/^agent:/.test(activeTabKey(s) || '') ? activeTabKey(s).slice(6) : null));
-  const at = useApp((s) => (id ? `${agentById(id, s)?.spaceId || ''}/${agentById(id, s)?.projectId || ''}` : '/'));
+  const where = useApp((s) => (id ? `${agentById(id, s)?.spaceId || ''}/${agentById(id, s)?.projectId || ''}` : '/'));
   useEffect(() => {
-    const [spaceId, projectId] = at.split('/');
+    const [spaceId, projectId] = where.split('/');
     const m = getState().mobile;
     if (spaceId && (m.screen === 'space' ? m.spaceId !== spaceId : m.screen === 'project' && (m.spaceId !== spaceId || (m.projectId || '') !== projectId)))
       setState({ mobile: { ...m, spaceId, projectId: m.screen === 'project' ? projectId || null : null } });
     const list = document.querySelector('.s-list');
-    const row = () => list?.querySelector('.m-row.open');
-    const show = () => row()?.scrollIntoView({ block: 'nearest' });
+    // By offsets: a row on its way to a new place (useFlip) is still drawn at the old one.
+    const at = () => {
+      const row = list?.querySelector('.m-row.open');
+      const box = row?.closest('.m-scroll');
+      return box && { row, box, top: row.offsetTop, end: row.offsetTop + row.offsetHeight };
+    };
+    const show = () => {
+      const p = at();
+      if (!p) return;
+      const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(p.row);
+      const [top, end] = [p.top - parseFloat(scrollMarginTop), p.end + parseFloat(scrollMarginBottom)];
+      if (top < p.box.scrollTop) p.box.scrollTop = top;
+      else if (end > p.box.scrollTop + p.box.clientHeight) p.box.scrollTop = end - p.box.clientHeight;
+    };
     const t = requestAnimationFrame(show);
     if (!id || !list) return () => cancelAnimationFrame(t);
     // Chats that start to need you come in above and push the row down: it stays in view, unless the list was scrolled
     // away from it.
     let seen = true;
     const onScroll = () => {
-      const [r, l] = [row()?.getBoundingClientRect(), list.getBoundingClientRect()];
-      seen = !!r && r.top >= l.top && r.bottom <= l.bottom;
+      const p = at();
+      seen = !!p && p.top >= p.box.scrollTop && p.end <= p.box.scrollTop + p.box.clientHeight;
     };
     const keep = () => seen && show();
     const rows = new MutationObserver(keep);
@@ -74,7 +86,7 @@ function useFollowOpenChat() {
       size.disconnect();
       list.removeEventListener('scroll', onScroll, true);
     };
-  }, [id, at]);
+  }, [id, where]);
 }
 
 function ListSash() {
