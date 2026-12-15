@@ -4,6 +4,7 @@ import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToas
 import { cx, shortPath, fuzzyScore, windowsNeed } from '../lib.js';
 import { needWindow, isApp } from '../app.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -354,6 +355,7 @@ function QuickPickInner({ qp }) {
   const [text, setText] = useState('');
   const [sel, setSel] = useState(() => Math.max(0, qp.items.findIndex((i) => i.current)));
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   const q = text.trim();
   const items = q
     ? qp.items
@@ -391,7 +393,7 @@ function QuickPickInner({ qp }) {
     }
   };
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeQuickPick()}>
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeQuickPick())}>
       <div className="palette quick-pick" role="dialog" aria-label={qp.title}>
         <div className="qp-title">{qp.title}</div>
         <div className="pal-input-row">

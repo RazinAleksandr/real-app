@@ -18,6 +18,7 @@ import {
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou } from '../app.js';
 import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
 import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -757,6 +758,7 @@ function NewProjectRow({ space }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   useEffect(() => inputRef.current?.focus(), []);
   const submit = async () => {
     const n = name.trim();
@@ -795,7 +797,7 @@ function NewProjectRow({ space }) {
               submit();
             }
           }}
-          onBlur={() => !name.trim() && !busy && closeNewProject()}
+          onBlur={() => !name.trim() && !busy && setTimeout(closeNewProject, 0)} // once the click has put the keyboard elsewhere
           spellCheck={false}
           autoComplete="off"
           aria-label={`New project in ${space.title}`}

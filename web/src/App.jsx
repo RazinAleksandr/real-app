@@ -62,7 +62,7 @@ function onGlobalKey(e) {
   else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
   else if (c === 'KeyW' && !e.shiftKey) closeActiveTab();
   else if (c === 'KeyN' && !e.shiftKey) {
-    closePalette();
+    if (st.palette) dismissPalette(); // gives the keyboard back first, so the form can do the same
     newAgentHere();
   } else if (c === 'KeyG' && !e.shiftKey) openMapAt();
   else if (c === 'KeyE' && e.shiftKey === !isMac) openWall(); // ⌘E; Ctrl+Shift+E elsewhere (Ctrl+E: the line's end)

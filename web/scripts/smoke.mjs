@@ -1445,6 +1445,69 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('New Space, Rename Space, New Project, Open a Space Beside and New Chat, closed without a choice: the keyboard goes back to the field it was in', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      const fields = { 'a note': '.jn-sheet .jn-text', 'Filter chats': '.sidebar input[placeholder="Filter chats"]' };
+      const command = (words, label) => async () => {
+        await p.keyboard.press('Meta+k');
+        await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+        await p.keyboard.type(`>${words}`);
+        await p.waitForSelector(`.pal-item.sel:has-text("${label}")`);
+        await p.keyboard.press('Enter');
+      };
+      const outside = () => p.mouse.click(5, 400);
+      const windows = [
+        ['New Space…', command('new space', 'New Space…'), '.ns-dialog', outside],
+        ['Rename Space…', command('rename northwind', 'Rename Northwind…'), '.ns-dialog', outside],
+        ['New Project…', command('new project', 'New Project in Northwind…'), '.new-project'],
+        ['Open a Space Beside…', command('space beside', 'Open a Space Beside…'), '.quick-pick', outside],
+        ['New Chat', command('new chat', 'New Chat in Current Project'), '.new-form'],
+        ['New Chat by ⌘N', () => p.keyboard.press('Meta+n'), '.new-form', () => p.click('.new-form-actions .btn:has-text("Cancel")')],
+      ];
+      const bad = [];
+      for (const [where, field] of Object.entries(fields)) {
+        for (const [what, open, box, other] of windows) {
+          for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ...(other ? [['the other way out', other]] : [])]) {
+            await p.click(field);
+            await p.keyboard.press('Meta+a');
+            await p.keyboard.press('Backspace');
+            const word = box !== '.new-project'; // a filter hides its field
+            if (word) {
+              await p.keyboard.type('atls');
+              await p.keyboard.press('ArrowLeft');
+            }
+            await open();
+            await p.waitForFunction((b) => document.activeElement?.closest(b), box).catch(() => { throw new Error(`${where}, ${what}: the window did not take the keyboard`); });
+            await leave();
+            await p.waitForSelector(box, { state: 'detached' });
+            await p.keyboard.type('a');
+            const got = await p.locator(field).inputValue();
+            if (got !== (word ? 'atlas' : 'a')) bad.push(`${where}, ${what}, ${way}: "${got}"`);
+          }
+        }
+      }
+      expect(!bad.length, bad.join('; '));
+      // New Project left for another field: that field keeps the keyboard
+      await p.click(fields['Filter chats']);
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      await p.click(fields['a note']);
+      await windows[2][1]();
+      await p.waitForFunction(() => document.activeElement?.closest('.new-project'));
+      await p.click(fields['Filter chats']);
+      await p.waitForSelector('.new-project', { state: 'detached' });
+      expect(await p.locator(fields['Filter chats']).evaluate((el) => el === document.activeElement), 'leaving New Project for Filter chats moved the keyboard elsewhere');
+    } finally { await p.close(); }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
@@ -4994,6 +5057,35 @@ try {
       await m.waitForSelector('.m-switcher .pane-empty:has-text("No chat matches")');
       await m.keyboard.press('Escape');
       await m.waitForSelector('.m-switcher', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('narrow window: Go to Chat closed without a choice gives the keyboard back to the message being written', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+    const m = await ctx.newPage();
+    m.setDefaultTimeout(5000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row-name:has-text("atlas-evals")');
+      await m.waitForSelector('.m-top .m-back');
+      const chatView = m.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await chatView.count()) await chatView.click();
+      const box = '.c-chat .c-text';
+      for (const [way, leave] of [['Esc', () => m.keyboard.press('Escape')], ['⌘K again', () => m.keyboard.press('Meta+k')], ['Cancel', () => m.click('.m-switcher-cancel')]]) {
+        await m.click(box);
+        await m.keyboard.press('Meta+a');
+        await m.keyboard.type('atls');
+        await m.keyboard.press('ArrowLeft');
+        await m.keyboard.press('Meta+k');
+        await m.waitForFunction(() => document.activeElement?.matches('.m-switcher .m-search input'));
+        await m.keyboard.type('ledger');
+        await leave();
+        await m.waitForSelector('.m-switcher', { state: 'detached' });
+        await m.keyboard.type('a');
+        expect((await m.locator(box).inputValue()) === 'atlas', `${way}: "${await m.locator(box).inputValue()}"`);
+      }
     } finally {
       await ctx.close();
     }
