@@ -1159,7 +1159,8 @@ function notesRoute(d, method, path, q, body) {
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    // writing: saved while it is typed; placed by its whole words when it is done (Place), meanwhile where the user was
+    if (!b.source && !placed && words && !b.writing) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
     remindLater(d, n);
     emitNote(d, n);

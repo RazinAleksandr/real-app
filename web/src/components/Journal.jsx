@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -22,6 +22,9 @@ import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
 // ------------------------------------------------------------------ helpers
 
 const DAY = 864e5;
+// The open note's words are saved this long after typing stops, and at least this often while it goes on.
+const AUTOSAVE_PAUSE = 600;
+const AUTOSAVE_EVERY = 2000;
 const startOfDay = (ms) => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -1201,7 +1204,8 @@ function DatePick({ value, onSet, onCancel }) {
 export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const [title, setTitle] = useState(note?.title || '');
   const [text, setText] = useState(note?.text || '');
-  const base = useRef({ title: note?.title || '', text: note?.text || '' });
+  const base = useRef({ title: note?.title || '', text: note?.text || '' }); // the words the server has
+  const sent = useRef(null);
   const [place, setPlace] = useState(note ? null : sheet.place || 'auto'); // null: the note's own place
   const [files, setFiles] = useState([]); // new attachments [{ key, file, url, kind, name }]
   const pathItem = (p) => ({ key: `${p}:${Math.random()}`, path: p, kind: kindOfPath(p), name: baseName(p) });
@@ -1233,12 +1237,13 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const b = base.current;
     const nt = note.title || '';
     const was = { ...b };
+    const echo = sent.current; // what this editor saved last, coming back: not a change (the server trims the title)
     if (nt !== was.title) {
-      setTitle((cur) => (cur === was.title ? nt : cur));
+      if (!echo || nt !== echo.title.trim()) setTitle((cur) => (cur === was.title ? nt : cur));
       b.title = nt;
     }
     if (note.text !== was.text) {
-      setText((cur) => (cur === was.text ? note.text : cur));
+      if (!echo || note.text !== echo.text) setText((cur) => (cur === was.text ? note.text : cur));
       b.text = note.text;
     }
   }, [note?.title, note?.text]);
@@ -1275,56 +1280,111 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
 
   const kept = note ? note.attachments.filter((f) => !removed.includes(f.name)) : [];
   const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length && !source;
-  const dirty = note
-    ? title !== base.current.title || text !== base.current.text || place !== null || files.length > 0 || paths.length > 0 || removed.length > 0
+  const hasWords = !!(title.trim() || text.trim());
+  // What the server has from this editor: the note it opened, or the new note its first save made (made), the words
+  // (base) and the place last sent. A place chosen as Auto (or Auto within a Space) is sent when the note is done: it
+  // is placed by its whole words then, not by its first ones.
+  const made = useRef(null);
+  const sentPlace = useRef(note ? null : undefined);
+  const [, landed] = useState(0); // a render once a save lands: dirty reads the refs
+  const known = !!(note || made.current);
+  const fixedPlace = (pl) => (pl && pl !== 'auto' && !pl.within ? pl : undefined);
+  const placeToSend = place !== sentPlace.current ? place ?? undefined : undefined;
+  const wordsDirty = known
+    ? title.trim() !== base.current.title.trim() || text !== base.current.text || (!!fixedPlace(place) && place !== sentPlace.current)
+    : hasWords;
+  const dirty = known
+    ? wordsDirty || placeToSend !== undefined || files.length > 0 || paths.length > 0 || removed.length > 0
     : !empty;
   const payload = () => ({
-    id: note?.id, title, text, place: place ?? undefined, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
+    id: note?.id || made.current || undefined, title, text, place: placeToSend, files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
     ...(!note && source ? { source } : {}), ...(!note && remindAt ? { remindAt } : {}),
   });
-  // Leaving without Back (the pane closed, another note opened): what you wrote is kept.
   const latest = useRef(null);
-  latest.current = { dirty, empty, payload, note, recording: rec.recording };
-  useEffect(() => () => {
-    const l = latest.current;
-    if (finished.current || !l.dirty || (l.note && !getState().notes.some((n) => n.id === l.note.id))) return;
-    saveNote(l.payload()).then((r) => r && keepNoteDraft(null));
-  }, []);
-  // A reload, a closed window or Quit never reaches Back: the words are kept on this device as you type (and once more
-  // as the page goes), and saved at the next start (state.js restoreNoteDraft).
+  latest.current = { dirty, wordsDirty, empty, payload, note, place, fixedPlace, recording: rec.recording };
+
+  // Saves go one after another, each with what is written when its turn comes (the first may be making the note the
+  // next ones change). 'words': the title and text as they are typed (and a place picked), nothing if they are saved;
+  // 'leave': everything, unless saved (the editor goes away); 'done': everything (Back, a recording, Add to).
+  const queue = useRef(Promise.resolve());
+  const send = (mode, { keepalive = false, recording = null } = {}) => {
+    const run = queue.current.then(async () => {
+      const l = latest.current;
+      if (mode !== 'done') {
+        if (finished.current) return null; // saved or dropped on the way out
+        if (!(mode === 'words' ? l.wordsDirty : l.dirty)) return null;
+        if (l.note && !getState().notes.some((n) => n.id === l.note.id)) return null; // deleted meanwhile
+      }
+      const p = l.payload();
+      if (mode === 'words') Object.assign(p, { files: [], paths: [], removed: [], place: l.fixedPlace(p.place) });
+      if (recording) p.files = [...p.files, recording];
+      sent.current = { title: p.title, text: p.text };
+      const r = await saveNote(p, { writing: mode === 'words', keepalive });
+      if (!r) return null;
+      if (!l.note) made.current = r.id;
+      base.current = { title: r.title || '', text: r.text || '' };
+      if (p.place !== undefined) sentPlace.current = l.place;
+      landed((n) => n + 1);
+      return r;
+    });
+    queue.current = run.catch(() => null);
+    return run;
+  };
+  // Leaving without Back (the pane closed, another note opened): what you wrote is kept.
+  useEffect(() => () => void send('leave').then((r) => r && keepNoteDraft(null)), []);
+  // What is typed reaches the server as you write (a pause, and at least every 2 s), and at once as the page goes or
+  // hides: Quit in Real.app tells the page nothing. It is also kept on this device as you type, for a server that does
+  // not answer, and saved at the next start (state.js restoreNoteDraft).
   const keepDraft = () => {
     const l = latest.current;
     if (finished.current) return;
     if (!l.dirty || l.empty) return keepNoteDraft(null);
     const p = l.payload();
-    keepNoteDraft({ id: p.id || null, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
+    keepNoteDraft({ id: p.id || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
+  const since = useRef(0); // when the words began to differ from the saved ones
   useEffect(() => {
-    const t = setTimeout(keepDraft, 250);
-    return () => clearTimeout(t);
+    const draft = setTimeout(keepDraft, 250);
+    if (!since.current) since.current = Date.now();
+    const wait = Math.max(0, Math.min(AUTOSAVE_PAUSE, since.current + AUTOSAVE_EVERY - Date.now()));
+    const auto = setTimeout(() => {
+      since.current = 0;
+      send('words').then((r) => r && keepDraft());
+    }, wait);
+    return () => {
+      clearTimeout(draft);
+      clearTimeout(auto);
+    };
   }, [title, text, place]);
   useEffect(() => {
-    window.addEventListener('pagehide', keepDraft);
+    const flush = () => {
+      keepDraft();
+      send('words', { keepalive: true }).then((r) => r && keepDraft());
+    };
+    const hidden = () => document.visibilityState === 'hidden' && flush();
+    window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', keepDraft);
+    document.addEventListener('visibilitychange', hidden);
     return () => {
-      window.removeEventListener('pagehide', keepDraft);
+      window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', keepDraft);
+      document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
 
   // recording: a take to add (saved with the note); close: the note is done.
   const save = async ({ close = false, recording = null } = {}) => {
     if (busy) return null;
-    if (!recording && (note ? !dirty : empty)) {
+    await queue.current; // a save of the words in flight first: it may be making the note
+    const l = latest.current;
+    if (!recording && !l.dirty) {
       finished.current = true;
       keepNoteDraft(null);
       if (close) onClose();
-      return note;
+      return note || (made.current && getState().notes.find((n) => n.id === made.current)) || null;
     }
     setBusy(true);
-    const p = payload();
-    if (recording) p.files = [...p.files, recording];
-    const r = await saveNote(p);
+    const r = await send('done', { recording });
     setBusy(false);
     if (!r) return null;
     finished.current = true;
@@ -1417,7 +1477,13 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const [x, y] = at(e);
     const sel = ta.current && ta.current.selectionEnd > ta.current.selectionStart ? ta.current.value.slice(ta.current.selectionStart, ta.current.selectionEnd).trim() : null;
     if (!note) {
-      openContextMenu(x, y, [{ label: 'Discard Note', run: () => ((finished.current = true), keepNoteDraft(null), onClose()) }]);
+      const discard = () => {
+        finished.current = true;
+        keepNoteDraft(null);
+        queue.current.then(() => made.current && discardNote(made.current)); // its words were saved as they were typed
+        onClose();
+      };
+      openContextMenu(x, y, [{ label: 'Discard Note', run: discard }]);
       return;
     }
     openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));

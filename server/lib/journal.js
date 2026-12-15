@@ -273,7 +273,7 @@ export class Journal extends EventEmitter {
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
   // source: words kept from a chat ({ agentId, quote, messageId?, role? }); remindAt: a reminder (ms).
-  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt } = {}) {
+  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt, writing = false } = {}) {
     if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
     if (id && this.notes.has(id)) return this.view(this.require(id));
     if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
@@ -292,7 +292,9 @@ export class Journal extends EventEmitter {
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
     const words = !!(title || text.trim() || source);
-    const auto = !place.spaceId && words && this.config.classifyNotes !== false;
+    // writing: the page saves a note while it is still being typed; it is placed by its whole words when it is done (the
+    // page's Place), not by its first ones, and meanwhile it stays where the user was.
+    const auto = !place.spaceId && words && !writing && this.config.classifyNotes !== false;
     const quote = source && { agentId: source.agentId, quote: source.quote, ...(source.messageId && { messageId: source.messageId }), ...(source.role && { role: source.role }) };
     const n = {
       id: id ?? newId(), ...(quote && { source: quote }), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),

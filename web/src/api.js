@@ -65,7 +65,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(method, path, body) {
+// keepalive: the request outlives the page (a note saved as the page goes away).
+export async function request(method, path, body, { keepalive = false } = {}) {
   if (fixtures) {
     try {
       return await fixtureRequest(method, path, body);
@@ -81,7 +82,7 @@ export async function request(method, path, body) {
   try {
     res = RELAY_MODE
       ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, ...(keepalive && { keepalive }) });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -190,8 +191,8 @@ export const api = {
   attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
   // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
   answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
-  createNote: (body) => request('POST', '/api/notes', body),
-  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  createNote: (body, opts) => request('POST', '/api/notes', body, opts),
+  updateNote: (id, patch, opts) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch, opts),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
   // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
