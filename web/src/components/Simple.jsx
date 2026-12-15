@@ -54,8 +54,9 @@ function ListSash() {
   return <div className="sash sash-v" onPointerDown={onPointerDown} onDoubleClick={() => setListWidth(340)} />;
 }
 
-// What is open, in one bar: the list's button (Back in a narrow window), the name (a click lists everything open here,
-// as the tabs do on the desktop), Terminal or Chat, and the actions.
+// The open chat in one bar: the list's button (Back in a narrow window), the name (a click lists everything open here,
+// as the tabs do on the desktop), Terminal or Chat, and the actions. The Map, a Board or Settings have none: the
+// activity bar says which is open, and they have their own tools.
 export function SimpleBar({ gi, group }) {
   const spaceId = useApp((s) => group.space || s.selectedSpaceId);
   const agents = useApp((s) => s.agents);
@@ -64,12 +65,13 @@ export function SimpleBar({ gi, group }) {
   const listOn = useApp((s) => listShown(s));
   const journalOpen = useApp((s) => s.journalOpen);
   const mode = useApp((s) => s.chatMode);
-  const key = group.active;
-  const info = key ? tabInfo(key, agents, historyAgents, spaceId) : { label: 'Home', icon: <Icon name="home" size={14} /> };
+  const key = group.active || '';
+  const info = tabInfo(key, agents, historyAgents, spaceId);
   const agent = info.agent;
   const space = useApp((s) => (agent ? s.spaces.find((sp) => sp.id === agent.spaceId) : null));
   const next = useApp((s) => (agent ? nextWaiting(s.agents, agent.id) : null));
   const sub = agent ? [STATUS_LABEL[agent.status], space?.title, agent.projectId && projectTitle(space, agent.projectId)].filter(Boolean).join(' · ') : '';
+  if (!/^(agent|draft):/.test(key)) return null;
   const openTabs = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     openContextMenu(r.left, r.bottom + 2, [
@@ -91,7 +93,7 @@ export function SimpleBar({ gi, group }) {
           <Icon name={narrow ? 'back' : 'sidebar'} size={16} />
         </button>
       )}
-      <button type="button" className="s-title" disabled={!key} title={key ? 'What is open here' : undefined} onClick={openTabs}>
+      <button type="button" className="s-title" title="What is open here" onClick={openTabs}>
         {info.icon}
         <span className="s-name">{info.label}</span>
         {group.tabs.length > 1 && <Icon name="chevronDown" size={11} className="s-chev" />}
