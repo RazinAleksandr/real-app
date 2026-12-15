@@ -65,11 +65,15 @@ export class ApiError extends Error {
   }
 }
 
-// keepalive: the request outlives the page (a note saved as the page goes away).
+// keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
+// bigger body goes as usual (the board keeps a copy of it for the next load).
+export const KEEPALIVE_MAX = 60000;
 export async function request(method, path, body, { keepalive = false } = {}) {
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
+  keepalive = keepalive && (data?.length || 0) < KEEPALIVE_MAX;
   if (fixtures) {
     try {
-      return await fixtureRequest(method, path, body);
+      return await fixtureRequest(method, path, body, { keepalive });
     } catch (e) {
       if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
       throw e;
@@ -81,22 +85,22 @@ export async function request(method, path, body, { keepalive = false } = {}) {
   let res;
   try {
     res = RELAY_MODE
-      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, ...(keepalive && { keepalive }) });
+      ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
+      : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
-  let data = null;
+  let out = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      out = JSON.parse(text);
     } catch {
-      data = { message: text.slice(0, 300) };
+      out = { message: text.slice(0, 300) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, out, `${res.status} ${res.statusText}`);
+  return out;
 }
 
 // A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
@@ -138,6 +142,28 @@ export async function uploadNoteFile(noteId, blob, name, signal) {
   return data;
 }
 
+// A board's picture (PNG), drawn by the page for agents and the board list (server lib/boards.js).
+export async function uploadBoardImage(id, blob) {
+  const path = `/api/boards/${encodeURIComponent(id)}/image`;
+  if (fixtures) return request('PUT', path, { size: blob.size, blob });
+  const headers = { accept: 'application/json', 'content-type': 'image/png' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = RELAY_MODE
+      ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'PUT', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+// Sent with each board save: a page tells its own saves from another window's, the phone's or an agent's in the
+// 'board' events.
+export const BOARD_CLIENT = Math.random().toString(36).slice(2, 10);
+
 // The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
 export function noteFileUrl(note, att) {
   if (att.url) return att.url; // fixtures: an object URL
@@ -175,6 +201,14 @@ export const api = {
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
+  // Boards: whiteboards in Space → project (server lib/boards.js)
+  boards: () => request('GET', '/api/boards'),
+  board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
+  createBoard: (body) => request('POST', '/api/boards', body),
+  updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
+  // a board's pictures, each sent once: its saves carry only the elements
+  addBoardFiles: (id, files) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files }),
+  deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();

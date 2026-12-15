@@ -233,6 +233,25 @@ const P = {
       <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 10h6" />
     </>
   ),
+  // Board: a whiteboard on an easel (the activity bar), then the board's tools
+  board: (
+    <>
+      <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+      <path d="M8 11v1.5M5.5 14.5 8 12.5l2.5 2M4.5 8.5l2-2.5 1.5 1.5 2.5-3" />
+    </>
+  ),
+  bSelect: <path d="M4 2.5v10.5l3-2.8 2 4.3 1.6-.8-2-4.2 4.1-.4Z" />,
+  bHand: <path d="M5.5 8.5V4a1 1 0 0 1 2 0v3.5V3a1 1 0 0 1 2 0v4.5V4a1 1 0 0 1 2 0v5.5c0 2.5-1.6 4.5-4 4.5-1.5 0-2.4-.6-3.3-1.8L2.6 9.7a1 1 0 0 1 1.5-1.3l1.4 1.3" />,
+  bRect: <rect x="2.5" y="3.5" width="11" height="9" rx="1.2" />,
+  bDiamond: <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z" />,
+  bEllipse: <ellipse cx="8" cy="8" rx="5.8" ry="4.8" />,
+  bArrow: <path d="M2.5 13.5 13 3M7.5 3H13v5.5" />,
+  bLine: <path d="M2.5 13.5 13.5 2.5" />,
+  bText: <path d="M3 4V2.8h10V4M8 2.8v10.7M6 13.5h4" />,
+  bSticky: <path d="M2.5 2.5h11v7l-4 4h-7ZM13.5 9.5h-4v4" />,
+  bEraser: <path d="m6 13.5-3.2-3.2a1 1 0 0 1 0-1.4L8.9 2.8a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4L7.1 13.5ZM5.2 6.5l4.6 4.6M7 13.5h6.5" />,
+  undo: <path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7" />,
+  redo: <path d="m10.5 3.5 3 3-3 3M13.5 6.5h-7a4 4 0 0 0 0 8H9" />,
 };
 
 export default function Icon({ name, size = 16, className, title, strokeWidth = 1.25 }) {

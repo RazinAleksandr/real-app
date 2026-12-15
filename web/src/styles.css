@@ -8503,3 +8503,245 @@ a.jn-asked-name:hover {
 .jn-group-notes .jn-note-row.ide {
   margin: 0 8px 0 4px;
 }
+
+/* ------------------------------------------------------------------ Board (components/Board.jsx) */
+.board {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+}
+.board-head {
+  height: 34px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.board-list-btn {
+  width: auto;
+  padding: 0 4px;
+  gap: 2px;
+}
+.board-title {
+  min-width: 80px;
+  max-width: 320px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.board-title:hover { border-color: var(--border-strong); }
+.board-title:focus { border-color: var(--focus); background: var(--bg-input); outline: none; }
+.board-place {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+.board-place:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-spacer { flex: 1; }
+.board-act .icon { flex: none; }
+.board-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* a dot grid that moves and scales with the view (position and size are set inline) */
+  background-image: radial-gradient(circle, var(--border-widget) 1px, transparent 1.2px);
+}
+.board-ink,
+.board-ui {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.board-ink { pointer-events: none; }
+/* The drawing keeps its light colours (they go into its PNG and its file); the dark theme shows it inverted, as
+   Excalidraw does. Pictures are turned back by an SVG filter. */
+[data-theme='dark'] .board-ink,
+[data-theme='dark'] .board-swatch:not(.none),
+.board-text-edit.dark {
+  filter: invert(93%) hue-rotate(180deg);
+}
+.board-sel {
+  fill: none;
+  stroke: var(--focus);
+}
+.board-sel-each {
+  fill: none;
+  stroke: var(--focus);
+  opacity: 0.6;
+}
+.board-handle {
+  fill: var(--bg-editor);
+  stroke: var(--focus);
+}
+.board-marquee {
+  fill: var(--bg-focus-sel);
+  fill-opacity: 0.25;
+  stroke: var(--focus);
+}
+.board-bind {
+  fill: none;
+  stroke: var(--focus);
+  opacity: 0.5;
+}
+.board-keys {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.board-text-edit {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: 1px dashed var(--focus);
+  outline-offset: 4px;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  z-index: 2;
+}
+.board-tools,
+.board-props,
+.board-zoom {
+  position: absolute;
+  z-index: 3;
+  background: var(--bg-widget);
+  border: 1px solid var(--border-widget);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--shadow);
+}
+.board-tools {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+.board-tool {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+}
+.board-tool:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-tool.on { background: var(--bg-focus-sel); color: var(--fg-strong); }
+.board-props {
+  top: 54px;
+  left: 10px;
+  width: 196px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-row-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--fg-faint);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.board-row-opts { display: flex; flex-wrap: wrap; gap: 3px; }
+.board-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--sw);
+}
+.board-swatch.none {
+  background: linear-gradient(135deg, transparent 45%, var(--status-failed) 46%, var(--status-failed) 54%, transparent 55%);
+}
+.board-swatch.on { outline: 2px solid var(--focus); outline-offset: 1px; }
+.board-opt {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.board-opt:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-opt.on { background: var(--bg-focus-sel); color: var(--fg-strong); border-color: var(--focus); }
+.board-zoom {
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+}
+.board-zoom .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+.board-zoom-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--border-strong); }
+.board-zoom-val {
+  min-width: 42px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.board-zoom-val:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.7;
+  color: var(--fg-faint);
+  font-size: 13px;
+  pointer-events: none;
+}
+.board-hint code,
+.board-empty code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
+.board-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.board-empty h2 { margin: 0; color: var(--fg-strong); font-size: 18px; font-weight: 600; }
+.board-empty p { margin: 0; max-width: 440px; line-height: 1.55; }
+.board-empty-actions { display: flex; gap: 8px; margin-top: 6px; }

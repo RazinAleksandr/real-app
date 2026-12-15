@@ -100,9 +100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hotKey?.unregister()
         events.stop()
-        guard server.managesProcess else { return .terminateNow }
         Task {
-            await server.stop(grace: 3)
+            // First the page saves what it has not saved yet (a board's last strokes, the note being written): a
+            // WKWebView page gets no pagehide when the app quits, and the server it saves to stops next.
+            let answer = await mainWindow.bridge.saveAll(timeout: 2)
+            Log.bridge.info("quit: saveAll answered \(answer.map { "\($0)" } ?? "nothing", privacy: .public)")
+            if server.managesProcess { await server.stop(grace: 3) }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

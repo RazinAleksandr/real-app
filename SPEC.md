@@ -102,6 +102,11 @@ which the existing `ctx` tool already handles.
   moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off. A note's
   reminder (`remindAt`) is kept there too: when it comes the server marks it `reminded` and sends a `reminder` event
   (once; one that came while the server was off is sent when it starts).
+- `~/.config/orbit/boards/<boardId>/` (Boards, `lib/boards.js`): `meta.json` (title, place, `createdAt`, `updatedAt`,
+  `rev`, `imageAt`, `count`), `board.excalidraw` (the drawing in Excalidraw's file format, pictures inside as data URLs;
+  excalidraw.com and Obsidian's Excalidraw open it), `board.png` (its latest picture, drawn by the page: the server
+  cannot draw) and `board.md` (for agents: the place, the picture's path, every word on the board in reading order and
+  the arrows as `"from" → "to"`).
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
   SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
   token), created, lastSeen, push?: {token, topic, sandbox, key}}` (`push`: the Real iPhone app's notifications, see
@@ -232,6 +237,14 @@ regardless.
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
+| GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
+| POST | `/api/boards` | `{title?, spaceId?, projectId?, scene?}` (≤ 20 MB) | `Board` with `scene`. `scene` is an Excalidraw scene (`{elements: [...], files?}`; an imported `.excalidraw` file); none: an empty one. 400 `bad_scene`, `bad_place`; 413 `too_large` (over 20,000 elements, a title over 200 characters) |
+| GET | `/api/boards/:ref` | `ref`: id or exact title | `Board` with `scene`; 404 `not_found`, 409 `ambiguous` (two boards of that title) |
+| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the scene's elements after a pause in the edits (its pictures go apart, below), with `by` (its own random id) so it can tell its own saves from others' in the `board` events. The server keeps the pictures the elements use, adds any `scene.files` brings (an older page), drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
+| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged, no event; 400 `bad_files` |
+| DELETE | `/api/boards/:id` | | `{ok}`: the board's folder is removed |
+| PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
+| POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
 | POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
@@ -317,6 +330,9 @@ WebSocket:
   and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
+  `{"type":"board","board":Board & {by, sceneChanged}}` when a board is made, renamed, moved or saved (`by`: the saving
+  page's id, `"agent"` for `orbit sticky`); `{"type":"board","id","deleted":true}` when one is deleted. An open board
+  takes another page's or an agent's drawing when it has no unsaved change of its own.
   `{"type":"agent_renamed","from","to"}` when the native Codex terminal switches threads (`/new`, `/resume`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
   shows `from` (a tab, the open chat, Back, Recent) to `to` and renames it in its list until the next `agents`.
   `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
@@ -371,6 +387,9 @@ the place (by default the cwd's Space and project; `--chat`: that chat's project
 `orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
 into it) · `orbit note --to ID --attach FILE...` (files into a note). With them any chat is the journal's assistant: asked
 "put the invoice files of project X in a note" or "collect this week's notes on real-app", it reads and writes notes.
+`orbit boards [--space S] [--project P|general] [--all] [--json]`: the boards of the place (by default the cwd's) ·
+`orbit board <id|title> [--json]`: its `board.md` (words in reading order, arrows, the picture's path), `--json` the
+Excalidraw scene · `orbit sticky <id|title> "text" ["text"…] [--to LABEL]`: sticky notes onto it.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
 ## UI (web/, served by the server from web/dist)
@@ -378,7 +397,7 @@ These are thin HTTP clients of the server. Any chat can use them when asked ("st
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
 
 - **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
-  then Map, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
+  then AJournal, Map, Board, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
 - **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
@@ -591,6 +610,42 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   preview and a file-read error. An explicit Mac Open action still hands the file to its app.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
   A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm. A click on a terminal link is consumed by Real so a mouse-aware terminal program cannot open it a second time.
+- **Board tab** (the easel in the activity bar; palette: Open Board, Boards: New Board): a whiteboard, a small
+  Excalidraw drawn in SVG by `components/Board.jsx` over the model in `board.js` (no Excalidraw dependency: 15 kB
+  gzipped, lazy-loaded). It shows the board last opened on this Space's screen (`boardBySpace` in localStorage), else
+  the Space's newest; none: an empty page with New Board. It stays mounted while its tab is open (undo and the view
+  survive tab switches). The head: the boards menu (New Board, this Space's boards, then the others with their place),
+  the title (edited in place), the place (a quick pick of Spaces and projects), **Add to Chat**, **Save as Note**, ⋯
+  (Copy as PNG; Show in Finder in Real.app, Save as .excalidraw / PNG / SVG in a browser; Open .excalidraw File… as a
+  new board; Move to…; Delete Board…). Floating: the tools (Select V/1, Hand H or Space, Rectangle R/2, Diamond D/3,
+  Ellipse O/4, Arrow A/5, Line L/6, Pen P/7, Text T/8, Sticky note S/9, Picture I, Eraser E/0), a properties panel
+  for the selection or the tool (stroke colour, fill, width, solid or dashed, text size S/M/L/XL, font plain / hand /
+  code, layer, duplicate, delete), and undo/redo with the zoom (−, %, +, fit ⇧1).
+  - Elements are Excalidraw's (rectangle, ellipse, diamond, arrow, line, freedraw, text, image), with a shape's label
+    as a bound text and arrows bound to shapes at their ends; a sticky note is a filled rectangle with a label and
+    `customData.real = "sticky"`. Drag draws; a click makes a shape of the usual size; Shift keeps squares and 15°
+    angles; an arrow ending on a shape binds to it and follows it when it moves. Double-click: edit a text or a shape's
+    label, or write on empty canvas; Enter edits the selection's text. Click, Shift-click, drag a marquee; ⌥-drag
+    moves a copy; arrows nudge (Shift ×10); ⌘D duplicates; ⌘Z / ⇧⌘Z; Delete. The wheel pans, ⌘ or a pinch zooms.
+    ⌘C/⌘X/⌘V use Excalidraw's clipboard format (they paste into excalidraw.com and back); a pasted picture or a file
+    dropped (Finder in Real.app) is kept inside the board, at most 1600 px a side.
+  - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
+    `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
+  - Saving: the elements 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both
+    when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
+    Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window, another app in
+    front) keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the elements, any picture not on the server yet
+    when there is room for it, and the `rev` they were drawn on) and sends the elements at once with `keepalive`. A save
+    too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
+    as an access control error), and the copy covers it. The next load takes the copy (and saves it) only while the
+    server's board is still at that `rev`; otherwise the copy goes. When Real quits (⌘Q, which gives the page no
+    `pagehide`) the app calls `orbitApp.saveAll()` first (APP.md), and the board saves its elements, its pictures and
+    then its picture for agents.
+  - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a
+    pasted picture), into the input of the chat on screen beside the board, else of a chat picked from the open tabs
+    and the Space's recent chats. The chat opens beside the board; the text says the board's name and the path of its
+    `board.md` (and `orbit board <id>`). Nothing is sent. **Save as Note**: an AJournal note in the board's place, its
+    title the board's, its text the words and arrows, the PNG attached.
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
   Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =

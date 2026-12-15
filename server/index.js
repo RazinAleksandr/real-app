@@ -32,6 +32,7 @@ import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalWork } from './lib/journal-work.js';
 import { JournalVoice } from './lib/journal-voice.js';
 import { Journal } from './lib/journal.js';
+import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { capabilities, hasCtx } from './lib/host.js';
@@ -45,6 +46,7 @@ const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
 const journalWork = new JournalWork(journal);
 const journalVoice = new JournalVoice(journal);
+const boards = new Boards().load();
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => listAccounts('claude'),
@@ -126,13 +128,13 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(data);
 }
 
-function readBody(req) {
+function readBody(req, max = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > 1024 * 1024) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      if (size > max) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -419,6 +421,26 @@ async function api(req, res, url, auth = {}) {
     return journal.importFile(decodeURIComponent(mm[1]), (await readBody(req)).path);
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
+  // Boards (lib/boards.js): whiteboards placed in Space → project, read by agents with `orbit boards`
+  if (p === '/api/boards') {
+    if (m === 'GET') return boards.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, cwd: q.get('cwd') || undefined });
+    if (m === 'POST') {
+      const b = await readBody(req, MAX_SCENE);
+      return boards.create({ title: b.title, spaceId: b.spaceId, projectId: b.projectId, scene: b.scene });
+    }
+  }
+  if ((mm = p.match(/^\/api\/boards\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return boards.view(boards.find(id), true);
+    if (m === 'PATCH') return boards.update(id, await readBody(req, MAX_SCENE));
+    if (m === 'DELETE') return boards.remove(id);
+  }
+  if (m === 'PUT' && (mm = p.match(/^\/api\/boards\/([^/]+)\/image$/))) return boards.setImage(decodeURIComponent(mm[1]), req);
+  if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/files$/))) return boards.addFiles(decodeURIComponent(mm[1]), (await readBody(req, MAX_SCENE)).files);
+  if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/notes$/))) {
+    const b = await readBody(req);
+    return boards.add(boards.find(decodeURIComponent(mm[1])).id, { texts: b.texts ?? b.text, to: b.to, color: b.color });
+  }
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
@@ -526,6 +548,15 @@ async function handle(req, res) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }
   }
+  // A board's latest picture, for the board list (and a phone, later).
+  const bm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/boards\/([^/]+)\/image$/);
+  if (bm) {
+    try {
+      return sendFile(req, res, boards.imageFile(decodeURIComponent(bm[1])), { ...headers, 'content-type': 'image/png', 'cache-control': 'no-store' });
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
   // A file from a chat's link, read-only: for a page without Real.app (a browser, the phone) inside a Space only; on
   // this Mac also for the Markdown preview, anywhere.
   if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/files') {
@@ -614,6 +645,8 @@ journal.on('reminder', (note) => {
   osNotify(`Reminder: ${title}`, note.title ? note.text : '');
   phoneNotify(null, reminderPayload(note)).catch((e) => console.error('[orbit] push:', e.message));
 });
+boards.on('board', (board) => broadcast({ type: 'board', board }));
+boards.on('removed', (id) => broadcast({ type: 'board', id, deleted: true }));
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
 let relayTick = null;
 onRelayChange(() => {
