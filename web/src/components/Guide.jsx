@@ -6,6 +6,7 @@ import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
 import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx } from '../lib.js';
+import { useFocusReturn } from '../focus.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -19,7 +20,7 @@ const TEXT = {
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
-      ['user', 'Account per Space', 'Each Space signs in to its own agent account.'],
+      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces.'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the demo',
@@ -38,7 +39,7 @@ const TEXT = {
       ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
       ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом. Или спроси «кому я нужен?»'],
       ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
-      ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт агента.'],
+      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства.'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть демо',
@@ -175,8 +176,13 @@ function useEsc(active, onEsc) {
 export function HelpLayer() {
   const { lang, guide, demo } = useHelp();
   const video = useRef(null);
+  const box = useRef(null); // the one that is open
+  const close = useRef(null); // its Close has the keyboard
   useEsc(guide && !demo, closeGuide);
   useEsc(demo, closeDemo);
+  useFocusReturn(box, guide && !demo);
+  useFocusReturn(box, demo);
+  useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
   }, [demo, lang]);
@@ -184,17 +190,17 @@ export function HelpLayer() {
     <>
       {guide && !demo && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeGuide()}>
-          <div className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
+          <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
-              <button type="button" className="btn" onClick={closeGuide}>{TEXT[lang].close}</button>
+              <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>
           </div>
         </div>
       )}
       {demo && (
         <div className="demo-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDemo()}>
-          <div className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
+          <div ref={box} className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
             <video
               ref={video}
               key={lang}
@@ -204,7 +210,7 @@ export function HelpLayer() {
               playsInline
               autoPlay
             />
-            <button type="button" className="demo-close" onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
+            <button type="button" className="demo-close" ref={close} onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
               <Icon name="close" size={14} />
             </button>
           </div>

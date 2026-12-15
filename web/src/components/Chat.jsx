@@ -2,11 +2,12 @@
 // and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from './Markdown.jsx';
+import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
+import { featureOn, openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
-import { noteItems, messageWith, isImagePath } from '../attachments.js';
+import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
@@ -272,26 +273,17 @@ function readDraft(id) {
     return '';
   }
 }
+// A draft put into a chat's message field from elsewhere (Yes on a moment that the user finishes); an open Chat view
+// takes it at once.
+export function setChatDraft(id, text) {
+  saveDraft(id, text);
+  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text } }));
+}
+
 function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
-  } catch {}
-}
-// …and what is attached to it (a pasted picture's preview lives only as long as the page).
-const attachKey = (id) => `orbit.chatAttach.${id}`;
-function readAttached(id) {
-  try {
-    const list = JSON.parse(localStorage.getItem(attachKey(id)) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-function saveAttached(id, items) {
-  try {
-    if (items.length) localStorage.setItem(attachKey(id), JSON.stringify(items.map(({ thumb, ...it }) => (thumb && !thumb.startsWith('blob:') ? { ...it, thumb } : it))));
-    else localStorage.removeItem(attachKey(id));
   } catch {}
 }
 
@@ -387,6 +379,11 @@ export function ChatView({ agent, chat }) {
   const [openSteps, setOpenSteps] = useState(() => new Set());
   const [text, setText] = useState(() => readDraft(id));
   useEffect(() => saveDraft(id, text), [id, text]);
+  useEffect(() => {
+    const take = (e) => e.detail.id === id && setText(e.detail.text);
+    window.addEventListener('orbit-chat-draft', take);
+    return () => window.removeEventListener('orbit-chat-draft', take);
+  }, [id]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
@@ -600,8 +597,9 @@ export function ChatView({ agent, chat }) {
       )}
     </div>
   );
+  // On hold (features.journalActions): Remember This… on a message.
   const remember = (e, m) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || !featureOn('journalActions')) return;
     e.preventDefault();
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
@@ -635,6 +633,7 @@ export function ChatView({ agent, chat }) {
       rows.push(
         <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
+          {agent.agentKind !== 'antigravity' && canShareHere() && <button className="share-turn" onClick={() => showShare(agent.id, it.msg.id)}>Share from here…</button>}
         </div>,
       );
     } else if (it.kind === 'question' && it.msg.question) {

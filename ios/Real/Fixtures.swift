@@ -32,8 +32,16 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
+    static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
+    /// `-RealShowOlder YES | NO`: a Space opens with its Older section open or folded (and remembers that).
+    static var showOlder: Bool { UserDefaults.standard.bool(forKey: "RealShowOlder") }
+    /// `-RealSearch <text>`: a Space opens with this typed in its Find a project field.
+    static var search: String? { UserDefaults.standard.string(forKey: "RealSearch") }
+    /// `-RealManyProjects YES`: Personal has 34 projects more (36 in all), Cyrillic and long names among them, and General chats, Cyrillic and long names among them.
+    static var manyProjects: Bool { UserDefaults.standard.bool(forKey: "RealManyProjects") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
     /// `-RealBranch YES`: the opened chat starts with Branch… asked (its name field).
@@ -46,6 +54,8 @@ enum Fixtures {
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
     /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
     static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
+    /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
+    static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
   #endif
 
   static let pairing = Pairing(
@@ -59,14 +69,78 @@ enum Fixtures {
   static var spaces: [Space] {
     decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
           {"path":"/Users/dev/work/northwind/atlas/atlas-main","branch":"main","main":true},
           {"path":"/Users/dev/work/northwind/atlas/atlas-passkeys","branch":"feat/passkeys"},
           {"path":"/Users/dev/work/northwind/atlas/atlas-streaming","branch":"fix/stream-flush"}]},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
        {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
-       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}\(manyProjectsJSON)]}]
       """)
+  }
+
+  /// -RealManyProjects: the projects, and their chats (name, status, minutes ago, prompt); some have none.
+  private static let many: [(String, [(String, String, Double, String)])] = [
+    ("дача-ремонт", [("смета-крыши", "working", 0.5, "Посчитай смету на крышу: металлочерепица, 120 м², с доставкой")]),
+    ("рецепты", [("меню-на-неделю", "needs_input", 4, "Составь меню на неделю без глютена, список покупок отдельно")]),
+    ("photo-archive-2019-2024-family-and-travel-full-resolution", [("dedupe-photos", "idle", 95, "Find duplicate photos by content, keep the largest file")]),
+    ("заметки-по-книгам-и-статьям-за-прошлый-год", [("конспект-глав", "dormant", 25000, "Сделай конспект глав 3–7 и выпиши цитаты")]),
+    ("home-lab", [("proxmox-backups", "idle", 400, "Nightly backups of the VMs to the NAS, keep 14 days"), ("dns-ad-block", "dormant", 9000, "Set up ad blocking on the home DNS")]),
+    ("bike-trip-planner", [("route-gpx", "dormant", 26000, "Merge the three GPX tracks and mark the water stops")]),
+    ("learning-swift", [("swiftui-lists", "dormant", 26000, "Explain List vs LazyVStack with an example")]),
+    ("тренировки", [("план-на-май", "dormant", 31000, "План тренировок на май: три раза в неделю, бег и турник")]),
+    ("budget", [("csv-import", "dormant", 52000, "Import the bank CSV and sort spending by category")]),
+    ("garden", []),
+    ("old-blog", [("migrate-posts", "dormant", 160000, "Move the old posts to Markdown with their images")]),
+    ("курсы-английского", [("слова-unit-5", "dormant", 23000, "Сделай карточки для слов из unit 5")]),
+    ("resume", [("resume-update", "dormant", 40000, "Shorten the resume to one page")]),
+    ("wedding-site", []),
+    ("advent-of-code", [("day-12", "dormant", 90000, "Day 12 part two runs too slow, find a better approach")]),
+    ("raspberry-pi-weather-station", [("sensor-logging", "dormant", 70000, "Log the sensor every minute to SQLite")]),
+    ("translations", []),
+    ("music-playlists", [("sort-by-bpm", "dormant", 21500, "Sort the running playlist by BPM")]),
+    ("tax-2025", [("receipts", "dormant", 24000, "Collect the receipts from the mail into one folder")]),
+    ("квартира-переезд-и-ремонт-кухни", [("кухня-замеры", "dormant", 30000, "Сведи замеры кухни в одну таблицу и проверь, влезет ли посудомойка")]),
+    ("newsletter", []),
+    ("chess-engine", [("perft-tests", "dormant", 120000, "Add perft tests for the move generator")]),
+    ("scanner-scripts", []),
+    ("vacation-2026", [("маршрут", "idle", 600, "Маршрут на 10 дней: Тбилиси, Казбеги, Батуми")]),
+    ("ипотека-рефинансирование", [("сравнение-ставок", "dormant", 36000, "Сравни три предложения по рефинансированию, посчитай переплату")]),
+    ("kids-school-schedule", []),
+    ("car-maintenance-log", [("oil-change", "dormant", 48000, "Remind me of the service intervals from the manual")]),
+    ("подарки-на-новый-год", [("список-идей", "dormant", 27000, "Идеи подарков для родителей до 10 000 ₽")]),
+    ("podcast-notes", [("episode-42", "dormant", 64000, "Pull the timestamps and links from episode 42")]),
+    ("keyboard-firmware-qmk-custom-layout-split", [("layer-3", "dormant", 33000, "Move the arrows to layer 3 on the home row")]),
+    ("налоговый-вычет-за-лечение-и-обучение", [("документы", "dormant", 44000, "Какие документы нужны для вычета за лечение зубов")]),
+    ("smart-home", [("zigbee-sensors", "dormant", 29000, "Pair the new Zigbee door sensors")]),
+    ("reading-list", []),
+    ("languages-duolingo-export", [("export-words", "dormant", 100000, "Export the learned words to Anki")]),
+  ]
+
+  /// -RealManyProjects: Personal's chats outside its projects (General).
+  private static let manyGeneral: [(String, String, Double, String)] = [
+    ("быстрые-вопросы", "working", 1, "Переведи письмо арендодателю на английский, вежливо"),
+    ("покупки", "dormant", 3000, "Сравни два пылесоса по шуму и цене"),
+  ]
+
+  private static func json(_ s: String) -> String {
+    String(data: try! JSONSerialization.data(withJSONObject: s, options: .fragmentsAllowed), encoding: .utf8)!
+  }
+
+  private static var manyProjectsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().map { i, p in #",{"id":"m\#(i)","title":\#(json(p.0))}"# }.joined()
+  }
+
+  private static var manyChatsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().flatMap { i, p in
+      p.1.enumerated().map { j, c in
+        #",{"id":"m\#(i)-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":"m\#(i)","status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+      }
+    }.joined() + manyGeneral.enumerated().map { j, c in
+      #",{"id":"mg-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":null,"status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+    }.joined()
   }
 
   /// The first messages of the chats started in the demo, by id.
@@ -112,7 +186,7 @@ enum Fixtures {
        {"id":"o3","name":"scratch-script","spaceId":"other","cwd":"/Users/dev/scratch","status":"dormant","agentKind":"claude",
         "lastActive":\(ago(21000)),"lastPrompt":"A script that renames the photos by date"},
        {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
-        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
+        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}\(manyChatsJSON)]
       """)
   }
 

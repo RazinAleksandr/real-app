@@ -1,10 +1,12 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
+import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
+  addToWall, wallOf, focusedSpaceId,
 } from './state.js';
-import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
+import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -74,7 +76,8 @@ export function pickProject(a) {
 // Any chat can move, whatever folder it runs in: it keeps running there, on the account it has.
 export function pickSpace(a) {
   const st = getState();
-  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId);
+  // a chat stays on its machine: only that machine's Spaces
+  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId && (s.machine || null) === (a.machine || null));
   const home = a.spaceSource === 'manual' ? st.spaces.find((s) => s.id === (a.folderSpaceId || 'other')) : null;
   const items = spaces.map((s) => ({ id: s.id, label: s.title, detail: s.root ? shortPath(s.root) : '', icon: 'folder' }));
   if (home) items.push({ id: 'auto', label: `Back to ${home.title}`, detail: `the Space of its folder, ${shortPath(a.cwd)}`, icon: 'refresh' });
@@ -91,20 +94,26 @@ export function agentMenuItems(a, extra = []) {
   const running = a.attachable && a.status !== 'dormant';
   const canResume = a.status === 'dormant' || a.status === 'failed';
   const movable = canMoveProject(a);
-  const codex = a.agentKind === 'codex';
+  const claude = agentKindOf(a) === 'claude';
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
     {
+      label: wallOf(focusedSpaceId()).tiles.includes(a.id) ? 'Show on Wall' : 'Add to Wall',
+      run: () => addToWall([a.id]),
+      hidden: getState().isMobile || !focusedSpaceId(),
+    },
+    {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode,
+      hidden: getState().isMobile || a.spaceId === 'other' || !claude || !hostCaps.vscode || !!a.machine,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
     { separator: true },
     {
       label: 'Branch…',
+      hidden: a.agentKind === 'antigravity',
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
@@ -125,19 +134,50 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
-    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
+    { label: 'Share from Here…', run: () => showShare(a.id), hidden: a.agentKind === 'antigravity' || !canShareHere() },
+    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied'), disabled: !!a.pending },
     {
-      label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',
-      run: () =>
-        codex
-          ? copy(`codex resume ${a.id}`, 'Resume command copied')
-          : running
-            ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
-            : copy(`claude --resume ${a.id}`, 'Resume command copied'),
-      disabled: a.status === 'live_elsewhere',
+      label: running && claude ? 'Copy Attach Command' : 'Copy Resume Command',
+      run: () => running && claude
+        ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
+        : copy(resumeCommand(a), 'Resume command copied'),
+      disabled: !!a.pending || a.status === 'live_elsewhere',
     },
   ].filter((i) => !i.hidden);
 }
+
+// The proactive layer in a Space's menu (it opens the orb's panel on that Space) and in a project's (its own level, or
+// its Space's).
+export function proactiveMenuItems(spaceId, projectId = null) {
+  const st = getState();
+  if (!spaceId || spaceId === 'other' || !st.proactive) return [];
+  const { level, own } = proactiveLevel(spaceId, projectId);
+  const name = (lv) => `${lv[0].toUpperCase()}${lv.slice(1)}`;
+  if (!projectId) return [{ separator: true }, { label: `Proactive: ${name(level)}…`, hint: 'Choose what Real points out in this Space’s chats.', run: () => toggleProactivePanel(true, null, spaceId) }];
+  const spaceLv = proactiveLevel(spaceId, null).level;
+  return [
+    { separator: true },
+    {
+      label: `Proactive: ${name(level)}${own ? '' : ' (Space)'}…`,
+      hint: 'This project’s own level, or its Space’s.',
+      run: () => openQuickPick({
+        title: 'Proactive in this project',
+        placeholder: 'What Real points out in its chats',
+        items: [
+          { id: null, label: `Like the Space (${name(spaceLv)})`, detail: 'follows the Space’s level', current: !own },
+          ...PROACTIVE_LEVELS.map((lv) => ({ id: lv, label: name(lv), detail: LEVEL_HINT[lv], current: own && lv === level })),
+        ],
+        onPick: (item) => setProactiveLevel(spaceId, projectId, item.id),
+      }),
+    },
+  ];
+}
+const LEVEL_HINT = {
+  off: 'Nothing',
+  light: 'Only what is stuck',
+  medium: 'Also next steps',
+  high: 'Also ideas, a look every morning',
+};
 
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
@@ -146,5 +186,6 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
+    ...proactiveMenuItems(space.id, project.id),
   ];
 }

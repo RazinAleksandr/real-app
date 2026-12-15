@@ -90,7 +90,7 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
     // A chat from the Mac (Notifications.swift), else a note's reminder.
     if let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) {
-      await MainActor.run { PushInbox.shared.chat = chat }
+      await MainActor.run { PushInbox.shared.chat = .init(id: chat.id, host: chat.host) }
       return
     }
     let content = response.notification.request.content

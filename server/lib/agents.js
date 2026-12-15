@@ -1,12 +1,14 @@
 // Write-path actions on agents: create, resume, stop, send, patch, trust.
-// Claude Code sessions run in Claude's background service (claude.js); Codex sessions in Real's own PTYs (codex.js).
+// Claude Code uses its background service. Codex and Antigravity share Real's terminal lifecycle.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sharedCodexOptions, sharedLaunchArgs } from './share-settings.js';
 import { createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE, spaceBrief } from './spaces.js';
 import { accountDirs, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
+import { antigravityRuntime } from './antigravity.js';
 import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
 import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
@@ -16,11 +18,24 @@ import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
-// Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
-// (`projects` is shared by every account).
+export function terminalRuntime(kind) {
+  return kind === 'codex' ? codexRuntime : kind === 'antigravity' ? antigravityRuntime : null;
+}
+
+// Claude stores transcripts under the account's projects folder.
 function transcriptPath(a) {
   if (!a.cwd) return null;
-  return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+  return path.join(a.configDir || CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+}
+
+// A branch keeps the source's logical location. Names, pins and other choices belong to individual chats.
+export function branchFlags(a, branchedAt = Date.now()) {
+  return {
+    branchOf: a.id,
+    branchedAt,
+    projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
+    spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
+  };
 }
 
 export class Agents {
@@ -28,6 +43,10 @@ export class Agents {
     this.registry = registry;
     this.config = config;
     this.resuming = new Map(); // sessionId -> Promise
+  }
+
+  launchArgs(a, localArgs) {
+    return sharedLaunchArgs(a.agentKind || 'claude', this.registry.state?.agents?.[a.id], localArgs);
   }
 
   require(id) {
@@ -45,7 +64,7 @@ export class Agents {
   // of the project's copies, `checkout` its path; the default for a project in Git: its main copy), "project" (its
   // folder) or "root" (the Space root; the chat still belongs to the project).
   async create({ spaceId, projectId = null, name, prompt, parent, from, runIn, checkout, agentKind = 'claude', account = null, persistEmpty = false }) {
-    if (agentKind !== 'claude' && agentKind !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agentKind must be "claude" or "codex"' });
+    if (agentKind !== 'claude' && !terminalRuntime(agentKind)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
     const space = getSpace(spaceId);
     if (!space || space.id === OTHER_SPACE) throw new HttpError(400, { error: 'bad_space', message: `unknown Space ${spaceId}` });
     // No name: the agent names the chat (Claude from its first message, Codex its thread name or first message).
@@ -70,7 +89,8 @@ export class Agents {
     if (name) this.checkName(name, space.id);
 
     let acc = null;
-    if (account) {
+    if (agentKind === 'antigravity' && account && account !== 'antigravity') throw new HttpError(400, { error: 'bad_account', message: 'Antigravity uses the Google account signed in through agy.' });
+    if (account && agentKind !== 'antigravity') {
       acc = getAccount(account);
       if (!acc || acc.agent !== agentKind) throw new HttpError(400, { error: 'bad_account', message: `No ${agentKind === 'codex' ? 'Codex' : 'Claude'} account "${account}". Pick one in the New chat form.` });
     }
@@ -81,14 +101,18 @@ export class Agents {
       if (!r.agent) throw new HttpError(400, { error: 'bad_parent', message: `parent ${parent} ${r.matches.length ? 'is ambiguous' : 'not found'}` });
       parentId = r.agent.id;
     }
-    if (agentKind === 'codex') {
-      const home = acc ? acc.configDir : space.codexHome;
-      await requireSignedIn(home, 'codex');
-      // The native terminal creates the thread; its protocol response supplies the stable ID.
-      const args = withCodexBrief(this.config.codexArgs, spaceBrief(space, project), home);
-      const r = persistEmpty || String(prompt ?? '').trim()
-        ? await codexRuntime.create({ cwd, home, args, name, prompt: String(prompt ?? '') })
-        : await codexRuntime.createEmpty({ cwd, home, args });
+    if (terminalRuntime(agentKind)) {
+      let r;
+      if (agentKind === 'antigravity') {
+        r = await antigravityRuntime.start({ cwd, prompt: String(prompt ?? '') });
+      } else {
+        const home = acc ? acc.configDir : space.codexHome;
+        await requireSignedIn(home, 'codex');
+        const args = withCodexBrief(this.config.codexArgs, spaceBrief(space, project), home);
+        r = persistEmpty || String(prompt ?? '').trim()
+          ? await codexRuntime.create({ cwd, home, args, name, prompt: String(prompt ?? '') })
+          : await codexRuntime.createEmpty({ cwd, home, args });
+      }
       this.registry.setFlags(r.id, {
         name: name || undefined,
         parent: parentId || undefined,
@@ -115,6 +139,7 @@ export class Agents {
   // name: the agent's (both keep the first chat's name).
   async branch(id, { name } = {}) {
     const a = this.require(id);
+    if (a.agentKind === 'antigravity') throw new HttpError(400, { error: 'not_supported', message: 'Real cannot branch an Antigravity chat.' });
     name = String(name ?? '').trim();
     if (name) this.checkName(name, a.spaceId);
     const file = this.registry.meta.get(a.id)?.transcript;
@@ -122,26 +147,25 @@ export class Agents {
       throw new HttpError(409, { error: 'nothing_to_branch', message: `${a.name} has no messages yet. Send one first, then branch it.` });
     }
     if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
-    // Where it was: its project and Space when they came from the user or from the files it touched.
     // Every line the copy has is older than this and every message it gets is newer: the chat view's branch mark.
-    const flags = {
-      branchOf: a.id,
-      branchedAt: Date.now(),
-      projectSet: a.projectSource === 'manual' || a.projectSource === 'inferred' ? a.projectId || GENERAL : undefined,
-      spaceSet: a.spaceSource === 'manual' ? a.spaceId : undefined,
-    };
+    const flags = branchFlags(a);
+    const parentFlags = this.registry.state?.agents?.[a.id];
+    if (parentFlags?.sharedPreferences || parentFlags?.sharedArgs) {
+      flags.sharedPreferences = parentFlags.sharedPreferences || {};
+      flags.sharedAccount = a.configDir || null;
+    }
     if (a.agentKind === 'codex') {
       await requireSignedIn(a.configDir, 'codex');
-      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir), name: name || undefined });
+      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir)), name: name || undefined });
       this.registry.setFlags(r.id, { ...flags, name: name || undefined });
       await this.registry.refresh(true);
       return this.require(r.id);
     }
     const known = this.registry.meta.get(a.id)?.kind === 'background';
-    const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+    const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
     await requireSignedIn(configDir);
     const args = withClaudeBrief((a.job && jobArgs(a.job, configDir)) || this.config.claudeArgs, briefFor(a));
-    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args, configDir });
+    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args: this.launchArgs(a, args), configDir });
     this.registry.setFlags(entry.sessionId, flags);
     await this.registry.refresh(true);
     return this.require(entry.sessionId);
@@ -158,12 +182,20 @@ export class Agents {
     if (this.resuming.has(a.id)) return this.resuming.get(a.id);
     if (a.agentKind === 'codex') return this.resumeCodex(a);
     const job = (async () => {
+      if (a.agentKind === 'antigravity') {
+        await antigravityRuntime.start({ id: a.id, cwd: a.cwd, startedAt: this.registry.state.agents[a.id]?.antigravity?.startedAt });
+        await this.registry.refresh(true);
+        return this.require(a.id);
+      }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       const known = this.registry.meta.get(a.id)?.kind === 'background';
       // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
       // resumes on its Space's current account.
-      const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+      const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      if (known && this.registry.state?.agents?.[a.id]?.sharedArgs && !this.registry.state.agents[a.id].sharedPreferences) {
+        throw new HttpError(409, { error: 'share_reimport', message: 'Open the share again to continue with the updated permissions.' });
+      }
       const held = this.registry.heldBy(a);
       if (held) {
         const other = held.agent?.name || held.job;
@@ -178,7 +210,7 @@ export class Agents {
       const project = a.projectId ? findProject(getSpace(a.spaceId), a.projectId) : null;
       // A known session keeps the options it started with; a chat from history starts with them now.
       await withInstructions(known ? null : project, cwd, withClaudeBrief(this.config.claudeArgs, briefFor(a)),
-        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known, configDir }));
+        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, args), known, configDir }));
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -204,10 +236,10 @@ export class Agents {
       await this.registry.refresh(true);
       throw new HttpError(409, { error: 'job_not_removed', message: `Claude did not remove job ${job}${wasRunning ? ` (${other.name} is stopped now)` : ''}: ${rm.output.split('\n')[0] || 'no reason given'}` });
     }
-    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: withClaudeBrief(args, briefFor(a)), known: false, configDir });
+    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, withClaudeBrief(args, briefFor(a))), known: false, configDir });
     if (wasRunning) {
       const otherCwd = other.cwd && fs.existsSync(other.cwd) ? other.cwd : HOME;
-      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: withClaudeBrief(args, briefFor(other)), known: false, configDir })
+      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: this.launchArgs(other, withClaudeBrief(args, briefFor(other))), known: false, configDir })
         .catch((e) => console.error(`[orbit] ${other.name} did not start again: ${e.message}`));
     }
     await this.registry.refresh(true);
@@ -226,7 +258,7 @@ export class Agents {
       }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
-      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir), prompt });
+      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs, briefFor(a), a.configDir)), prompt });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -237,6 +269,7 @@ export class Agents {
   // The process that runs this chat in another terminal, or null. Claude: its interactive session file; Codex: whoever
   // holds its rollout file open, unless Real runs it itself.
   async externalProcess(a) {
+    if (a.agentKind === 'antigravity') return null;
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;
       return codexHolder(this.registry.meta.get(a.id)?.transcript, ownsCodexBackend);
@@ -273,13 +306,13 @@ export class Agents {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is running interactively in another terminal` });
     }
     const meta = this.registry.meta.get(a.id);
-    if (a.agentKind !== 'codex' && meta?.kind === 'background' && a.status !== 'failed') return a;
+    if (meta?.kind === 'background' && a.status !== 'failed') return a;
     return this.resume(a.id);
   }
 
   // Show the agent in a terminal of its Space's VS Code window (ctx attach -> Contexts extension -> claude attach).
   async openInVscode(id) {
-    if (this.require(id).agentKind === 'codex') throw new HttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
+    if (terminalRuntime(this.require(id).agentKind)) throw new HttpError(400, { error: 'not_supported', message: 'Open this chat in Real. Only Claude Code supports VS Code attach.' });
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Open in VS Code needs Real on a Mac.' });
     const a = await this.ensureAttachable(id);
     if (!a.spaceId || a.spaceId === 'other') throw new HttpError(400, { error: 'no_space', message: `${a.name} is not in a Space with a VS Code folder` });
@@ -296,8 +329,9 @@ export class Agents {
     if (a.status === 'live_elsewhere') {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is an interactive session; stop it in its terminal` });
     }
-    if (a.agentKind === 'codex') {
-      const r = await codexRuntime.stop(a.id);
+    const runtime = terminalRuntime(a.agentKind);
+    if (runtime) {
+      const r = await runtime.stop(a.id);
       await this.registry.refresh(true);
       return r;
     }
@@ -312,21 +346,22 @@ export class Agents {
     const cur = this.require(id);
     let a;
     let via;
-    if (cur.agentKind === 'codex') {
+    const runtime = terminalRuntime(cur.agentKind);
+    if (runtime) {
       if (cur.status === 'live_elsewhere') {
         throw new HttpError(409, { error: 'not_reachable', message: `${cur.name} is running in another terminal; Real can't type into it.` });
       }
       if (cur.attachable) {
         via = 'attach';
         a = cur;
-        await codexRuntime.send(a.id, text, !!submit);
-      } else if (submit && text.trim()) {
+        await runtime.send(a.id, text, !!submit);
+      } else if (cur.agentKind === 'codex' && submit && text.trim()) {
         via = 'resume';
         a = await this.resumeCodex(cur, text); // Codex sends it as it starts
       } else {
         via = 'resume';
-        a = await this.resumeCodex(cur);
-        await codexRuntime.send(a.id, text, false);
+        a = await this.resume(cur.id);
+        await runtime.send(a.id, text, !!submit);
       }
     } else if (cur.status === 'live_elsewhere') {
       // Interactive in a VS Code terminal: the Contexts extension types it there.
@@ -351,21 +386,21 @@ export class Agents {
   // The chat view: transcript messages plus how a message would reach the session.
   async messages(id, query = {}) {
     const a = this.require(id);
-    const codex = a.agentKind === 'codex';
-    const file = this.registry.meta.get(a.id)?.transcript || (codex ? null : transcriptPath(a));
+    const native = terminalRuntime(a.agentKind);
+    const file = this.registry.meta.get(a.id)?.transcript || (native ? null : transcriptPath(a));
     let sendVia = null;
     let reason = null;
     if (a.attachable) sendVia = 'attach';
-    else if (codex && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
+    else if (native && a.status === 'live_elsewhere') reason = 'Running in another terminal; Real cannot type into it.';
     else if (a.status === 'live_elsewhere') {
       if (terminalClients()) sendVia = 'vscode';
       else reason = 'Open in a terminal Real cannot reach (no VS Code window with the Contexts extension is connected).';
     } else if (a.cwd && fs.existsSync(a.cwd)) sendVia = 'resume';
     else reason = 'Its folder no longer exists.';
-    const page = file ? await readMessages(file, { ...query, format: codex ? 'codex' : 'claude' }) : { messages: [], cursor: '0', hasMore: false };
+    const page = file ? await readMessages(file, { ...query, format: a.agentKind }) : { messages: [], cursor: '0', hasMore: false };
     // `live`: what a working chat does now, between the blocks its transcript has (see jobActivity)
-    const detail = !codex && a.status === 'working' ? jobActivity(a.job, a.configDir) : null;
-    return { agentId: a.id, agentKind: codex ? 'codex' : 'claude', sendVia, reason, live: detail ? { detail } : null, ...page };
+    const detail = !native && a.status === 'working' ? jobActivity(a.job, a.configDir) : null;
+    return { agentId: a.id, agentKind: a.agentKind || 'claude', sendVia, reason, live: detail ? { detail } : null, ...page };
   }
 
   async patch(id, body) {
@@ -466,6 +501,7 @@ function isGitRootOf(root, dir) {
 // Run interactive `claude` in a PTY in `dir`, accept the workspace trust prompt, then exit it.
 // `account`: trust it for that Claude account (a chat started on another account than its Space's).
 export async function trustFolder(dir, account = null, agentKind = 'claude') {
+  if (agentKind === 'antigravity') throw new HttpError(400, { error: 'not_supported', message: 'Confirm folder trust in the Antigravity terminal.' });
   dir = path.resolve(String(dir || ''));
   let st;
   try { st = fs.statSync(dir); } catch {}

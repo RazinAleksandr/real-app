@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './util.js';
 import { copyProjectFile, matchFiles, projectIndex, requestedProjectFiles } from './voice-files.js';
+import { copyUserFile, resolveRequests } from './voice-requests.js';
 import { uploadName } from './uploads.js';
 import { JOURNAL_DIR, mimeOf } from './journal.js';
 import { audioExcerpt, draftTopics, transcribe } from './voice-analysis.js';
@@ -27,6 +28,7 @@ function suggestions(entries, passages, files) {
     previous = e.last;
     return { id: randomUUID(), title: e.title.trim(), topic: e.topic.trim(), text: e.text.trim(), first: e.first, last: e.last,
       requestedFiles: Array.isArray(e.requestedFiles) ? e.requestedFiles.filter((f) => typeof f === 'string') : [],
+      requestedScreenshots: Number.isInteger(e.requestedScreenshots) ? Math.min(Math.max(e.requestedScreenshots, 0), 5) : 0,
       files: files.filter((name) => Array.isArray(e.files) && e.files.includes(name)) };
   });
 }
@@ -92,7 +94,7 @@ export class JournalVoice {
       const paths = [...new Set(voice.entries.flatMap((e) => e.projectFiles || []))];
       this.journal.save({ ...n, title: voice.title || voice.entries[0].title, text: voice.entries.map((e) => e.text).join('\n\n'),
         ...(paths.length && { suggestedFiles: { scope: voice.scope, paths } }), updatedAt: Date.now() });
-      for (const rel of voice.entries.flatMap((e) => e.spokenFiles || [])) this.attachSpoken(id, rel);
+      for (const e of voice.entries) await this.attachAsked(id, e, voice.scope);
     }
     const current = this.file(id, name).voice;
     this.patch(id, name, { ...current, kept: true, entries: current.entries.map((e) => (e.id === id ? { ...e, saved: true } : e)) });
@@ -103,6 +105,87 @@ export class JournalVoice {
   attachSpoken(id, rel) {
     try { this.attachSuggested(id, rel); }
     catch (e) { if (e.status !== 409 && e.status !== 400) throw e; }
+  }
+
+  // An idea's files the speaker asked for, on its note (an idea drafted before requests were found: its spoken project
+  // files, as then).
+  async attachAsked(id, entry, scope) {
+    if (!Array.isArray(entry.requests)) {
+      for (const rel of entry.spokenFiles || []) this.attachSpoken(id, rel);
+      return;
+    }
+    let n = this.journal.require(id);
+    const known = new Set((n.fileRequests || []).map((r) => r.id));
+    const added = [];
+    const out = [];
+    for (const asked of entry.requests) {
+      if (known.has(asked.id)) continue;
+      const r = { ...asked, scope, attached: null };
+      if (r.status === 'attached' && r.picked != null) {
+        const got = await this.copyCandidate({ ...n, attachments: [...n.attachments, ...added] }, r, r.picked);
+        if (got) {
+          r.attached = got.name;
+          if (got.attachment) added.push(got.attachment);
+        } else Object.assign(r, { status: r.candidates.length > 1 ? 'choose' : 'missing', picked: null });
+      }
+      out.push(r);
+    }
+    if (!out.length) return;
+    n = this.journal.require(id);
+    // A project file asked for is attached: it is not offered again under "Mentioned in the recording".
+    const taken = new Set([...n.attachments, ...added].map((f) => f.projectPath).filter(Boolean));
+    const suggested = n.suggestedFiles ? { suggestedFiles: { ...n.suggestedFiles, paths: n.suggestedFiles.paths.filter((p) => !taken.has(p)) } } : {};
+    this.journal.save({ ...n, ...suggested, attachments: [...n.attachments, ...added], fileRequests: [...(n.fileRequests || []), ...out], updatedAt: Date.now() });
+  }
+
+  // One of a request's files copied into the note (a project file the note has already is not copied again).
+  async copyCandidate(n, r, i) {
+    const c = r.candidates[i];
+    if (!c) return null;
+    if (c.from === 'project') {
+      const have = n.attachments.find((f) => f.projectPath === c.path);
+      if (have) return { name: have.name };
+    }
+    const name = this.journal.freeName(n, uploadName(c.name));
+    const dest = path.join(this.journal.dir(n.id), name);
+    let size = null;
+    if (c.from === 'project') {
+      try { size = copyProjectFile(n, r.scope, c.path, dest); } catch { size = null; }
+    } else size = await copyUserFile(c.path, dest);
+    if (size == null) return null;
+    const mime = mimeOf(name);
+    const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file';
+    return { name, attachment: { name, kind, mime, size, addedAt: Date.now(), request: r.id, ...(c.from === 'project' && { projectPath: c.path }) } };
+  }
+
+  // The user's answer to a request in the note: { pick } another of its files, { attachment } a file they added
+  // themselves (Choose File…), { dismiss } none. A file attached for the request alone goes with the old answer.
+  async answerRequest(id, rid, body = {}) {
+    const n = this.journal.require(id);
+    const r = (n.fileRequests || []).find((x) => x.id === rid);
+    if (!r) throw new HttpError(404, { error: 'not_found', message: 'This file request is gone. Reopen the note.' });
+    let next = { ...r };
+    let added = null;
+    if (Number.isInteger(body.pick)) {
+      if (!r.candidates[body.pick]) throw invalid('Choose one of the files found for this request.');
+      if (r.picked === body.pick && r.attached) return this.journal.view(n);
+      const got = await this.copyCandidate(n, r, body.pick);
+      if (!got) throw new HttpError(409, { error: 'voice_file_changed', message: 'That file is no longer there. Choose another, or add one with Choose File….' });
+      added = got.attachment || null;
+      next = { ...r, status: 'attached', picked: body.pick, attached: got.name };
+    } else if (typeof body.attachment === 'string') {
+      if (!n.attachments.some((f) => f.name === body.attachment)) throw invalid('Add the file to the note first.');
+      next = { ...r, status: 'attached', picked: null, attached: body.attachment };
+    } else if (body.dismiss === true) {
+      next = { ...r, status: 'dismissed', picked: null, attached: null };
+    } else throw invalid('Choose a file, add one, or dismiss the request.');
+    const old = r.attached && r.attached !== next.attached && n.attachments.find((f) => f.name === r.attached && f.request === r.id);
+    if (old) fs.rmSync(path.join(this.journal.dir(id), old.name), { force: true });
+    const current = this.journal.require(id);
+    const attachments = [...current.attachments.filter((f) => f !== old && !(old && f.name === old.name)), ...(added ? [added] : [])];
+    const saved = { ...current, attachments, fileRequests: current.fileRequests.map((x) => (x.id === rid ? next : x)), updatedAt: Date.now() };
+    this.journal.save(saved);
+    return this.journal.view(saved);
   }
 
   // A note made without a place, recorded: placed by what was said (where the user was is the hint).
@@ -156,6 +239,8 @@ export class JournalVoice {
           const named = requestedProjectFiles(index, e.requestedFiles, quote);
           e.spokenFiles = named.exact;
           e.projectFiles = [...new Set([...named.suggestions, ...matchFiles(index, quote)])];
+          // What the speaker asked to attach, found or not: shown in the note, attached when the idea is saved.
+          e.requests = await resolveRequests({ index, names: e.requestedFiles, screenshotCount: e.requestedScreenshots, quote, endedAt: this.file(id, name)?.addedAt });
         }
         // A blank note (only the recording) becomes the first idea.
         if (blank(this.journal.require(id))) entries[0].id = id;
@@ -229,6 +314,10 @@ export class JournalVoice {
             if (this.file(id, name)?.voice?.key !== voice.key) throw invalid('The original recording was removed.');
             const parent = this.journal.require(id);
             const now = Date.now();
+            // The idea keeps when it was said: the recording began its length before it was saved, and this passage
+            // came that far into it (so split ideas also keep the order they were said in).
+            const began = (this.file(id, name)?.addedAt || parent.createdAt) - (voice.passages.at(-1)?.end || 0) * 1000;
+            const said = Math.min(now, Math.round(began + recording.start * 1000));
             const attachments = [{ name: clip, mime: 'audio/mp4', kind: 'audio', size: fs.statSync(path.join(stage, clip)).size, addedAt: now, excerpt: true }];
             for (const file of entry.files) {
               const att = parent.attachments.find((f) => f.name === file && f.kind !== 'audio');
@@ -243,10 +332,10 @@ export class JournalVoice {
               attachments.push({ name, mime, kind: mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file', size, addedAt: now, projectPath: rel });
             }
             this.journal.save({ id: entry.id, title: entry.title, text: entry.text, topic: entry.topic, recording, attachments, ...suggestedFiles,
-              spaceId: parent.spaceId, projectId: parent.projectId, placedBy: parent.placedBy, placing: false, createdAt: now, updatedAt: now }, stage);
+              spaceId: parent.spaceId, projectId: parent.projectId, placedBy: parent.placedBy, placing: false, createdAt: said, updatedAt: now }, stage);
           } finally { fs.rmSync(stage, { recursive: true, force: true }); }
         }
-        for (const rel of entry.spokenFiles || []) this.attachSpoken(entry.id, rel);
+        await this.attachAsked(entry.id, entry, voice.scope);
         const current = this.file(id, name)?.voice;
         if (!current || current.key !== voice.key) throw invalid('The original recording was removed.');
         this.patch(id, name, { ...current, entries: current.entries.map((s) => s.id === entry.id ? { ...entry, saved: true } : s) });

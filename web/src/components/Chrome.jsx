@@ -1,8 +1,9 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
-import { MOD, cx, STATUS_LABEL } from '../lib.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab } from '../state.js';
+import { MOD, cx, STATUS_LABEL, hostCaps } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
+import { OrbButton } from './Proactive.jsx';
 
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
@@ -14,12 +15,14 @@ export function TitleBar() {
           <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
         </button>
       </div>
-      <button type="button" className="command-center" onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
+      {/* a press keeps the keyboard where it is, so the palette can give it back */}
+      <button type="button" className="command-center" onMouseDown={(e) => e.preventDefault()} onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
         <Icon name="search" size={13} />
         <span className="cc-text">{agent ? `${agent.name} — ${space?.title || ''}` : space ? space.title : 'Real'}</span>
         <span className="cc-kbd">{MOD}K</span>
       </button>
       <div className="titlebar-right">
+        <OrbButton />
         <HelpButton />
       </div>
     </header>
@@ -29,9 +32,11 @@ export function TitleBar() {
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
-  const remote = useApp((s) => s.remote);
+  // On a server remote access is always on (it is the only way in): the item shows the phone relay alone.
+  const remoteState = useApp((s) => s.remote);
+  const remote = hostCaps.lan || !remoteState ? remoteState : { ...remoteState, enabled: false };
   const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
   const fixtures = useApp((s) => s.fixtures);
   const events = useApp((s) => s.events);

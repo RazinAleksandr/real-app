@@ -73,6 +73,17 @@
                ReferencedContainer = "container:Real.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "C37DDEE5A3D606CED5A2055A"
+               BuildableName = "RealUITests.xctest"
+               BlueprintName = "RealUITests"
+               ReferencedContainer = "container:Real.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

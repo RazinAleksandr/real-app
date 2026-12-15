@@ -67,9 +67,12 @@ export function matchFiles(index, passage) {
   return results.sort((a, b) => b.score - a.score || a.rel.localeCompare(b.rel)).filter(({ rel }) => available(index, rel)).slice(0, 5).map((r) => r.rel);
 }
 
+// A name as said: its words, without "dot" or "slash" ("invoice dot txt" is invoice.txt).
+export const spokenKey = (s) => tokens(s).filter((t) => !['dot', 'точка', 'slash', 'слеш'].includes(t)).join(' ');
+
 // A spoken basename must identify one file across the entire project. A spoken path can disambiguate it.
 export function requestedProjectFiles(index, requests, passage) {
-  const spoken = (s) => tokens(s).filter((t) => !['dot', 'точка', 'slash', 'слеш'].includes(t)).join(' ');
+  const spoken = spokenKey;
   const quote = ' ' + spoken(passage) + ' ';
   const exact = new Set();
   const suggestions = new Set();

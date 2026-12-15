@@ -88,7 +88,7 @@ try {
     const { ctx, pg, direct } = await phone();
     await pg.goto(`${relay.url}/`);
     await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
-    await pg.waitForSelector('.pair-screen :text("Use from anywhere")');
+    await pg.waitForSelector('.pair-screen :text("+ → Connect iPhone…")');
     expect(direct.length === 0, `direct calls: ${direct.join()}`);
     await ctx.close();
   });
@@ -151,7 +151,10 @@ try {
   });
 } finally {
   await browser.close();
+  // the server writes its state as it stops: remove its folder once it is gone
+  const gone = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once('exit', r));
   server.kill('SIGTERM');
+  await gone;
   await relay.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 }

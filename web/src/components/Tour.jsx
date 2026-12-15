@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette } from '../state.js';
 import { isApp } from '../app.js';
-import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
+import { MOD, cx, spaceAccount, isSignedOut, projectTitle, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
   DESKTOP_STEPS, MOBILE_STEPS, OPTIONAL_STEPS,
@@ -42,13 +42,27 @@ function projectRows() {
   return rows.slice(first, general < 0 ? undefined : general);
 }
 
+// On the phone: what each step points at.
+function mobileTarget(step) {
+  if (step === 'space') return $('.m-new-space');
+  if (step === 'chat') return $('.m-new-chat-row') || $('.m-project-row') || $('.m-space-row');
+  if (step === 'map') return $('.m-tab[data-tab="map"]');
+  return null;
+}
+
+// A long Home can hold the phone's target below the tab bar: it is scrolled into view (once a step, so the list can
+// still be scrolled). False while there is no target yet.
+function bringIntoView(step) {
+  const el = mobileTarget(step);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const bottom = $('.m-tabbar')?.getBoundingClientRect().top ?? window.innerHeight;
+  if (el.closest('.m-scroll') && (r.top < 0 || r.bottom > bottom)) el.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 function target(step, st) {
-  if (st.isMobile) {
-    if (step === 'space') return rectOf([$('.m-new-space')]);
-    if (step === 'chat') return rectOf([$('.m-new-chat-row')]) || rectOf([$('.m-project-row')]) || rectOf([$('.m-space-row')]);
-    if (step === 'map') return rectOf([$('.m-mode')]);
-    return null;
-  }
+  if (st.isMobile) return rectOf([mobileTarget(step)]);
   if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]);
   if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]);
   if (step === 'chat') return rectOf([$('.new-form')]);
@@ -60,11 +74,14 @@ function target(step, st) {
 // The Space the steps are about: the one on screen.
 const currentSpace = (st) => realSpaces(st).find((s) => s.id === (st.isMobile ? st.mobile.spaceId || st.selectedSpaceId : st.selectedSpaceId)) || realSpaces(st)[0];
 
-// Claude Code signed out for this Space (and no Codex to use instead): the chat step signs in first.
+// Only prompt for sign-in when no installed agent can start a chat.
 function signInFirst(space) {
   const claude = spaceAccount(space, 'claude');
-  const codex = spaceAccount(space, 'codex');
-  return isSignedOut(claude) && (!codex || isSignedOut(codex) || codex.problem === 'not_installed') ? claude : null;
+  const ready = AGENT_KINDS.some(k => {
+    const a = spaceAccount(space, k);
+    return a && !isSignedOut(a) && a.problem !== 'not_installed';
+  });
+  return isSignedOut(claude) && !ready ? claude : null;
 }
 
 // ---- what each step says ---------------------------------------------------------------------------------------
@@ -84,7 +101,7 @@ function listItem(step, st) {
     const newChat = () => (mobile && space ? openNewForm({ spaceId: space.id, projectId: null }) : newAgentHere());
     return {
       title: 'Give an agent its first task',
-      line: 'Claude Code or Codex. The chat is the agent’s own session, not a copy.',
+      line: 'Start a session with Claude Code, Codex or Antigravity.',
       button: out ? ['Sign In…', () => openSignIn(space.id, out.id)] : ['New Chat', newChat],
     };
   }
@@ -117,7 +134,7 @@ function cardContent(step, st) {
       return {
         kicker: 'Chat',
         title: 'Start a chat',
-        body: <p>Open a project and tap New chat. Pick Claude Code or Codex and write the first task.</p>,
+        body: <p>Open a project and tap New chat. Pick Claude Code, Codex or Antigravity and write the first task.</p>,
         action: signIn,
       };
     }
@@ -137,7 +154,7 @@ function cardContent(step, st) {
       title: out ? 'Sign in, then give it a task' : 'Give an agent its first task',
       body: (
         <>
-          <p>Pick Claude Code or Codex and write what to do. The chat is the agent’s own session in that folder, the one you would open in a terminal.</p>
+          <p>Pick Claude Code, Codex or Antigravity and write what to do. The chat opens the agent’s own session in that folder.</p>
           {out && <p>Claude Code is not signed in for {space?.title || 'this Space'} yet.</p>}
         </>
       ),
@@ -284,12 +301,16 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
 
   // Follow the target as the layout moves (a form opening, a list growing, the window resizing).
   const [spot, setSpot] = useState(null);
+  const brought = useRef(null); // the phone's step whose target was scrolled into view
   useEffect(() => {
     if (hidden) return undefined;
-    const measure = () => setSpot((old) => {
-      const r = target(step, getState());
-      return sameRect(old, r) ? old : r;
-    });
+    const measure = () => {
+      if (isMobile && brought.current !== step && bringIntoView(step)) brought.current = step;
+      setSpot((old) => {
+        const r = target(step, getState());
+        return sameRect(old, r) ? old : r;
+      });
+    };
     measure();
     const t = setInterval(measure, 120);
     window.addEventListener('resize', measure);

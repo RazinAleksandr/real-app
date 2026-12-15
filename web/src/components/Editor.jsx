@@ -2,6 +2,7 @@ import { Markdown } from './Markdown.jsx';
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
 import { api } from '../api.js';
 import Icon from '../icons.jsx';
+import { ChatMoment } from './Proactive.jsx';
 import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
@@ -9,14 +10,16 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag,
+  visibleSpaces, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey,
 } from '../state.js';
 import { getSession } from '../terminals.js';
-import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
+import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, AGENT_SHORT, agentKindOf, resumeCommand, WALL_KBD } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
+const WallPane = lazy(() => import('./Wall.jsx'));
+const BoardPane = lazy(() => import('./Board.jsx'));
 
 const DND = 'application/x-orbit-tab';
 
@@ -162,6 +165,9 @@ function readDrag(e) {
 function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer }) {
   const [zone, setZone] = useState(null); // 'center' | 'right'
   const hasMap = group.tabs.includes('map');
+  const hasWall = group.tabs.includes('wall'); // kept mounted while its tab is open: its terminals stay attached
+  const selectedSpaceId = useApp((s) => s.selectedSpaceId);
+  const hasBoard = group.tabs.includes('board'); // kept mounted while its tab is open: its undo and view survive tab switches
 
   const onDragOver = (e) => {
     if (!e.dataTransfer.types.includes(DND)) return;
@@ -204,7 +210,21 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             </Suspense>
           </div>
         )}
-        {group.active && group.active !== 'map' && (
+        {hasWall && (
+          <div className="tab-pane" style={{ display: group.active === 'wall' ? 'flex' : 'none' }}>
+            <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
+              <WallPane spaceId={pair ? group.space : selectedSpaceId} visible={group.active === 'wall'} active={active && group.active === 'wall'} />
+            </Suspense>
+          </div>
+        )}
+        {hasBoard && (
+          <div className="tab-pane" style={{ display: group.active === 'board' ? 'flex' : 'none' }}>
+            <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
+              <BoardPane spaceId={group.space} />
+            </Suspense>
+          </div>
+        )}
+        {group.active && group.active !== 'map' && group.active !== 'board' && group.active !== 'wall' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
@@ -242,9 +262,20 @@ function FirstMessage({ tab, active }) {
   );
 }
 
-function tabInfo(key, agents, historyAgents) {
+function tabInfo(key, agents, historyAgents, spaceId) {
   if (key.startsWith('draft:')) return { label: getState().chatDrafts[key]?.name || 'New chat', icon: <Icon name="plus" size={14} /> };
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
+  if (key === 'wall') {
+    // the count of its chats that wait for an answer, amber, as a folded Space shows it
+    const needs = wallOf(spaceId).tiles.filter((id) => agentById(id, { agents, historyAgents })?.status === 'needs_input').length;
+    return {
+      label: 'Wall',
+      icon: <Icon name="wall" size={14} className="tab-icon" />,
+      badge: needs || null,
+      title: `Wall: several chats at once (${WALL_KBD.open})${needs ? `\n${needs} need${needs === 1 ? 's' : ''} input` : ''}`,
+    };
+  }
+  if (key === 'board') return { label: 'Board', icon: <Icon name="board" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
@@ -255,7 +286,7 @@ function tabInfo(key, agents, historyAgents) {
     agent: a,
     icon: <StatusDot agent={a} />,
     // a tab is status and name; which agent runs the chat is in the tooltip (the chat list shows its mark)
-    title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[a.agentKind === 'codex' ? 'codex' : 'claude']}\n${shortPath(a.cwd)}` : id,
+    title: a ? `${a.name} — ${STATUS_LABEL[a.status]} · ${AGENT_NAMES[agentKindOf(a)]}\n${shortPath(a.cwd)}` : id,
   };
 }
 
@@ -336,6 +367,9 @@ function FoldedSpace({ peer }) {
 function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const agents = useApp((s) => s.agents);
   const historyAgents = useApp((s) => s.historyAgents);
+  const spaceId = useApp((s) => (pair ? group.space : s.selectedSpaceId));
+  useApp((s) => s.walls); // the Wall's tab counts its chats that need input
+  const onWall = useApp((s) => activeTabKey(s) === 'wall'); // ⌘1–9 go to its tiles then, so the tabs show no numbers
   // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
   const soloFolded = useApp((s) => !pair && !!s.folded[s.selectedSpaceId]);
   const screenTabCount = useApp((s) => (pair ? group.tabs.length : s.groups.reduce((n, g) => n + g.tabs.length, 0)));
@@ -359,7 +393,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
   };
 
   const menu = (key, x, y) => {
-    const info = tabInfo(key, agents, historyAgents);
+    const info = tabInfo(key, agents, historyAgents, spaceId);
     const items = [
       { label: 'Close', kbd: `${MOD}W`, run: () => closeTab(gi, key) },
       ...closeItems(key),
@@ -379,7 +413,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
       {(gi === 0 || pair) && <SpaceChip spaceId={pair ? group.space : null} gi={gi} pair={pair} tabs={screenTabCount} />}
       <div className="tabs-scroll">
         {group.tabs.map((key, i) => {
-          const info = tabInfo(key, agents, historyAgents);
+          const info = tabInfo(key, agents, historyAgents, spaceId);
           const isActive = key === group.active;
           if (soloFolded && !isActive) return null;
           return (
@@ -423,7 +457,8 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
             >
               {info.icon}
               <span className="tab-label">{info.label}</span>
-              {i < 9 && <span className="tab-index">{i + 1}</span>}
+              {info.badge && <span className="tab-badge warn">{info.badge}</span>}
+              {i < 9 && !onWall && <span className="tab-index">{i + 1}</span>}
               <button
                 type="button"
                 className="tab-close"
@@ -477,7 +512,8 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
 
 // ---------------------------------------------------------------- agent tab
 
-export function AgentView({ id, active, mobile }) {
+// wall: a tile of a Wall, among many: it never takes the focus by itself.
+export function AgentView({ id, active, mobile, fontSize, wall = false }) {
   const agent = useApp((s) => agentById(id, s));
   const [lookupError, setLookupError] = useState(null);
   useEffect(() => {
@@ -496,9 +532,19 @@ export function AgentView({ id, active, mobile }) {
       </div>
     );
   }
-  if (!agent.attachable && agent.status === 'live_elsewhere') return <LiveElsewherePanel agent={agent} />;
-  if (!agent.attachable) return <DormantPanel agent={agent} />;
-  return <TerminalView agent={agent} active={active} mobile={mobile} />;
+  // A moment of this chat shows over it (the phone's chat screen shows it itself; a wall of chats keeps its tiles
+  // clear: there the orb and the row's mark say it).
+  const panel = !agent.attachable && agent.status === 'live_elsewhere' ? <LiveElsewherePanel agent={agent} />
+    : !agent.attachable ? <DormantPanel agent={agent} takeFocus={!wall || active} /> : <TerminalView agent={agent} active={active} mobile={mobile} fontSize={fontSize} />;
+  if (mobile || wall) return panel;
+  // over a terminal the card floats (the terminal keeps its size); above a panel it takes its place in the flow
+  return (
+    <div className="agent-view">
+      {!agent.attachable && <ChatMoment agentId={agent.id} inline />}
+      {panel}
+      {agent.attachable && <ChatMoment agentId={agent.id} />}
+    </div>
+  );
 }
 
 function AgentFacts({ agent }) {
@@ -574,12 +620,12 @@ function LiveElsewherePanel({ agent }) {
   );
 }
 
-function DormantPanel({ agent }) {
+function DormantPanel({ agent, takeFocus = true }) {
   const [busy, setBusy] = useState(false);
   const btn = useRef(null);
   useEffect(() => {
-    btn.current?.focus({ preventScroll: true });
-  }, []);
+    if (takeFocus) btn.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
   const resume = async () => {
     setBusy(true);
     await resumeAgent(agent.id);
@@ -595,7 +641,7 @@ function DormantPanel({ agent }) {
         <button type="button" ref={btn} className="btn primary" onClick={resume} disabled={busy}>
           {busy ? <Spinner size={10} /> : <Icon name="play" size={12} />} Resume
         </button>
-        <button type="button" className="btn" onClick={() => copy(agent.agentKind === 'codex' ? `codex resume ${agent.id}` : `claude --resume ${agent.id}`, 'Resume command copied')}>
+        <button type="button" className="btn" onClick={() => copy(resumeCommand(agent), 'Resume command copied')}>
           Copy resume command
         </button>
       </div>
@@ -604,30 +650,37 @@ function DormantPanel({ agent }) {
   );
 }
 
-function TerminalView({ agent, active, mobile }) {
+// fontSize: the view's own text size (a Wall's); otherwise the terminal's from Settings.
+function TerminalView({ agent, active, mobile, fontSize }) {
   const ref = useRef(null);
   const [session] = useState(() => getSession(agent.id));
   const [, force] = useReducer((x) => x + 1, 0);
   const [busy, setBusy] = useState(false);
+  const opts = fontSize ? { fontSize } : {};
 
   useEffect(() => {
     const el = ref.current;
-    session.attach(el);
     const off = session.on(force);
+    session.attach(el, opts);
     if (session.status === 'closed') session.reconnect();
     return () => {
       off();
       session.detach(el);
     };
-  }, [session]);
-
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (active && !mobile && !getState().palette) {
+    session.setViewOptions(ref.current, opts);
+  }, [session, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The same chat on view in another place too (a Wall tile and its tab): the terminal is in one of them at a time.
+  const elsewhere = !!ref.current && !!session.container && !session.shownIn(ref.current);
+  useEffect(() => {
+    if (active && !mobile && !elsewhere && !getState().palette) {
       const t = setTimeout(() => session.focus(), 0);
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [active, session, mobile]);
+  }, [active, session, mobile, elsewhere]);
 
   const st = session.status;
   const info = session.info;
@@ -637,11 +690,19 @@ function TerminalView({ agent, active, mobile }) {
   const untrusted = info && info.reason === 'untrusted';
   // ... and with reason "not_signed_in" when the account is signed out.
   const notSignedIn = info && info.reason === 'not_signed_in';
-  const codex = agent.agentKind === 'codex';
+  const agentName = AGENT_SHORT[agentKindOf(agent)];
 
   return (
     <div className="term-wrap">
       <div className="term-container" ref={ref} />
+      {elsewhere && (
+        <div className="term-elsewhere">
+          <span>{agent.name} is on view in another place: its tab or a Wall.</span>
+          <button type="button" className="btn small" onClick={() => session.attach(ref.current, opts)}>
+            Show Here
+          </button>
+        </div>
+      )}
       {st === 'connecting' && (
         <div className="term-status">
           <Spinner size={10} /> Attaching to {agent.name}…
@@ -657,10 +718,10 @@ function TerminalView({ agent, active, mobile }) {
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : notSignedIn
-                    ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
+                    ? `This ${agentName} account is not signed in. Sign in, then Real attaches again.`
                     : info?.reason === 'session exited'
-                      ? `${codex ? 'Codex' : 'Claude'} exited. Reconnect to resume the chat.`
-                      : codex
+                      ? `${agentName} exited. Reconnect to resume the chat.`
+                      : agentKindOf(agent) !== 'claude'
                         ? info?.reason || 'Reconnect to resume the chat.'
                       : info?.reason || (failedEarly ? 'The attach process exited right away.' : 'The attach process ended. The agent itself keeps running unless it was stopped.')}
             </p>
@@ -669,7 +730,7 @@ function TerminalView({ agent, active, mobile }) {
                 <button
                   type="button"
                   className="btn primary"
-                  onClick={() => openSignIn(agent.spaceId, codex ? agent.account || undefined : undefined, { resolve: (ok) => ok && session.reconnect() })}
+                  onClick={() => openSignIn(agent.spaceId, agentKindOf(agent) === 'claude' ? undefined : agent.account || agent.agentKind, { resolve: (ok) => ok && session.reconnect() })}
                 >
                   Sign in…
                 </button>
