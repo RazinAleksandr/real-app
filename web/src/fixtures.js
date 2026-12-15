@@ -999,9 +999,9 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
-// The files a speaker asked for, as lib/voice-requests.js finds them: the newest screenshots on the Desktop, a name
-// found twice (pick one), a name found nowhere.
-const SHOTS = [0.3, 26, 50].map((h, i) => ({ from: 'screenshots', name: `Screenshot 2026-12-14 at ${['10.05.12', '09.41.03', '08.17.55'][i]}.png`, where: 'Desktop', size: 412000 - i * 9000, mtime: Date.now() - h * HOUR }));
+// The files a speaker asked for, as lib/voice-requests.js finds them: the newest screenshots on the Desktop (all taken
+// before the recordings here), a name found twice (pick one), a name found nowhere.
+const SHOTS = [4.5, 26, 50].map((h, i) => ({ from: 'screenshots', name: `Screenshot 2026-12-14 at ${['10.05.12', '09.41.03', '08.17.55'][i]}.png`, where: 'Desktop', size: 412000 - i * 9000, mtime: Date.now() - h * HOUR }));
 const ask = {
   shot: () => ({ id: newNoteId(), kind: 'screenshot', said: 'screenshot', status: 'attached', picked: 0, candidates: SHOTS }),
   file: (said, where, h = 30) => ({ id: newNoteId(), kind: 'file', said, status: 'attached', picked: 0, candidates: [{ from: 'downloads', name: said, where, size: 2400, mtime: Date.now() - h * HOUR }] }),
