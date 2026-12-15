@@ -134,13 +134,16 @@
         e.note(chat === 'dark-mode' ? 'dark-mode has its answer and is on it.' : 'Sample chats don’t run in this page. dark-mode’s question is the one to answer here.');
       }
     }, true);
-    // Esc that the app has no use for (nothing open in it) gives the page back
+    // Esc that the app has no use for (nothing open in it, the Map at its top level) gives the page back
     let busyAtEsc = false;
+    let mapAtTop = false;
     w.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') busyAtEsc = !!doc.querySelector(OVERLAYS);
+      if (ev.key !== 'Escape') return;
+      busyAtEsc = !!doc.querySelector(OVERLAYS);
+      mapAtTop = doc.querySelectorAll('.map-crumbs .crumb').length === 1;
     }, true);
     w.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && !busyAtEsc && !ev.defaultPrevented && e.hooks.esc) e.hooks.esc();
+      if (ev.key === 'Escape' && !busyAtEsc && (!ev.defaultPrevented || mapAtTop) && e.hooks.esc) e.hooks.esc();
     });
     const touched = () => e.hooks.interact && e.hooks.interact();
     for (const type of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(type, touched, { capture: true, passive: true });
@@ -242,13 +245,13 @@
     if (n && !live('mac')) swap($('#duo-mac .poster'), `duo-mac-${state}${n}`, [828, 1656], `Real on a Mac: dark-mode has the answer ${label} and is ${words}.`);
     if (n) swap($('#duo-ios .poster'), `ios-${state}${n}`, [340, 680], `Real for iPhone: dark-mode has the answer ${label} and is ${words}.`);
     else {
-      // the pictures know the two options only
+      // the pictures know the two answers only
       $('#duo-ios .poster').classList.add('dim');
       if (!live('mac')) $('#duo-mac .poster').classList.add('dim');
-      $('#duo-note').textContent = 'You answered in your own words: the live screens have them, the pictures only know the two options.';
     }
     drawTerminal(state);
-    $('#sync-t').innerHTML = `<b>${state === 'done' ? 'dark-mode is done.' : `Answered ${WHERE[source]}.`}</b> ${state === 'done' ? 'You answered once, and every screen knew.' : 'Every screen has it, because they all show one session.'}`;
+const why = n ? 'Every screen has it, because they all show one session.' : 'The live screens have your words; the iPhone here is a picture and knows only its two answers.';
+    $('#sync-t').innerHTML = state === 'done' ? `<b>dark-mode is done.</b> ${n ? 'You answered once, and every screen knew.' : 'It went by your own words.'}` : `<b>Answered ${WHERE[source]}.</b> ${why}`;
     $('#hero-cap').innerHTML = state === 'done' ? '<b>dark-mode</b> is done. Green: open, with nothing to answer.' : '<b>dark-mode</b> has your answer. Blue: it is working.';
     light(state, source);
   }
@@ -561,7 +564,6 @@
     if (term.dataset.was) term.innerHTML = term.dataset.was;
     $('#sync-t').innerHTML = syncWas;
     $('#hero-cap').innerHTML = capWas;
-    $('#duo-note').innerHTML = noteWas;
     for (const r of $$('.ring')) r.classList.remove('off', 'pulse');
     for (const b of resets) b.hidden = true;
     if (phone.embed) {
@@ -576,7 +578,6 @@
   }
   const syncWas = $('#sync-t').innerHTML;
   const capWas = $('#hero-cap').innerHTML;
-  const noteWas = $('#duo-note').innerHTML;
   for (const b of resets) {
     b.addEventListener('click', () => {
       const box = b.closest('.drive') || $('#sync');
