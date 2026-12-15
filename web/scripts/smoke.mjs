@@ -4205,7 +4205,7 @@ try {
       await p.keyboard.press('Escape'); // the tour
       await p.waitForSelector('.gs');
       const first = await p.locator('body').innerText(); // the guide and the checklist: only what Windows has
-      expect(!/⌥|Enter a Space|VS Code/.test(first) && (first.match(/(⌘|Ctrl\+)K (in Real|from anywhere)/g) || []).length === 2, `the first screen on Windows: ${first}`);
+      expect(!/⌥|Enter a Space|VS Code/.test(first) && (first.match(/(⌘|Ctrl\+)K (in Real|anywhere in Real)/g) || []).length === 2, `the first screen on Windows: ${first}`);
       const before = await own();
       await p.click('.watermark-row:has-text("Try the Demo")');
       await p.waitForSelector('.row-agent:has-text("dark-mode")');
@@ -4872,7 +4872,7 @@ try {
         await g.keyboard.press('Meta+Enter');
         await card(g, 'See every chat and its state');
         await g.keyboard.press('Meta+g');
-        await card(g, '⌘K from anywhere'); // ⌥Space in Real.app
+        await card(g, '⌘K anywhere in Real'); // ⌥Space in Real.app
         expect(/^5 of 5 · optional$/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not 5 of 5, optional');
         await g.keyboard.press('Meta+k');
         await g.waitForSelector('.palette');
