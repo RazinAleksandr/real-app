@@ -164,6 +164,11 @@ func proactiveE2E(_ c: RelayClient, _ first: Agent, root: String) async {
     check("proactive e2e: Yes sends the message; a second one on its heels is refused", plans == ["send"] && refused.count == 1 && ["answering", "answered"].contains(refused[0]), "\(plans) \(refused)")
     let rated = try await api.answerMoment(send.id, .rate(4)).moment
     check("proactive e2e: the answered moment takes a rating", rated?.rating == 4 && rated?.status == "accepted" && rated?.answer == "sent")
+    // a look that finds nothing: "Looking…" comes and goes, the day's count grows
+    frames = []
+    let none = try await api.proactiveLook(space.id)
+    let began = await frame { $0.looking == [space.id] }, ended = await frame { $0.looking?.isEmpty == true && $0.today?.spaces[space.id]?.looks == 3 }
+    check("proactive e2e: a look without a find says so, and the Mac says when it is over", none.text == "All handled." && began && ended, none.text)
     try await api.setProactiveLevel(space.id, .off)
     check("proactive e2e: off again, nothing waits", await frame { $0.level(space.id) == .off && $0.waiting.isEmpty && $0.orb() == .off })
     events.close()

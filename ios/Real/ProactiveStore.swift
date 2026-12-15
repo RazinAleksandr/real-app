@@ -270,6 +270,8 @@ extension AppModel {
       return "Nothing new: everything recent is handled."
     }
     guard let api = api(for: spaceId) else { return "\(mac) is offline." }
+    // the picture after it too: an older Mac says that a look began, but not that one without a find is over
+    defer { Task { await loadProactive(machine(for: spaceId)) } }
     do { return try await api.proactiveLook(spaceId).text } catch {
       return (error as? APIError)?.message ?? "\(mac) did not answer. If it looks now, what it finds comes by itself."
     }
