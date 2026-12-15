@@ -32,8 +32,8 @@ export const chatMenu = (item) => async (p) => {
 // Opens the window over a chat that has the keyboard (narrow: the mobile layout in a narrow window; phone: the phone's page with a keyboard), walks it both ways, closes it
 // with Esc from the control after its first one. The page's own shortcuts do nothing under it. back: where the keyboard
 // is then, the chat unless the window opened from somewhere else. ring: every control shows that it has the keyboard.
-// keys: false for the palette, where the shortcuts work. goTo: a screen of the phone's page, where ⌘K opens Go to Chat.
-export async function keepsKeyboard(url, open, box, { narrow = false, phone = false, back = narrow || phone ? null : '.xterm', ring = true, keys = true, goTo = false } = {}) {
+// keys: false for the palette, where the shortcuts work; closes: ⌘W closes the window itself (a file). goTo: a screen of the phone's page, where ⌘K opens Go to Chat.
+export async function keepsKeyboard(url, open, box, { narrow = false, phone = false, back = narrow || phone ? null : '.xterm', ring = true, keys = true, goTo = false, closes = false } = {}) {
   for (const name of Object.keys(engines)) {
     const ctx = await (await launch(name)).newContext({ viewport: { width: narrow || phone ? 700 : 1280, height: 820 }, colorScheme: name === 'WebKit' ? 'dark' : 'light', ...(phone ? PHONE : {}) });
     const p = await ctx.newPage();
@@ -103,7 +103,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, phone = fa
       } else if (keys) {
         const page = () => p.evaluate(() => [...document.querySelectorAll('.tab, .palette, .new-form, .m-switcher')].map((el) => `${el.className} ${el.matches('.tab') ? el.innerText.trim() : ''}`).join('\n'));
         const was = await page();
-        for (const key of phone ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', 'Meta+w']) {
+        for (const key of phone ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', ...(closes ? [] : ['Meta+w'])]) {
           await p.keyboard.press(key);
           await p.waitForTimeout(30);
           const a = await at();

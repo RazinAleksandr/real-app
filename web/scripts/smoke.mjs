@@ -9309,7 +9309,7 @@ try {
         await p.click('.s-seg-btn:has-text("Chat")');
         await p.click('.c-md a.file-link:text-is("README.md")');
         await p.waitForSelector('.fv-md');
-      }, '.fv', { narrow: true }],
+      }, '.fv', { narrow: true, closes: true }],
     ];
     // Share from Here… and the question about unsaved files after Close: where the build has them.
     const p = await browser.newPage();
