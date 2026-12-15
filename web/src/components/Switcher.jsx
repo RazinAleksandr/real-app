@@ -4,24 +4,19 @@
 // at once, then the chat search (POST /api/agents/search, as the desktop palette) adds the conversations, older chats
 // included, each with the passage that matched. Picking one opens it on top of the current chat, so Back leads through
 // the chats before.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
 import { peekSession } from '../terminals.js';
-import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
+import { projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
+import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
+import { useFocusReturn } from '../focus.js';
 
-const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
 const RESULTS = 50;
-
-// The chats opened on this device, the last first (kept for Recent and "Back to").
-export const recentChats = () => store.get(RECENT_KEY, []);
-export function noteOpened(id) {
-  store.set(RECENT_KEY, [id, ...recentChats().filter((x) => x !== id)].slice(0, 20));
-}
 
 // The chats a Back from the open chat goes through: opened from a chat by the switcher or Next.
 const trailOf = () => getState().mobile.trail || [];
@@ -43,9 +38,11 @@ export function switchTo(id) {
   setState({ mobile: { ...getState().mobile, trail } });
 }
 
-// Back from a chat: the chat it was opened from, else its Space.
+// Back from a chat: the chat it was opened from, else the screen it was opened from (a list, its project, AJournal,
+// the Map), else its Space.
 export function backFromChat(agent) {
-  leave(getState().mobile.agentId);
+  const m = getState().mobile;
+  leave(m.agentId);
   const trail = trailOf();
   if (trail.length) {
     const prev = trail[trail.length - 1];
@@ -53,10 +50,21 @@ export function backFromChat(agent) {
     setState({ mobile: { ...getState().mobile, trail: trail.slice(0, -1) } });
     return;
   }
-  setState({ mobile: { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null, agentId: null } });
+  const to = m.back?.screen && m.back.screen !== 'agent' ? m.back : { screen: agent ? 'space' : 'home', spaceId: agent?.spaceId || null };
+  setState({ mobile: { screen: to.screen, spaceId: to.spaceId || null, projectId: to.projectId ?? null, agentId: null, spacesAt: m.spacesAt } });
 }
 
-export const openSwitcher = (focus = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, nonce: Date.now() } } });
+// ↓ and ↑ walk the field and the chats under it, as in the desktop's ⌘K; Enter opens the one with the focus.
+function walkRows(e) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const stops = [...e.currentTarget.querySelectorAll('input, .m-row')];
+  const next = stops[stops.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)];
+  e.preventDefault();
+  next?.focus();
+}
+
+// over: a note, the notes or a file is open under it.
+export const openSwitcher = (focus = false, over = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, over, nonce: Date.now() } } });
 const closeSwitcher = () => setState({ mobile: { ...getState().mobile, switcher: null } });
 
 // The chat waiting longest for you, other than this one (the Next chip).
@@ -110,20 +118,31 @@ function Row({ a, hit, now, spaces, onPick, where = true }) {
   );
 }
 
-export function Switcher() {
-  const sw = useApp((s) => s.mobile.switcher);
-  const currentId = useApp((s) => (s.mobile.screen === 'agent' ? s.mobile.agentId : null));
+// The sheet over a chat, or (`tab`) the Search tab: the same lists on a screen of its own, with a large title, as the
+// iPhone's Search tab. The tab keeps its query, results and place while a chat opened from it is open (Back returns to
+// them), and its field takes the focus when the tab is picked in the tab bar (`mobile.searchFocus`).
+const TAB = { focus: false, nonce: 0 };
+const kept = { q: '', found: null, top: 0 };
+export function Switcher({ tab = false }) {
+  const sheet = useApp((s) => s.mobile.switcher);
+  const sw = tab ? TAB : sheet;
+  const focusAt = useApp((s) => (tab ? s.mobile.searchFocus : null));
+  const currentId = useApp((s) => (tab ? null : mobileChatId(s)));
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
   const trail = useApp((s) => s.mobile.trail) || [];
   const now = useNow();
   const showOther = useApp((s) => s.settings.showOther);
-  const [q, setQ] = useState('');
-  const [found, setFound] = useState(null); // the chat search's answer for { q }
+  const searchOn = useApp((s) => featureOn('sessionSearch', s)); // on hold: names and last messages only while off
+  const [q, setQ] = useState(() => (tab ? kept.q : ''));
+  const [found, setFound] = useState(() => (tab ? kept.found : null)); // the chat search's answer for { q }
   const input = useRef(null);
+  const scroll = useRef(null);
+  const scrolled = useScrolled(scroll);
+  useFocusReturn(input, !!sw?.focus); // opened to type in it (⌘K): back to the message being written
   const text = q.trim();
   useEffect(() => {
-    if (!sw || !text) return undefined;
+    if (!sw || !text || !searchOn) return undefined;
     let current = true;
     const t = setTimeout(() => {
       api
@@ -135,22 +154,35 @@ export function Switcher() {
       current = false;
       clearTimeout(t);
     };
-  }, [q, sw?.nonce, showOther]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, sw?.nonce, showOther, searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (tab) return;
     setQ('');
     if (sw?.focus) setTimeout(() => input.current?.focus(), 30);
   }, [sw?.nonce]);
   useEffect(() => {
-    if (!sw) return;
+    if (tab) Object.assign(kept, { q, found });
+  }, [tab, q, found]);
+  useLayoutEffect(() => {
+    if (tab && scroll.current) scroll.current.scrollTop = kept.top;
+  }, [tab]);
+  useEffect(() => {
+    if (focusAt) setTimeout(() => input.current?.focus(), 30);
+  }, [focusAt]);
+  useEffect(() => {
+    if (!sw || tab) return;
     const onKey = (e) => e.key === 'Escape' && closeSwitcher();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [!!sw]);
+  }, [!!sw, tab]);
   if (!sw) return null;
 
   const current = currentId ? agentById(currentId) : null;
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
+    // the chat shows, not the note over it (the note saves its words as it closes) nor a file over it
+    if (sw?.over) closeNoteSheet();
+    if (sw?.over) setState({ fileView: null });
     if (id === currentId) closeSwitcher();
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list
@@ -192,54 +224,77 @@ export function Switcher() {
     if (recent.length) sections.push({ key: 'recent', title: 'Recent', items: recent });
   }
 
+  const field = (
+    <input
+      ref={input}
+      value={q}
+      onChange={(e) => setQ(e.target.value)}
+      onKeyDown={(e) => {
+        const first = sections[0]?.items[0];
+        if (e.key !== 'Enter' || !text || !first) return;
+        e.preventDefault(); // the focus goes back to the button it came from: this Enter must not press it
+        pick(first.id);
+      }}
+      placeholder="Search chats"
+      aria-label="Search chats"
+      autoCapitalize="off"
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="go"
+    />
+  );
+  const lists = (
+    <>
+      {back && (
+        <button type="button" className="m-row m-back-to" onClick={() => pick(back.id)}>
+          <Icon name="back" size={16} />
+          <div className="m-row-main">
+            <div className="m-row-line">
+              <span className="m-row-name">Back to {back.name}</span>
+            </div>
+          </div>
+          <StatusDot agent={back} />
+        </button>
+      )}
+      {sections.map((s) => (
+        <section key={s.key} className={cx('m-group', `m-sw-${s.key}`)}>
+          {s.title && <div className="m-section">{s.title}</div>}
+          {s.items.map((a) => (
+            <Row key={a.id} a={a} hit={s.key === 'found' ? hits.get(a.id) : null} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
+          ))}
+        </section>
+      ))}
+      {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
+    </>
+  );
+  if (tab) {
+    return (
+      <div className="m-screen m-search-screen">
+        <NavBar title="Search" large scrolled={scrolled} />
+        <div className="m-scroll" ref={scroll} onScroll={(e) => (kept.top = e.currentTarget.scrollTop)}>
+          <LargeTitle title="Search" />
+          <label className="m-find">
+            <Icon name="search" size={15} strokeWidth={1.5} />
+            {field}
+          </label>
+          {lists}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="m-switcher" role="dialog" aria-label="Go to Chat">
+    <div className="m-switcher" role="dialog" aria-label="Go to Chat" onKeyDown={walkRows}>
       <div className="m-switcher-top">
         <div className="m-search">
           <Icon name="search" size={15} />
-          <input
-            ref={input}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              const first = sections[0]?.items[0];
-              if (e.key === 'Enter' && text && first) pick(first.id);
-            }}
-            placeholder="Search chats"
-            aria-label="Search chats"
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-          />
+          {field}
         </div>
         <button type="button" className="m-switcher-cancel" onClick={closeSwitcher}>
           Cancel
         </button>
       </div>
-      <div className="m-scroll">
-        {back && (
-          <button type="button" className="m-row m-back-to" onClick={() => pick(back.id)}>
-            <Icon name="back" size={16} />
-            <div className="m-row-main">
-              <div className="m-row-line">
-                <span className="m-row-name">Back to {back.name}</span>
-              </div>
-            </div>
-            <StatusDot agent={back} />
-          </button>
-        )}
-        {sections.map((s) => (
-          <section key={s.key} className={cx('m-group', `m-sw-${s.key}`)}>
-            {s.title && <div className="m-section">{s.title}</div>}
-            {s.items.map((a) => (
-              <Row key={a.id} a={a} hit={s.key === 'found' ? hits.get(a.id) : null} now={now} spaces={spaces} onPick={pick} where={s.key !== 'near'} />
-            ))}
-          </section>
-        ))}
-        {text && !sections[0]?.items.length && <div className="pane-empty muted">No chat matches “{text}”.</div>}
-      </div>
+      <div className="m-scroll">{lists}</div>
     </div>
   );
 }

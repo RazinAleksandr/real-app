@@ -4,20 +4,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
-  activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
+  activeTabKey, setSidebarWidth, inboxItems, reminderNotes, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
   createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
+  machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, sortProjects,
+  AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects, hostCaps, windowsByDesktop, windowsNeed,
 } from '../lib.js';
-import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou } from '../app.js';
+import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
+import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
@@ -94,19 +98,6 @@ export function RootMark({ agent, space }) {
   );
 }
 
-// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
-// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
-// what is dragged, so the chat is kept here until the drag ends.
-let dragged = null;
-function dragAgent(e, a) {
-  e.dataTransfer.setData(AGENT_DND, a.id);
-  e.dataTransfer.effectAllowed = 'move';
-  dragged = a.id;
-}
-function endDrag() {
-  dragged = null;
-}
-
 // The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
 // undefined: not a drop target.
 function dropProject(r) {
@@ -122,7 +113,7 @@ function agentTooltip(a, space) {
   const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
-  const kind = a.agentKind === 'codex' ? ' · Codex' : '';
+  const kind = agentKindOf(a) === 'claude' ? '' : ` · ${AGENT_SHORT[a.agentKind]}`;
   const branch = a.branchOf ? `\n${branchedFrom(a)}` : '';
   return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
@@ -132,6 +123,7 @@ function SpaceView() {
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
   const projectSort = useApp((s) => s.projectSort.sidebar);
+  const mc = useApp((s) => machineFor(space, s));
   // While the pointer is over the list (and a second after), projects keep their places: a project does not move
   // away from under the mouse when another one gets a new chat.
   const [held, setHeld] = useState(false);
@@ -150,6 +142,7 @@ function SpaceView() {
   const rowRefs = useRef(new Map());
   const treeRef = useRef(null);
   const filterRef = useRef(null);
+  const pointerFocus = useRef(false);
   const now = useNow();
 
   const rows = useMemo(() => {
@@ -161,8 +154,9 @@ function SpaceView() {
     const out = [];
     // Chats in no Space (Other): the way to give their folder a Space
     if (space.virtual && !f) out.push({ key: 'add:space', type: 'add', act: 'space', depth: 0, label: 'New Space…', hint: 'give these folders a Space' });
-    const formRow = (match) =>
-      newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
+    // New Chat and New Project show their field whatever the filter says: it has the keyboard
+    const formIn = (projectId) => newForm && newForm.spaceId === sid && (newForm.projectId || null) === projectId;
+    const formRow = (projectId) => (formIn(projectId) ? [{ key: `form`, type: 'form' }] : []);
     const live = mine.filter((a) => !a.archived);
     const chats = live;
 
@@ -175,6 +169,24 @@ function SpaceView() {
       if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length });
       return rows;
     };
+
+    // Windows: what the Space brings back, by desktop (saved by Real.app; not while filtering chats)
+    const desks = f || !hasWindows(space) ? [] : windowsByDesktop(space);
+    if (desks.length) {
+      const kWin = `sec:${sid}:windows`;
+      const total = desks.reduce((n, d) => n + d.items.length, 0);
+      const here = windowsOpen(space) ? space.windows.here : null;
+      out.push({ key: kWin, type: 'section', label: 'Windows', count: total, collapsed: isCol(kWin), windows: true });
+      if (!isCol(kWin)) {
+        for (const d of desks) {
+          const kDesk = `desk:${sid}:${d.n}`;
+          const many = desks.length > 1;
+          if (many) out.push({ key: kDesk, type: 'desk', n: d.n, count: d.items.length, here: here === d.n, depth: 1, collapsed: isCol(kDesk) });
+          if (!many || !isCol(kDesk))
+            d.items.forEach((w, i) => out.push({ key: `win:${sid}:${d.n}:${w.wid || i}:${w.title}`, type: 'win', item: w, n: d.n, depth: many ? 2 : 1 }));
+        }
+      }
+    }
 
     // Projects: every chat that belongs to the project, wherever it runs
     const projects = [...space.projects];
@@ -192,7 +204,7 @@ function SpaceView() {
       const all = chats.filter((a) => a.projectId === p.id);
       const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
-      if (f && !list.length && !nameHit) continue;
+      if (f && !list.length && !nameHit && !formIn(p.id)) continue;
       (all.length ? withAgents : empty).push({ p, list, all });
     }
     // in the order of the ↑↓ menu by Projects (Name unless changed on this device), the empty ones after them A–Z
@@ -211,7 +223,7 @@ function SpaceView() {
       const open = list.filter((a) => isOpenState(stateOf(a))).length;
       projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
-        const form = formRow((nf) => nf.projectId === p.id);
+        const form = formRow(p.id);
         projRows.push(...form);
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
@@ -219,8 +231,8 @@ function SpaceView() {
       }
     }
     const kProj = `sec:${sid}:projects`;
-    const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
-    if (!space.virtual && (!f || projRows.length)) {
+    const pForm = projectForm && projectForm.spaceId === sid && space.root;
+    if (!space.virtual && (!f || projRows.length || pForm)) {
       out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, sort: true, add: space.root ? 'project' : null });
       if (!isCol(kProj) || pForm) {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
@@ -233,10 +245,10 @@ function SpaceView() {
     // General: Space-root chats that are not about one project
     const general = sortChats(chats.filter((a) => !a.projectId && matches(a, f)));
     const kGen = `sec:${sid}:chats`;
-    if (!f || general.length) {
+    if (!f || general.length || formIn(null)) {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
-        out.push(...formRow((nf) => !nf.projectId));
+        out.push(...formRow(null));
         out.push(...chatRows(general, kGen, 1));
         if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
@@ -273,8 +285,10 @@ function SpaceView() {
     } else if (r.type === 'project') {
       setState({ lastProject: { spaceId: space.id, projectId: r.project.id } });
       toggleCollapsed(r.key, !r.collapsed);
-    } else if (r.type === 'section') {
+    } else if (r.type === 'section' || r.type === 'desk') {
       toggleCollapsed(r.key, !r.collapsed);
+    } else if (r.type === 'win') {
+      if (isApp() && windowsOpen(space)) showSpaceWindow(space.id, r.n, r.item.wid);
     } else if (r.type === 'add') {
       if (r.act === 'space') openNewSpace();
       else if (r.act === 'project') openNewProject(space.id);
@@ -294,11 +308,7 @@ function SpaceView() {
   const dropProps = (r) => {
     const target = dropProject(r);
     if (target === undefined) return {};
-    const takes = (e) => {
-      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
-      const a = getState().agents.find((x) => x.id === dragged);
-      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
-    };
+    const takes = (e) => takesChat(e, space.id, target);
     return {
       onDragOver: (e) => {
         if (!takes(e)) return;
@@ -309,16 +319,16 @@ function SpaceView() {
       onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
       onDrop: (e) => {
         setDropOn(null);
-        if (!takes(e)) return;
-        e.preventDefault();
-        assignProject(dragged, target);
-        endDrag();
+        if (takes(e)) dropChat(e, target);
       },
     };
   };
 
   const showMenu = (r, x, y) => {
     setCursor(r.key);
+    if (r.type === 'win' || r.type === 'desk') {
+      return openContextMenu(x, y, windowMenuItems(space, r));
+    }
     if (r.type === 'agent') openContextMenu(x, y, agentMenuItems(r.agent));
     else if (r.type === 'project') {
       setState({ lastProject: { spaceId: space.id, projectId: r.project.id } });
@@ -330,25 +340,13 @@ function SpaceView() {
 
   const withWindows = hasWindows(space);
   const busy = isBusyOp(op);
-  const spaceMenu = (x, y) =>
-    openContextMenu(x, y, [
-      { label: 'New Chat', kbd: `${MOD}N`, run: () => add(getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
-      !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
-      withWindows && { separator: true },
-      withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
-      withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      { separator: true },
-      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
-      { label: 'Show on Map', run: () => openMapAt(space.id) },
-      { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
-      { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
-      !space.virtual && { separator: true },
-      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
-      !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
-    ]);
+  const spaceMenu = (x, y) => openContextMenu(x, y, spaceMenuItems(space));
 
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
+  const winTip = (r) =>
+    [`${r.item.title}${r.item.detail ? ` · ${r.item.detail}` : ''}`, windowsByDesktop(space).length > 1 && `Desktop ${r.n}`,
+      isApp() && windowsOpen(space) ? 'Click to show it. Right-click for more.' : !windowsOpen(space) && 'Enter opens it again.']
+      .filter(Boolean).join('\n');
 
   const onTreeKey = (e) => {
     // The New chat form sits inside the tree: its keys are its own (typing, Space, Enter, arrows).
@@ -427,7 +425,8 @@ function SpaceView() {
       >
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
-          {space.title}
+          <span className="pane-title-text">{space.title}</span>
+          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another computer in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />
@@ -491,7 +490,12 @@ function SpaceView() {
           clearTimeout(release.current);
           release.current = setTimeout(() => setHeld(false), 1000);
         }}
-        onKeyDown={onTreeKey} onFocus={() => !cursor && navRows[0] && setCursor(navRows[0].key)}>
+        onKeyDown={onTreeKey}
+        // Focus from the keyboard (Tab) puts the cursor on the first row. A click or right-click further down must
+        // not: the list would scroll to the top under the pointer before the click lands.
+        onPointerDown={() => { pointerFocus.current = true; }}
+        onPointerUp={() => { pointerFocus.current = false; }}
+        onFocus={(e) => e.target === e.currentTarget && !pointerFocus.current && !cursor && navRows[0] && setCursor(navRows[0].key)}>
         {rows.map((r) => {
           if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
           if (r.type === 'pform') return <NewProjectRow key={r.key} space={space} />;
@@ -533,7 +537,9 @@ function SpaceView() {
                 title={
                   r.legend
                     ? `Every chat that belongs to a project, wherever it runs.\nThe house mark means it runs in ${rootLabel(space)} (the Space root); no mark means it runs inside the project folder.`
-                    : undefined
+                    : r.windows
+                      ? `The Chrome, VS Code, Cursor and Finder windows on the desktops of ${space.title}, as last saved.\nClose saves and closes them; Enter brings them back, each on its desktop.`
+                      : undefined
                 }
               >
                 <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
@@ -563,6 +569,53 @@ function SpaceView() {
                     }}
                   />
                 )}
+              </div>
+            );
+          if (r.type === 'desk')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                aria-expanded={!r.collapsed}
+                className={cx('row row-desk', isCursor && 'cursor')}
+                style={{ paddingLeft: 16 }}
+                onClick={(e) => activate(r, e)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showMenu(r, e.clientX, e.clientY);
+                }}
+                title={r.here ? `Desktop ${r.n} of ${space.title}: you are on it` : `Desktop ${r.n} of ${space.title}`}
+              >
+                <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+                <span className="row-label">Desktop {r.n}</span>
+                {r.here && (
+                  <span className="desk-here">
+                    <span className="desk-here-dot" style={{ background: accent }} />
+                    here
+                  </span>
+                )}
+                <span className="count">{r.count}</span>
+              </div>
+            );
+          if (r.type === 'win')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                className={cx('row row-win', isCursor && 'cursor', !windowsOpen(space) && 'dim')}
+                style={{ paddingLeft: 10 + r.depth * 12 }}
+                onClick={(e) => activate(r, e)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showMenu(r, e.clientX, e.clientY);
+                }}
+                title={winTip(r)}
+              >
+                <Icon name={WINDOW_ICONS[r.item.kind] || 'windowOpen'} size={13} className="win-icon" />
+                <span className="row-label">{r.item.title}</span>
+                {r.item.detail && <span className="win-detail">{r.item.detail}</span>}
               </div>
             );
           if (r.type === 'more')
@@ -640,6 +693,7 @@ function SpaceView() {
               <span className="row-label">
                 {a.name}
               </span>
+              <MomentMark agentId={a.id} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />
@@ -659,6 +713,7 @@ function NewProjectRow({ space }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   useEffect(() => inputRef.current?.focus(), []);
   const submit = async () => {
     const n = name.trim();
@@ -697,7 +752,7 @@ function NewProjectRow({ space }) {
               submit();
             }
           }}
-          onBlur={() => !name.trim() && !busy && closeNewProject()}
+          onBlur={() => !name.trim() && !busy && setTimeout(closeNewProject, 0)} // once the click has put the keyboard elsewhere
           spellCheck={false}
           autoComplete="off"
           aria-label={`New project in ${space.title}`}
@@ -711,21 +766,75 @@ function NewProjectRow({ space }) {
   );
 }
 
-// Window state and the Space actions: "Open · Chrome 2 · VS Code · saved 12s ago", then Enter / Close / Save.
+// The line icon of a window in the Windows list.
+const WINDOW_ICONS = { chrome: 'globe', code: 'code', cursor: 'code', finder: 'folder' };
+
+// The menu of a window (r.type 'win') or a desktop in that list. Real.app moves between them; a browser only lists them.
+function windowMenuItems(space, r) {
+  const app = isApp();
+  const open = !!windowsOpen(space);
+  const many = windowsByDesktop(space).length > 1;
+  return [
+    r.type === 'win' && { label: 'Show Window', run: () => showSpaceWindow(space.id, r.n, r.item.wid), disabled: !app || !open || !r.item.wid },
+    many && { label: `Go to Desktop ${r.n}`, run: () => showSpaceWindow(space.id, r.n), disabled: !app || !open },
+    r.type === 'win' && { separator: true },
+    r.type === 'win' && { label: 'Remove from Space', run: () => removeFromSpace(space.id, r.item), disabled: !app || !open || !r.item.wid },
+  ];
+}
+
+// The Space's windows in the mobile layout's list, by desktop: the sidebar's rows in its size.
+export function WindowRows({ space }) {
+  const desks = windowsByDesktop(space);
+  const open = !!windowsOpen(space);
+  const menu = (r) => (e) => {
+    e.preventDefault();
+    openContextMenu(e.clientX, e.clientY, windowMenuItems(space, r));
+  };
+  return desks.map((d) => (
+    <div key={d.n} className="s-wins">
+      {desks.length > 1 && (
+        <div className="s-desk" onContextMenu={menu({ type: 'desk', n: d.n })}>
+          Desktop {d.n}
+          {open && space.windows.here === d.n && <span className="s-desk-here">here</span>}
+        </div>
+      )}
+      {d.items.map((w, i) => (
+        <button
+          key={`${w.wid || i}:${w.title}`}
+          type="button"
+          className={cx('s-win', !open && 'dim')}
+          title={[w.title, w.detail].filter(Boolean).join(' · ')}
+          onClick={() => isApp() && open && showSpaceWindow(space.id, d.n, w.wid)}
+          onContextMenu={menu({ type: 'win', n: d.n, item: w })}
+        >
+          <Icon name={WINDOW_ICONS[w.kind] || 'windowOpen'} size={14} />
+          <span className="s-win-name">{w.title}</span>
+          {w.detail && <span className="s-win-detail">{w.detail}</span>}
+        </button>
+      ))}
+    </div>
+  ));
+}
+
+// Window state and the Space actions: "3 desktops · 7 windows · saved 12s ago", then Enter / Close / Save.
 // While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
-function SpaceWindows({ space, op }) {
+export function SpaceWindows({ space, op }) {
   const open = windowsOpen(space);
   const busy = isBusyOp(op);
   const app = isApp();
   const name = space.title;
+  const need = windowsNeed(space);
+  const desks = windowsByDesktop(space).length;
   const enterTip = app
     ? open
       ? `Switch to the ${name} desktop`
-      : `Open a desktop with the saved ${name} windows: Chrome, VS Code and its Claude terminals`
+      : desks > 1
+        ? `Open ${desks} desktops with the saved ${name} windows: Chrome, VS Code or Cursor with its Claude terminals, Finder`
+        : `Open a desktop with the saved ${name} windows: Chrome, VS Code or Cursor with its Claude terminals, Finder`
     : open
       ? `Bring the ${name} windows to the front (ctx focus ${space.id})`
       : `Open the saved ${name} windows (ctx open ${space.id})`;
-  const closeTip = `Save, then close the ${name} windows${app ? ' and remove the desktop Real made for them' : ` (ctx close ${space.id})`}`;
+  const closeTip = `Save, then close the ${name} windows${app ? ' and remove the desktops Real made for them' : ` (ctx close ${space.id})`}. A window with unsaved changes stays open.`;
   let line;
   if (busy) {
     line = (
@@ -743,6 +852,15 @@ function SpaceWindows({ space, op }) {
         <span className="sw-text sw-failed" title={op.message}>
           Failed{op.message ? `: ${op.message.split('\n')[0]}` : ''}
         </span>
+      </>
+    );
+  } else if (need.length) {
+    line = (
+      <>
+        <span className="sw-dot needs" />
+        <button type="button" className="sw-text sw-need" onClick={() => showNeedYou(space.id)} title="Windows with unsaved changes that Close left open">
+          {need.length === 1 ? '1 window needs you' : `${need.length} windows need you`}
+        </button>
       </>
     );
   } else {
@@ -795,10 +913,10 @@ function SavedAgo({ space }) {
   );
 }
 
-function InboxView() {
+export function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const spaces = useApp((s) => s.spaces);
   const now = useNow();
   const items = inboxItems({ agents, done, notes }, now);
@@ -899,7 +1017,7 @@ export function RemoteView() {
       </div>
       <div className="pane-body">
         {!RELAY_MODE && <RelaySection />}
-        {remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
+        {!hostCaps.lan ? null : remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
         <PushTest />
       </div>
     </div>
@@ -913,7 +1031,7 @@ const RELAY_STATUS = {
 };
 
 // Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
-function RelaySection() {
+export function RelaySection() {
   const relay = useApp((s) => s.relay);
   const fixtures = useApp((s) => s.fixtures);
   const [busy, setBusy] = useState(false);

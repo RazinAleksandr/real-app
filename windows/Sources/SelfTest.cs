@@ -341,13 +341,20 @@ namespace Real
                     Check("a bad openFile is ignored without harm", await Until(() => bridge.Contains("openFile"), 3000));
                     var title = await window.Web.ExecuteScriptAsync("document.querySelector('#root') && document.querySelector('#root').children.length > 0");
                     Check("the UI rendered", title == "true", title);
+                    var saved = await window.SaveAll(2000);
+                    Check("Quit asks the page to save first: orbitApp.saveAll answers {saved, failed}",
+                        saved != null && saved.ContainsKey("saved") && saved.Num("failed") == 0, saved == null ? "no answer" : Json.Stringify(saved));
+                    await window.Web.ExecuteScriptAsync("window.orbitApp.saveAll = () => new Promise(() => {})");
+                    var sw2 = Stopwatch.StartNew();
+                    var none = await window.SaveAll(500);
+                    Check("a page that never answers holds Quit only until the timeout", none == null && sw2.ElapsedMilliseconds < 1500, $"{sw2.ElapsedMilliseconds} ms");
 
                     Task<bool> OnPage(string expression) =>
                         Until(async () => await window.Web.ExecuteScriptAsync(expression) == "true", 5000);
                     Task<bool> Click(string selector) => OnPage(
                         $"(() => {{ const button = document.querySelector('{selector}'); button?.click(); return !!button; }})()");
                     Check("New Space fills the chosen folder and suggests its name",
-                        await Click(".ab-add") && await Click(".ns-choose") && await OnPage(
+                        await Click(".ab-add") && await Click(".cm-item") && await Click(".ns-choose") && await OnPage(
                             $"document.querySelector('#ns-root')?.value === {Json.Stringify(folder)} && " +
                             "document.querySelector('#ns-title-input')?.value === 'Acme' && " +
                             "document.querySelector('.ns-create')?.disabled === false"), string.Join(",", bridge));

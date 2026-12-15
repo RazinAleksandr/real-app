@@ -1,0 +1,141 @@
+// A computer without the Claude Code CLI: node test/no-claude.mjs
+// The real server on a scratch HOME, with a `claude` name that is nowhere on PATH: the accounts say not_installed, a new
+// chat, its sign-in and Add Account say how to install it, and once the CLI is in ~/.local/bin (where Claude Code's
+// installer puts it) all of it works without restarting the server. No real account, no model call.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+const WINDOWS = process.platform === 'win32';
+const CLI = 'claude-standin'; // not a name any computer has
+const INSTALL = WINDOWS ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+const tmp = (WINDOWS ? fs.realpathSync.native : fs.realpathSync)(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-no-claude-')));
+const home = path.join(tmp, 'user');
+const bin = path.join(home, '.local', 'bin');
+const work = path.join(tmp, 'work');
+for (const d of [bin, work, path.join(home, '.claude')]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: { demo: { title: 'Demo', folders: [work] } } }));
+
+// Signed in; `--bg` starts a session that `agents` lists (its pid: this test's, so it counts as running).
+const jobs = path.join(tmp, 'jobs.json');
+const standIn = `#!/usr/bin/env node
+const fs = require('fs');
+const argv = process.argv.slice(2);
+const list = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(jobs)}, 'utf8')); } catch { return []; } };
+if (argv[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', authMethod: 'claude.ai' }));
+else if (argv[0] === 'agents') console.log(JSON.stringify(list()));
+else if (argv[0] === '--bg') {
+  const id = '5555eeee';
+  fs.writeFileSync(${JSON.stringify(jobs)}, JSON.stringify([...list(), { id, sessionId: id + '-0000-4000-8000-000000000001', kind: 'background', pid: ${process.pid}, cwd: process.cwd(), name: 'first-task', status: 'idle', startedAt: Date.now() }]));
+  console.log('backgrounded · ' + id);
+}
+`;
+const install = () => fs.writeFileSync(path.join(bin, CLI), standIn, { mode: 0o755 });
+
+const portServer = net.createServer().listen(0, '127.0.0.1');
+await once(portServer, 'listening');
+const { port } = portServer.address();
+await new Promise((r) => portServer.close(r));
+const child = spawn(process.execPath, ['index.js'], {
+  cwd: fileURLToPath(new URL('../', import.meta.url)),
+  stdio: ['ignore', 'pipe', 'pipe'],
+  env: {
+    ...process.env, HOME: home, USERPROFILE: home, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'),
+    ORBIT_PORT: String(port), ORBIT_PARENT_PID: '', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    ORBIT_CLAUDE_BIN: CLI, ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
+    ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(home, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(home, '.codex-accounts'),
+  },
+});
+let log = '';
+child.stdout.on('data', (d) => { log += d; });
+child.stderr.on('data', (d) => { log += d; });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, what, timeout = 10000) => {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out: ${what}\n${log.slice(-1500)}`);
+    await sleep(100);
+  }
+};
+const call = async (method, p, body) => {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  return { status: res.status, body: await res.json() };
+};
+const claude = async () => (await call('GET', '/api/accounts')).body.accounts.find((a) => a.id === 'default');
+const space = async () => (await call('GET', '/api/spaces')).body.find((s) => s.id === 'demo');
+const create = () => call('POST', '/api/agents', { spaceId: 'demo', name: 'first-task', prompt: 'hello' });
+
+let failed = 0;
+let total = 0;
+const test = async (name, fn) => {
+  total++;
+  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name} (${e.message.split('\n').slice(0, 6).join(' | ')})`); }
+};
+const saysHow = (r) => {
+  assert.deepEqual([r.status, r.body.error], [400, 'not_installed'], JSON.stringify(r.body));
+  assert.ok(r.body.message.includes(INSTALL), r.body.message);
+};
+
+let spacesEvents = 0;
+let ws;
+try {
+  await until(() => log.includes('listening on'), 'the server did not start');
+  ws = new WebSocket(`ws://127.0.0.1:${port}/ws/events`);
+  ws.on('message', (d) => { if (JSON.parse(d).type === 'spaces') spacesEvents++; });
+  await once(ws, 'open');
+
+  await test('no `claude` on PATH: the account and the Space say not_installed', async () => {
+    await until(async () => (await claude()).problem === 'not_installed', 'problem not_installed', 4000);
+    assert.equal((await space()).accounts.claude.problem, 'not_installed');
+  });
+  await test('a new chat says how to install it, not that no session id came back', async () => saysHow(await create()));
+  await test('Sign in and Add Account say it too, and leave no account folder behind', async () => {
+    saysHow(await call('POST', '/api/accounts/default/login', {}));
+    saysHow(await call('POST', '/api/accounts/new/login', { agent: 'claude' }));
+    assert.ok(!fs.existsSync(path.join(home, '.claude-accounts', 'account-1')));
+  });
+  await test('Usage does not offer to sign in', async () => {
+    const card = (await call('GET', '/api/usage')).body.accounts.find((a) => a.id === 'default');
+    assert.deepEqual([card.limits.notInstalled, !!card.limits.signedOut], [true, false], JSON.stringify(card.limits));
+  });
+  await test('installed while the server runs: found within seconds, and open windows are told', async () => {
+    const before = spacesEvents;
+    install();
+    await until(async () => (await claude()).loggedIn === true, 'signed in after the install', 20000);
+    assert.equal((await claude()).problem, null);
+    assert.equal((await space()).accounts.claude.email, 'dev@personal.example');
+    await until(() => spacesEvents > before, 'a {type:"spaces"} event', 2000);
+  });
+  await test('… and the new chat starts', async () => {
+    const r = await create();
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+  // On Windows a found CLI is remembered for a minute (launch.js).
+  if (!WINDOWS) {
+    await test('removed again, before its state is checked anew: a new chat still says how to install it', async () => {
+      fs.rmSync(path.join(bin, CLI));
+      const r = await call('POST', '/api/agents', { spaceId: 'demo', name: 'second-task', prompt: 'hello' });
+      saysHow(r);
+      await until(async () => (await claude()).problem === 'not_installed', 'problem not_installed', 3000);
+    });
+  }
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e.message}`);
+} finally {
+  ws?.terminate();
+  child.kill();
+  await Promise.race([once(child, 'exit'), sleep(5000)]);
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}
+console.log(`${total - failed}/${total}`);
+process.exit(failed ? 1 : 0);

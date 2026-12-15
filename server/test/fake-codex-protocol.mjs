@@ -65,6 +65,7 @@ export async function server() {
           const base = m.method === 'thread/fork' ? get(m.params.threadId) : null;
           const t = { id: crypto.randomUUID(), cwd: base?.cwd || m.params.cwd, path: null, createdAt: Date.now() / 1000, status: { type: 'idle' }, peers: new Set([ws]), base, preview: base?.preview, name: base?.name };
           threads.set(t.id, t); if (base) persist(t); result = { thread: view(t) };
+          if (base) result.thread.cwd = fs.realpathSync(t.cwd);
         } else if (m.method === 'thread/resume') {
           const t = get(m.params.threadId); t.peers.add(ws); result = { thread: view(t) };
         } else if (m.method === 'thread/name/set') { const t = get(m.params.threadId); t.name = m.params.name; persist(t); }
@@ -105,18 +106,27 @@ export async function terminal() {
   for (let i = 0; i < args.length; i++) { if (flags.has(args[i])) { if (args[i] === '-C') cwd = args[i + 1]; i++; } else if (!args[i].startsWith('-')) pos.push(args[i]); }
   const resume = pos[0] === 'resume'; if (resume) pos.shift();
   const id = resume ? pos.shift() : null;
-  const { thread } = await request(resume ? 'thread/resume' : 'thread/start', { cwd, threadId: id });
+  let { thread } = await request(resume ? 'thread/resume' : 'thread/start', { cwd, threadId: id });
   process.stdout.write(`>_ Fake Codex${resume ? ' (resumed)' : ''}\r\n› Ask Codex to do anything\r\n`);
   const send = async text => {
+    if (text === '/fork' || text === '/new' || text.startsWith('/resume ')) {
+      const method = text === '/fork' ? 'thread/fork' : text === '/new' ? 'thread/start' : 'thread/resume';
+      ({ thread } = await request(method, text === '/new' ? { cwd } : { cwd, threadId: text.split(' ')[1] || thread.id }));
+      process.stdout.write(`\r\nSwitched to ${thread.id}\r\n› Ask Codex to do anything\r\n`);
+      return;
+    }
     const result = await request('turn/start', { threadId: thread.id, input: [{ type: 'text', text }] });
     // Native Codex prefetches ephemeral threads while a root answer runs. They must not rename the tab.
     await request('thread/start', { cwd, ephemeral: true });
     return result;
   };
   if (pos.length) await send(pos.join(' '));
+  // An idle Codex prompt can keep redrawing its cursor until the first input.
+  const cursor = !pos.length && setInterval(() => process.stdout.write('\x1b[?25l\x1b[?25h'), 100);
   let draft = '', pasting = false;
   process.stdin.setRawMode(true); process.stdin.setEncoding('utf8');
   process.stdin.on('data', d => {
+    clearInterval(cursor);
     while (d.length) {
       if (d.startsWith('\x1b[200~')) { pasting = true; d = d.slice(6); continue; }
       if (d.startsWith('\x1b[201~')) { pasting = false; d = d.slice(6); continue; }

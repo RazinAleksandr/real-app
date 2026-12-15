@@ -1,26 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { useApp, getState, machineFor, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
-import { AgentMark, NewChatAccount } from './Accounts.jsx';
+import { useFocusReturn } from '../focus.js';
+import { AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
+
+// What is typed in the open form: it stays when the layout changes and the form moves between the sidebar and the
+// phone's screen.
+let typed = null;
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
-  const [name, setName] = useState('');
-  const [projectId, setProjectId] = useState(form.projectId || '');
+  const kept = typed?.nonce === form.nonce ? typed : null;
+  const [name, setName] = useState(kept ? kept.name : form.name || '');
+  const [projectId, setProjectId] = useState(kept ? kept.projectId : form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
   const [copyPick, setCopyPick] = useState({}); // per project in Git: a copy's path, 'project' or 'root'
-  const [prompt, setPrompt] = useState(form.prompt || '');
+  const [prompt, setPrompt] = useState(kept ? kept.prompt : form.prompt || '');
+  useEffect(() => {
+    typed = { nonce: form.nonce, name, projectId, prompt };
+  }, [form.nonce, name, projectId, prompt]);
   const [busy, setBusy] = useState(false);
-  // Codex is offered when the server knows Codex accounts.
-  const codexAcc = spaceAccount(space, 'codex');
-  const offerAgents = !!codexAcc;
-  const [agentKind, setAgentKind] = useState(() => (offerAgents && codexAcc.problem !== 'not_installed' ? defaultAgentKind(space.id) : 'claude'));
+  const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
+  const offerAgents = kinds.length > 1;
+  const missingCli = k => notInstalled(spaceAccount(space, k));
+  // The agent picked here, else the Space's last one. One that is not installed gives way to one that is, also when
+  // that changes while the form is open.
+  const [pickedKind, setPickedKind] = useState(null);
+  const wanted = pickedKind || defaultAgentKind(space.id);
+  const agentKind = kinds.includes(wanted) && !missingCli(wanted) ? wanted : kinds.find(k => !missingCli(k)) || 'claude';
+  const machine = useApp((s) => machineFor(space, s)); // where its agents run, when not here
   const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
   const nameRef = useRef(null);
+  const formRef = useRef(null);
+  useFocusReturn(formRef);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -38,7 +54,7 @@ export default function NewAgentForm({ form, space }) {
   const outside = copies.length > 0 && effectiveRunIn !== 'checkout';
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || missingCli(agentKind)) return;
     setBusy(true);
     try {
       const options = {
@@ -46,11 +62,13 @@ export default function NewAgentForm({ form, space }) {
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
-      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
+      // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
+      // tabs: there Create asks for the sign-in at once (the server refuses the chat until then) and opens the chat.
+      if (agentKind === 'claude' && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
-      if (offerAgents) rememberAgentKind(space.id, agentKind);
+      if (pickedKind) rememberAgentKind(space.id, agentKind);
       closeNewForm();
       if (agent && agent.id) openAgent(agent.id);
     } catch (e) {
@@ -77,7 +95,7 @@ export default function NewAgentForm({ form, space }) {
   const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
   const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
   // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
-  const outsideTitle = !outside ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+  const outsideTitle = !outside || agentKind === 'antigravity' ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
 
   // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
   const projectButton = !copies.some((c) => c.path === project?.path) && (
@@ -96,7 +114,7 @@ export default function NewAgentForm({ form, space }) {
 );
 
   return (
-    <div className="new-form" onKeyDown={onKey}>
+    <div ref={formRef} className="new-form" onKeyDown={onKey}>
       <div className="new-form-title">New chat</div>
       <input
         ref={nameRef}
@@ -111,8 +129,8 @@ export default function NewAgentForm({ form, space }) {
         <div className="nf-field">
           <span className="nf-label">Agent</span>
           <div className="ri-group nf-agent" role="radiogroup" aria-label="Coding agent">
-            {AGENT_KINDS.map((k) => {
-              const missing = k === 'codex' && codexAcc.problem === 'not_installed';
+            {kinds.map((k) => {
+              const missing = missingCli(k);
               return (
                 <button
                   key={k}
@@ -122,8 +140,8 @@ export default function NewAgentForm({ form, space }) {
                   data-agent={k}
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
-                  onClick={() => setAgentKind(k)}
-                  title={missing ? 'Install the Codex CLI to use it here (npm i -g @openai/codex)' : `Run this chat with ${AGENT_NAMES[k]}`}
+                  onClick={() => setPickedKind(k)}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall(machine).command})` : k === 'antigravity' ? 'Install the Antigravity CLI (agy) to use it here' : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}
@@ -132,6 +150,12 @@ export default function NewAgentForm({ form, space }) {
               );
             })}
           </div>
+        </div>
+      )}
+      {missingCli('claude') && (
+        <div className="nf-field">
+          <span />
+          <InstallClaude machine={machine} />
         </div>
       )}
       <label className="nf-field">
@@ -193,10 +217,12 @@ export default function NewAgentForm({ form, space }) {
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
-        <button type="button" className="btn" onClick={() => closeNewForm()}>
-          Cancel
-        </button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy}>
+        {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top
+          <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>
+            Cancel
+          </button>
+        )}
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || missingCli(agentKind)}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>

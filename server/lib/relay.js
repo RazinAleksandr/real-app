@@ -21,6 +21,7 @@ import QRCode from 'qrcode';
 import { ORBIT_HOME, HttpError, renameReplacing } from './util.js';
 import { noise, nodePrims } from './noise-node.js';
 import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './relay-wire.js';
+import { pairingText } from './pair-text.js';
 
 // The relay Real uses unless relay.json or ORBIT_RELAY_URL names another (a self-hosted copy of relay/).
 export const DEFAULT_RELAY_URL = 'https://real-relay.real-agents.workers.dev';
@@ -96,6 +97,9 @@ if (process.platform === 'darwin') {
     if (!err && out.trim()) macName = out.trim();
   });
 }
+
+// This Real as the relay knows it: its hostId, and the name other machines and phones see.
+export const hostIdentity = () => ({ hostId: keys().hostId, name: macName });
 
 // ---- pairing offers (the QR code) -----------------------------------------------------------
 
@@ -511,6 +515,17 @@ export function setRelayEnabled(enabled) {
   return relayInfo({ local: true });
 }
 
+// A server's first start (headless, no phone or computer paired yet): the relay goes on and the log shows the
+// pairing QR, so the install ends with something to scan (docker compose logs, journalctl, orbit serve). Later starts
+// print nothing; `orbit pair` makes a new code.
+export async function firstStartPairing(print = console.log) {
+  const d = load();
+  if (d.devices.length || !relayUrl()) return false;
+  if (!d.enabled) setRelayEnabled(true);
+  print(await pairingText(pairLink()));
+  return true;
+}
+
 let qrCache = { link: null, svg: null };
 
 // local: the caller is a page on this Mac (only it gets the pairing link: a paired phone does not need it).
@@ -602,6 +617,8 @@ export async function pushToDevices(payload, { deviceId } = {}) {
   const msg = { t: String(payload.title || 'Real').slice(0, 120), b: String(payload.body || '').slice(0, 180) };
   if (payload.agentId) msg.a = String(payload.agentId);
   if (payload.kind) msg.k = String(payload.kind);
+  // which machine: a phone paired with several opens the chat on the one that sent it
+  msg.h = keys().hostId;
   let sent = 0;
   const gone = new Set();
   const errors = [];

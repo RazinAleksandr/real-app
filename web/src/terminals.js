@@ -1,17 +1,20 @@
-// Terminal sessions: one xterm.js instance + one /ws/term socket per open agent tab.
+// Terminal sessions: one xterm.js instance + one /ws/term socket per chat on view (a tab, a tile of a Wall).
 // Sessions live outside React so a tab can move between editor groups (the host element is
-// re-parented) without reconnecting. Closing the tab disposes the session, which only closes the
-// attach socket; the agent keeps running on the server.
+// re-parented) without reconnecting. When no view holds the chat any more (its tab closed, its tile removed),
+// the session is disposed, which only closes the attach socket; the agent keeps running on the server.
+// One chat may be on view in two places at once (a Wall tile and a tab beside it): the terminal shows in the one that
+// took it last, the other says so, and it comes back to the other when that one goes.
 
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
+import { windowOpen } from './focus.js';
 import { quotePath, NOTE_REF, noteLabel, noteRef, excerptText } from './attachments.js';
 
 export { MONO };
@@ -123,8 +126,7 @@ export function dropPaths(paths, at) {
     if (target || pathDrop) break;
   }
   if (!target && !pathDrop) {
-    const m = getState().mobile;
-    const ids = [activeAgent()?.id, m?.screen === 'agent' ? m.agentId : null];
+    const ids = [activeAgent()?.id, mobileChatId()];
     target = ids.map((id) => id && sessions.get(id)).find((s) => s?.container && document.contains(s.host));
     if (!target) pathDrop = document.querySelector('.c-chat[data-path-drop]');
   }
@@ -209,13 +211,54 @@ export async function jumpToAgent(id, text = '', items = null) {
   openAgent(target);
 }
 
-setOnAgentRenamed((from, to) => {
+setOnAgentRenamed((from, to, reuse) => {
   const session = sessions.get(from);
   if (!session) return;
   sessions.delete(from);
-  if (sessions.has(to)) session.dispose();
+  if (reuse || sessions.has(to)) session.dispose();
   else { session.agentId = to; sessions.set(to, session); }
 });
+
+// The server went away (it crashed, restarted, the network dropped) and is back: the terminals on screen attach again,
+// the one with the keyboard first, at most three at a time. Only those it took from under us: one that was detached, or
+// runs in another terminal, stays as it is, and a chat that ended with the server is for the user to resume. The tabs
+// behind attach when they are shown.
+const GONE = [1001, 1006]; // close codes without a word from the server about this chat
+const AT_ONCE = 3;
+const TRIES = 5; // in a row: a server that goes down each time a chat attaches is left alone
+// What xterm sends that nobody typed: mouse and focus reports, answers to a program's questions.
+const NOT_TYPED = /^\x1b(\[(<|M|[IO]$|\?|>|\d+;\d+R)|[\]P].)/;
+let attaching = false;
+let attachTimer = null;
+// With a fresh list of chats: by an old one a chat that ended with the server still runs, and attaching would wake it.
+const attachFresh = (list) => list.then(attachLost, attachLostSoon);
+function attachLostSoon() {
+  clearTimeout(attachTimer);
+  attachTimer = setTimeout(() => {
+    // without the events socket the server is away: it tells when it is back
+    if (getState().events === 'open' && [...sessions.values()].some((s) => s.waits() && s.container)) attachFresh(refresh());
+  }, 2000);
+}
+async function attachLost() {
+  if (attaching) return attachLostSoon();
+  attaching = true;
+  const tried = new Set();
+  const next = () => {
+    const lost = [...sessions.values()].filter((s) => !tried.has(s) && s.waits() && s.container && agentById(s.agentId)?.attachable);
+    return lost.find((s) => s.host.contains(document.activeElement)) || lost[0];
+  };
+  const work = async () => {
+    for (let s; getState().events === 'open' && (s = next()); ) {
+      tried.add(s);
+      s.tries++;
+      s.reconnect();
+      await s.settled();
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  attaching = false;
+}
+setOnServerBack(attachFresh);
 
 setOnTabClosed((key) => {
   if (key.startsWith('agent:')) {
@@ -306,7 +349,7 @@ class TermSession {
       linkHandler: { activate: (e, uri) => {
         if (e.button) return; // a right-click's release over the link (its menu's rounded corner lets it through)
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, modClick(e));
+        if (path) openChatPage(this.agentId, path, modClick(e));
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
@@ -319,17 +362,28 @@ class TermSession {
     this.info = null;
     this.listeners = new Set();
     this.pending = null; // { text, items } to type once the prompt is up
+    this.lost = false; // the server went away under it, until it is attached again (attachLost)
+    this.tries = 0;
+    this.typed = ''; // what was typed meanwhile
     this.chips = new Map(); // key → { deco, marker }: notes' references shown as chips
+    this.unsent = new Map(); // ref → when: notes' references pasted into the message since the last Enter
     this.gotOutput = false;
     this.tail = '';
     this.decoder = new TextDecoder();
     this.container = null;
+    this.holders = []; // the views that want the terminal, oldest first: [{ el, opts }]; it shows in the last one
+    this.opts = {}; // the shown view's own options: { fontSize } on a Wall
     this.disposeWhenDetached = false;
 
-    this.term.onData((d) => this.send(d));
+    this.term.onData((d) => {
+      if (d.includes('\r')) this.unsent.clear(); // Enter: the message is sent (or a new one begins)
+      this.type(d);
+    });
+    this.term.onRender(() => this.scheduleChips());
+    this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -340,8 +394,6 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
-    this.term.onRender(() => this.scheduleChips());
-    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -350,11 +402,11 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) {
+        if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [
-            { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+            { label: 'Copy', icon: 'copy', kbd: isMac ? '⌘C' : undefined, run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
             { separator: true },
             { label: 'Remember This…', icon: 'journal', kbd: '⇧⌘J', run: () => this.remember(quote) },
           ]);
@@ -367,11 +419,14 @@ class TermSession {
       },
       true,
     );
-    this.term.onResize(({ cols, rows }) => this.sendResize(cols, rows));
+    this.term.onResize(({ cols, rows }) => {
+      this.sendResize(cols, rows);
+      this.redrawChips(); // the rows reflow under the chips: drawn again where the references are now
+    });
     this.term.attachCustomKeyEventHandler((e) => {
       // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
       if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.type === 'keydown') this.send('\x1b\r');
+        if (e.type === 'keydown') this.type('\x1b\r');
         return false;
       }
       // Cmd+Backspace deletes the line before the cursor, as in macOS text fields. Sent as Ctrl+U, like iTerm2 and
@@ -379,7 +434,7 @@ class TermSession {
       if (e.key === 'Backspace' && e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.type === 'keydown') {
           e.preventDefault();
-          this.send('\x15');
+          this.type('\x15');
         }
         return false;
       }
@@ -522,6 +577,12 @@ class TermSession {
   // Attachments (attachments.js) into the input, not sent: each note's reference, then its pictures, each as its own
   // paste a moment apart, as files dropped one by one. A space closes Claude Code's "@" file list after a reference
   // and keeps the next one apart; Codex puts its own after a picture.
+  // The items not in the message yet: a note already there is not pasted again.
+  newAttachments(items) {
+    const kind = agentById(this.agentId)?.agentKind;
+    return items.filter((it) => !((it.kind === 'note' || it.kind === 'excerpt') && this.inMessage(noteRef(it, kind))));
+  }
+
   async pasteAttachments(items) {
     const kind = agentById(this.agentId)?.agentKind;
     const steps = items.flatMap((it) => (it.kind === 'note' || it.kind === 'excerpt' ? [{ ref: noteRef(it, kind) }, ...it.images.map((p) => ({ path: p }))] : [{ path: it.path }]));
@@ -530,6 +591,7 @@ class TermSession {
       if (i) await new Promise((r) => setTimeout(r, 250));
       if (st.ref) {
         this.term.paste(`${spaced ? '' : ' '}${st.ref} `);
+        this.unsent.set(st.ref, Date.now());
         spaced = true;
       } else {
         if (!spaced && kind !== 'codex') this.send(' ');
@@ -538,6 +600,24 @@ class TermSession {
       }
     }
     this.term.focus();
+  }
+
+  // A reference pasted since the last Enter and still in the message being written: the rows from the cursor up to
+  // the input box's top line (Claude Code draws one; at most 8 rows), a wrapped reference read across its rows. One
+  // pasted a moment ago counts before the chat has echoed it.
+  inMessage(ref) {
+    if (!this.unsent.has(ref)) return false;
+    if (Date.now() - this.unsent.get(ref) < 2000) return true;
+    const buf = this.term.buffer.active;
+    const rows = [];
+    for (let y = buf.baseY + buf.cursorY; y >= 0 && rows.length < 8; y--) {
+      const text = rowCells(buf.getLine(y), y)?.text || '';
+      if (text.includes('──')) break;
+      rows.unshift(text);
+    }
+    if (rows.join('').includes(ref)) return true;
+    this.unsent.delete(ref); // erased from the message
+    return false;
   }
 
   // A note's reference on screen, in the message being written or in the conversation, is shown as a chip with the
@@ -588,6 +668,13 @@ class TermSession {
             const marker = this.term.registerMarker(g.y - cursorY);
             const deco = marker && this.term.registerDecoration({ marker, x: g.x, width: g.w, layer: 'top' });
             if (!deco) return void marker?.dispose();
+            // xterm drops a marker whose row goes in a reflow or a trim: forget its chip, so the reference gets a new one.
+            marker.onDispose(() => {
+              if (this.chips.get(key)?.marker !== marker) return;
+              deco.dispose();
+              this.chips.delete(key);
+              this.scheduleChips();
+            });
             const part = segs.length === 1 ? null : k === 0 ? 'head' : 'tail';
             deco.onRender((el) => {
               if (!el.firstChild) fillChip(el, ref, part, k === main);
@@ -647,15 +734,39 @@ class TermSession {
 
   applyOptions() {
     this.term.options.theme = THEMES[getState().resolvedTheme] || THEMES.dark;
-    for (const [k, v] of Object.entries(termOptions())) if (this.term.options[k] !== v) this.term.options[k] = v;
+    const own = this.opts.fontSize && !getState().isMobile ? { fontSize: this.opts.fontSize } : {};
+    for (const [k, v] of Object.entries({ ...termOptions(), ...own })) if (this.term.options[k] !== v) this.term.options[k] = v;
     this.scheduleFit();
   }
 
-  attach(container) {
+  // The views that want this terminal: attach puts a view last (it shows the terminal), detach takes one away (the
+  // one before it shows it again). Views re-render through on() to say "shown in another place" when not last.
+  attach(container, opts = {}) {
+    this.holders = [...this.holders.filter((h) => h.el !== container), { el: container, opts }];
+    this.mount(container, opts);
+  }
+
+  // A view's own options changed (a Wall's text size): applied when it shows the terminal.
+  setViewOptions(container, opts) {
+    const h = this.holders.find((x) => x.el === container);
+    if (!h) return;
+    h.opts = opts;
+    if (this.container === container) {
+      this.opts = opts;
+      this.applyOptions();
+    }
+  }
+
+  shownIn(container) {
+    return this.container === container;
+  }
+
+  mount(container, opts) {
     // Shown again (tab switch, Chat → Terminal on the phone): another client of the same session may have set a
     // different screen size meanwhile, so take it back once laid out.
     if (this.status === 'open') this.needRefit = true;
     this.container = container;
+    this.opts = opts || {};
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
       this.term.open(this.host);
@@ -676,9 +787,11 @@ class TermSession {
     this.ro = new ResizeObserver(() => this.scheduleFit());
     this.ro.observe(container);
     this.scheduleFit();
+    this.listeners.forEach((fn) => fn());
   }
 
   detach(container) {
+    this.holders = this.holders.filter((h) => h.el !== container);
     if (this.container !== container) return;
     this.dragStart = null;
     this.mouseQuote = '';
@@ -686,6 +799,9 @@ class TermSession {
     this.ro = null;
     if (this.host.parentNode === container) container.removeChild(this.host);
     this.container = null;
+    const back = this.holders.filter((h) => h.el.isConnected).pop();
+    if (back) return this.mount(back.el, back.opts);
+    this.listeners.forEach((fn) => fn());
     if (this.disposeWhenDetached) disposeSession(this.agentId);
   }
 
@@ -698,11 +814,14 @@ class TermSession {
     if (!this.opened || !this.host.isConnected) return;
     const r = this.host.getBoundingClientRect();
     if (r.width < 40 || r.height < 30) return; // hidden or collapsed
+    const { cols, rows } = this.term;
+    const place = this.place || this.placeOnScreen();
     try {
       this.fit.fit();
     } catch {
       /* renderer not ready */
     }
+    if (place && (this.term.cols !== cols || this.term.rows !== rows)) this.keepPlace(place);
     if (this.status === 'idle') this.connect();
     else if (this.needRefit && this.status === 'open') {
       this.needRefit = false;
@@ -710,11 +829,43 @@ class TermSession {
     }
   }
 
+  // At a new size Claude Code and Codex paint the whole chat again, and a reader who had scrolled up was thrown out of
+  // their place. The lines that were on screen are looked for once the painting is done.
+  placeOnScreen() {
+    const buf = this.term.buffer.active;
+    if (buf.type !== 'normal' || buf.viewportY >= buf.baseY) return null; // at the end: it stays at the end
+    const lines = [];
+    for (let i = 0; i < this.term.rows; i++) {
+      const text = buf.getLine(buf.viewportY + i)?.translateToString(true).trim().slice(0, 20) || '';
+      if (text.length > 5) lines.push({ text, i });
+    }
+    return lines.length ? { lines, until: Date.now() + 1500 } : null;
+  }
+  keepPlace(place = this.place) {
+    this.place = place;
+    clearTimeout(this.placeTimer);
+    this.placeTimer = setTimeout(() => {
+      this.place = null;
+      const buf = this.term.buffer.active;
+      const rows = Array.from({ length: buf.length }, (_, y) => buf.getLine(y)?.translateToString(true).trim() || '');
+      // the same words may stand in several places: the line with the most of its neighbours around it is the one
+      let best = null;
+      place.lines.slice(0, 8).forEach((l) => rows.forEach((row, y) => {
+        if (!row.startsWith(l.text)) return;
+        const near = rows.slice(Math.max(0, y - 10), y + 2 * this.term.rows);
+        const score = place.lines.filter((x) => near.some((r) => r.startsWith(x.text))).length;
+        if (!best || score > best.score) best = { score, top: y - l.i };
+      }));
+      if (best) this.term.scrollToLine(Math.max(0, best.top));
+    }, Math.max(0, Math.min(250, place.until - Date.now())));
+  }
+
   connect() {
     this.closeSocket();
     if (this.everConnected) this.term.write('\r\n\x1b[2m-- reconnecting --\x1b[0m\r\n');
     this.everConnected = true;
     this.gotOutput = false;
+    this.openedAt = 0;
     this.tail = '';
     this.decoder = new TextDecoder();
     this.setStatus('connecting');
@@ -728,6 +879,7 @@ class TermSession {
       this.sendResize(this.term.cols, this.term.rows);
       clearTimeout(this.fallbackTimer);
       this.fallbackTimer = setTimeout(() => this.flushPending(), 4000);
+      if (this.lost) setTimeout(() => this.back(), 1500); // it drew nothing
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
@@ -750,13 +902,45 @@ class TermSession {
       if (this.ws !== ws) return;
       this.ws = null;
       clearTimeout(this.fallbackTimer);
-      this.setStatus('closed', { code: ev.code, reason: ev.reason, lived: Date.now() - (this.openedAt || Date.now()) });
+      const lived = this.openedAt ? Date.now() - this.openedAt : 0;
+      if (lived > 10000) this.tries = 0;
+      this.lost = GONE.includes(ev.code);
+      if (!this.lost) this.typed = '';
+      this.setStatus('closed', { code: ev.code, reason: ev.reason, lived });
+      if (this.lost) attachLostSoon(); // when only this socket dropped: the server is there and will not come "back"
     };
     ws.onerror = () => {};
   }
 
   reconnect() {
     this.connect();
+  }
+
+  // The server is back and the chat drew itself: what was typed meanwhile goes first, in its order.
+  back() {
+    if (!this.lost || this.status !== 'open') return;
+    this.lost = false;
+    if (this.typed) this.send(this.typed);
+    this.typed = '';
+    this.setStatus(this.status, this.info);
+  }
+
+  // The server went away under it and it attaches again by itself.
+  waits() {
+    return this.lost && this.status === 'closed' && this.tries < TRIES;
+  }
+
+  // Attached and drawn, or closed again; a second at most.
+  settled() {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        off();
+        resolve();
+      };
+      const t = setTimeout(done, 1000);
+      const off = this.on(() => (this.status === 'closed' || (this.status === 'open' && !this.lost)) && done());
+    });
   }
 
   closeSocket() {
@@ -779,6 +963,12 @@ class TermSession {
     if (ws && ws.readyState === 1) ws.send(data);
   }
 
+  // From the keyboard: kept while the server is away (back).
+  type(data) {
+    if (!this.lost || NOT_TYPED.test(data)) this.send(data);
+    else this.typed = (this.typed + data).slice(0, 4000);
+  }
+
   // refit: the server makes this size the session's size again even if it did not change here
   sendResize(cols, rows, refit = false) {
     if (cols > 0 && rows > 0) this.send(JSON.stringify(refit ? { type: 'resize', cols, rows, refit } : { type: 'resize', cols, rows }));
@@ -792,8 +982,10 @@ class TermSession {
 
   noteOutput(text) {
     this.tail = (this.tail + text).slice(-8000);
+    if (this.lost && !this.gotOutput) setTimeout(() => this.back(), 150);
     this.gotOutput = true;
     this.armQuiet();
+    if (this.place) this.keepPlace(); // still painting
   }
 
   // While a stopped session wakes, `claude attach` shows a transcript preview with a prompt of its own; text typed
@@ -824,16 +1016,17 @@ class TermSession {
     this.focus();
   }
 
-  // Programmatic focus never steals from an open overlay (palette, dialog, new-agent form).
+  // Programmatic focus never steals from a window over the page, the palette, a menu or the new-agent form.
   focus() {
     const s = getState();
-    if (!this.opened || s.palette || s.dialog || s.newForm || s.contextMenu) return;
+    if (!this.opened || s.palette || s.newForm || s.contextMenu || windowOpen()) return;
     this.term.focus();
   }
 
   dispose() {
     this.closeSocket();
     clearTimeout(this.quietTimer);
+    clearTimeout(this.placeTimer);
     cancelAnimationFrame(this.chipFrame);
     cancelAnimationFrame(this.raf);
     if (this.ro) this.ro.disconnect();

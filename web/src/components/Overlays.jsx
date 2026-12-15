@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
-import { cx, shortPath, fuzzyScore } from '../lib.js';
+import { cx, shortPath, fuzzyScore, windowsNeed } from '../lib.js';
+import { needWindow, isApp } from '../app.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -13,6 +15,7 @@ export function ContextMenu() {
 
 function ContextMenuInner({ menu }) {
   const ref = useRef(null);
+  useFocusReturn(ref);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const items = menu.items.filter(Boolean);
   const actionable = items.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
@@ -27,7 +30,14 @@ function ContextMenuInner({ menu }) {
     const left = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4));
     const top = Math.max(4, menu.y + r.height > window.innerHeight - 4 ? menu.y - r.height : menu.y);
     setPos({ left, top });
+    const opener = document.activeElement;
     el.focus();
+    // Closed with the keyboard still in it, or nowhere (a copy through a hidden field): back to where it was, so the next
+    // key (Esc in a note) is heard there. An item that moved the focus itself keeps it.
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || el.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [menu]);
 
   useEffect(() => {
@@ -184,7 +194,9 @@ function RenameChatDialog({ dialog }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
-  useEffect(() => { input.current.select(); }, []);
+  const box = useRef(null);
+  useFocusReturn(box);
+  useEffect(() => { input.current.focus(); input.current.select(); }, []); // not autoFocus: it is there before useFocusReturn looks
   const close = () => resolveDialog(false);
   const submit = async e => {
     e.preventDefault();
@@ -205,11 +217,11 @@ function RenameChatDialog({ dialog }) {
     <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     }}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
+      <form ref={box} className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
         <h3 id="rename-title">{branch ? 'Branch Chat' : 'Rename Chat'}</h3>
         {branch && <p className="muted">A new chat with {dialog.from}’s conversation so far. {dialog.from} goes on as it is.</p>}
         <input ref={input} className="input rename-input" aria-label="Chat name" value={name} placeholder={branch ? 'Name (optional)' : undefined}
-          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
+          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} />
         {error && <p className="muted" role="alert">{error}</p>}
         <div className="btn-row right">
           <button type="button" className="btn" onClick={close}>Cancel</button>
@@ -220,17 +232,65 @@ function RenameChatDialog({ dialog }) {
   );
 }
 
+// After Close: the windows it left open because they have unsaved changes. The list follows the Space, so a window
+// closed here or in its editor leaves it; the dialog closes itself when none is left.
+function NeedYouDialog({ dialog }) {
+  const space = useApp((s) => s.spaces.find((sp) => sp.id === dialog.spaceId));
+  const need = windowsNeed(space);
+  const [busy, setBusy] = useState(null);
+  const doneRef = useRef(null);
+  useEffect(() => { doneRef.current?.focus(); }, []);
+  useEffect(() => { if (!need.length) resolveDialog(false); }, [need.length]);
+  if (!space || !need.length) return null;
+  const run = async (folder, action) => {
+    setBusy(`${folder}:${action}`);
+    await needWindow(space.id, folder, action);
+    setBusy(null);
+  };
+  const files = (n) => (n.files.length ? `${n.files.length === 1 ? '1 unsaved file' : `${n.files.length} unsaved files`}: ${n.files.slice(0, 3).join(', ')}${n.files.length > 3 ? ', …' : ''}` : n.reason || 'Unsaved changes');
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)} onKeyDown={(e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); resolveDialog(false); }
+    }}>
+      <div className="modal need-dialog" role="dialog" aria-modal="true" aria-labelledby="need-title">
+        <h3 id="need-title">{space.title}: {need.length === 1 ? '1 window needs you' : `${need.length} windows need you`}</h3>
+        <p className="muted">The other windows are saved and closed. {need.length === 1 ? 'This one has' : 'These have'} unsaved changes, so Real left {need.length === 1 ? 'it' : 'them'} open.</p>
+        {need.map((n) => (
+          <div key={n.folder} className="need-row">
+            <Icon name="code" size={16} className="need-icon" />
+            <div className="need-text">
+              <div className="need-title">{n.app} · {n.title}</div>
+              <div className="need-files">{files(n)}</div>
+            </div>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => run(n.folder, 'show')}>Show</button>
+            <button type="button" className="btn primary" disabled={!!busy} onClick={() => run(n.folder, 'save')}>
+              {busy === `${n.folder}:save` ? <Spinner size={10} /> : null}Save All and Close
+            </button>
+          </div>
+        ))}
+        <div className="need-foot">
+          <span className="need-hint">{isApp() ? `${need.length === 1 ? 'Its desktop stays' : 'Their desktops stay'} until ${need.length === 1 ? 'it closes' : 'they close'}.` : ''}</span>
+          <button type="button" className="btn" ref={doneRef} onClick={() => resolveDialog(false)}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Modal dialog: 409 {error:"untrusted"} (trust the folder, then the caller retries) or a yes/no question.
 export function Dialog() {
   const dialog = useApp((s) => s.dialog);
   const [busy, setBusy] = useState(false);
   const okRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box, !!dialog && dialog.kind !== 'rename' && dialog.kind !== 'branch');
   useEffect(() => {
     setBusy(false);
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
   }, [dialog]);
   if (!dialog) return null;
   if (dialog.kind === 'rename' || dialog.kind === 'branch') return <RenameChatDialog key={`${dialog.kind}:${dialog.id}`} dialog={dialog} />;
+  if (dialog.kind === 'need') return <NeedYouDialog key={`need:${dialog.spaceId}`} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -241,7 +301,7 @@ export function Dialog() {
   if (dialog.kind === 'confirm') {
     return (
       <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
-        <div className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
+        <div ref={box} className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
           <h3 id="dlg-title">{dialog.title}</h3>
           <p id="dlg-body" className="muted">
             {dialog.body}
@@ -260,7 +320,7 @@ export function Dialog() {
   }
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
-      <div className="modal" role="alertdialog" aria-labelledby="dlg-title">
+      <div ref={box} className="modal" role="alertdialog" aria-labelledby="dlg-title">
         <h3 id="dlg-title">The agent has not trusted {shortPath(dialog.path) || 'this folder'} yet</h3>
         <p className="muted">
           The agent asks once per folder before it runs there. Trusting it records the folder as trusted for the agent (the same as
@@ -300,6 +360,7 @@ function QuickPickInner({ qp }) {
   const [text, setText] = useState('');
   const [sel, setSel] = useState(() => Math.max(0, qp.items.findIndex((i) => i.current)));
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   const q = text.trim();
   const items = q
     ? qp.items
@@ -337,7 +398,7 @@ function QuickPickInner({ qp }) {
     }
   };
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeQuickPick()}>
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeQuickPick())}>
       <div className="palette quick-pick" role="dialog" aria-label={qp.title}>
         <div className="qp-title">{qp.title}</div>
         <div className="pal-input-row">

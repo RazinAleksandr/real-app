@@ -133,6 +133,9 @@ final class TerminalSession: NSObject {
 
   // MARK: input
 
+  /// The keyboard goes away.
+  func endTyping() { if typing { _ = view?.resignFirstResponder() } }
+
   /// A message from the composer, as web Session.submitText: a paste (bracketed when it has lines), then Enter.
   /// `files`: photos, files and notes on the Mac, each its own bracketed paste a moment apart first, as web
   /// pasteAttachments does: Claude Code and Codex turn an image into `[Image #1]` and read any other file (a note's

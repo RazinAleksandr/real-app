@@ -3,11 +3,12 @@
 // ones from the chat's folder, then its project's and its Space's; a bare file name also in the folders named in the
 // same message or block of lines), and only those become links. Real opens a file but never shows or edits it
 // itself: in Real.app a click is Quick Look and ⌘-click opens it in its app, a folder opens in Finder; a browser or
-// the phone gets a file read-only from the server (GET /api/files, inside a Space only) and no folder links.
+// the phone gets a file read-only from the server (GET /api/files, inside a Space only) and no folder links. A chat of
+// another machine has its files there: read-only through that machine, never Quick Look, Finder or VS Code here.
 import { api, fileUrl, fileBlob, RELAY_MODE } from './api.js';
 import { getState, setState, openContextMenu, toast, errorToast } from './state.js';
 import { isApp, appHost, post } from './app.js';
-import { hostCaps, MOD, modClick } from './lib.js';
+import { hostCaps, hostName, machineOf, MOD, modClick } from './lib.js';
 
 // A token: no spaces, quotes, brackets or the like. Trailing punctuation and a dangling ":" are not part of a path.
 const TOKEN = /[^\s'"`()<>[\]{},;|]+/g;
@@ -119,28 +120,32 @@ async function flush(wk) {
     const { links } = await api.filePaths(w.agentId, texts, w.bases);
     if (known.size > 5000) known.clear();
     for (const t of texts) known.set(key(w.agentId, w.basesKey, t), null);
-    for (const l of links || []) known.set(key(w.agentId, w.basesKey, l.text), l);
+    const machine = machineOf(w.agentId);
+    for (const l of links || []) known.set(key(w.agentId, w.basesKey, l.text), machine ? { ...l, machine } : l);
   } catch {
     // Not now (offline, the chat gone): no links, and asked again next time.
   }
   w.resolvers.forEach((r) => r());
 }
 
+// Real.app and Real for Windows open this computer's files natively; a file of another machine's chat is not here.
+const native = (link) => isApp() && !link.machine;
+
 // A folder is a link only in Real.app (Finder) or Real for Windows (File Explorer); a browser or the phone has nothing
 // to show for it.
-export const shownLink = (link) => !!link && (!link.dir || isApp());
+export const shownLink = (link) => !!link && (!link.dir || native(link));
 
 // A click: Quick Look in Real.app (⌘: the file's own app), the file's own app in Real for Windows (it has no Quick
 // Look), a folder in Finder or File Explorer; elsewhere the file read-only from the server.
 export function openFileLink(link, { meta = false } = {}) {
-  if (link.dir) return isApp() && post('openFolder', { path: link.path });
+  if (link.dir) return native(link) && post('openFolder', { path: link.path });
   if (!meta && canPreview(link)) return viewDocument(link);
-  if (isApp()) return post(meta || appHost() === 'windows' ? 'openFile' : 'previewFile', { path: link.path });
+  if (native(link)) return post(meta || appHost() === 'windows' ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
 }
 
 export const isHtml = (path) => /\.html?$/i.test(path);
-const canPreview = (link) => (isHtml(link.path) || /\.(md|markdown|mdx)$/i.test(link.path)) && (isApp() || link.space);
+const canPreview = (link) => (isHtml(link.path) || /\.(md|markdown|mdx)$/i.test(link.path)) && (native(link) || link.space);
 function viewDocument(link) {
   setState({ fileView: { ...link, nonce: Date.now() }, contextMenu: null });
 }
@@ -160,23 +165,26 @@ export function localHtmlPath(href) {
 }
 
 export function openChatPage(agentId, path, meta = false) {
-  viewDocument({ path, agentId, openExternally: meta && isApp() });
+  viewDocument({ path, agentId, machine: machineOf(agentId), openExternally: meta && isApp() && !machineOf(agentId) });
 }
+
+// "the Mac", or the other machine the file is on
+const whereIs = (link) => (link.machine ? 'that machine' : `the ${hostName()}`);
 
 const SAFE_TYPE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/|text\/plain)/;
 async function viewFile(link) {
   if (!link.space) {
-    toast({ kind: 'warn', title: 'Open it on the Mac', body: 'Only files inside a Space’s folders can be opened from here.' });
+    toast({ kind: 'warn', title: `Open it on ${whereIs(link)}`, body: 'Only files inside a Space’s folders can be opened from here.' });
     return;
   }
   if (!RELAY_MODE) {
-    window.open(fileUrl(link.path), '_blank', 'noopener');
+    window.open(fileUrl(link.path, link.machine), '_blank', 'noopener');
     return;
   }
   // Through the relay the page fetches the bytes itself. The window opens first: Safari blocks one opened later.
   const w = window.open('', '_blank');
   try {
-    const blob = await fileBlob(link.path);
+    const blob = await fileBlob(link.path, link.machine);
     // Shown only as an inert type: a page of the relay's own origin must never run a file's script (HTML, SVG).
     const type = SAFE_TYPE.test(blob.type) ? blob.type : 'text/plain';
     const url = URL.createObjectURL(new Blob([blob], { type }));
@@ -208,7 +216,7 @@ async function copyPath(link) {
 
 // The link's right-click menu.
 export function fileLinkMenu(link) {
-  const app = isApp();
+  const app = native(link);
   const windows = appHost() === 'windows';
   if (link.dir) {
     return [
@@ -222,8 +230,8 @@ export function fileLinkMenu(link) {
     preview && { label: 'Preview', run: () => viewDocument(link), hint: 'Click' },
     app && !windows && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: windows ? (preview ? `${MOD}click` : 'Click') : '⌘-click' },
-    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
-    link.code && !getState().isMobile && hostCaps.vscode && { label: 'Open in VS Code', run: () => openInVscode(link) },
+    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : `Outside every Space: open it on ${whereIs(link)}` },
+    link.code && !link.machine && !getState().isMobile && hostCaps.vscode && { label: 'Open in VS Code', run: () => openInVscode(link) },
     { separator: true },
     { label: 'Copy Path', run: () => copyPath(link) },
   ].filter(Boolean);
