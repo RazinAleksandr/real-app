@@ -6235,6 +6235,19 @@ try {
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.click('.jn-sheet button[aria-label="Record Voice"]');
       await p.waitForSelector('.jn-recorder .jn-rec-dot');
+      // The level ends before Cancel, in the narrowest pane too: what does not fit leaves at its start.
+      for (const width of [320, 360]) {
+        const gap = await p.evaluate((w) => {
+          document.querySelector('.journal-panel').style.width = `${w}px`;
+          const box = document.querySelector('.jn-rec-level').getBoundingClientRect();
+          const [last] = [...document.querySelectorAll('.jn-rec-level span')].slice(-1);
+          const clipped = getComputedStyle(document.querySelector('.jn-rec-level')).overflowX !== 'visible';
+          const cancel = [...document.querySelectorAll('.jn-recorder button')].find((b) => b.textContent.trim() === 'Cancel');
+          return { last: cancel.getBoundingClientRect().left - last.getBoundingClientRect().right, box: cancel.getBoundingClientRect().left - box.right, clipped };
+        }, width);
+        expect(gap.last >= 10 && gap.box >= 10 && gap.clipped, `the level runs into Cancel at ${width} px: ${JSON.stringify(gap)}`);
+      }
+      await p.evaluate(() => (document.querySelector('.journal-panel').style.width = ''));
       await p.click('.jn-recorder button:has-text("Cancel")');
       await p.waitForSelector('.jn-recorder', { state: 'detached' });
       expect((await reqs('POST', '^/api/notes')).length === 0, 'Cancel saved something');

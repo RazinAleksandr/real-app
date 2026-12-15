@@ -7615,9 +7615,12 @@ a.jn-asked-name:hover {
   flex: 1;
   min-width: 0;
   height: 22px;
+  margin-right: 4px;
   display: flex;
   align-items: center;
+  justify-content: flex-end; /* the newest stays; what does not fit leaves at the start */
   gap: 2px;
+  overflow: hidden;
 }
 .jn-rec-level span {
   flex: 1;
