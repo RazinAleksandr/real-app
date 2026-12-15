@@ -1065,6 +1065,57 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('palette: chats that come a moment later never take the place of the selected row: a command, one picked with the keys; what only resembles the words gives way to the best answer', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.row-agent');
+      const rows = () => p.locator('.pal-item .pal-label').allInnerTexts();
+      const selected = () => p.locator('.pal-item.sel .pal-label').innerText();
+      const open = async () => {
+        await p.keyboard.press('Meta+k');
+        await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      };
+      const settled = () => p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+      const type = async (text) => {
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(text);
+      };
+      // a command whose name has the words, first at once: a chat where they were said comes above it
+      await open();
+      await type('settings');
+      await p.waitForSelector('.pal-item.sel:has-text("Open Settings")');
+      await settled();
+      expect((await rows()).indexOf('Open Settings') > 0, `no chat came above the command: ${await rows()}`);
+      expect((await selected()) === 'Open Settings', `selected after the search: ${await selected()}`);
+      // the same when the chats of the letters before are still there
+      await type('theme');
+      await settled();
+      await p.keyboard.type(' l');
+      expect((await selected()) === 'Theme: Light (Solarized)', `selected as you type on: ${await selected()} of ${await rows()}`);
+      await settled();
+      expect((await selected()) === 'Theme: Light (Solarized)', `selected after it: ${await selected()} of ${await rows()}`);
+      // picked with the keys, before the chats come
+      await type('theme');
+      await p.keyboard.press('ArrowDown');
+      const before = await rows();
+      const chosen = await selected();
+      await settled();
+      expect((await rows()).length > before.length && (await selected()) === chosen && chosen !== before[0], `picked ${chosen} of ${before}, then ${await selected()} of ${await rows()}`);
+      // what only resembles it: the best answer is selected
+      await type('root');
+      const loose = await selected();
+      await settled();
+      expect((await selected()) === (await rows())[0] && (await selected()) !== loose, `root: ${await selected()} of ${await rows()} (was ${loose})`);
+      // Enter runs it
+      await type('settings');
+      await settled();
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("Settings")');
+    } finally { await p.close(); }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();

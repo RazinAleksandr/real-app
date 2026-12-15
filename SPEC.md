@@ -586,6 +586,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     asks again. Opening the palette brings the index up to date (`q: ""`). Enter opens the chat, Cmd+Enter opens it to
     the side; a chat older than the chat list is added to it for the tab (`historyAgents`). Eight chats, five when the
     text goes to the router.
+  - The selected row stays selected when the search's chats come in above it, and keeps its place in the list: the one
+    chosen with the keys or the mouse, until you type on; otherwise the first one found by its name, when the name has
+    every word typed (a command, for example). A name that only matches loosely gives way to the best answer, which is
+    the first row. Text that goes to the router selects the first row too.
   - Free text of three words or more (or 24 characters) also goes to `/api/route`: **Send to** comes first with the
     top suggestion and 3 alternatives, the Chats list under it.
   - Enter = **jump**: open the agent tab and type the text without submitting.
