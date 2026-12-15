@@ -5765,6 +5765,21 @@ try {
       await m.waitForSelector('.sidebar');
       await m.waitForTimeout(300);
       expect(await m.evaluate(() => !!document.activeElement.closest('.xterm')), `the keyboard is in ${await focused(m)}`);
+      // the Wall under AJournal, its search being typed
+      const search = '.journal-panel input';
+      await m.click('.ab-wall');
+      await m.locator('.editor button:has-text("Everything That Needs Me")').click();
+      await m.waitForSelector('.wall-tile .xterm-rows');
+      await m.click('.journal-panel .jn-sheet button[aria-label="Back"]');
+      await width(420)();
+      await m.waitForSelector('.app.narrow.journal-open');
+      await m.locator(search).first().focus();
+      await m.keyboard.type('ca');
+      await width(1440)();
+      await m.waitForSelector('.sidebar');
+      await m.waitForTimeout(400);
+      await m.keyboard.type('che');
+      expect((await m.locator(search).first().inputValue()) === 'cache', `the search has "${await m.locator(search).first().inputValue()}", the keyboard is in ${await focused(m)}`);
     });
   });
 

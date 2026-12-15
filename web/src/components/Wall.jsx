@@ -8,7 +8,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, agentById, wallOf, addToWall, removeFromWall, clearWall, swapWallTiles, setWallCols, setWallSizes, focusWallTile,
   toggleWallZoom, setWallView, wallPresets, fillWall, saveWallLayout, loadWallLayout, deleteWallLayout, noteWallGrid,
-  openContextMenu, openQuickPick, updateSettings, openAgent, WALL_MAX, WALL_COLS,
+  openContextMenu, openQuickPick, updateSettings, openAgent, WALL_MAX, WALL_COLS, keyboardStays,
 } from '../state.js';
 import { agentMenuItems } from '../menus.js';
 import { cx, stateOf, STATE_LABEL, STATUS_ORDER, projectTitle, spaceAccent, MOD, AGENT_DND, AGENT_NAMES, agentKindOf, WALL_KBD } from '../lib.js';
@@ -125,7 +125,7 @@ export default function WallPane({ spaceId, visible, active }) {
     }
     // By a command at once: the next key can come before any timer, and it would go to the chat that had the keys.
     if (asked !== askedRef.current) give(true);
-    const t = giveSoon(true);
+    const t = giveSoon(!keyboardStays()); // a wider window brought the Wall back from under AJournal: it keeps its field
     return () => clearTimeout(t);
   }, [active, wall.focus, wall.zoom, focusView, asked]);
   useEffect(() => {
