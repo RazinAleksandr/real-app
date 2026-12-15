@@ -7817,6 +7817,45 @@ try {
     }
   });
 
+  await check('Wall: the server goes down and comes back: 12 tiles connect again by themselves, the one with the keys first, three at a time, and it gets what was typed; a tile detached before stays so', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      const names = await tileNames(p);
+      expect(names.length === 12, `tiles: ${names.length}`);
+      await p.click(`${tile(names[4])} .xterm-screen`);
+      const down = () => p.locator('.wall-tile .term-overlay').count();
+      const restart = async (typed) => {
+        await p.evaluate(() => { globalThis.__orbitServer(false); globalThis.__orbitFakeOpens = []; globalThis.__orbitFakeKills = []; });
+        await p.waitForFunction(() => document.querySelectorAll('.wall-tile .term-overlay').length === 12);
+        await p.keyboard.type(typed);
+        await p.evaluate(() => globalThis.__orbitServer(true));
+      };
+      await restart('while it was down');
+      await p.waitForFunction(() => !document.querySelector('.wall-tile .term-overlay, .wall-tile .term-status')).catch(async () => { throw new Error(`${await down()} of 12 tiles stayed detached`); });
+      await p.waitForTimeout(300);
+      await p.keyboard.type(', and after');
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForTimeout(60);
+      const kills = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join());
+      expect(kills === `${names[4]}:while it was down, and after`, `typed: ${kills || 'nothing'}`);
+      const opens = await p.evaluate(() => globalThis.__orbitFakeOpens);
+      expect(opens.length === 12 && opens[0].agent === names[4], `connected: ${opens.map((o) => o.agent)}`);
+      const most = Math.max(...opens.map((o) => o.connecting));
+      expect(most <= 3, `${most} connected at once`);
+      // detached on its own before the server went: it waits for a click
+      await p.evaluate((n) => globalThis.__orbitDetach(n), names[7]);
+      await p.waitForSelector(`${tile(names[7])} .term-overlay`);
+      await restart('x');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile .term-overlay').length === 1 && !document.querySelector('.wall-tile .term-status'));
+      await p.waitForTimeout(2500);
+      expect((await p.locator(`${tile(names[7])} .term-overlay`).count()) === 1, 'the detached tile was attached again');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Wall: zoomed, every one of 12 chats is in view as a chip, in a small window too', async () => {
     const { ctx, p, mod } = await wallPage();
     try {
