@@ -67,10 +67,11 @@ export class ApiError extends Error {
 
 // keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
 // bigger body goes as usual (the board keeps a copy of it for the next load).
-export const KEEPALIVE_MAX = 60000;
+const KEEPALIVE_MAX = 60000;
+export const fitsKeepalive = (text) => new Blob([text]).size < KEEPALIVE_MAX; // in bytes: a Russian letter is two
 export async function request(method, path, body, { keepalive = false } = {}) {
   const data = body !== undefined ? JSON.stringify(body) : undefined;
-  keepalive = keepalive && (data?.length || 0) < KEEPALIVE_MAX;
+  keepalive = keepalive && fitsKeepalive(data || '');
   if (fixtures) {
     try {
       return await fixtureRequest(method, path, body, { keepalive });
@@ -160,9 +161,6 @@ export async function uploadBoardImage(id, blob) {
   if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
   return data;
 }
-// Sent with each board save: a page tells its own saves from another window's, the phone's or an agent's in the
-// 'board' events.
-export const BOARD_CLIENT = Math.random().toString(36).slice(2, 10);
 
 // The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
 export function noteFileUrl(note, att) {
@@ -207,7 +205,7 @@ export const api = {
   createBoard: (body) => request('POST', '/api/boards', body),
   updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
   // a board's pictures, each sent once: its saves carry only the elements
-  addBoardFiles: (id, files) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files }),
+  addBoardFiles: (id, files, by) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files, by }),
   deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {

@@ -9,6 +9,9 @@
 //   ORBIT_HOME/boards/<id>/board.md          for agents: the place, the picture's path, the words on the board and
 //                                            the arrows between them, in reading order
 //
+// Several windows and agents change a board at once: a save brings the elements that changed, each is put on top of what
+// the board has by then (board-merge.js), and the other windows hear of it at once.
+//
 // Agents read a board with `orbit boards show` and add sticky notes to it with `orbit boards add`.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,12 +20,18 @@ import { EventEmitter } from 'node:events';
 import { HttpError, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, locate } from './spaces.js';
 import { writeBody } from './uploads.js';
+import { indexed, mergeElements, replacing } from './board-merge.js';
 
 export const BOARDS_DIR = path.join(ORBIT_HOME, 'boards');
 export const MAX_SCENE = 20 * 1024 * 1024; // a board with pictures in it (they are kept inside, as in Excalidraw)
 const MAX_TITLE = 200;
 const MAX_ELEMENTS = 20000;
 const MAX_ADD = 40;
+// A deleted element stays in the file this long, marked isDeleted, so that a window that still has it (or an unsaved
+// change of it) hears that it is gone.
+const KEEP_DELETED = 7 * 24 * 3600 * 1000;
+// The changes go to the other windows with the event, unless they are many: then a window asks for the board.
+const MAX_EVENT = 64 * 1024;
 
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 const validId = (id) => typeof id === 'string' && /^[a-z0-9]{8,24}$/.test(id);
@@ -32,13 +41,17 @@ const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 export const emptyScene = () => ({ type: 'excalidraw', version: 2, source: 'real', elements: [], appState: { viewBackgroundColor: '#ffffff' }, files: {} });
 
-// A scene from the page or an imported file, checked enough to store: Excalidraw's shape, nothing else assumed.
+// Elements and a scene from the page or an imported file, checked enough to store: Excalidraw's shape, nothing else
+// assumed.
+function cleanElements(list) {
+  if (!Array.isArray(list)) throw new HttpError(400, { error: 'bad_scene', message: 'A board is an Excalidraw scene: { elements: [...] }.' });
+  return list.filter((e) => e && typeof e === 'object' && typeof e.id === 'string' && typeof e.type === 'string');
+}
+function checkSize(elements) {
+  if (live(elements).length > MAX_ELEMENTS) throw new HttpError(413, { error: 'too_large', message: `A board holds at most ${MAX_ELEMENTS} elements.` });
+}
 function cleanScene(scene) {
-  if (!scene || typeof scene !== 'object' || !Array.isArray(scene.elements)) {
-    throw new HttpError(400, { error: 'bad_scene', message: 'A board is an Excalidraw scene: { elements: [...] }.' });
-  }
-  if (scene.elements.length > MAX_ELEMENTS) throw new HttpError(413, { error: 'too_large', message: `A board holds at most ${MAX_ELEMENTS} elements.` });
-  const elements = scene.elements.filter((e) => e && typeof e === 'object' && typeof e.id === 'string' && typeof e.type === 'string');
+  const elements = cleanElements(scene?.elements);
   const files = scene.files && typeof scene.files === 'object' ? scene.files : {};
   const appState = { viewBackgroundColor: scene.appState?.viewBackgroundColor || '#ffffff' };
   return { type: 'excalidraw', version: 2, source: 'real', elements, appState, files };
@@ -142,7 +155,8 @@ export class Boards extends EventEmitter {
   }
 
   scene(id) {
-    return readJson(this.files(id).scenePath, null) || emptyScene();
+    const scene = readJson(this.files(id).scenePath, null) || emptyScene();
+    return { ...scene, elements: indexed(scene.elements || []) }; // a file from before `index`, or edited by hand
   }
 
   require(id) {
@@ -220,6 +234,8 @@ export class Boards extends EventEmitter {
     const now = Date.now();
     const b = { id: newId(), title: this.title(title), ...this.place({ spaceId, projectId }), createdAt: now, updatedAt: now, rev: 1, imageAt: null, count: 0 };
     const s = scene ? cleanScene(scene) : emptyScene();
+    s.elements = indexed(s.elements);
+    checkSize(s.elements);
     b.count = live(s.elements).length;
     this.write(b, s);
     const v = this.view(b, true);
@@ -227,8 +243,10 @@ export class Boards extends EventEmitter {
     return v;
   }
 
-  // title, place and/or the drawing. The page sends the elements after each change (the pictures go once, by
-  // addFiles); rev counts the saves, so a window can tell its own save from another device's.
+  // title, place and/or the drawing. `elements`: the ones a page changed (deleted ones marked isDeleted), merged into the
+  // board's (board-merge.js); `scene`: a whole drawing in place of it. The answer has `elements` again when someone else
+  // had changed some of them first: the board's copies, for the page to put its change on. rev counts the changes, so a
+  // window knows when it missed one.
   update(id, patch = {}) {
     const b = this.require(id);
     const next = { ...b };
@@ -236,27 +254,45 @@ export class Boards extends EventEmitter {
     if ('spaceId' in patch) Object.assign(next, this.place(patch));
     let scene = null;
     let missing = [];
-    if (patch.scene) {
-      ({ scene, missing } = withFiles(cleanScene(patch.scene), this.scene(b.id).files || {}));
-      next.count = live(scene.elements).length;
+    let merged = null;
+    if (patch.scene || patch.elements) {
+      const had = this.scene(b.id);
+      const whole = patch.scene ? cleanScene(patch.scene) : null;
+      merged = mergeElements(had.elements, whole ? replacing(had.elements, whole.elements) : cleanElements(patch.elements));
+      checkSize(merged.elements);
+      const now = Date.now();
+      const elements = merged.elements.filter((e) => !e.isDeleted || now - (e.updated ?? now) < KEEP_DELETED);
+      ({ scene, missing } = withFiles({ ...had, ...whole, elements, files: whole?.files || {} }, had.files || {}));
+      next.count = live(elements).length;
+      // nothing new (the same save sent twice, or all of it changed by someone else first)
+      const same = !merged.changed.length && !Object.keys(whole?.files || {}).length && next.title === b.title && !('spaceId' in patch);
+      if (same) return this.answer(this.view(b), merged, missing);
     }
     next.updatedAt = Date.now();
     next.rev = (b.rev || 0) + 1;
     this.write(next, scene);
     const v = this.view(next);
-    this.emit('board', { ...v, by: patch.by || null, sceneChanged: !!scene });
-    return missing.length ? { ...v, missingFiles: missing } : v;
+    const changed = merged?.changed || [];
+    const small = changed.length && JSON.stringify(changed).length < MAX_EVENT;
+    this.emit('board', { ...v, by: patch.by || null, sceneChanged: !!changed.length, ...(small ? { elements: changed } : {}) });
+    return this.answer(v, merged, missing);
+  }
+
+  answer(v, merged, missing) {
+    return { ...v, ...(merged?.refused.length ? { elements: merged.refused } : {}), ...(missing.length ? { missingFiles: missing } : {}) };
   }
 
   // Pictures for the drawing, `{fileId: {mimeType, dataURL, created}}`, each sent once by the page. Not a change of
-  // the drawing (its elements come with the next save): rev stays and no event goes out.
-  addFiles(id, files) {
+  // the drawing (its elements come with a save, before or after): rev stays, and the event only names them, for a
+  // window that shows an element whose picture was still on its way.
+  addFiles(id, files, by = null) {
     const b = this.require(id);
     if (!files || typeof files !== 'object' || Array.isArray(files)) throw new HttpError(400, { error: 'bad_files', message: 'Pictures come as { files: { <id>: { mimeType, dataURL } } }.' });
     const fresh = Object.fromEntries(Object.entries(files).filter(([, f]) => goodFile(f)).map(([fid, f]) => [fid, { ...f, id: fid, created: Number(f.created) || Date.now() }]));
     const scene = this.scene(b.id);
     scene.files = { ...(scene.files || {}), ...fresh };
     writeJsonAtomic(this.files(b.id).scenePath, scene);
+    if (Object.keys(fresh).length) this.emit('board', { ...this.view(b), by, files: Object.keys(fresh) });
     return { ok: true, files: Object.keys(fresh) };
   }
 
@@ -322,7 +358,7 @@ export class Boards extends EventEmitter {
       const y = Math.round(top + i * (H + 24));
       const sticky = base({
         id: sid, type: 'rectangle', x: x0, y, width: W, height: H, strokeColor: 'transparent', backgroundColor: color || '#ffec99',
-        roundness: { type: 3 }, boundElements: [{ type: 'text', id: tid }], customData: { real: 'sticky', by: 'agent' },
+        roundness: { type: 3 }, customData: { real: 'sticky', by: 'agent' },
       });
       const label = base({
         id: tid, type: 'text', x: x0 + 10, y: y + 10, width: W - 20, height: H - 20, text, originalText: text, fontSize: 20, fontFamily: 2,
@@ -340,12 +376,10 @@ export class Boards extends EventEmitter {
           startBinding: { elementId: target.id, focus: 0, gap: 6 }, endBinding: { elementId: sid, focus: 0, gap: 6 },
           startArrowhead: null, endArrowhead: 'arrow', lastCommittedPoint: null,
         }));
-        sticky.boundElements.push({ type: 'arrow', id: aid });
-        target.boundElements = [...(target.boundElements || []), { type: 'arrow', id: aid }];
       }
     });
-    scene.elements = [...scene.elements, ...added];
-    const v = this.update(b.id, { scene, by: 'agent' });
+    // only the new ones: a person may be drawing on the board right now
+    const v = this.update(b.id, { elements: added, by: 'agent' });
     return { ...v, added: added.filter((e) => e.customData?.real === 'sticky').map((e) => e.id) };
   }
 }

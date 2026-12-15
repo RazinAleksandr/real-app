@@ -1,6 +1,7 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
 import { slugify } from './lib.js';
@@ -1184,7 +1185,10 @@ function buildBoards(d) {
   return [voice, atlas];
 }
 function boardsDb(d) {
-  if (!d.boards) d.boards = buildBoards(d);
+  if (!d.boards) {
+    d.boards = buildBoards(d);
+    for (const b of d.boards) b.scene.elements = indexed(b.scene.elements);
+  }
   return d.boards;
 }
 function boardView(b, withScene = false) {
@@ -1209,7 +1213,7 @@ function boardsRoute(d, method, path, q, body) {
   if (path === '/api/boards' && method === 'GET') return { boards: boards.slice().sort((x, y) => y.updatedAt - x.updatedAt).map((b) => boardView(b)) };
   if (path === '/api/boards' && method === 'POST') {
     const now = Date.now();
-    const scene = b0.scene && Array.isArray(b0.scene.elements) ? { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} } : emptyScene();
+    const scene = b0.scene && Array.isArray(b0.scene.elements) ? { ...emptyScene(), elements: indexed(b0.scene.elements), files: b0.scene.files || {} } : emptyScene();
     const b = { id: newBoardId(), title: String(b0.title || '').trim() || 'Untitled board', ...boardPlace(d, b0), createdAt: now, updatedAt: now, rev: 1, imageAt: null, scene };
     boards.unshift(b);
     emit({ type: 'board', board: boardView(b) });
@@ -1227,16 +1231,21 @@ function boardsRoute(d, method, path, q, body) {
     if (method === 'PATCH') {
       if (typeof b0.title === 'string') b.title = b0.title.trim() || 'Untitled board';
       if ('spaceId' in b0) Object.assign(b, boardPlace(d, b0));
-      // as lib/boards.js: the pictures come apart (POST …/files); a save keeps them and names the ones it lacks
+      // as lib/boards.js: the changed elements merge into the board's; the pictures come apart (POST …/files), and a
+      // save names the ones it lacks
+      let merged = null;
       let missing = [];
-      if (b0.scene) {
-        b.scene = { ...emptyScene(), elements: b0.scene.elements, files: { ...b.scene.files, ...(b0.scene.files || {}) } };
-        missing = [...new Set(b.scene.elements.filter((e) => e.type === 'image' && e.fileId && !e.isDeleted).map((e) => e.fileId))].filter((f) => !b.scene.files[f]);
+      if (b0.elements) {
+        merged = mergeElements(b.scene.elements, b0.elements);
+        b.scene = { ...b.scene, elements: merged.elements };
+        missing = [...new Set(merged.elements.filter((e) => e.type === 'image' && e.fileId && !e.isDeleted).map((e) => e.fileId))].filter((f) => !b.scene.files[f]);
       }
-      b.updatedAt = Date.now();
-      b.rev += 1;
-      emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, sceneChanged: !!b0.scene } });
-      return missing.length ? { ...boardView(b), missingFiles: missing } : boardView(b);
+      if (!merged || merged.changed.length) {
+        b.updatedAt = Date.now();
+        b.rev += 1;
+        emit({ type: 'board', board: JSON.parse(JSON.stringify({ ...boardView(b), by: b0.by || null, sceneChanged: !!merged, ...(merged ? { elements: merged.changed } : {}) })) });
+      }
+      return { ...boardView(b), ...(merged?.refused.length ? { elements: merged.refused } : {}), ...(missing.length ? { missingFiles: missing } : {}) };
     }
   }
   m = path.match(/^\/api\/boards\/([^/]+)\/files$/);
@@ -1244,6 +1253,7 @@ function boardsRoute(d, method, path, q, body) {
     const b = requireBoard(d, decodeURIComponent(m[1]));
     const fresh = Object.fromEntries(Object.entries(b0.files || {}).filter(([, f]) => typeof f?.dataURL === 'string' && f.dataURL.startsWith('data:')));
     b.scene.files = { ...b.scene.files, ...fresh };
+    emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, files: Object.keys(fresh) } });
     return { ok: true, files: Object.keys(fresh) };
   }
   m = path.match(/^\/api\/boards\/([^/]+)\/image$/);
@@ -2284,6 +2294,9 @@ globalThis.__orbitFixtureFinish = (name) => {
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
 };
+
+// Test hook: what another window (or an agent) asks of the boards, and the board as it is now (GET).
+globalThis.__orbitFixtureBoards = (method, path, body) => JSON.parse(JSON.stringify(boardsRoute(getDb(), method, path, new URLSearchParams(), body)));
 
 // Test hook: a connection loses its activity source without claiming the answer finished.
 globalThis.__orbitFixtureUnknown = (name) => {

@@ -1,7 +1,7 @@
 // App state: a tiny external store (useSyncExternalStore) plus actions.
 
 import { useSyncExternalStore } from 'react';
-import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile, RELAY_MODE, BOARD_CLIENT } from './api.js';
+import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile, RELAY_MODE } from './api.js';
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
@@ -118,6 +118,7 @@ let state = {
   notesLoaded: false,
   boards: [], // Boards: every board, newest first, without its drawing (loadBoards, then 'board' events)
   boardsLoaded: false,
+  boardAsked: 0, // counts openBoard: the board opened gets the keyboard
   boardBySpace: ls.get('boardBySpace', {}), // spaceId -> the board last open on its screen
   journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
   // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
@@ -535,7 +536,10 @@ function startEvents() {
         onReminder(msg.note);
       } else if (msg.type === 'board') {
         if (msg.deleted) dropBoard(msg.id);
-        else if (msg.board) upsertBoard(msg.board);
+        else if (msg.board) {
+          upsertBoard(msg.board);
+          boardWatchers.forEach((fn) => fn(msg.board));
+        }
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -654,10 +658,18 @@ export async function loadBoards() {
     setState({ boardsLoaded: true }); // an older server without boards
   }
 }
+// An open drawing hears of every change of a board as it comes (Board.jsx): the event brings the changed elements.
+const boardWatchers = new Set();
+export function watchBoards(fn) {
+  boardWatchers.add(fn);
+  return () => boardWatchers.delete(fn);
+}
 const byChanged = (x, y) => y.updatedAt - x.updatedAt;
 function upsertBoard(board) {
-  const { scene: _drawing, ...b } = board;
-  setState((s) => ({ boards: [{ ...s.boards.find((x) => x.id === b.id), ...b }, ...s.boards.filter((x) => x.id !== b.id)].sort(byChanged) }));
+  const { scene: _scene, elements: _elements, files: _files, missingFiles: _missing, by: _by, sceneChanged: _changed, ...b } = board;
+  const have = state.boards.find((x) => x.id === b.id);
+  if (have && b.rev < have.rev) return; // the answer to a save, after the event of a later one
+  setState((s) => ({ boards: [{ ...have, ...b }, ...s.boards.filter((x) => x.id !== b.id)].sort(byChanged) }));
 }
 function dropBoard(id) {
   if (state.boards.some((b) => b.id === id)) setState((s) => ({ boards: s.boards.filter((b) => b.id !== id) }));
@@ -678,6 +690,7 @@ export function openBoard(id = null, spaceId = state.selectedSpaceId) {
   if (state.isMobile) return;
   if (id) rememberBoard(spaceId, id);
   if (!state.boardsLoaded) loadBoards();
+  setState({ boardAsked: state.boardAsked + 1 });
   openTab('board');
 }
 export async function createBoard({ title, spaceId = null, projectId = null, scene } = {}) {
@@ -686,10 +699,12 @@ export async function createBoard({ title, spaceId = null, projectId = null, sce
   openBoard(b.id, state.selectedSpaceId);
   return b;
 }
-// The drawing, saved after each change (Board.jsx waits for a pause in the edits; keepalive when the page is left).
-export async function saveBoardScene(id, scene, opts) {
-  const b = await api.updateBoard(id, { scene, by: BOARD_CLIENT }, opts);
-  upsertBoard({ ...b, by: BOARD_CLIENT, sceneChanged: true });
+// The elements of a drawing that changed (Board.jsx waits for a pause in the edits; keepalive when the page is left).
+// by: the editor, which knows its own saves in the events. The answer: the board, with `elements` when someone else had
+// changed some of them first.
+export async function saveBoardElements(id, elements, by, opts) {
+  const b = await api.updateBoard(id, { elements, by }, opts);
+  upsertBoard(b);
   return b;
 }
 export async function renameBoard(id, title) {

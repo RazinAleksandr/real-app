@@ -64,9 +64,93 @@ async function unitChecks() {
   const { lines, links } = outline(SCENE);
   check('outline: words in reading order, kinds marked, labels with their boxes', lines.join('|') === '- Why do trials end?|- [box] Onboarding|- [sticky] Setup takes too long', lines.join(' | '));
   check('outline: arrows as "from → to"; deleted elements and bare drawings left out', links.join() === '- "Onboarding" → "Setup takes too long"' && !lines.join().includes('deleted') && !lines.join().includes('drawing'), links.join(' | '));
+  await mergeChecks();
+}
+
+// Two editors (web/src/board-sync.js) and an agent on one board at random: shapes made, changed and deleted, saves that
+// cross, events and answers that come late or never. In the end everyone has the same drawing, and nothing that was made
+// and not deleted is missing.
+async function mergeChecks() {
+  const { createSync } = await import('../../web/src/board-sync.js');
+  const { mergeElements, indexed } = await import('../lib/board-merge.js');
+  const wire = (x) => JSON.parse(JSON.stringify(x));
+  const say = (l) => JSON.stringify(l.filter((e) => !e.isDeleted).map((e) => [e.id, e.index, e.x, e.y, e.color]).sort());
+  let seed = 1;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const one = (list) => list[Math.floor(rnd() * list.length)];
+  const bad = [];
+  const RUNS = 600;
+  for (let run = 1; run <= RUNS; run++) {
+    seed = run;
+    let n = 0;
+    const shape = (who) => ({ id: `${who}${++n}`, type: 'rectangle', x: rnd(), y: rnd(), color: 'black', version: 1, versionNonce: n });
+    let stored = indexed([shape('s'), shape('s'), shape('s')]);
+    const made = [];
+    const deleted = new Set();
+    const editors = ['A', 'B'].map((name) => ({ name, sync: createSync(stored), els: stored, events: [], save: null }));
+    const put = (changes, by) => {
+      const r = mergeElements(stored, wire(changes));
+      stored = r.elements;
+      if (r.changed.length) editors.filter((e) => e.name !== by).forEach((e) => e.events.push(wire(r.changed)));
+      return wire(r.refused);
+    };
+    const take = (e, list, how) => { e.els = indexed(e.sync.take(e.els, list, how)); };
+    const send = (e) => {
+      const sent = e.sync.pending(e.els).map((c) => c.el);
+      if (sent.length) e.save = { sent, refused: put(sent, e.name) };
+    };
+    const answer = (e) => {
+      const { sent, refused } = e.save;
+      e.save = null;
+      take(e, [...sent.filter((x) => !refused.some((r) => r.id === x.id)), ...refused]);
+    };
+    const reload = (e) => take(e, wire(stored.filter((x) => !x.isDeleted)), { full: true });
+    const make = (who) => { const s = shape(who); made.push(s.id); return s; };
+    for (let i = 0; i < 60; i++) {
+      const e = one(editors);
+      const k = rnd();
+      const t = e.els.length ? one(e.els) : null;
+      if (k < 0.2) e.els = indexed([...e.els, make(e.name)]);
+      else if (k < 0.5 && t) e.els = e.els.map((x) => (x === t ? { ...x, [one(['x', 'y', 'color'])]: rnd() } : x));
+      else if (k < 0.57 && t) { deleted.add(t.id); e.els = e.els.filter((x) => x !== t); }
+      else if (k < 0.75 && !e.save) send(e);
+      else if (k < 0.85 && e.save) { if (rnd() < 0.1) e.save = null; else answer(e); } // now and then no answer
+      else if (k < 0.97 && e.events.length) { const ev = e.events.shift(); if (rnd() < 0.9) take(e, ev); } // …or no event
+      else if (k < 0.99 && !e.save && !e.events.length) reload(e);
+      else put([make('agent')], 'agent');
+    }
+    for (let i = 0; i < 8; i++) {
+      for (const e of editors) {
+        if (e.save) answer(e);
+        while (e.events.length) take(e, e.events.shift());
+        reload(e);
+        send(e);
+        if (e.save) answer(e);
+      }
+    }
+    const lost = made.filter((id) => !deleted.has(id) && !stored.some((x) => x.id === id && !x.isDeleted));
+    if (lost.length || editors.some((e) => say(e.els) !== say(stored) || e.sync.pending(e.els).length)) bad.push(`run ${run}: lost ${lost.length}`);
+  }
+  check(`two editors and an agent change one board at random, ${RUNS} times: all end with the same drawing, nothing lost`, !bad.length, bad.slice(0, 3).join('; '));
+
+  // One element changed on both sides: each side's field stays.
+  const start = indexed([{ id: 'x', type: 'rectangle', x: 0, y: 0, color: 'black', version: 1, versionNonce: 1 }]);
+  const sync = createSync(start);
+  const mine = start.map((e) => ({ ...e, x: 50 }));
+  const met = sync.take(mine, [{ ...start[0], color: 'red', version: 2, versionNonce: 2 }]);
+  const next = sync.pending(met);
+  check('one window moves a shape while the other colours it: both changes stay, and the move is saved on top', met[0].x === 50 && met[0].color === 'red' && next.length === 1 && next[0].el.version === 3, JSON.stringify(met[0]));
+  const kept = createSync(start).take(mine, [{ ...start[0], isDeleted: true, version: 2, versionNonce: 2 }]);
+  check('a shape deleted in the other window goes here too', kept.length === 0, kept.length);
+  // a page left with unsaved changes, opened again after someone else had changed the board
+  const draft = wire(createSync(start).pending([...mine, { id: 'new', type: 'ellipse', x: 1, y: 1, version: 1, versionNonce: 9, index: 'a1' }]));
+  const after = [{ ...start[0], color: 'red', version: 5, versionNonce: 5 }, { id: 'theirs', type: 'text', x: 2, y: 2, version: 1, versionNonce: 3, index: 'a1' }];
+  const back = createSync(after).restore(after, draft);
+  check('a copy of unsaved changes goes onto the board as it is now: nothing of the others is undone', back.length === 3 && back.find((e) => e.id === 'x').x === 50 && back.find((e) => e.id === 'x').color === 'red', back.map((e) => e.id).join());
 }
 
 let server;
+const cliSticky = (id, text) => execFileSync('node', [path.join(SERVER_DIR, 'bin', 'orbit.js'), 'sticky', id, text], { cwd: WORK, env: { ...process.env, ORBIT_URL: BASE }, encoding: 'utf8' });
 async function api(method, p, body, headers = {}) {
   const res = await fetch(BASE + p, { method, headers: body && !(body instanceof Buffer) ? { 'content-type': 'application/json', ...headers } : headers, body: body instanceof Buffer ? body : body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -128,6 +212,47 @@ async function serverChecks() {
   check('a picture nothing uses goes once it is old; a recent one stays (an undo may bring it back)', !pruned.f2 && pruned.f1, Object.keys(pruned).join());
   await api('PATCH', `/api/boards/${id}`, { scene: SCENE });
 
+  // Two windows on one board: each saves only what it changed, on top of what the board has.
+  const window1 = (await api('GET', `/api/boards/${id}`)).data;
+  const window2 = (await api('GET', `/api/boards/${id}`)).data;
+  const of = (b, eid) => b.scene.elements.find((e) => e.id === eid);
+  const next = (e, over) => ({ ...e, ...over, version: (e.version || 0) + 1, versionNonce: Math.floor(Math.random() * 1e9) });
+  const shape = (sid, x) => el({ id: sid, type: 'ellipse', x, y: 700, width: 80, height: 80, version: 1, versionNonce: x });
+  const [one, two] = await Promise.all([
+    api('PATCH', `/api/boards/${id}`, { by: 'window1', elements: [shape('w1', 10)] }),
+    api('PATCH', `/api/boards/${id}`, { by: 'window2', elements: [shape('w2', 200)] }),
+  ]);
+  const now = async () => (await api('GET', `/api/boards/${id}`)).data;
+  let all = await now();
+  check('two windows draw at the same time: the board has both shapes and all it had', one.status === 200 && two.status === 200 && of(all, 'w1') && of(all, 'w2') && all.count === window1.count + 2, `${window1.count} → ${all.count}`);
+  const heard = await waitFor(() => frames.find((f) => f.type === 'board' && f.board?.by === 'window2' && f.board.elements), 3000);
+  check('…the event brings the changed elements to the other window, and only those', heard?.board.elements.map((e) => e.id).join() === 'w2' && heard.board.sceneChanged === true, heard?.board.elements?.map((e) => e.id).join());
+
+  const moved = await api('PATCH', `/api/boards/${id}`, { by: 'window1', elements: [next(of(window1, 'pen'), { x: 99 })] });
+  const late = await api('PATCH', `/api/boards/${id}`, { by: 'window2', elements: [next(of(window2, 'pen'), { strokeColor: '#e03131' }), shape('w3', 400)] });
+  all = await now();
+  check('one element changed in both: the second save gets the board\'s copy back, its other elements are taken', !moved.data.elements && late.data.elements?.length === 1 && late.data.elements[0].x === 99 && of(all, 'pen').x === 99 && of(all, 'w3'), JSON.stringify(late.data.elements?.map((e) => [e.id, e.x])));
+  const again = next(late.data.elements[0], { strokeColor: '#e03131' });
+  const fixed = await api('PATCH', `/api/boards/${id}`, { by: 'window2', elements: [again] });
+  all = await now();
+  check('…and saved on top of it: both changes are there', !fixed.data.elements && of(all, 'pen').x === 99 && of(all, 'pen').strokeColor === '#e03131', JSON.stringify(of(all, 'pen')).slice(0, 80));
+  const twice = await api('PATCH', `/api/boards/${id}`, { by: 'window2', elements: [again] });
+  check('the same save sent twice counts once', twice.status === 200 && twice.data.rev === fixed.data.rev && !twice.data.elements, `${fixed.data.rev} → ${twice.data.rev}`);
+
+  // An agent's sticky between a window's load and its save.
+  const open = await now();
+  cliSticky(id, 'From the agent');
+  const drew = await api('PATCH', `/api/boards/${id}`, { by: 'window1', elements: [shape('w4', 600), next(of(open, 'w1'), { isDeleted: true })] });
+  all = await now();
+  const note = all.scene.elements.find((e) => e.originalText === 'From the agent');
+  const told = await waitFor(() => frames.find((f) => f.type === 'board' && f.board?.by === 'agent' && f.board.elements?.some((e) => e.originalText === 'From the agent')), 3000);
+  check('orbit sticky while a person draws: the sticky and the drawing are both there, and the window hears of the sticky', drew.status === 200 && note && of(all, 'w4') && told && told.board.elements.length === 2, `${!!note} ${!!of(all, 'w4')} ${told?.board.elements.length}`);
+  const bare = await api('PATCH', `/api/boards/${id}`, { by: 'window2', elements: [next(of(open, 'w1'), { x: 11 })] });
+  check('a deleted element is kept marked isDeleted: a late change of it does not bring it back', of(all, 'w1')?.isDeleted === true && bare.data.elements?.[0]?.isDeleted === true && of(await now(), 'w1').isDeleted === true, JSON.stringify(bare.data.elements?.[0]?.isDeleted));
+  await api('PATCH', `/api/boards/${id}`, { scene: SCENE });
+  all = await now();
+  check('PATCH { scene } still puts a whole drawing in place of the board\'s', all.count === 7 && all.scene.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort().join() === SCENE.elements.filter((e) => !e.isDeleted).map((e) => e.id).sort().join(), all.count);
+
   const bad = await api('PATCH', `/api/boards/${id}`, { scene: { nope: 1 } });
   check('a scene without elements → 400 bad_scene', bad.status === 400 && bad.data.error === 'bad_scene', bad.status);
   const badPlace = await api('POST', '/api/boards', { spaceId: 'nowhere' });
@@ -138,7 +263,7 @@ async function serverChecks() {
 
   const added = await api('POST', `/api/boards/${id}/notes`, { texts: ['Ask about pricing', 'Shorter setup'], to: 'onboarding' });
   const scene = (await api('GET', `/api/boards/${id}`)).data.scene;
-  const stickies = scene.elements.filter((e) => e.customData?.by === 'agent');
+  const stickies = scene.elements.filter((e) => e.customData?.by === 'agent' && !e.isDeleted);
   const arrows = scene.elements.filter((e) => e.type === 'arrow' && e.startBinding?.elementId === 'box');
   check('stickies from an agent: right of the drawing, each with an arrow from "Onboarding"', added.status === 200 && added.data.added.length === 2 && stickies.length === 2 && stickies.every((s) => s.x > 600) && arrows.length === 3 && scene.elements.find((e) => e.id === 'box').boundElements.length === 4, `${added.status} ${stickies.length} ${arrows.length}`);
   const miss = await api('POST', `/api/boards/${id}/notes`, { texts: ['x'], to: 'no such label' });
