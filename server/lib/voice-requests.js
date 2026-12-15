@@ -76,7 +76,7 @@ async function screenshots() {
       if (st.size <= MAX_UPLOAD) out.push({ from: 'screenshots', dir, rel: item.name, name: item.name, where: label, size: st.size, mtime: st.mtimeMs });
     } catch {}
   }
-  return out.sort((a, b) => b.mtime - a.mtime).slice(0, MAX_CANDIDATES);
+  return out.sort((a, b) => b.mtime - a.mtime);
 }
 
 const stemKey = (name) => spokenKey(name.replace(/\.[^.]+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2'));
@@ -97,7 +97,7 @@ const candidate = (c) => ({ from: c.from, name: c.name, where: c.where, size: c.
 
 // The requests of one idea: requestedFiles (names as spoken) and how many screenshots it asked for, checked against
 // the passage the idea came from (a name or a screenshot not said there is not a request).
-export async function resolveRequests({ index, names = [], screenshotCount = 0, quote = '' }) {
+export async function resolveRequests({ index, names = [], screenshotCount = 0, quote = '', endedAt = null }) {
   const said = ' ' + spokenKey(quote) + ' ';
   const out = [];
   let mine = null;
@@ -130,9 +130,14 @@ export async function resolveRequests({ index, names = [], screenshotCount = 0, 
   }
   const count = Math.min(Math.max(Number.isInteger(screenshotCount) ? screenshotCount : 0, 0), 5);
   if (count && SPOKEN_SHOT.test(quote)) {
-    const shots = (await screenshots()).map(candidate);
+    // The screenshots meant were taken by the end of the recording (it may be transcribed later, after newer ones were
+    // taken): the newest of those are attached; the later ones are offered after them.
+    const all = await screenshots();
+    const taken = all.filter((s) => !endedAt || s.mtime <= endedAt);
+    const shots = [...taken, ...all.filter((s) => !taken.includes(s))].slice(0, MAX_CANDIDATES).map(candidate);
     for (let i = 0; i < count; i++) {
-      out.push({ id: randomUUID(), kind: 'screenshot', said: count > 1 ? `screenshot ${i + 1}` : 'screenshot', status: shots[i] ? 'attached' : 'missing', picked: shots[i] ? i : null, candidates: shots });
+      const ok = i < Math.min(taken.length, MAX_CANDIDATES);
+      out.push({ id: randomUUID(), kind: 'screenshot', said: count > 1 ? `screenshot ${i + 1}` : 'screenshot', status: ok ? 'attached' : 'missing', picked: ok ? i : null, candidates: shots });
     }
   }
   return out;

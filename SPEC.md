@@ -486,7 +486,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   on `pagehide` or when the page hides, with `keepalive`: Quit in Real.app tells the page nothing), one save after
   another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
   More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
-  (`orbit.noteDraft`), for a server that does not answer: the next start saves it and says so (Open). Its menus, dialogs and
+  (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
+  that does not answer: the next start saves it and says so (Open). A copy whose words the server has already (the
+  page went before the answer came back) is dropped without a word; a new note set to Auto is placed then. Its menus, dialogs and
   toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
@@ -539,7 +541,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   project, then the Desktop, Downloads and Documents (one folder level down), and a screenshot among the newest in
   the folder macOS saves them to (`com.apple.screencapture location`, else the Desktop). One file with the name in
   the project, else one in those folders, is attached (`attached`, the others found to swap to); two with the name
-  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest. Files are
+  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest one taken
+  by the end of the recording (it may be transcribed later); the later ones are offered after the others. Files are
   read only when attached: a regular file inside one of those folders, no link out of it, 30 MB at most. The note
   shows the requests under its recording (**Asked for in the recording**: found ones grey with where they came from
   and **N more** to swap; **Pick** and **Choose File…** in amber; × for none), the split offer shows each idea's as
