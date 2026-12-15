@@ -3163,6 +3163,7 @@ button.sb-item:hover {
 }
 .m-chip {
   flex: none;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3177,7 +3178,14 @@ button.sb-item:hover {
   font-weight: 600;
   cursor: pointer;
 }
+.m-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .m-chip .m-space-dot {
+  flex: none;
   width: 8px;
   height: 8px;
 }
