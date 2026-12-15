@@ -3827,8 +3827,26 @@ button.sb-item:hover {
   padding: 4px 0 16px;
 }
 .s-list .m-chips {
+  position: relative;
+  flex-wrap: wrap;
   padding: 4px 16px 4px;
   gap: 6px;
+  overflow: hidden;
+}
+.s-list .m-chip.off {
+  position: absolute; /* keeps its width, so what fits is known without showing it */
+  visibility: hidden;
+}
+.s-list .m-chip-more {
+  color: var(--fg-muted);
+}
+.s-list .chat-drop,
+.s-list .chat-drop:hover {
+  background: var(--list-sel-bg);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+.s-list .space-windows {
+  margin: 0 8px;
 }
 .s-list .m-chip {
   max-width: 138px;
@@ -4025,6 +4043,25 @@ button.sb-item:hover {
 .s-chat .c-composer {
   padding-inline: max(16px, calc((100% - 780px) / 2));
 }
+/* nothing open */
+.s-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--fg-muted);
+}
+.s-empty p {
+  margin: 0;
+  font-size: 15px;
+}
+.s-empty :is(.btn, .link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 /* New chat: a window in the middle */
 .simple .m-switcher {
   inset: max(24px, 8vh) auto auto 50%;
@@ -4087,7 +4124,8 @@ button.sb-item:hover {
   border: 0;
   box-shadow: none;
 }
-/* under the bars, as on the phone: never over the navigation, the message field or the terminal's prompt */
+/* Under an open chat's bar, as on the phone: never over its prompt or message field. With the navigation at the foot,
+   right above it: the top is the first row of what is open. */
 .app.narrow .toasts {
   top: 84px;
   bottom: auto;
@@ -4095,6 +4133,10 @@ button.sb-item:hover {
   right: 12px;
   width: auto;
   max-width: none;
+}
+.app.narrow:not(.journal-open):has(.activity-bar) .toasts {
+  top: auto;
+  bottom: 60px;
 }
 .narrow .journal-panel {
   position: absolute;

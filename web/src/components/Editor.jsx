@@ -15,7 +15,7 @@ import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
-import { SimpleBar, SimpleChat } from './Simple.jsx';
+import { SimpleBar, SimpleChat, SimpleEmpty, TouchKeys } from './Simple.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -168,6 +168,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
   const hasMap = group.tabs.includes('map');
   const simple = useApp((x) => x.simple);
   const chatMode = useApp((x) => x.chatMode);
+  const touch = useApp((x) => x.touch);
 
   const onDragOver = (e) => {
     if (!e.dataTransfer.types.includes(DND)) return;
@@ -213,13 +214,14 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
         {group.active && group.active !== 'map' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
-            {group.active.startsWith('agent:') ? simple && chatMode === 'chat' ? <SimpleChat id={group.active.slice(6)} active={active} /> : <AgentView id={group.active.slice(6)} active={active} /> : null}
+            {group.active.startsWith('agent:') ? simple && chatMode === 'chat' ? <SimpleChat id={group.active.slice(6)} active={active} /> : <AgentView id={group.active.slice(6)} active={active} mobile={simple && touch} /> : null}
+            {simple && touch && chatMode !== 'chat' && group.active.startsWith('agent:') && <TouchKeys id={group.active.slice(6)} />}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
             {group.active === 'home' && <Home />}
           </div>
         )}
-        {!group.active && <Home />}
+        {!group.active && (simple ? <SimpleEmpty /> : <Home />)}
         {zone && <div className={cx('drop-zone', zone)} />}
       </div>
     </section>

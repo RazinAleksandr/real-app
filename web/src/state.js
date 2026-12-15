@@ -436,6 +436,7 @@ async function loadAll(palette) {
   loadRemote();
   if (!RELAY_MODE) loadRelay();
   startEvents();
+  openLastChat();
 }
 
 // The pairing screen: trade the 6-digit code for the token, keep it like `#token=`, then load the app.
@@ -796,10 +797,11 @@ export function defaultNotePlace(s = state) {
 function layoutOf(layout) {
   const small = mobileMq.matches;
   const phone = small && !inApp() && touchMq.matches;
-  return { isMobile: phone, simple: !phone && (small || layout === 'mobile'), narrow: small && !phone };
+  return { isMobile: phone, simple: !phone && (small || layout === 'mobile'), narrow: small && !phone, touch: touchMq.matches };
 }
 function watchLayout() {
   mobileMq.addEventListener?.('change', applyLayout);
+  touchMq.addEventListener?.('change', applyLayout); // a mouse joined the tablet, or left it
   window.addEventListener('resize', () => {
     if (window.innerWidth !== state.winW) setState({ winW: window.innerWidth });
   });
@@ -808,8 +810,9 @@ function applyLayout() {
   if (state.paletteMode) return;
   const next = layoutOf(state.settings.layout);
   if (next.isMobile === state.isMobile) {
-    if (next.simple === state.simple && next.narrow === state.narrow) return;
+    if (next.simple === state.simple && next.narrow === state.narrow && next.touch === state.touch) return;
     setState({ ...next, listOver: false }); // what is open stays on view
+    openLastChat();
     return;
   }
   // a tablet's browser beside another app turns into the phone's page and back: its open chat goes along
@@ -829,14 +832,26 @@ export function switchLayout() {
   updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
 }
 
-// The mobile layout's list stands beside the open chat while the chat keeps 480 px; with less room (a narrow window,
-// or AJournal open in a medium one) the list waits, and opens over the chat.
+// Where nothing is open the mobile layout shows the chat you had last: at the start, and as the layout comes on. Not
+// after you close the last one, and not in a narrow window, which shows the list.
+function openLastChat() {
+  if (!state.simple || state.narrow || activeTabKey()) return;
+  const live = state.agents.filter((a) => !a.archived);
+  const id = recentChats().find((x) => live.some((a) => a.id === x)) || live.sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0))[0]?.id;
+  if (id) openAgent(id);
+}
+
+// The mobile layout's list stands beside what is open while that keeps the width it needs: 480 px for a chat, two
+// columns of chats for the Wall, the same for a board. With less room (a narrow window, or AJournal open in a medium
+// one) the list waits, and ⌘B or the list's button opens it over the rest.
 export const LIST_MIN = 280;
 const RAIL_W = 64;
 const PANE_MIN = 480;
+const WIDE_MIN = 640;
 export function listBeside(s = state) {
   const journal = s.journalOpen ? (s.winW <= 980 ? 320 : 360) : 0;
-  return !s.narrow && s.winW - RAIL_W - journal - LIST_MIN >= PANE_MIN;
+  const wide = /^(wall|board)$/.test(activeTabKey(s) || '');
+  return !s.narrow && s.winW - RAIL_W - journal - (wide ? Math.max(LIST_MIN, s.listWidth) : LIST_MIN) >= (wide ? WIDE_MIN : PANE_MIN);
 }
 export const listShown = (s = state) => s.simple && (listBeside(s) ? s.sidebarVisible : s.listOver || (s.narrow && !activeTabKey(s)));
 export function setListWidth(w) {
@@ -850,6 +865,12 @@ export function showListOver(on) {
 export function setChatMode(chatMode) {
   ls.set('chatMode', chatMode);
   setState({ chatMode });
+}
+
+// The chats opened on this device, the last first: Recent and "Back to" in Go to Chat, the mobile layout's start.
+export const recentChats = () => ls.get('recentChats', []);
+export function noteOpened(id) {
+  ls.set('recentChats', [id, ...recentChats().filter((x) => x !== id)].slice(0, 20));
 }
 
 /** The chat open on the phone's page: a screen of its own. */
@@ -1066,6 +1087,7 @@ export function openTab(key, { group, focus = true } = {}) {
   if (state.narrow && state.journalOpen) toggleJournal(false);
   if (key.startsWith('agent:')) {
     const id = key.slice(6);
+    noteOpened(id);
     if (state.done[id]) {
       const done = { ...state.done };
       delete done[id];
@@ -1124,6 +1146,7 @@ export function openAgent(id, opts = {}) {
 }
 
 export function activateTab(gi, key) {
+  if (key.startsWith('agent:')) noteOpened(key.slice(6));
   const groups = state.groups.map((g, i) => (i === gi ? { ...g, active: key } : g));
   setGroups(groups, gi);
 }

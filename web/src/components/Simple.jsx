@@ -1,17 +1,20 @@
 // The mobile layout on a computer and a tablet (SPEC.md "The mobile layout"): the desktop with less around it. The list
 // of chats (the phone's, Mobile.jsx ListScreen) stands in the sidebar's place, and one bar with the open chat's name in
 // the place of the tabs. The editor, AJournal's pane and the activity bar are the desktop's own.
+import { useEffect } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, agentById, listBeside, listShown, setListWidth, showListOver, toggleSidebar, showSidebarView, activateTab, closeTab, closeOtherTabs,
-  openContextMenu, toggleJournal, setChatMode, openAgent,
+  openContextMenu, toggleJournal, setChatMode, openAgent, activeTabKey, getState, setState, realSpaces, newAgentHere, openPalette,
 } from '../state.js';
 import { cx, MOD, isMac, STATUS_LABEL, projectTitle } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
-import { StatusDot } from './common.jsx';
+import { StatusDot, Kbd } from './common.jsx';
+import Home from './Home.jsx';
+import { StartPanel } from './SpaceDialog.jsx';
 import { ChatView, useChat } from './Chat.jsx';
 import { InboxView, RemoteView } from './Sidebar.jsx';
-import { ListScreen } from './Mobile.jsx';
+import { ListScreen, TermKeys } from './Mobile.jsx';
 import { nextWaiting } from './Switcher.jsx';
 import { AgentView, tabInfo } from './Editor.jsx';
 
@@ -22,17 +25,34 @@ export function SimpleList() {
   const width = useApp((s) => s.listWidth);
   const over = useApp((s) => !listBeside(s));
   const narrow = useApp((s) => s.narrow);
+  const hasSpaces = useApp((s) => realSpaces(s).length > 0);
+  useFollowOpenChat();
   return (
     <>
       {over && !narrow && <div className="s-list-dim" onClick={() => showListOver(false)} />}
       <aside className={cx('s-list', over && 'over')} style={{ width }} aria-label="Chats">
-        {view === 'space' && <ListScreen />}
+        {view === 'space' && (hasSpaces ? <ListScreen /> : <StartPanel />)}
         {view === 'inbox' && <InboxView />}
         {view === 'remote' && <RemoteView />}
         {!over && <ListSash />}
       </aside>
     </>
   );
+}
+
+// A chat opened from elsewhere (⌘K, the Map, a note): the list goes to where it is, as the sidebar does, and its row
+// comes into view.
+function useFollowOpenChat() {
+  const id = useApp((s) => (/^agent:/.test(activeTabKey(s) || '') ? activeTabKey(s).slice(6) : null));
+  const at = useApp((s) => (id ? `${agentById(id, s)?.spaceId || ''}/${agentById(id, s)?.projectId || ''}` : '/'));
+  useEffect(() => {
+    const [spaceId, projectId] = at.split('/');
+    const m = getState().mobile;
+    if (spaceId && (m.screen === 'space' ? m.spaceId !== spaceId : m.screen === 'project' && (m.spaceId !== spaceId || (m.projectId || '') !== projectId)))
+      setState({ mobile: { ...m, spaceId, projectId: m.screen === 'project' ? projectId || null : null } });
+    const t = requestAnimationFrame(() => document.querySelector('.s-list .m-row.open')?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(t);
+  }, [id, at]);
 }
 
 function ListSash() {
@@ -116,11 +136,9 @@ export function SimpleBar({ gi, group }) {
           ))}
         </div>
       )}
-      {narrow && (
-        <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={journalOpen} title={`AJournal${isMac ? ` (${MOD}J)` : ''}`} onClick={() => toggleJournal()}>
-          <Icon name="journal" size={16} />
-        </button>
-      )}
+      <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={journalOpen} title={`Notes of this chat's project${isMac ? ` (${MOD}J)` : ''}`} onClick={() => toggleJournal()}>
+        <Icon name="journal" size={16} />
+      </button>
       {agent && (
         <button type="button" className="s-btn s-more" aria-label="Actions" title="Actions" onClick={actions}>
           <Icon name="more" size={16} />
@@ -132,12 +150,37 @@ export function SimpleBar({ gi, group }) {
 
 // A chat as messages instead of its terminal. What needs the keys (a permission, a menu) is answered in the terminal.
 export function SimpleChat({ id, active }) {
+  const touch = useApp((s) => s.touch); // fingers have no keyboard for the terminal: the chat's own Keys stay
   const agent = useApp((s) => agentById(id, s));
   const chat = useChat(id, !!agent, agent?.status === 'working');
   if (!agent) return <AgentView id={id} active={active} />; // looks it up
   return (
     <div className="s-chat">
-      <ChatView agent={agent} chat={chat} onTerminal={() => setChatMode('terminal')} />
+      <ChatView agent={agent} chat={chat} onTerminal={touch ? null : () => setChatMode('terminal')} />
+    </div>
+  );
+}
+
+// The keys fingers do not have, under the terminal.
+export function TouchKeys({ id }) {
+  const agent = useApp((s) => agentById(id, s));
+  return agent?.attachable ? <TermKeys agent={agent} /> : null;
+}
+
+// Nothing is open (the last chat was closed): one line and the way on. What needs you is in the list beside it; the
+// Home page, with the Spaces and the guide, is under the Real button.
+export function SimpleEmpty() {
+  const hasSpaces = useApp((s) => realSpaces(s).length > 0);
+  if (!hasSpaces) return <Home />; // the welcome
+  return (
+    <div className="s-empty">
+      <p>No chat is open</p>
+      <button type="button" className="btn primary" onClick={() => newAgentHere()}>
+        New Chat <Kbd>{['Mod', 'N']}</Kbd>
+      </button>
+      <button type="button" className="link" onClick={() => openPalette()}>
+        Find a chat <Kbd>{['Mod', 'K']}</Kbd>
+      </button>
     </div>
   );
 }
