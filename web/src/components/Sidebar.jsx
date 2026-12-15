@@ -912,7 +912,7 @@ function SavedAgo({ space }) {
   );
 }
 
-function InboxView() {
+export function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
   const notes = useApp(reminderNotes); // a note whose reminder has come counts too

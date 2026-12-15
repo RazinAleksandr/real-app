@@ -4,8 +4,9 @@ import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
-  addToWall, wallOf, focusedSpaceId,
+  addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace, openConnectServer, openConnectPhone,
 } from './state.js';
+import { RELAY_MODE } from './api.js';
 import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
 
 export function copy(text, label = 'Copied') {
@@ -29,6 +30,17 @@ function fallbackCopy(text) {
   } catch {
     return false;
   }
+}
+
+// The "+" by the Spaces: a new one, another computer, the iPhone.
+export function openNewSpaceMenu(e) {
+  if (RELAY_MODE) return openNewSpace();
+  const r = e.currentTarget.getBoundingClientRect();
+  openContextMenu(r.right + 4, r.top, [
+    { label: 'New Space…', run: () => openNewSpace() },
+    { label: 'Add Computer…', run: () => openConnectServer() },
+    { label: 'Connect iPhone…', run: () => openConnectPhone() },
+  ]);
 }
 
 // Quick pick: the Space's projects, General, Automatic. A chat that runs inside a project folder

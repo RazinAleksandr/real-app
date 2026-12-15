@@ -17,7 +17,7 @@ export function useFocusReturn(ref, open = true) {
 
 // What covers the page (a note beside the list in a wide mobile window does not). A new window is kept in by its
 // backdrop's class; nothing to add to the window itself.
-const WINDOWS = '.modal-backdrop, .palette-backdrop, .demo-backdrop, .m-switcher, .jn-viewer, .jn-sheet:not(.in-panel, .wide *)';
+const WINDOWS = '.modal-backdrop, .palette-backdrop, .demo-backdrop, .m-switcher, .jn-viewer, .jn-sheet:not(.in-panel)';
 const CONTROLS = 'a[href], button, input, select, textarea, summary, video[controls], iframe, [tabindex]';
 const layer = (el) => Number(getComputedStyle(el).zIndex) || 0;
 

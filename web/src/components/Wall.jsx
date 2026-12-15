@@ -96,7 +96,9 @@ export default function WallPane({ spaceId, visible, active }) {
   }, [wall.tiles.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const n = wall.tiles.length;
-  const cols = wallColumns(n, box.w - 2 * GAP, box.h - 2 * GAP, wall.cols);
+  // a narrow window shows as many columns as can be read, whatever was picked for a wide one
+  const narrow = useApp((s) => s.narrow);
+  const cols = wallColumns(n, box.w - 2 * GAP, box.h - 2 * GAP, narrow ? 0 : wall.cols);
   const rows = Math.max(1, Math.ceil(n / cols));
   useEffect(() => {
     noteWallGrid(spaceId, cols);
@@ -550,7 +552,7 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
             </button>
           </div>
         ) : view === 'chat' ? (
-          <WallChat agent={agent} live={visible && !hidden} />
+          <WallChat agent={agent} live={visible && !hidden} onTerminal={() => setWallView(spaceId, id, 'terminal')} />
         ) : (
           <AgentView id={id} active={focused && wallActive && visible} fontSize={fontSize} wall />
         )}
@@ -560,9 +562,9 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
 }
 
 // A tile in Chat view: the transcript and a message field, polled only while the tile is on screen.
-function WallChat({ agent, live }) {
+function WallChat({ agent, live, onTerminal }) {
   const chat = useChat(agent.id, live, agent.status === 'working');
-  return <ChatView agent={agent} chat={chat} />;
+  return <ChatView agent={agent} chat={chat} onTerminal={onTerminal} />;
 }
 
 // ---------------------------------------------------------------- resizing
