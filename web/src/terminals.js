@@ -406,7 +406,7 @@ class TermSession {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [
-            { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+            { label: 'Copy', icon: 'copy', kbd: isMac ? '⌘C' : undefined, run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
             { separator: true },
             { label: 'Remember This…', icon: 'journal', kbd: '⇧⌘J', run: () => this.remember(quote) },
           ]);

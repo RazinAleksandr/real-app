@@ -130,7 +130,8 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   first, with their branches: the main copy is picked, or the copy you picked last time in that project (see
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
-  writing in the chat.
+  writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
+  the install command, and offers it a few seconds after the install, without a restart.
   Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
@@ -197,7 +198,7 @@ The palette also answers questions in English and Russian.
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
-The same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
@@ -719,7 +720,7 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app |
+| ⌥Space | palette over any app (Mac) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { request, RELAY_MODE } from '../api.js';
 import Icon from '../icons.jsx';
 import { isApp, pickFolder, post as nativePost } from '../app.js';
+import { hostName } from '../lib.js';
 import { openAgent, refresh, resumeAgent, setState, toast, useApp } from '../state.js';
 
 export const canShareHere = () => !RELAY_MODE && (isApp() || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
@@ -222,7 +223,7 @@ function ShareForm({ view }) {
           <div className="share-field"><label htmlFor="git-destination">Private handoff repository</label>
             <input id="git-destination" className="share-url" value={remote} disabled={busy} placeholder="Git clone URL (HTTPS or SSH)"
               onChange={e => setRemote(e.target.value)} />
-            <p>Use a separate private repository on GitLab or GitHub. Real remembers it on this Mac.</p></div>
+            <p>Use a separate private repository on GitLab or GitHub. Real remembers it on this {hostName()}.</p></div>
         </>}
         {!view.id && <>
           {!info && <div className="share-field"><label htmlFor="share-link">Real Git link</label>

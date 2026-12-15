@@ -10,6 +10,9 @@ export const WALL_KBD = isMac
   : { open: 'Ctrl+Shift+E', zoom: 'Ctrl+Shift+Enter', next: 'Ctrl+Shift+I', move: 'Ctrl+Alt+arrows', add: 'Alt+Enter' };
 // A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
 export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
+export const ALT_CLICK = isMac ? '⌥-click' : 'Alt+click';
+// Real's computer in a text: "Open it on the Mac".
+export const hostName = () => ({ windows: 'PC', server: 'server' })[hostCaps.host] || 'Mac';
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -478,7 +481,7 @@ export function savedAgoText(savedAt, now = Date.now()) {
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
-// 'not_installed' (missing CLI) or 'unavailable' (the sign-in check failed).
+// 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
 export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
@@ -493,7 +496,13 @@ export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] 
 export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.id === 'antigravity' || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
-export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
+export const notInstalled = (acc) => acc?.problem === 'not_installed';
+export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
+// Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
+// (a phone shows that computer's command too).
+export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'
+  ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
+  : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
 // "user@fabrikam.example · Fabrikam" (email plus org or plan when known), or the label.
 export function accountWho(acc) {

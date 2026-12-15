@@ -23,9 +23,10 @@ import {
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
 import { HEADLESS, hasCtx } from './host.js';
-import { IS_WINDOWS } from './launch.js';
+import { IS_WINDOWS, notFound } from './launch.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
+const MISSING_TTL_MS = 5000; // a CLI that is not there: one installed while Real runs is found within seconds
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
 export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
@@ -70,6 +71,23 @@ const kindOf = (k) => AGENT_KINDS.includes(k) ? k : 'claude';
 const key = (configDir, kind = 'claude') => `${kind}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
 
+// The agent's CLI is not on this computer: the error says how to install it (Claude Code's own installer puts it in
+// ~/.local/bin, which util.js adds to PATH).
+const NOT_INSTALLED = {
+  claude: IS_WINDOWS
+    ? 'Claude Code is not installed. Install it in PowerShell: irm https://claude.ai/install.ps1 | iex'
+    : 'Claude Code is not installed. Install it in a terminal: curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).',
+  antigravity: 'Install the Antigravity CLI (agy) to sign in.',
+};
+const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
+
+// Claude Code was removed since its last check: the same error, and the accounts say so too.
+export function claudeGone(configDir) {
+  refreshStatus(configDir, 'claude');
+  return notInstalled('claude');
+}
+
 // Where Claude Code keeps a config dir's state (its login's e-mail and organization, model prices…; no token).
 export const claudeStateFile = (configDir) => (configDir ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json'));
 
@@ -98,7 +116,11 @@ function loginMoved(configDir, kind) {
   const st = status.get(key(configDir, kind));
   return !st || (kind === 'claude' && st.savedLogin !== savedLogin(configDir));
 }
-const statusOld = (configDir, kind) => loginMoved(configDir, kind) || Date.now() - status.get(key(configDir, kind)).checkedAt > STATUS_TTL_MS;
+function statusOld(configDir, kind) {
+  if (loginMoved(configDir, kind)) return true;
+  const st = status.get(key(configDir, kind));
+  return Date.now() - st.checkedAt > (st.problem === 'not_installed' ? MISSING_TTL_MS : STATUS_TTL_MS);
+}
 
 // The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
 // entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
@@ -242,12 +264,15 @@ export function refreshStatus(configDir, kind = 'claude') {
   if (kind === 'antigravity') configDir = null;
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
+  const missing = () => status.get(k)?.problem === 'not_installed';
+  const wasMissing = missing();
   const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
   const p = (kind === 'antigravity' ? antigravityStatus() : kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
     .then((st) => {
       const prev = status.get(k);
       if (st) status.set(k, { ...st, checkedAt: Date.now(), savedLogin: login });
       if (kind === 'antigravity' && (prev?.problem !== st.problem || prev?.loggedIn !== st.loggedIn || prev?.email !== st.email)) accountEvents.emit('changed');
+      else if (missing() !== wasMissing) accountEvents.emit('changed'); // open forms offer the agent, or stop
       if (st && kind === 'claude') noteLogin(configDir, st);
       return status.get(k) || null;
     })
@@ -258,7 +283,7 @@ export function refreshStatus(configDir, kind = 'claude') {
 
 async function antigravityStatus() {
   const r = await run(AGY_BIN, ['login', '--status'], { timeout: 10000 });
-  if (r.code === -1 && /ENOENT/.test(r.stderr)) return { loggedIn: false, problem: 'not_installed' };
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   if (r.code !== 0 && r.code !== 1) return { loggedIn: null, problem: 'unavailable' };
   const email = stripAnsi(r.stdout + r.stderr).match(/Signed in as ([^\s()]+@[^\s()]+)/i)?.[1];
   return { loggedIn: r.code === 0, email: r.code === 0 ? email || null : null, authMethod: r.code === 0 ? 'google' : null };
@@ -266,6 +291,7 @@ async function antigravityStatus() {
 
 async function claudeStatus(configDir) {
   const r = await run(CLAUDE_BIN, ['auth', 'status', '--json'], { env: claudeEnv(configDir), timeout: 20000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   let st = null;
   try { st = JSON.parse(r.stdout); } catch {}
   if (!st) return null;
@@ -301,7 +327,7 @@ function authSavedAt(home) {
 async function codexStatus(home) {
   const r = await run(CODEX_BIN, ['login', 'status'], { env: codexEnv(home), timeout: 20000 });
   const out = `${r.stdout}\n${r.stderr}`;
-  if (r.code === -1 && /ENOENT/.test(r.stderr)) return { loggedIn: false, problem: 'not_installed' };
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   if (r.code === -1) return null; // timed out: keep the last state
   const loggedIn = r.code === 0 && /logged in/i.test(out) && !/not logged in/i.test(out);
   const since = expired.get(key(home, 'codex'));
@@ -494,20 +520,16 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   if (accountIdArg === 'new' && agent === 'antigravity') accountIdArg = 'antigravity';
   if (accountIdArg === 'new') {
     if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
-    if (agent === 'codex' && getAccount(KINDS.codex.idOf(null))?.problem === 'not_installed') {
-      throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-    }
+    if (getAccount(KINDS[kindOf(agent)].idOf(null))?.problem === 'not_installed') throw notInstalled(kindOf(agent));
     created = newAccountDir(kindOf(agent));
   }
   const acc = created ? listAccounts(kindOf(agent)).find((a) => a.configDir === created) : getAccount(accountIdArg);
   if (!acc && accountIdArg === 'antigravity') {
-    throw new HttpError(400, { error: 'not_installed', message: 'Install the Antigravity CLI (agy) to sign in.' });
+    throw notInstalled('antigravity');
   }
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
   const kind = acc.agent;
-  if (kind === 'codex' && acc.problem === 'not_installed') {
-    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-  }
+  if (acc.problem === 'not_installed') throw notInstalled(kind);
   // `codex login` listens on a fixed local port: only one Codex sign-in at a time.
   for (const l of logins.values()) {
     if ((l.accountId === acc.id || (kind === 'codex' && l.kind === 'codex')) && (l.state === 'starting' || l.state === 'waiting')) finish(l, 'cancelled');
@@ -681,14 +703,13 @@ export function stopAllLogins() {
   for (const l of logins.values()) if (l.pty) finish(l, 'cancelled');
 }
 
-// Throws 401 when the account is known to be signed out: the agent would start a session that only waits.
+// Throws 401 when the account is known to be signed out (the agent would start a session that only waits), 400 when
+// the agent's CLI is not installed.
 export async function requireSignedIn(configDir, kind = 'claude') {
   kind = kindOf(kind);
   let st = status.get(key(configDir, kind));
   if (statusOld(configDir, kind)) st = await refreshStatus(configDir, kind);
-  if (kind === 'codex' && st?.problem === 'not_installed') {
-    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-  }
+  if (st?.problem === 'not_installed') throw notInstalled(kind);
   if (st && st.loggedIn === false) {
     const acc = listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''));
     const name = kind === 'claude' ? 'Claude' : AGENT_TITLES[kind];

@@ -113,6 +113,9 @@ export function commandFor(cmd, args = []) {
   return { file: r.file, args: [...r.args, ...args] };
 }
 
+// util.js run() found no such program (a missing cwd ends the same way, so callers with one of their own check it first).
+export const notFound = (r) => r.code === -1 && /\bENOENT\b/.test(r.stderr);
+
 // Forget what was found, after the user installed or moved a CLI (and in tests).
 export function clearCommandCache() {
   cache.clear();

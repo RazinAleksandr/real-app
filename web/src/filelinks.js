@@ -8,7 +8,7 @@
 import { api, fileUrl, fileBlob, RELAY_MODE } from './api.js';
 import { getState, setState, openContextMenu, toast, errorToast } from './state.js';
 import { isApp, appHost, post } from './app.js';
-import { hostCaps, machineOf, MOD, modClick } from './lib.js';
+import { hostCaps, hostName, machineOf, MOD, modClick } from './lib.js';
 
 // A token: no spaces, quotes, brackets or the like. Trailing punctuation and a dangling ":" are not part of a path.
 const TOKEN = /[^\s'"`()<>[\]{},;|]+/g;
@@ -168,10 +168,13 @@ export function openChatPage(agentId, path, meta = false) {
   viewDocument({ path, agentId, machine: machineOf(agentId), openExternally: meta && isApp() && !machineOf(agentId) });
 }
 
+// "the Mac", or the other machine the file is on
+const whereIs = (link) => (link.machine ? 'that machine' : `the ${hostName()}`);
+
 const SAFE_TYPE = /^(image\/(png|jpeg|gif|webp)|application\/pdf|audio\/|video\/|text\/plain)/;
 async function viewFile(link) {
   if (!link.space) {
-    toast({ kind: 'warn', title: link.machine ? 'Open it on that machine' : 'Open it on the Mac', body: 'Only files inside a Space’s folders can be opened from here.' });
+    toast({ kind: 'warn', title: `Open it on ${whereIs(link)}`, body: 'Only files inside a Space’s folders can be opened from here.' });
     return;
   }
   if (!RELAY_MODE) {
@@ -227,7 +230,7 @@ export function fileLinkMenu(link) {
     preview && { label: 'Preview', run: () => viewDocument(link), hint: 'Click' },
     app && !windows && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
     app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: windows ? (preview ? `${MOD}click` : 'Click') : '⌘-click' },
-    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
+    !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : `Outside every Space: open it on ${whereIs(link)}` },
     link.code && !link.machine && !getState().isMobile && hostCaps.vscode && { label: 'Open in VS Code', run: () => openInVscode(link) },
     { separator: true },
     { label: 'Copy Path', run: () => copyPath(link) },

@@ -6,7 +6,7 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake } from './takes.js';
-import { setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime, hostCaps } from './lib.js';
+import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, spaceAccount, AGENT_SHORT, shortPath, relTime, hostCaps } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -1489,7 +1489,7 @@ export function openSpaceBeside(id) {
   const gi = isPair(state) ? state.groups.findIndex((g) => g.space === id) : -1;
   if (gi >= 0) return closeSpaceSide(gi);
   if (!isPair(state) && id === state.selectedSpaceId) {
-    toast({ title: 'This Space is already on screen', body: '⌥-click another Space to show it beside this one.' });
+    toast({ title: 'This Space is already on screen', body: `${ALT_CLICK} another Space to show it beside this one.` });
     return;
   }
   const screens = withVisible(state);
@@ -2800,7 +2800,7 @@ export async function setSpaceAccount(spaceId, choice, agent = 'claude') {
     }));
   }
   refreshAccounts();
-  if (account && account.loggedIn === false) {
+  if (isSignedOut(account)) {
     openSignIn(spaceId, account.id);
   } else {
     closeAccountDialog();

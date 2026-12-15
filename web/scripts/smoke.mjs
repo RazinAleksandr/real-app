@@ -4245,6 +4245,176 @@ try {
     }
   });
 
+  await check('no Claude Code CLI: New Chat picks Codex, also in an open form, and says how to install Claude Code; nothing offers a sign-in; with no agent, Create waits; the install shows without a reload', async () => {
+    const COMMAND = 'curl -fsSL https://claude.ai/install.sh | bash';
+    const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
+    const agent = (p, kind) => p.locator(`.new-form .nf-agent [data-agent="${kind}"]`);
+    const posts = (p) => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+    const world = async (viewport, query = '') => {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${query}`);
+      return { ctx, p };
+    };
+
+    let { ctx, p } = await world({ width: 1440, height: 900 });
+    try {
+      const claudeChip = '.space-meta .acct-chip[data-agent="claude"]';
+      await p.waitForSelector(claudeChip);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0, 'an installed Claude Code is said to be missing');
+      await installed(p, 'claude', false);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      expect(await agent(p, 'claude').isDisabled(), 'Claude Code can be picked');
+      expect((await agent(p, 'claude').getAttribute('title')).includes(COMMAND), 'its tooltip does not say how to install it');
+      const note = (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+      expect(note === `Claude Code is not installed. Run this in a terminal: ${COMMAND}`, `note: ${note}`);
+      // The Space header, as without Codex: no chip. Accounts…: Codex's page.
+      expect((await p.locator(claudeChip).count()) === 0 && (await p.locator('.space-meta .acct-chip[data-agent="codex"]').count()) === 1, 'the Space header offers Claude');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const made = await posts(p);
+      expect(made.length === 1 && made[0].agentKind === 'codex', `POST /api/agents ${JSON.stringify(made)}`);
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .acct-list[aria-label="Codex account"]');
+      await p.keyboard.press('Escape');
+      // Usage: no Sign in for it.
+      await p.click('.ab-usage');
+      await p.waitForSelector('.us-card:has-text("Claude Code is not installed: its limits show once it is.")');
+      expect((await p.locator('.us-card .link:has-text("Sign in")').count()) === 0, 'Usage offers to sign in');
+
+      // Only Antigravity: it is picked. No agent: nothing to create with, and Enter does nothing either.
+      await installed(p, 'codex', false);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="antigravity"][aria-checked="true"]');
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await installed(p, 'antigravity', false);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="antigravity"]:disabled');
+      expect(await agent(p, 'claude').isDisabled() && await agent(p, 'codex').isDisabled(), 'an agent that is not installed can be picked');
+      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create is on with no agent');
+      await p.click('.new-form input.input');
+      await p.keyboard.press('Enter');
+      await wait(200);
+      expect((await posts(p)).length === 1 && (await p.locator('.new-form').count()) === 1, 'Enter created a chat with no agent');
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .install-cli');
+      expect((await p.locator('.acct-dialog .acct-apply').innerText()) === 'Apply' && await p.locator('.acct-dialog .acct-apply').isDisabled(), 'Accounts offers to sign in');
+      await p.keyboard.press('Escape');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in .install-cli');
+      expect((await p.locator('.sign-in .si-start').count()) === 0, 'Add Account can start with no Claude Code');
+      await p.keyboard.press('Escape');
+
+      // Installed while the form is open: it can be picked, and is (Codex was not this Space's choice).
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      await installed(p, 'codex', true);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      await installed(p, 'claude', true);
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0 && await p.locator('.new-form .btn.primary').isEnabled(), 'the form did not follow the install');
+      await p.waitForSelector(claudeChip);
+    } finally {
+      await ctx.close();
+    }
+
+    // The mobile layout, in a narrow window and switched on in a wide one: the same form, as a sheet.
+    for (const width of [390, 1280]) {
+      ({ ctx, p } = await world({ width, height: 760 }));
+      try {
+        if (width > 768) await p.click('.titlebar .layout-switch');
+        await p.waitForSelector('.app.simple .m-space-row:has-text("Northwind")');
+        await installed(p, 'claude', false);
+        await p.click('.m-space-row:has-text("Northwind")');
+        await p.click('.m-space .m-compose');
+        await p.waitForSelector('.m-new-chat [data-agent="codex"][aria-checked="true"]');
+        expect(await agent(p, 'claude').isDisabled(), `${width} px: Claude Code can be picked`);
+        expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), `${width} px: the form does not say how to install it`);
+        const wide = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.m-create-body')].map((e) => e.scrollWidth - e.clientWidth)));
+        expect(wide <= 0, `${width} px: the command makes the sheet ${wide}px too wide`);
+        await installed(p, 'codex', false);
+        await installed(p, 'antigravity', false);
+        await p.waitForSelector('.m-new-chat .btn.primary:disabled');
+        await installed(p, 'claude', true);
+        await p.waitForSelector('.m-new-chat [data-agent="claude"][aria-checked="true"]:enabled');
+        expect((await p.locator('.install-cli').count()) === 0 && await p.locator('.m-new-chat .btn.primary').isEnabled(), `${width} px: the form did not follow the install`);
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    // A first start with no agent: the tour goes on to the form, not to a sign-in that cannot work.
+    ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
+    try {
+      await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
+      for (const kind of ['claude', 'codex', 'antigravity']) await installed(p, kind, false);
+      await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
+      await p.click('.ns-create');
+      await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.tour-card:has-text("Give an agent its first task")');
+      await p.waitForSelector('.new-form .install-cli');
+      expect((await p.locator('.tour-card button:has-text("Sign In…")').count()) === 0, 'the tour offers to sign in');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('texts name the computer they are about: the install command is for the one the Space is on, also from Real for Windows; a share and New Space say PC, server or Mac', async () => {
+    const at = async (query, fn) => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${query}`);
+        await p.waitForSelector('.row-agent');
+        await fn(p);
+      } finally {
+        await ctx.close();
+      }
+    };
+    const note = async (p) => (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+    await at('&machines=1&host=windows', async (p) => {
+      await p.evaluate(() => globalThis.__orbitFixtureInstalled('claude', false));
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      const here = await note(p);
+      expect(here === 'Claude Code is not installed. Run this in PowerShell: irm https://claude.ai/install.ps1 | iex', `here: ${here}`);
+      await p.keyboard.press('Escape');
+      await p.click('.ab-space[data-space="lab~Hm7kQ2xa"]');
+      await p.waitForSelector('.pane-title-machine:text-is("Homelab")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      const there = await note(p);
+      expect(there === 'Claude Code is not installed on Homelab. Run this there, in a terminal: curl -fsSL https://claude.ai/install.sh | bash', `on Homelab: ${there}`);
+      const tip = await p.locator('.new-form [data-agent="claude"]').getAttribute('title');
+      expect(tip.includes('install.sh'), `its tooltip: ${tip}`);
+      expect((await p.locator('.new-form .nf-account-pick').count()) === 0, "this computer's accounts are offered for a chat on Homelab");
+    });
+    for (const [query, name, where] of [['', 'Mac', 'This Mac'], ['&host=windows', 'PC', 'This PC'], ['&host=server', 'server', 'This computer']]) {
+      await at(`&machines=1${query}`, async (p) => {
+        await p.click('.ab-add');
+        await p.click('.cm-item:has-text("New Space…")');
+        await p.waitForSelector('.ns-dialog .ns-where');
+        const here = await p.locator('.ns-where button').first().innerText();
+        expect(here === where, `New Space: ${here}`);
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.ns-dialog', { state: 'detached' });
+        await p.locator('.row-agent').first().click({ button: 'right' });
+        await p.getByText('Share from Here…', { exact: true }).click();
+        await p.getByRole('button', { name: 'Review share' }).click();
+        const field = await p.locator('.share-field:has(#git-destination) p').innerText();
+        expect(field.endsWith(`Real remembers it on this ${name}.`), `share: ${field}`);
+      });
+    }
+  });
+
   await check('star ask: after real use, when a chat finishes and you are not typing; Later, gh, the browser, never, already starred', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -6262,7 +6432,7 @@ try {
     }
   });
 
-  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"', async () => {
+  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"; Windows words and keys in the guide, Settings and the Space card', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
       window.__posted = [];
@@ -6314,6 +6484,27 @@ try {
       // Updates: Real for Windows checks the installer (its SHA-256 and version), not a code signature.
       await p.evaluate(() => window.orbitApp.updateState({ phase: 'available', current: '0.3.0', version: '9.9.0', canInstall: true, announce: true }));
       await p.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("Real downloads it, checks it, then asks to restart.")');
+      // Its texts name Windows keys, and nothing only a Mac has (⌥Space over other apps, the Option key).
+      await p.click('.titlebar .help-btn');
+      await p.waitForSelector('.guide-modal .guide');
+      for (const lang of ['EN', 'RU']) {
+        await p.click(`.guide-modal .guide-lang button:text-is("${lang}")`);
+        const t = await p.locator('.guide-modal .guide').innerText();
+        expect(/Ctrl\+K (anywhere in|в любом месте) Real/.test(t) && !/[⌥⌘]/.test(t), `guide: ${t}`);
+      }
+      await p.click('.guide-modal .guide-lang button:text-is("EN")');
+      await p.keyboard.press('Escape');
+      const space = p.locator('.ab-space[data-space="research"]');
+      expect(/\nAlt\+click: show beside/.test(await space.getAttribute('title')), `Space card: ${await space.getAttribute('title')}`);
+      await space.click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Open Beside"):has-text("Alt+click")');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Control+,');
+      await p.waitForSelector('.settings-page .sp-section[data-id="about"]');
+      const settings = await p.locator('.settings-page .sp-body').innerText();
+      const ofAMac = /.*(macOS|Mac\b|SF Mono|[⌘⌥⇧]|Option key|System Settings).*/.exec(settings)?.[0];
+      expect(!ofAMac, `Settings: ${ofAMac}`);
+      expect(/as your system is set/.test(settings) && /Ctrl\+Plus, Ctrl\+Minus and Ctrl\+0/.test(settings) && /Windows notifications/.test(settings), 'Settings lacks the Windows words');
       // The theme follows the page: light → the app is told.
       await p.emulateMedia({ colorScheme: 'light' });
       await p.waitForFunction(() => window.__posted.some((m) => m.type === 'theme' && m.dark === false));
