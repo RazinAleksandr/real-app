@@ -1217,103 +1217,6 @@ try {
     } finally { await p.close(); }
   });
 
-  // Every window over the page keeps the keyboard, whatever Tab would do in the engine (Real.app's is WebKit).
-  {
-    const help = (p) => press(p, '.titlebar .help-btn');
-    const toChat = async (p) => {
-      const seg = p.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
-      if (await seg.count()) await seg.click();
-    };
-    const windows = [
-      ['New Space', command('new space', 'New Space…'), '.ns-dialog'],
-      ['New Space from "+"', async (p) => {
-        await p.click('.ab-add'); // by the mouse: it leaves the keyboard where it is
-        const item = p.locator('.cm-item:has-text("New Space…")'); // where "+" opens a menu
-        if (await item.count()) await item.click();
-      }, '.ns-dialog'],
-      ['Rename Space', command('rename northwind', 'Rename Northwind…'), '.ns-dialog'],
-      ['Remove Space (a question)', command('remove northwind', 'Remove Northwind…'), '[role="alertdialog"]'],
-      ['Trust This Folder', async (p) => {
-        await p.click('.ab-space[data-space="personal"]');
-        await p.keyboard.press('Meta+n');
-        await p.locator('.new-form select').first().selectOption('blog');
-        await press(p, '.new-form .btn.primary');
-      }, '[role="alertdialog"]', { back: '.new-form' }],
-      ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
-      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette'],
-      ['Accounts', async (p) => {
-        await press(p, '.space-menu-btn');
-        await press(p, '.cm-item:has-text("Accounts…")');
-      }, '.acct-dialog'],
-      ['Add Account (sign-in)', command('add account', 'Add'), '.sign-in'],
-      ['Rename Chat', chatMenu('Rename…'), '.modal[aria-labelledby="rename-title"]'],
-      ['Branch Chat', chatMenu('Branch…'), '.modal[aria-labelledby="rename-title"]'],
-      ['the guide', help, '.guide-modal'],
-      ['the demo', async (p) => {
-        await help(p);
-        await press(p, '.guide-modal .guide-demo');
-      }, '.demo-player', { back: '.guide-modal' }],
-      ["What's New", async (p) => {
-        await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
-          notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));
-        await p.waitForSelector('.toast');
-        await press(p, '.toast .btn:has-text("What\'s new")');
-      }, '.whats-new'],
-      ['a note\'s picture', async (p) => {
-        await p.keyboard.press('Meta+KeyJ');
-        await p.click('.journal-panel button[aria-label="New Note"]');
-        const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-        await p.locator('.jn-sheet input[type="file"]').first().setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-        await p.waitForSelector('.jn-att-img-open');
-        await press(p, '.jn-att-img-open');
-      }, '.jn-viewer', { back: '.jn-sheet' }],
-      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
-      ['narrow window: New Space', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]'); // the Space
-        await p.waitForSelector('.m-journal-btn');
-        await p.click('.m-top .m-back[aria-label="Back"]'); // Home
-        await p.click('.m-new-space');
-      }, '.m-create', { narrow: true }],
-      ['narrow window: New Chat', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]');
-        await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
-        await p.click('.m-new-chat-row');
-      }, '.m-new-chat', { narrow: true }],
-      ['narrow window: a note', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]');
-        await p.click('.m-journal-btn');
-        await p.locator('.m-journal button[aria-label="New Note"]').first().click();
-      }, '.jn-sheet', { narrow: true }],
-      ['narrow window: a chat\'s Notes', async (p) => {
-        await toChat(p);
-        await p.click('.c-notes');
-      }, '.jn-picker', { narrow: true }],
-      ['narrow window: a Markdown file', async (p) => {
-        await toChat(p);
-        await p.click('.c-md a.file-link:text-is("README.md")');
-        await p.waitForSelector('.fv-md');
-      }, '.fv', { narrow: true }],
-      ['narrow window: an HTML file', async (p) => {
-        await toChat(p);
-        await p.click('.c-md a.file-link:text-is("View report")');
-        await p.frameLocator('.fv iframe').locator('h1').waitFor();
-      }, '.fv', { narrow: true }],
-    ];
-    // Share from Here… and the question about unsaved files after Close: where the build has them.
-    const p = await browser.newPage();
-    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-    await p.locator('.row-agent').first().click({ button: 'right' });
-    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat']);
-    await p.keyboard.press('Escape');
-    const close = (x) => press(x, '.sw-close');
-    await close(p);
-    if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
-    await p.close();
-    for (const [name, open, box, o] of windows) {
-      await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
-    }
-  }
-
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
@@ -5468,6 +5371,104 @@ try {
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
     } finally { await micBrowser.close(); }
   });
+
+  // Every window over the page keeps the keyboard, whatever Tab would do in the engine (Real.app's is WebKit). Last: it
+  // takes a minute or two, and the chats of the shared page change by themselves meanwhile.
+  {
+    const help = (p) => press(p, '.titlebar .help-btn');
+    const toChat = async (p) => {
+      const seg = p.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await seg.count()) await seg.click();
+    };
+    const windows = [
+      ['New Space', command('new space', 'New Space…'), '.ns-dialog'],
+      ['New Space from "+"', async (p) => {
+        await p.click('.ab-add'); // by the mouse: it leaves the keyboard where it is
+        const item = p.locator('.cm-item:has-text("New Space…")'); // where "+" opens a menu
+        if (await item.count()) await item.click();
+      }, '.ns-dialog'],
+      ['Rename Space', command('rename northwind', 'Rename Northwind…'), '.ns-dialog'],
+      ['Remove Space (a question)', command('remove northwind', 'Remove Northwind…'), '[role="alertdialog"]'],
+      ['Trust This Folder', async (p) => {
+        await p.click('.ab-space[data-space="personal"]');
+        await p.keyboard.press('Meta+n');
+        await p.locator('.new-form select').first().selectOption('blog');
+        await press(p, '.new-form .btn.primary');
+      }, '[role="alertdialog"]', { back: '.new-form' }],
+      ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
+      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette'],
+      ['Accounts', async (p) => {
+        await press(p, '.space-menu-btn');
+        await press(p, '.cm-item:has-text("Accounts…")');
+      }, '.acct-dialog'],
+      ['Add Account (sign-in)', command('add account', 'Add'), '.sign-in'],
+      ['Rename Chat', chatMenu('Rename…'), '.modal[aria-labelledby="rename-title"]'],
+      ['Branch Chat', chatMenu('Branch…'), '.modal[aria-labelledby="rename-title"]'],
+      ['the guide', help, '.guide-modal'],
+      ['the demo', async (p) => {
+        await help(p);
+        await press(p, '.guide-modal .guide-demo');
+      }, '.demo-player', { back: '.guide-modal' }],
+      ["What's New", async (p) => {
+        await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
+          notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));
+        await p.waitForSelector('.toast');
+        await press(p, '.toast .btn:has-text("What\'s new")');
+      }, '.whats-new'],
+      ['a note\'s picture', async (p) => {
+        await p.keyboard.press('Meta+KeyJ');
+        await p.click('.journal-panel button[aria-label="New Note"]');
+        const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        await p.locator('.jn-sheet input[type="file"]').first().setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await p.waitForSelector('.jn-att-img-open');
+        await press(p, '.jn-att-img-open');
+      }, '.jn-viewer', { back: '.jn-sheet' }],
+      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
+      ['narrow window: New Space', async (p) => {
+        await p.click('.m-top .m-back[aria-label="Back"]'); // the Space
+        await p.waitForSelector('.m-journal-btn');
+        await p.click('.m-top .m-back[aria-label="Back"]'); // Home
+        await p.click('.m-new-space');
+      }, '.m-create', { narrow: true }],
+      ['narrow window: New Chat', async (p) => {
+        await p.click('.m-top .m-back[aria-label="Back"]');
+        await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
+        await p.click('.m-new-chat-row');
+      }, '.m-new-chat', { narrow: true }],
+      ['narrow window: a note', async (p) => {
+        await p.click('.m-top .m-back[aria-label="Back"]');
+        await p.click('.m-journal-btn');
+        await p.locator('.m-journal button[aria-label="New Note"]').first().click();
+      }, '.jn-sheet', { narrow: true }],
+      ['narrow window: a chat\'s Notes', async (p) => {
+        await toChat(p);
+        await p.click('.c-notes');
+      }, '.jn-picker', { narrow: true }],
+      ['narrow window: a Markdown file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("README.md")');
+        await p.waitForSelector('.fv-md');
+      }, '.fv', { narrow: true }],
+      ['narrow window: an HTML file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("View report")');
+        await p.frameLocator('.fv iframe').locator('h1').waitFor();
+      }, '.fv', { narrow: true }],
+    ];
+    // Share from Here… and the question about unsaved files after Close: where the build has them.
+    const p = await browser.newPage();
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.locator('.row-agent').first().click({ button: 'right' });
+    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat']);
+    await p.keyboard.press('Escape');
+    const close = (x) => press(x, '.sw-close');
+    await close(p);
+    if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
+    await p.close();
+    for (const [name, open, box, o] of windows) {
+      await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
+    }
+  }
 
 } finally {
   await closeEngines();

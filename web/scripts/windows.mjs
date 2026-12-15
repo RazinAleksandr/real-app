@@ -38,8 +38,8 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
     const at = () =>
       p.evaluate((b) => {
         const a = document.activeElement;
-        const all = [...document.querySelectorAll(`${b} *`)];
-        return { inside: !!a?.closest(b), n: all.indexOf(a), what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
+        if (a && !a.__walked) a.__walked = window.__walks = (window.__walks || 0) + 1; // the same control, whatever loads around it
+        return { inside: !!a?.closest(b), n: a?.__walked, what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
       }, box);
     try {
       await p.goto(url);
@@ -53,25 +53,27 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
       await p.waitForFunction((b) => document.activeElement?.closest(b), box, { timeout: 1500 }).catch(async () => {
         throw new Error(`${name}: it opened and the keyboard was in ${(await at()).what}`);
       });
-      const seen = {};
-      for (const key of ['Shift+Tab', 'Tab']) {
-        seen[key] = new Set();
-        let times = 0;
-        // until it has gone around, and a few more
-        for (let first = null, left = 60; left; left--) {
+      // Once around; which controls it was on.
+      const around = async (key) => {
+        const seen = new Set();
+        for (let times = 1, known = 0; times <= 6 || known < seen.size; times++) {
           await p.keyboard.press(key);
-          times++;
           let a = await at();
           if (a.what.startsWith('iframe')) a = await p.waitForTimeout(60).then(at); // the page in it passes its Tab on by a message
           if (!a.inside) throw new Error(`${name}: ${key} ×${times} went to ${a.what}`);
-          seen[key].add(a.n);
-          if (first === null) first = a.n;
-          else if (a.n === first && times > 6) break;
-          if (left === 1) throw new Error(`${name}: ${key} does not go around`);
+          if (times > 80) throw new Error(`${name}: ${key} does not go around`);
+          known = seen.has(a.n) ? known + 1 : 0;
+          seen.add(a.n);
         }
+        return [...seen].sort((x, y) => x - y).join();
+      };
+      // Both ways are the same controls; again when the window was still loading some.
+      for (let up = await around('Shift+Tab'), tries = 1; ; tries++) {
+        const down = await around('Tab');
+        if (down === up) break;
+        if (tries === 3) throw new Error(`${name}: Tab visits ${down}, Shift+Tab ${up}`);
+        up = await around('Shift+Tab');
       }
-      const [up, down] = Object.values(seen).map((s) => [...s].sort((a, b) => a - b).join());
-      if (up !== down) throw new Error(`${name}: Tab visits ${down}, Shift+Tab ${up}`);
       await p.keyboard.press('Escape');
       await p.waitForSelector(box, { state: 'detached' });
       if (back && !(await p.evaluate((b) => !!document.activeElement?.closest(b), back))) throw new Error(`${name}: after Esc the keyboard was in ${(await at()).what}`);
