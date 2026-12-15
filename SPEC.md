@@ -479,8 +479,24 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
   holds notes from more than one place or is a search. Search looks in every note (its words, quote and transcripts).
   A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
-  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
-  the Space it was opened from, with the menu "which notes" and the place on each row.
+  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red).
+- **AJournal in the mobile layout** (`web/src/components/JournalHome.jsx`: the pane on the computer, from 320 px to a
+  narrow window's width, and the phone's AJournal tab) is the iPhone's (`ios/Real/JournalHome.swift`, `NoteCard.swift`).
+  The home, from the top: the search (every note); Insights in one line (weeks in a row with a note, this year's notes
+  and days; `lib.js` `journalInsights`, RealKit `JournalHome.insights`); the reminders that came on an amber card (the
+  circle marks one done; from five on, three and Show N more); a row of journals: All, every Space with its mark (dimmed
+  without notes), Unsorted; then a card for each Space with notes: its head in its colour (how many notes and projects;
+  the chevron folds it, kept with the desktop pane's folds) and a row for each project: its last picture or what its
+  notes are, its name, when and what the last note is, how many. Unsorted is the last card. The order never follows the
+  notes: Spaces as in the activity bar, projects as the Spaces list orders them (the ↑↓ menu, `projectSort.phone`),
+  taken when AJournal opens, then the ones it does not have, by name, General last (`lib.js` `notePlaces`, RealKit
+  `JournalHome.places`). A row opens its place as a page (a Space: its projects first), with its notes as large cards by
+  month: pictures, title, up to six lines, the quote, recordings to play, then the project (when the page holds more
+  than one), the reminder, when it was written and "…" (the note's menu, also on a right click and a long press). A
+  page's search looks in its notes. Back goes to the page before, scrolled as it was left. The round + starts a note in
+  the place shown; it is away during a search, and the end of the list clears it. The pane opens on the home; a note in
+  it has Back. On the phone's page a chat's book button opens its project's notes, with Back to the chat and Which Notes.
+  Keys: Tab and ↑ ↓ go through the rows, Enter opens, Esc clears the search, then goes Back, then closes the pane.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
   written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
   on `pagehide` or when the page hides, with `keepalive`: Quit in Real.app tells the page nothing), one save after

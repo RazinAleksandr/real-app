@@ -284,8 +284,13 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   activity bar, each with its colour and a count), then by project inside it (by name, General last). It looks like
   AJournal on the iPhone: a large title, round buttons, and each project's notes on a card. The chevron folds a Space or a project (Real remembers it); click a
   name to see only that Space or project (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
-  searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
-  Notes, each Space and its projects, Unsorted.
+  searches every note, including quotes and what recordings said.
+- **In the mobile layout and on the phone** AJournal opens on your Spaces, as on the iPhone. Each Space with notes is a
+  card in its colour, with its projects: the last picture, the last note and how many there are. The row of marks above
+  the cards has every Space, also the ones without notes (pale), and **All**. Click a Space or a project to see its
+  notes as large cards, with their pictures and recordings; Back (‹, Esc) returns. Reminders that came are on top: the
+  circle marks one done. The **+** writes a note where you are. Cards and projects keep their order: a new note moves
+  nothing.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
 - **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not
@@ -345,9 +350,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
   invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
-- On the phone: the AJournal tab lists your notes under a large title, a card for each day; the filter button picks a
-  Space or a project, the pencil writes a note, a tap opens one full screen (Remind Me, More and Done at the top;
-  Attach, the mic and where it goes at the bottom). The book button at the top of a chat opens its project's notes. In
+- On the phone: the AJournal tab opens on your Spaces; a tap opens a note full screen (Remind Me, More and Done at the
+  top; Attach, the mic and where it goes at the bottom). The book button at the top of a chat opens its project's notes. In
   a chat, the book button next to the input lists the notes of its project and of its Space's General; a tap attaches
   one to your message, as a card above it (× takes it off). Recording needs https (Tailscale); keyboard dictation
   works anywhere.
