@@ -3878,7 +3878,8 @@ try {
       await m.waitForSelector('.m-group[data-group="needs"]');
       const order = await m.locator('.m-group').evaluateAll((gs) => gs.map((g) => g.dataset.group));
       expect(order.join(',') === 'needs,working,open,asleep', `groups: ${order}`);
-      // a note whose reminder came waits there too, before the chats
+      // a note whose reminder came waits there too, before the chats (once the notes have arrived)
+      await m.waitForSelector('.m-group[data-group="needs"] .m-row.m-reminder');
       const needs = await m.locator('.m-group[data-group="needs"] .m-row-name').allTextContents();
       const reminders = await m.locator('.m-group[data-group="needs"] .m-row.m-reminder').count();
       expect(reminders >= 1 && needs[reminders] === 'aiops-mcp-tools' && needs.length === 4 + reminders, `needs you: ${needs}`);
