@@ -422,7 +422,7 @@ function MobileHome() {
               return (
                 <button key={sp.id || 'all'} type="button" role="tab" aria-selected={sid === sp.id} className={cx('m-chip', sid === sp.id && 'on')} onClick={() => setFilter(sp.id)}>
                   {sp.id && <span className="m-space-dot" style={{ background: spaceAccent(spaces, sp.id, theme) }} />}
-                  {sp.title}
+                  <span className="m-chip-name">{sp.title}</span>
                   {waiting > 0 && sp.id && (
                     <span className="m-chip-badge" title={`${waiting} need input`}>
                       {waiting}
