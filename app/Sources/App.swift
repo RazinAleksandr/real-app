@@ -71,7 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
-            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:))))
+            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
+            switchLayout: #selector(switchLayout(_:))))
         wire()
         statusMenu = makeStatusMenu()
         hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
@@ -289,6 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .layout(let layout):
+            if page == .main { pageLayout = layout }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -371,6 +374,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.openSettings())
     }
 
+    private var pageLayout = PageLayout()
+
+    @objc private func switchLayout(_ sender: Any?) {
+        showMainWindow()
+        mainWindow.bridge.call(.switchLayout())
+    }
+
     @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
     @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
     @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
@@ -380,6 +390,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(zoomIn(_:)): return zoom.canZoomIn
         case #selector(zoomOut(_:)): return zoom.canZoomOut
         case #selector(actualSize(_:)): return !zoom.isActualSize
+        case #selector(switchLayout(_:)):
+            menuItem.state = pageLayout.mobile ? .on : .off
+            return !pageLayout.narrow
         default: return true
         }
     }
@@ -431,6 +444,7 @@ enum MainMenu {
         let zoomIn: Selector
         let zoomOut: Selector
         let actualSize: Selector
+        let switchLayout: Selector
     }
 
     @MainActor
@@ -481,6 +495,8 @@ enum MainMenu {
             item("Zoom In", actions.zoomIn, "+"),
             zoomInEquals,
             item("Zoom Out", actions.zoomOut, "-"),
+            .separator(),
+            item("Mobile Layout", actions.switchLayout),
             .separator(),
             item("Reload", actions.reload, "r"),
             .separator(),

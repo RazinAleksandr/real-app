@@ -7,7 +7,7 @@ import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalle
 import { isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx } from '../lib.js';
+import { cx, MOD } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
 
 const SECTIONS = [
@@ -270,6 +270,16 @@ function useRows() {
         modified: theme !== 'system',
         reset: () => setTheme('system'),
         control: <Segmented label="Theme" value={theme} options={[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']]} onChange={setTheme} />,
+      },
+      {
+        section: 'appearance',
+        id: 'layout',
+        label: 'Layout',
+        desc: `Automatic: desktop in a wide window, mobile in a narrow one. Mobile: always as on the phone, with your chats on the left and the open one on the right when there is room. To come back: Switch to Desktop Layout in ${MOD}K or on the first screen.`,
+        keywords: 'mobile phone ipad tablet touch desktop mode switch narrow wide',
+        modified: s.layout !== 'auto',
+        reset: () => resetSettings(['layout']),
+        control: <Segmented label="Layout" value={s.layout} options={[['auto', 'Automatic'], ['mobile', 'Mobile']]} onChange={(layout) => updateSettings({ layout })} />,
       },
       app
         ? {

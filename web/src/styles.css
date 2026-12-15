@@ -2987,9 +2987,6 @@ button.sb-item:hover {
   font-variant-numeric: tabular-nums;
 }
 .m-row-where {
-  display: flex;
-  align-items: center;
-  gap: 5px;
   font-size: 12px;
   line-height: 16px;
   color: var(--fg-muted);
@@ -3658,6 +3655,128 @@ button.sb-item:hover {
   }
 }
 
+/* A narrow window shows one screen: its frame takes no part in the layout. A wide one in the mobile layout (Settings →
+   Appearance → Layout) stands them side by side: the list with its tab bar, the open chat or note, and from 1280 px
+   the chat's notes. The Map takes the whole window. */
+.m-frame,
+.m-list,
+.m-detail {
+  display: contents;
+}
+.m-frame.wide {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.wide > .m-list,
+.wide > .m-detail,
+.wide > .m-notes {
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 100%;
+}
+.wide > .m-list {
+  flex: none;
+  width: var(--list-w, clamp(320px, 33vw, 480px));
+  max-width: 50vw;
+}
+.wide > .m-list.full {
+  width: 100%;
+  max-width: none;
+}
+.wide > .m-detail {
+  flex: 1;
+  background: var(--bg-editor);
+}
+.has-list > .m-detail,
+.wide > .m-notes {
+  border-left: 0.5px solid var(--m-sep);
+}
+.wide > .m-notes {
+  flex: none;
+  width: 360px;
+  background: var(--m-bg);
+}
+.wide .m-tabbar,
+.wide .jn-sheet {
+  position: absolute;
+}
+.wide .m-list.full .m-tabbar {
+  left: 50%;
+  right: auto;
+  width: 412px;
+  margin-left: -206px;
+}
+.wide .jn-sheet {
+  z-index: 40;
+}
+.wide .m-list :is(.m-row-chev, .m-row-home .m-chev) {
+  display: none;
+}
+.wide :is(.m-row, .jn-note-row).open {
+  background: color-mix(in srgb, var(--m-tint) 22%, var(--m-card));
+}
+.m-capsule-btn.on {
+  color: var(--m-tint);
+}
+.wide .map-card.sheet {
+  right: auto;
+  left: 50%;
+  bottom: 90px;
+  width: 420px;
+  margin-left: -210px;
+}
+/* lines of text stay readable on a monitor; the terminal takes the width it has */
+.wide .m-detail .c-list {
+  padding-inline: max(20px, calc((100% - 760px) / 2));
+}
+.wide .m-detail .c-composer {
+  padding-inline: max(16px, calc((100% - 780px) / 2));
+}
+.wide .m-detail .jn-sheet > * {
+  padding-inline: max(20px, calc((100% - 760px) / 2));
+}
+.m-nothing {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 32px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fg-muted);
+}
+.m-nothing svg {
+  margin-bottom: 8px;
+  color: var(--fg-faint);
+}
+.m-nothing-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--fg-strong);
+}
+.m-nothing p {
+  margin: 0;
+}
+.m-nothing-btn {
+  height: 40px;
+  margin-top: 14px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--m-fill);
+  color: var(--m-tint);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 /* Go to Chat (Switcher.jsx) and the create sheets (MobileCreate.jsx): a sheet over the page */
 .m-switcher {
   position: fixed;
@@ -3668,6 +3787,20 @@ button.sb-item:hover {
   border-radius: 14px 14px 0 0;
   background: var(--m-bg);
   box-shadow: 0 0 0 100vmax var(--m-dim);
+}
+.app.wide .m-switcher {
+  inset: max(24px, 8vh) auto auto 50%;
+  width: min(600px, calc(100vw - 48px));
+  height: min(760px, 84vh);
+  margin-left: calc(min(600px, 100vw - 48px) / -2);
+  border-radius: 22px;
+}
+/* a press beside the sheet stays on it (MobileBars.jsx pressBeside), not on what is under the dimming */
+.app.wide .m-switcher::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
 }
 .m-switcher-top {
   flex: none;
@@ -4688,6 +4821,11 @@ button.c-branch-chip:hover {
   line-height: 22px;
   outline: none;
   overflow-y: hidden; /* until 6 lines (Chat.jsx) */
+}
+.c-text::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .c-text:focus {
   border-color: var(--focus);
@@ -6819,12 +6957,16 @@ html.palette-page #root {
   color: var(--fg-muted);
 }
 .jn-nr-place {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-row-where > .m-space-dot,
+.jn-nr-place > .jn-dot {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: 1px;
 }
 .jn-remind-tag {
   flex: none;

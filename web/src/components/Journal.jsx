@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed,
+  remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed,
 } from '../state.js';
 import { api, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -1592,7 +1592,7 @@ function AddToChatBar({ onAdd }) {
 function hereOf(s) {
   if (s.isMobile) {
     const m = s.mobile;
-    const agent = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    const agent = journalChat(s);
     return { agent, spaceId: agent ? agent.spaceId : m.journalFrom === 'space' ? m.spaceId : null };
   }
   return { agent: activeAgent(s), spaceId: s.selectedSpaceId || null };
@@ -1872,6 +1872,7 @@ function NoteMarks({ note, thumb = false }) {
 // One note in a list: rows (title, a line of its words, what it holds; a picture on the right) or cards.
 function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
   const ref = useRef(null);
+  const shown = useApp((s) => s.mobileWide && s.noteSheet?.id === note.id); // a wide mobile window shows it beside the list
   // Real.app: files from Finder dropped on a note are added to it.
   useEffect(() => {
     const el = ref.current;
@@ -1904,7 +1905,7 @@ function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
   const thumb = image && <img className="jn-nr-thumb" src={noteFileUrl(note, image)} alt="" loading="lazy" draggable={false} />;
   if (!ide) {
     return (
-      <div {...props} className={cx('jn-entry jn-note-row', due && 'due', note.placing && 'placing')}>
+      <div {...props} className={cx('jn-entry jn-note-row', due && 'due', note.placing && 'placing', shown && 'open')}>
         <div className="jn-nr-main">
           <div className="jn-nr-title">{title}</div>
           {preview && <div className="jn-nr-preview">{preview}</div>}
@@ -2017,6 +2018,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
             <>
               <Round icon="filter" label="Which Notes" className="jn-m-scope" onClick={(e) => scopeMenu(e, scope)} />
               <Round icon="compose" label="New Note" className="jn-m-new" onClick={newNote} />
+              {onClose && <Round icon="close" label="Close" onClick={onClose} />}
             </>
           }
         />

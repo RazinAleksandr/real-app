@@ -168,6 +168,10 @@ final class SelfTest {
         check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
               == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
               BridgeCall.zoomChanged(1.1, announce: true).script)
+        check("layout message parses; one without its fields is rejected; switchLayout call shape",
+              BridgeMessage(body: ["type": "layout", "mobile": true, "narrow": false]) == .layout(PageLayout(mobile: true, narrow: false))
+              && BridgeMessage(body: ["type": "layout", "mobile": true]) == nil
+              && BridgeCall.switchLayout().script.hasSuffix("switchLayout()"))
         check("openSettings call shape", BridgeCall.openSettings().script.hasSuffix("openSettings()"))
         check("steps from any value", InterfaceZoom.step(from: 1, up: true) == 1.1 && InterfaceZoom.step(from: 1, up: false) == 0.9
               && InterfaceZoom.step(from: 1.2, up: true) == 1.25 && InterfaceZoom.step(from: 2, up: true) == 2

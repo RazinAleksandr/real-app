@@ -265,14 +265,14 @@ function Question({ q, answered, chosen, disabled, onPick }) {
 
 // What is typed and not sent yet, per chat: it is still there after leaving the chat (and after a reload).
 const draftKey = (id) => `orbit.chatDraft.${id}`;
-function readDraft(id) {
+export function readDraft(id) {
   try {
     return localStorage.getItem(draftKey(id)) || '';
   } catch {
     return '';
   }
 }
-function saveDraft(id, text) {
+export function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
@@ -375,11 +375,32 @@ function SlashList({ sections, sel, onPick }) {
 
 const COMPOSER_MAX = 6 * 22 + 14 + 2; // 6 lines of 22 px, padding and border (.c-text)
 
+// Where each chat is scrolled, unless it is at the end: the first message on screen, and how far down it (or how far
+// above it) the screen starts. It survives a new width, where every line wraps anew, and the view being rebuilt.
+const places = new Map(); // chat id -> { id, in, gap }
+function placeIn(el) {
+  const top = el.getBoundingClientRect().top;
+  const all = [...el.querySelectorAll('[data-m]')];
+  const at = all.find((x) => x.getBoundingClientRect().bottom > top) || all[all.length - 1];
+  if (!at) return null;
+  const r = at.getBoundingClientRect();
+  return r.top < top ? { id: at.dataset.m, in: (top - r.top) / r.height, gap: 0 } : { id: at.dataset.m, in: 0, gap: r.top - top };
+}
+function goToPlace(el, place) {
+  const at = [...el.querySelectorAll('[data-m]')].find((x) => x.dataset.m === place.id);
+  if (!at) return false;
+  const r = at.getBoundingClientRect();
+  el.scrollTop += r.top - el.getBoundingClientRect().top + r.height * place.in - place.gap;
+  return true;
+}
+
 export function ChatView({ agent, chat }) {
   const id = agent.id;
   const list = useRef(null);
   const input = useRef(null);
-  const near = useRef(true);
+  const near = useRef(!places.has(id));
+  const returning = useRef(places.has(id)); // go back to its place once the messages are there
+  const width = useRef(0);
   const anchor = useRef(null); // scroll position to keep while older messages are prepended
   const lastCount = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
@@ -485,12 +506,24 @@ export function ChatView({ agent, chat }) {
     near.current = n;
     setAtBottom(n);
     if (n) setUnseen(false);
+    if (returning.current || el.clientWidth !== width.current) return; // the new width's own scroll, not the reader's
+    const at = n ? null : placeIn(el);
+    if (at) places.set(id, at);
+    else places.delete(id);
   };
 
   // follow the bottom when new messages arrive while the reader is there; keep the place when older ones load
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
+    if (returning.current && chat.messages.length) {
+      returning.current = false;
+      width.current = el.clientWidth;
+      lastCount.current = chat.messages.length;
+      if (goToPlace(el, places.get(id))) return setAtBottom(false);
+      places.delete(id);
+      near.current = true;
+    }
     if (anchor.current && chat.messages[0]?.id !== anchor.current.first) {
       el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height);
       anchor.current = null;
@@ -503,7 +536,12 @@ export function ChatView({ agent, chat }) {
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => near.current && toBottom(false));
+    const ro = new ResizeObserver(() => {
+      const at = el.clientWidth !== width.current && places.get(id);
+      width.current = el.clientWidth;
+      if (near.current) toBottom(false);
+      else if (at && !returning.current) goToPlace(el, at);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -625,7 +663,7 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} data-m={it.msg.id} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
           <div className="c-bubble">
             <SentText text={it.msg.text} />
           </div>
@@ -633,7 +671,7 @@ export function ChatView({ agent, chat }) {
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} data-m={it.msg.id} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
