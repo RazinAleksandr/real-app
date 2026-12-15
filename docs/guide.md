@@ -132,6 +132,9 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
   the install command, and offers it a few seconds after the install, without a restart.
+  Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
+  commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
+  command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
   Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.

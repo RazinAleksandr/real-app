@@ -5,6 +5,7 @@ import { cx, shortPath, fuzzyScore, windowsNeed } from '../lib.js';
 import { needWindow, isApp } from '../app.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
+import { copy } from '../menus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -141,6 +142,13 @@ export function Toasts() {
                     {a.label}
                   </button>
                 ))}
+              </div>
+            )}
+            {t.command && (
+              <div className="toast-actions">
+                <button type="button" className="btn small" onClick={() => copy(t.command)}>
+                  Copy Command
+                </button>
               </div>
             )}
           </div>

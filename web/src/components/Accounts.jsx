@@ -113,6 +113,20 @@ export function InstallClaude({ machine = null }) {
   );
 }
 
+// Claude Code has not been told yet that it may run without permission questions (409 permissions_not_accepted): what to
+// run, as above. The user accepts its warning there; Real does not do it for them.
+export function AcceptPermissions({ machine = null, where, command }) {
+  return (
+    <p className="install-cli accept-cli" role="alert">
+      <b>Claude Code has a warning for you to accept first.</b> Real starts it without permission questions: it edits files and
+      runs commands on its own. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then press Create again:
+      <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
+        <code>{command}</code>
+      </button>
+    </p>
+  );
+}
+
 // New chat form: the account the chat runs on. The Space's by default; with more than one account of the agent, a
 // list to run this one chat on another ("Account: Fabrikam" when there is nothing to pick; the email is in the tooltip).
 export function NewChatAccount({ space, kind = 'claude', value, onChange }) {

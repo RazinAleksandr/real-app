@@ -730,6 +730,8 @@ function TerminalView({ agent, active, mobile, fontSize }) {
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
                   : info?.reason === 'not_installed'
                     ? `${AGENT_NAMES[agent.agentKind || 'claude']} is not installed. The terminal above says how to install it.`
+                  : info?.reason === 'permissions_not_accepted'
+                    ? 'Claude Code asks you to accept one thing first. The terminal above says what to run.'
                   : notSignedIn
                     ? `This ${agentName} account is not signed in. Sign in, then Real attaches again.`
                     : info?.reason === 'session exited'

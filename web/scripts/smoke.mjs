@@ -4508,6 +4508,71 @@ try {
     }
   });
 
+  await check('Claude Code\'s warning was never accepted: New Chat says what to run and keeps what was typed, wide and narrow; a resume says it in a notice that stays; accepted, Create works', async () => {
+    const COMMAND = 'claude --dangerously-skip-permissions';
+    const accepted = (p, yes) => p.evaluate((v) => globalThis.__orbitFixtureAccepted(v), yes);
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 760 }]) {
+      const narrow = viewport.width < 500;
+      const ctx = await browser.newContext({ viewport, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector(narrow ? '.m-group[data-group="needs"]' : '.space-meta .acct-chip[data-agent="claude"]');
+        await accepted(p, false);
+        // Research and Personal: signed in to Claude (Northwind's account is not)
+        if (narrow) {
+          await p.click('.m-row:has(.m-space-badge):has-text("Personal")');
+          await p.click('.m-group[data-empty] .m-project-row');
+          await p.click('.m-new-chat-row');
+        } else {
+          await p.click('.ab-space[data-space="research"]');
+          await p.waitForSelector('.space-view .pane-title:has-text("Research")');
+          await p.keyboard.press('Meta+n');
+        }
+        const form = narrow ? '.m-new-chat' : '.new-form';
+        await p.waitForSelector(`${form} [data-agent="claude"][aria-checked="true"]`);
+        await p.selectOption(`${form} .nf-project`, ''); // General: no question about trusting a project's folder
+        await p.click(`${form} .nf-prompt`);
+        await p.keyboard.type('Write the first test');
+        expect((await p.locator('.install-cli').count()) === 0, 'it is said before Claude Code refused');
+        await p.click(`${form} .btn.primary`);
+        await p.waitForSelector(`${form} .install-cli[role="alert"]`);
+        const note = (await p.locator(`${form} .install-cli`).innerText()).replace(/\s+/g, ' ').trim();
+        expect(note.includes('run this in a terminal') && note.endsWith(COMMAND), `note: ${note}`);
+        expect((await p.locator('.toast-error').count()) === 0, 'an error toast as well');
+        expect((await p.locator(`${form} .nf-prompt`).inputValue()) === 'Write the first test', 'the prompt is gone');
+        const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        expect(wide <= 0, `the command makes the page ${wide}px wider than the window`);
+        // all of it can be read: the form grew, and its end came into view
+        const seen = await p.locator(`${form} .install-cli button, ${form} .btn.primary`).evaluateAll((l) => l.map((el) => {
+          const b = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(b.left + b.width / 2, b.bottom - 3));
+        }));
+        expect(seen.length === 2 && seen.every(Boolean), `the command, Create in view: ${seen}`);
+        if (process.env.SMOKE_SHOTS) await p.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `accept-${viewport.width}.png`) });
+        // another agent: not its warning
+        await p.click(`${form} [data-agent="codex"]`);
+        expect((await p.locator(`${form} .install-cli`).count()) === 0, "Codex shows Claude Code's warning");
+        await p.click(`${form} [data-agent="claude"]`);
+        await accepted(p, true);
+        await p.click(`${form} .btn.primary`);
+        await p.waitForSelector(form, { state: 'detached' });
+        if (narrow) continue;
+        await accepted(p, false);
+        await p.click('.row-agent:has-text("wiki-cleanup")', { button: 'right' });
+        await p.click('.cm-item:has-text("Resume")');
+        await p.waitForSelector('.toast-error:has-text("Resume failed")');
+        const toast = await p.locator('.toast-error').innerText();
+        expect(toast.includes(COMMAND) && toast.includes('Copy Command'), `notice: ${toast}`);
+        await wait(8500);
+        expect((await p.locator('.toast-error').count()) === 1, 'the notice went by itself');
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   await check('a new chat from ⌘K or ⌥Space starts the agent New Chat would: the installed one, and the one this Space used last', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
     const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
