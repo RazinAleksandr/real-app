@@ -83,7 +83,10 @@ export function SimpleBar({ gi, group }) {
   };
   const actions = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    openContextMenu(r.right - 200, r.bottom + 2, agentMenuItems(agent).filter((i) => i.label !== 'Open'));
+    openContextMenu(r.right - 200, r.bottom + 2, [
+      ...(narrow && next ? [{ label: `Next: ${next.name}`, run: () => openAgent(next.id) }, { separator: true }] : []), // no room for its button
+      ...agentMenuItems(agent).filter((i) => i.label !== 'Open'),
+    ]);
   };
   const listLabel = narrow ? 'Chats' : listOn ? 'Hide List' : 'Show List';
   return (
@@ -99,9 +102,9 @@ export function SimpleBar({ gi, group }) {
         {group.tabs.length > 1 && <Icon name="chevronDown" size={11} className="s-chev" />}
         {sub && <span className="s-sub">{sub}</span>}
       </button>
-      {next && (
+      {next && !narrow && (
         <button type="button" className="s-next" onClick={() => openAgent(next.id)} title={`${next.name} needs input`} aria-label={`Next: ${next.name} needs input`}>
-          <StatusDot state="needs_input" /> <span className="s-next-label">Next</span>
+          <StatusDot state="needs_input" /> Next
         </button>
       )}
       {agent && (

@@ -3782,12 +3782,16 @@ button.sb-item:hover {
   gap: 3px;
   border-radius: 8px;
 }
+.app.simple .ab-item {
+  color: var(--fg-muted); /* a name is read, not only seen: the light theme's faint grey is for icons */
+}
 .simple .ab-item:hover {
   background: var(--bg-hover);
 }
-.simple .ab-item.active,
-.simple .ab-item.active-tab {
+.app.simple .ab-item.active,
+.app.simple .ab-item.active-tab {
   background: var(--bg-active);
+  color: var(--fg-strong);
 }
 .simple .ab-item.active::before {
   display: none;
@@ -4144,8 +4148,14 @@ button.sb-item:hover {
   border: 0;
   box-shadow: none;
 }
-.narrow .s-next-label {
-  display: none;
+/* under the bars, as on the phone: never over the navigation, the message field or the terminal's prompt */
+.app.narrow .toasts {
+  top: 84px;
+  bottom: auto;
+  left: 12px;
+  right: 12px;
+  width: auto;
+  max-width: none;
 }
 .narrow .journal-panel {
   position: absolute;
