@@ -165,7 +165,7 @@ const RU_EN = {
   упал: 'crash fail', окружение: 'environment env', зависимость: 'dependency', переменная: 'variable', запрос: 'request query',
   событие: 'event', вызов: 'call', таблица: 'table', страница: 'page', строка: 'line string', данные: 'data', путь: 'path',
   звук: 'sound audio', черновик: 'draft', задержка: 'latency delay', подключение: 'connect', инструмент: 'tool', кейс: 'case',
-  символ: 'symbol',
+  символ: 'symbol', логировать: 'log', кэшировать: 'cache',
 };
 // A noun in -й stems differently in its other cases ("деплой" → "депл", "деплоя" → "депло"): both are entered.
 const TRANSLATIONS = new Map();
@@ -177,10 +177,11 @@ for (const [ru, en] of Object.entries(RU_EN)) {
   }
 }
 
-// The stems a query word looks for, with its translations (a borrowed verb's too: "кэшировать" finds "cache").
+// The stems a query word looks for, with its translations; those of a borrowed verb's base ("кэширую" finds "cache")
+// and of an English noun's verb ("deployment" finds «деплоя») too.
 function altsOf(w) {
   const own = stemsOf(w);
-  const base = CYRILLIC.test(w) && verbBase(w);
+  const base = CYRILLIC.test(w) ? verbBase(w) : own[0].length > 7 && own[0].endsWith('ment') ? own[0].slice(0, -4) : null;
   const from = base ? [...own, stem(base)] : own;
   return [...new Set([...own, ...from.flatMap((s) => TRANSLATIONS.get(s) || [])])];
 }

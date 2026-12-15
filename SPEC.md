@@ -357,8 +357,8 @@ WebSocket:
   чат, найди*, …) are dropped; a short list of common work words in Russian and English stands for each other
   (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*), with the words of software work a key cannot join: short
   loanwords (*лог* / *log*, *баг*, *кэш*, *пуш*, *фича*, *ревью*) and Russian terms (*выкатить* / *deploy*, *откат* /
-  *rollback*, *окружение* / *environment*); a word of the list is found in its other forms too (*деплоя*,
-  *кэшировать*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
+  *rollback*, *окружение* / *environment*); a word of the list is found in its other forms too, either way
+  (*деплоя*, *кэшировать*; *deployment*, *caching*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
   *write-tests*).
 - **Ranking** (`history-rank.js`, the same code in the fixture world): the sum of two shares of the query, each from 0
   to 1, rarer words weighing more: what the chat is about (BM25F over the chat as one document: a word of its name
