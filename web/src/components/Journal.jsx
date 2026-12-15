@@ -1449,71 +1449,30 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         addFiles(e.dataTransfer.files);
       }}
     >
-      {mobile ? (
-        <header className="jn-ed-head m-top">
-          <span className="jn-m-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New Note'}</span>
-          {busy && <Spinner size={11} />}
-          <button
-            type="button"
-            className={cx('jn-m-btn', reminder && 'on', due && 'due')}
-            aria-label="Remind Me"
-            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
-            onClick={(e) => {
-              const [x, y] = at(e);
-              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
-            }}
-          >
-            <Icon name="clock" size={18} />
-          </button>
-          <button type="button" className="jn-m-btn" aria-label="More" title="More" onClick={moreMenu}>
-            <Icon name="more" size={18} />
-          </button>
-          <button type="button" className="jn-back jn-m-btn jn-m-done" aria-label="Done" title="Done: the note is kept" onClick={back}>
-            <Icon name="check" size={18} strokeWidth={2} />
-          </button>
-        </header>
-      ) : (
-        <header className="jn-ed-head pane-header">
-          <button type="button" className={cx('jn-back', mobile ? 'm-back' : 'icon-btn')} aria-label="Back" title="Back (Esc): the note is kept" onClick={back}>
-            <Icon name="back" size={mobile ? 20 : 15} />
-          </button>
-          <PlaceMenu place={place} note={note} onPick={setPlace} />
-          <span className="jn-grow" />
-          {busy && <Spinner size={11} />}
-          <button
-            type="button"
-            className={cx('icon-btn', reminder && 'on', due && 'due')}
-            aria-label="Remind Me"
-            title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
-            onClick={(e) => {
-              const [x, y] = at(e);
-              remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
-            }}
-          >
-            <Icon name="clock" size={mobile ? 18 : 15} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Attach" title="Attach a picture, a file or a recording" onMouseDown={keep} onClick={attachMenu}>
-            <Icon name="paperclip" size={mobile ? 18 : 15} />
-          </button>
-          <button
-            type="button"
-            className={cx('icon-btn', rec.recording && 'on', !rec.available && 'off')}
-            aria-label="Record Voice"
-            title={rec.available ? 'Record Voice: Real transcribes it into the note' : RECORD_HINT}
-            onMouseDown={keep}
-            onClick={rec.start}
-            disabled={rec.recording}
-          >
-            <Icon name="mic" size={mobile ? 18 : 15} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="More" title="More" onClick={moreMenu}>
-            <Icon name="more" size={mobile ? 18 : 15} />
-          </button>
-        </header>
-      )}
+      <header className={cx('jn-ed-head m-top', !mobile && 'in-pane')}>
+        <span className="jn-m-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New Note'}</span>
+        {busy && <Spinner size={11} />}
+        <button
+          type="button"
+          className={cx('jn-m-btn', reminder && 'on', due && 'due')}
+          aria-label="Remind Me"
+          title={reminder ? `Remind me ${whenLabel(reminder, now)}` : 'Remind Me: the note comes back in Needs you'}
+          onClick={(e) => {
+            const [x, y] = at(e);
+            remindMenu(x, y, { current: reminder, set: setReminder, pick: () => setPicking(true) });
+          }}
+        >
+          <Icon name="clock" size={18} />
+        </button>
+        <button type="button" className="jn-m-btn" aria-label="More" title="More" onClick={moreMenu}>
+          <Icon name="more" size={18} />
+        </button>
+        <button type="button" className="jn-back jn-m-btn jn-m-done" aria-label="Done" title={mobile ? 'Done: the note is kept' : 'Done (Esc): the note is kept'} onClick={back}>
+          <Icon name="check" size={18} strokeWidth={2} />
+        </button>
+      </header>
       <div className="jn-ed-body" onClick={(e) => e.target === e.currentTarget && ta.current?.focus()}>
         <div className="jn-ed-meta">
-          {!mobile && <span className="jn-ed-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New note'}</span>}
           <span className="jn-grow" />
           {reminder && !due && (
             <span className="jn-remind-chip">
@@ -1669,8 +1628,8 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       </div>
       {!mobile && !rec.recording && !empty && <AddToChatBar onAdd={addTo} />}
       {rec.recording && <RecorderBar rec={rec} onCancel={cancelRecording} onDone={() => rec.stop()} />}
-      {mobile && !rec.recording && (
-        <footer className="jn-m-foot">
+      {!rec.recording && (
+        <footer className={cx('jn-m-foot', !mobile && 'in-pane')}>
           <button type="button" className="jn-m-btn" aria-label="Attach" title="Attach a picture, a file or a recording" onMouseDown={keep} onClick={attachMenu}>
             <Icon name="paperclip" size={18} />
           </button>
@@ -1933,7 +1892,7 @@ function GroupHead({ space = false, name, count, folded, onFold, onOpen, title }
   return (
     <h3 className={cx('jn-proj-head', space && 'jn-space-head')}>
       <button type="button" className="jn-proj-chev" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${name}`} onClick={onFold}>
-        <Icon name={folded ? 'chevronRight' : 'chevronDown'} size={12} />
+        <Icon name="chevronRight" size={12} strokeWidth={2.2} className={cx('jn-fold-chev', !folded && 'open')} />
       </button>
       <button type="button" className="jn-proj-head-btn" title={title} onClick={onOpen}>
         {space && <span className="jn-dot" />}
@@ -2171,8 +2130,8 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
   // In the IDE, notes from more than one place are grouped: in All by Space, then project; else by project.
   const placed = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byPlace(rest, s) : null;
   const spaceLevel = placed && scope.at.kind === 'all';
-  // In the IDE a group's notes sit inside a line, so it is plain which notes belong to which head.
-  const inGroup = (rows) => (ide ? <div className="jn-group-notes">{rows}</div> : mobile ? <div className="m-card">{rows}</div> : rows);
+  // A group's notes on a card, as the iPhone's AJournal shows each day: plain which notes belong to which head.
+  const inGroup = (rows) => <div className={cx('m-card', ide && 'jn-group-notes')}>{rows}</div>;
   const rows = (notes) => inGroup(notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />));
   const projectGroup = (g) => {
     const key = `notes:p:${g.key}`;
@@ -2220,22 +2179,15 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
           }
         />
       ) : (
-        <div className="pane-header jn-head">
-          <span className="pane-title">AJournal</span>
-          <div className="pane-actions">
-            <button type="button" className={cx('icon-btn', searching && 'on')} title="Search Notes" aria-label="Search Notes" onClick={search}>
-              <Icon name="search" size={14} />
-            </button>
-            <button type="button" className="icon-btn" title="New Note" aria-label="New Note" onClick={newNote}>
-              <Icon name="pencil" size={14} />
-            </button>
-            {onClose && (
-              <button type="button" className="icon-btn" title={`Close${isMac ? ` (${MOD}J)` : ''}`} aria-label="Close" onClick={onClose}>
-                <Icon name="close" size={14} />
-              </button>
-            )}
+        <header className="jn-head jn-pane-top">
+          <div className="jn-pane-title">
+            <h2 className="jn-pane-name">AJournal</h2>
+            <div className="jn-pane-sub">{countLine}</div>
           </div>
-        </div>
+          <Round icon="search" label="Search Notes" className={cx('jn-pane-round', searching && 'on')} onClick={search} size={16} />
+          <Round icon="compose" label="New Note" className="jn-pane-round" onClick={newNote} size={16} />
+          {onClose && <Round icon="close" label={`Close${isMac ? ` (${MOD}J)` : ''}`} className="jn-pane-round" onClick={onClose} size={15} />}
+        </header>
       )}
       {mobile ? null : searching ? (
         <div className="jn-search">
@@ -2283,9 +2235,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
         {due.length > 0 && (
           <section className="jn-group due" aria-label="Reminders">
             <h3 className="jn-group-head">
-              {ide && <Icon name="clock" size={12} />}
-              Reminders {ide && <span className="jn-grow" />}
-              <span className="jn-group-count">{due.length}</span>
+              Reminders <span className="jn-group-count">{due.length}</span>
             </h3>
             {inGroup(
               due.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />),
@@ -2299,15 +2249,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
           : days.map((g) => (
               <section key={g.key} className="jn-group" aria-label={g.label}>
                 <h3 className="jn-group-head">{g.label}</h3>
-                {mobile ? (
-                  <div className="m-card">
-                    {g.notes.map((n) => (
-                      <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />
-                    ))}
-                  </div>
-                ) : (
-                  g.notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />)
-                )}
+                {inGroup(g.notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />))}
               </section>
             ))}
         {!list.length && loaded && (
