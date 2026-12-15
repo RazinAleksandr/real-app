@@ -5821,13 +5821,15 @@ try {
       await p.click('.context-menu .cm-item:has-text("gpu-schedule.pdf") >> nth=0');
       await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="gpu-schedule.pdf:"]');
       // Another screenshot swaps in (the first leaves the note).
-      const shotBefore = await askedRow('screenshot').locator('.jn-asked-name').innerText();
+      const shotWhen = askedRow('screenshot').locator('.jn-asked-where');
+      const shotBefore = await shotWhen.innerText();
+      expect(/\d:\d\d (AM|PM) · Desktop/.test(shotBefore) && (await shotWhen.evaluate((el) => el.scrollWidth <= el.clientWidth)), `the screenshot's time in its row: ${shotBefore}`);
       await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
       // Each says its time, so that two of one day are told apart.
       const shots = (await p.locator('.context-menu .cm-item').allInnerTexts()).filter((t) => t.includes('Screenshot'));
       expect(shots.length === 3 && shots.every((t) => /\d:\d\d (AM|PM)/.test(t)), `the screenshots offered: ${JSON.stringify(shots)}`);
       await p.locator('.context-menu .cm-item').nth(1).click();
-      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-name')?.textContent !== was, shotBefore);
+      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-where')?.textContent !== was, shotBefore);
       expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');
       // Choose File… answers the one not found with a file the user picks.
       const chooser = p.waitForEvent('filechooser');
