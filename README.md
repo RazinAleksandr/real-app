@@ -32,6 +32,8 @@ session that you can also open from a terminal.
 
 AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Add to <chat>** puts a note into the chat you are in.
 
+The orb at the top of the window is Real's proactive layer, off until you turn it on for a Space. It points out work that looks forgotten or half-done (a question you owe, broken work, the next step, an idea) right in the chat it is about, and you answer **Yes**, **Later** or **No**. A slider sets how much it says; nothing is sent without your Yes.
+
 ## Install
 
 ```sh

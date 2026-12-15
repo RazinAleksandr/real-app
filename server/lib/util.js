@@ -126,7 +126,7 @@ const CONFIG_DEFAULTS = {
   // Features on hold: built and in the code, off until the owner lifts the hold ("features": {"journalActions": true}).
   // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
   // sessionSearch: the chat search (⌘K, Go to Chat, the iPhone) and the router's history matches.
-  // proactive: the proactive brain (lib/brain.js) and its Proactive levels in the Space and project menus.
+  // proactive: the proactive layer (lib/brain.js): the orb, its moments in their chats, the levels.
   features: { journalActions: false, sessionSearch: false, proactive: false },
 };
 
@@ -165,10 +165,13 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
-    // where the proactive brain is on: {spaces: {spaceId: level}, projects: {"spaceId/projectId": level}}
+    // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
+    // hours ({from, to}, null for none; absent means the default)
     proactive: {
       spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
       projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+      muted: s.proactive?.muted && typeof s.proactive.muted === 'object' ? s.proactive.muted : {},
+      ...(s.proactive?.quiet === null || (s.proactive?.quiet && typeof s.proactive.quiet === 'object') ? { quiet: s.proactive.quiet } : {}),
     },
   };
 }

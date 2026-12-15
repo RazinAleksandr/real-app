@@ -4,10 +4,11 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  loadNotes, openNote, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
-  errorToast, openNewForm, onOpenSuggestion,
+  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
+import { setChatDraft } from './components/Chat.jsx';
 import { windowsOpen, windowsNeed, releaseSummary } from './lib.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
@@ -259,23 +260,31 @@ function openFromUrl() {
   openAgentFromApp(agentId, { draft, viewOnly });
 }
 
-// A suggestion of the proactive brain was clicked (a macOS notification, a push, a browser notification): ask the
-// server what it opens. A chat opens with the draft typed and not sent; an idea opens the New chat form in its project
-// with the draft as the first prompt.
-export async function openSuggestion(id) {
-  let r;
-  try {
-    r = await api.openSuggestion(id);
-  } catch (e) {
-    errorToast(e, 'Could not open the suggestion');
+// A moment's notification was clicked (macOS, a push, the browser): open its chat, where its card is.
+export function openSuggestion(id) {
+  whenBooted(() => openMoment(id));
+}
+onOpenSuggestion((id) => openSuggestion(id));
+
+// Yes on a moment: the server sent the draft (open the chat to watch it work), or it is typed into the chat for the
+// user to finish (draft; on the phone page it goes into the Chat view's message field), or the New chat form opens in
+// the moment's project with it (an idea, taken only when that chat starts). Nothing more is sent here.
+onMomentPlan((plan) => {
+  if (plan.action === 'new_chat') {
+    const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    toggleProactivePanel(false);
+    openNewForm({ spaceId: plan.spaceId, projectId: plan.projectId || null, name, prompt: plan.draft, momentId: plan.moment?.id || null });
     return;
   }
-  if (r.action === 'chat' && r.agentId) return openAgentFromApp(r.agentId, { draft: r.draft });
-  const name = String(r.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  openNewForm({ spaceId: r.spaceId, projectId: r.projectId || null, name, prompt: r.draft });
-}
-
-onOpenSuggestion((id) => whenBooted(() => openSuggestion(id)));
+  if (!plan.agentId) return;
+  if (plan.action === 'draft' && getState().isMobile) {
+    setChatDraft(plan.agentId, plan.draft);
+    openAgent(plan.agentId);
+    return;
+  }
+  if (plan.action === 'draft') openAgentFromApp(plan.agentId, { draft: plan.draft });
+  else openAgent(plan.agentId);
+});
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
@@ -398,9 +407,9 @@ export function initBridge({ page = 'main' } = {}) {
     openSettings() {
       whenBooted(() => openSettings());
     },
-    // A macOS notification of the proactive brain was clicked.
+    // A macOS notification of a moment was clicked.
     openSuggestion(id) {
-      whenBooted(() => openSuggestion(id));
+      openSuggestion(id);
     },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);

@@ -273,6 +273,13 @@ function readDraft(id) {
     return '';
   }
 }
+// A draft put into a chat's message field from elsewhere (Yes on a moment that the user finishes); an open Chat view
+// takes it at once.
+export function setChatDraft(id, text) {
+  saveDraft(id, text);
+  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text } }));
+}
+
 function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
@@ -372,6 +379,11 @@ export function ChatView({ agent, chat }) {
   const [openSteps, setOpenSteps] = useState(() => new Set());
   const [text, setText] = useState(() => readDraft(id));
   useEffect(() => saveDraft(id, text), [id, text]);
+  useEffect(() => {
+    const take = (e) => e.detail.id === id && setText(e.detail.text);
+    window.addEventListener('orbit-chat-draft', take);
+    return () => window.removeEventListener('orbit-chat-draft', take);
+  }, [id]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here

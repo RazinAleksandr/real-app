@@ -19,6 +19,7 @@ import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, re
 import { agentMenuItems, projectMenuItems, proactiveMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
+import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
@@ -736,6 +737,7 @@ function SpaceView() {
               <span className="row-label">
                 {a.name}
               </span>
+              <MomentMark agentId={a.id} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />

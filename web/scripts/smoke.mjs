@@ -1125,7 +1125,8 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive (on hold): with the flag off, no Proactive items in the Space and project menus', async () => {
+  await check('proactive (on hold): with the flag off, no orb and no Proactive items in the Space and project menus', async () => {
+    expect((await page.locator('.orb-btn').count()) === 0, 'an orb without the feature');
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the Space menu offers Proactive');
@@ -1134,42 +1135,6 @@ try {
     await page.waitForSelector('.cm-item:has-text("Copy Path")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the project menu offers Proactive');
     await page.keyboard.press('Escape');
-  });
-
-  await check('proactive (features=proactive): Off / Light / Medium for a Space and a project; a suggestion opens the New chat form with its draft', async () => {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    p.setDefaultTimeout(5000);
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive`);
-      await p.waitForSelector('.activity-bar');
-      if (!(await p.locator('.ab-space.selected[data-space="northwind"]').count())) await p.click('.ab-space[data-space="northwind"]');
-      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
-      await p.click('.space-menu-btn');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      const items = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts();
-      expect(items.length === 3 && /Off\s*✓/.test(items[0]), `Space items: ${items.join(' | ')}`);
-      await p.click('.cm-item:has-text("Proactive: Medium")');
-      const put = await p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'PUT' && r.path === '/api/proactive/level').pop()?.body);
-      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
-      await p.waitForTimeout(400); // the fixture answers after 160 ms
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Copy Path")');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      { const t = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts(); expect(/Medium\s*✓ Space/.test(t.join('|')), `the project does not say it follows its Space: ${t.join(' | ').replace(/\n/g, ' ')}`); }
-      await p.click('.cm-item:has-text("Proactive: Off")');
-      await p.waitForTimeout(400);
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Proactive: Off")');
-      expect(/Off\s*✓$/.test((await p.locator('.cm-item:has-text("Proactive: Off")').innerText()).trim()), 'the project\'s own Off is not checked');
-      await p.keyboard.press('Escape');
-      await p.evaluate(() => window.orbitApp.openSuggestion('sug-idea-1'));
-      await p.waitForSelector('.new-form .nf-prompt');
-      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
-      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
-      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/agents'))), 'a chat was created before the user confirmed');
-    } finally {
-      await p.close();
-    }
   });
 
   await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
@@ -1201,6 +1166,210 @@ try {
       await p.waitForFunction(() => document.querySelectorAll('.group').length === 2);
       await p.waitForSelector('.group:nth-of-type(2) .tab.active:has-text("write-tests")');
     } finally { await p.close(); }
+  });
+
+  // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
+  // chat (Yes / Later / No).
+  const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
+    const p = await browser.newPage(opts);
+    p.setDefaultTimeout(5000);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive${q}`);
+    await p.waitForSelector(opts.isMobile ? '.app' : '.activity-bar');
+    return p;
+  };
+  const fixtureReq = (p, method, path) => p.evaluate(([m, pa]) => (window.__orbitFixtureRequests || []).filter((r) => r.method === m && r.path === pa), [method, path]);
+
+  await check('proactive: one orb in the title bar with the count; its panel has the Spaces, the level slider and the moments', async () => {
+    const p = await proactivePage();
+    try {
+      await p.waitForSelector('.titlebar-right .orb-btn.has .orb-count');
+      expect((await p.locator('.titlebar-right .orb-btn').count()) === 1, 'not one orb');
+      expect((await p.locator('.orb-count').innerText()) === '4', `count: ${await p.locator('.orb-count').innerText()}`);
+      await p.click('.orb-btn');
+      await p.waitForSelector('.pv-panel .pv-slider');
+      const chips = await p.locator('.pv-space').allInnerTexts();
+      expect(chips.length === 3 && /Northwind\s*High/.test(chips[0]) && /Research\s*Light/.test(chips[1]) && /Personal\s*Off/.test(chips[2]), `Spaces: ${chips.join(' | ')}`);
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'High', 'Northwind is not at High');
+      expect(/ideas/.test(await p.locator('.pv-level-text').innerText()), 'High does not say it brings ideas');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 4, 'not 4 moments under Now');
+      expect((await p.locator('.pv-section:has-text("Later") .moment-row').count()) === 1, 'the snoozed moment is not under Later');
+      expect((await p.locator('.pv-section:has-text("Earlier") .moment-row .rating').count()) === 1, 'the answered moment has no rating');
+      // the keyboard moves the level: ← from High is Medium, for the Space shown
+      await p.focus('.pv-slider');
+      await p.keyboard.press('ArrowLeft');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'Medium');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
+      expect(/next step/i.test(await p.locator('.pv-level-text').innerText()), 'Medium does not say what it does');
+      // turned down, the Space's idea leaves (Medium has no ideas): 3 under Now and on the orb
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 3 && !(await p.locator('.pv-panel .moment.kind-idea').count()), 'the idea stayed at Medium');
+      // another Space's chip shows its own level; a click on Off's stop turns it off
+      await p.click('.pv-space:has-text("Research")');
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'Light', 'Research is not at Light');
+      await p.click('.pv-stop[aria-label="Off"]');
+      await p.waitForSelector('.pv-space:has-text("Research") .pv-space-level:not(.on)');
+      // quiet hours: a menu of ranges
+      await p.click('.pv-quiet');
+      await p.click('.cm-item:has-text("No Quiet Hours")');
+      await p.waitForSelector('.pv-quiet:has-text("No quiet hours")');
+      expect((await fixtureReq(p, 'PUT', '/api/proactive/quiet')).pop()?.body?.quiet === null, 'quiet hours not cleared');
+      // a Space that is off shows its own empty state, not the other Spaces' moments
+      await p.click('.pv-space:has-text("Personal")');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      expect(!(await p.locator('.pv-panel .moment').count()), 'another Space’s moments under Personal');
+      // Home turns Northwind off: its moments leave the panel and the orb; End puts it back at High
+      await p.click('.pv-space:has-text("Northwind")');
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Home');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      await p.waitForSelector('.titlebar-right .orb-btn:not(.has)');
+      expect(!(await p.locator('.orb-count').count()), 'the orb still counts the moments of a Space that is off');
+      await p.keyboard.press('End');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'High');
+      // a toast while the panel is open stands to its left, over neither the panel nor its list
+      await p.click('.pv-head .icon-btn[title^="Look now"]');
+      await p.waitForSelector('.toast:has-text("Nothing new")', { timeout: 6000 });
+      const [toastRight, panelLeft] = await p.evaluate(() => [document.querySelector('.toast').getBoundingClientRect().right, document.querySelector('.pv-panel').getBoundingClientRect().left]);
+      expect(toastRight <= panelLeft, `the toast (right ${toastRight}) covers the panel (left ${panelLeft})`);
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pv-panel', { state: 'detached' });
+      expect(await p.evaluate(() => document.activeElement?.classList.contains('orb-btn')), 'Esc does not give the focus back to the orb');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: the moment shows in its chat; Yes sends its message, then a line asks how useful it was', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat:has-text("Left unfinished")');
+      expect((await p.locator('.row-agent:has-text("ledger-flaky-tests") .moment-mark').count()) === 1, 'no mark on the chat row');
+      await p.waitForFunction(() => (window.__orbitFixtureRequests || []).some((r) => r.path === '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/seen'));
+      // the card hides to a pill and comes back
+      await p.click('.chat-moment .moment-hide');
+      await p.click('.chat-moment-pill');
+      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => /\/(send|input)$/.test(r.path)))), 'something was sent before Yes');
+      await p.click('.chat-moment .moment-yes:has-text("Yes, send")');
+      await p.waitForSelector('.toast:has-text("Sent to ledger-flaky-tests")');
+      await p.waitForSelector('.chat-moment', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes request');
+      await p.waitForSelector('.chat-rate .rating-n');
+      await p.click('.chat-rate .rating-n:has-text("4")');
+      await p.waitForSelector('.chat-rate', { state: 'detached' });
+      const fb = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/feedback')).pop()?.body;
+      expect(fb?.rating === 4, `feedback ${JSON.stringify(fb)}`);
+      expect((await p.locator('.orb-count').innerText()) === '3', 'the orb did not count down');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat');
+      await p.setViewportSize({ width: 1000, height: 360 });
+      await p.waitForTimeout(300);
+      const [card, view] = await p.evaluate(() => [document.querySelector('.chat-moment').getBoundingClientRect().bottom, document.querySelector('.agent-view').getBoundingClientRect().bottom]);
+      expect(card <= view - 140, `card bottom ${card}, chat bottom ${view}`);
+      expect(await p.evaluate(() => { const c = document.querySelector('.moment-chat'); return c.scrollHeight > c.clientHeight && getComputedStyle(c).overflowY === 'auto'; }), 'the card is cut instead of scrolling');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: a moment that waits on the user only types its draft; Later and No take their reasons', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("atlas-ui-polish")');
+      await p.waitForSelector('.chat-moment:has-text("Waiting on you")');
+      expect((await p.locator('.chat-moment .moment-yes').innerText()).trim() === 'Yes, type it', 'an owed moment offers to send');
+      expect((await p.locator('.chat-moment .moment-edit').count()) === 0, 'Edit first on a draft');
+      // Later → In 1 Hour
+      await p.click('.chat-moment .moment-later');
+      await p.click('.cm-item:has-text("In 1 Hour")');
+      await p.waitForSelector('.toast:has-text("Later")');
+      const later = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-owed-atlas-ui-polish/later')).pop()?.body;
+      expect(later && Math.abs(later.until - Date.now() - 3600e3) < 60e3, `later ${JSON.stringify(later)}`);
+      // No → No More "Idea" Here, from the orb; the panel says what is muted and takes it back
+      await p.click('.orb-btn');
+      const idea = p.locator('.pv-panel .moment.kind-idea');
+      await idea.locator('.moment-no').click();
+      await p.click('.cm-item:has-text("No More")');
+      await p.waitForSelector('.pv-muted .pv-chip:has-text("Idea")');
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/no')).pop()?.body?.reason === 'mute', 'not muted');
+      await p.click('.pv-muted .pv-chip');
+      await p.waitForSelector('.pv-muted', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/unmute')).pop()?.body?.kind === 'idea', 'not unmuted');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: Yes on an idea opens the New chat form with its first message, and nothing starts by itself', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.waitForSelector('.new-form .nf-prompt');
+      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
+      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
+      expect(!(await fixtureReq(p, 'POST', '/api/agents')).length, 'a chat was created before the user confirmed');
+      expect(!(await p.locator('.pv-panel').count()), 'the panel stays open over the form');
+      // Cancel: no chat, and the idea still waits
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      expect((await p.locator('.orb-count').innerText()) === '4', 'the idea was taken without a chat');
+      // Create: the idea is taken, with the new chat as where its rating is asked
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.click('.nf-agent [data-agent="codex"]'); // Northwind's Codex is signed in, its Claude is not
+      await p.click('.new-form .btn.primary');
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      const taken = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/yes')).pop()?.body;
+      const made = (await fixtureReq(p, 'POST', '/api/agents')).length;
+      expect(made === 1 && typeof taken?.started === 'string', `Yes after Create: ${JSON.stringify(taken)}, chats made ${made}`);
+      // a notification's link (the app's openSuggestion) opens the moment's chat
+      await p.evaluate(() => window.orbitApp.openSuggestion('mo-next_step-atlas-context-window'));
+      await p.waitForSelector('.tab.active:has-text("atlas-context-window")');
+      await p.waitForSelector('.chat-moment:has-text("Next step")');
+      // a project follows its Space or has its own level
+      await p.click('.row-project:has-text("atlas")', { button: 'right' });
+      await p.click('.cm-item:has-text("Proactive: High (Space)")');
+      await p.waitForSelector('.quick-pick .pal-item:has-text("Like the Space (High)")');
+      await p.click('.quick-pick .pal-item:has-text("Light")');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.projectId && put.level === 'light', `PUT ${JSON.stringify(put)}`);
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: no orb when the server has no proactive layer; a grey orb when every Space is off', async () => {
+    const p = await proactivePage('&proactive=none');
+    try {
+      await p.waitForSelector('.titlebar-right .help-btn');
+      await p.waitForTimeout(300);
+      expect((await p.locator('.orb-btn').count()) === 0, 'an orb without the feature');
+    } finally { await p.close(); }
+    const q = await proactivePage('&proactive=off');
+    try {
+      await q.waitForSelector('.orb-btn .orb-off');
+      await q.click('.orb-btn');
+      await q.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+    } finally { await q.close(); }
+  });
+
+  await check('proactive on the phone: the orb on the home screen opens a sheet; the card sits above the chat', async () => {
+    const p = await proactivePage('', { ...devices['iPhone 15 Pro'] });
+    try {
+      await p.waitForSelector('.m-orb.has .orb-count');
+      await p.click('.m-orb');
+      await p.waitForSelector('.pv-panel.pv-sheet .pv-slider');
+      await p.click('.pv-backdrop', { position: { x: 20, y: 20 } });
+      await p.waitForSelector('.pv-sheet', { state: 'detached' });
+    } finally { await p.close(); }
+    const q = await proactivePage('&suggestion=mo-unfinished-ledger-flaky-tests', { ...devices['iPhone 15 Pro'] });
+    try {
+      await q.waitForSelector('.chat-moment.mobile .moment-mobile:has-text("Finish the CI-only sort test fix")');
+      await q.click('.chat-moment.mobile .moment-yes');
+      await q.waitForSelector('.chat-moment.mobile', { state: 'detached' });
+      expect((await fixtureReq(q, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes from the phone');
+    } finally { await q.close(); }
   });
 
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {

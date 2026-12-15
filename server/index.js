@@ -82,14 +82,15 @@ const usage = new Usage({
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
-// The proactive brain (on hold: config "features": {"proactive": true}). It reads the chats of the Spaces and projects
-// where it is on and suggests; it never starts or types into a chat. Its budget is the 5-hour window of the account
-// it would call: the Space's Claude account, else its Codex account.
+// The proactive layer. It reads the chats of the Spaces and projects where it is on and finds moments; it never
+// starts or types into a chat (a moment's Yes does, below). Its budget is the 5-hour window of the account it would
+// call: the Space's Claude account, else its Codex account. On hold: on only with "features": {"proactive": true}.
+const proactiveOn = () => config.features?.proactive === true;
 const brain = new Brain({
   registry, state, saveState,
   judge: brainJudge,
   context: brainContext({ registry, journal }),
-  enabled: () => config.features.proactive,
+  enabled: proactiveOn,
   usedPct: async (spaceId) => {
     const claude = accountForSpace(spaceId, 'claude');
     if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
@@ -97,7 +98,7 @@ const brain = new Brain({
     return card?.limits?.fiveHour?.pct ?? null;
   },
 });
-if (config.features.proactive) brain.start();
+if (proactiveOn()) brain.start();
 startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -482,31 +483,6 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return journalWork.plan(id);
     if (m === 'POST') return journalWork.handoff(id, (await readBody(req)).agentId);
   }
-  // The proactive brain (on hold): where it is on, its suggestions, a run now, the click, "no", a rating.
-  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
-    requireFeature(config, 'proactive');
-    if (m === 'GET' && p === '/api/proactive') return { levels: brain.levels, suggestions: brain.list({ space: q.get('space') || undefined }), learned: brain.learned() };
-    if (m === 'PUT' && p === '/api/proactive/level') {
-      const b = await readBody(req);
-      const levels = brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
-      broadcast({ type: 'proactive', levels });
-      return { levels };
-    }
-    if (m === 'POST' && p === '/api/proactive/run') {
-      const b = await readBody(req);
-      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
-      return brain.run(b.spaceId, { force: true });
-    }
-    if ((mm = p.match(/^\/api\/proactive\/suggestions\/([^/]+)\/(open|dismiss|close|feedback)$/)) && m === 'POST') {
-      const id = decodeURIComponent(mm[1]);
-      const b = await readBody(req);
-      if (mm[2] === 'open') return brain.open(id);
-      if (mm[2] === 'dismiss') return brain.dismiss(id, b);
-      if (mm[2] === 'close') return brain.close(id);
-      return brain.feedback(id, b);
-    }
-    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
-  }
   // A note's recording: { name } transcribes it (again), { name, entries } splits it into notes, { name, keep: true }
   // keeps it one note; DELETE ?name= stops transcribing.
   if ((mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
@@ -517,6 +493,45 @@ async function api(req, res, url, auth = {}) {
       if (entries !== undefined) return journalVoice.accept(id, name, entries);
       return keep === true ? journalVoice.keep(id, name) : journalVoice.start(id, name);
     }
+  }
+  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. On hold: on only where
+  // config.json says "features": {"proactive": true}.
+  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
+    if (!proactiveOn()) throw new HttpError(404, { error: 'feature_off', message: 'The proactive layer is off on this server.' });
+    if (m === 'GET' && p === '/api/proactive') return brain.snapshot({ space: q.get('space') || undefined });
+    if (m === 'PUT' && p === '/api/proactive/level') {
+      const b = await readBody(req);
+      return brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
+    }
+    if (m === 'PUT' && p === '/api/proactive/quiet') return brain.setQuiet((await readBody(req)).quiet);
+    if (m === 'POST' && p === '/api/proactive/unmute') {
+      const b = await readBody(req);
+      return brain.unmute(b.spaceId, b.kind);
+    }
+    if (m === 'POST' && p === '/api/proactive/run') {
+      const b = await readBody(req);
+      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
+      return brain.run(b.spaceId, { force: true });
+    }
+    if ((mm = p.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/)) && m === 'POST') {
+      const id = decodeURIComponent(mm[1]);
+      const b = await readBody(req);
+      // Yes is the user's word: only now does a moment's draft reach its chat (sent, or typed in for the user to finish).
+      // An idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
+      // Cancel leaves it waiting.
+      if (mm[2] === 'yes') {
+        const plan = brain.plan(id, { edit: b.edit === true });
+        if (plan.action === 'new_chat' && typeof b.started !== 'string') return plan;
+        if (plan.action === 'send') await agents.send(plan.agentId, plan.draft, true);
+        return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? b.started : null }) };
+      }
+      if (mm[2] === 'later') return brain.later(id, { until: b.until });
+      if (mm[2] === 'no') return brain.dismiss(id, { reason: b.reason, comment: b.comment });
+      if (mm[2] === 'seen') return brain.seen(id);
+      if (mm[2] === 'closed') return brain.closed(id);
+      return brain.feedback(id, b);
+    }
+    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -878,10 +893,13 @@ codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse 
 });
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
 // at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
-brain.on('suggestion', (sug) => {
-  broadcast({ type: 'suggestion', suggestion: sug });
-  osNotify(sug.title, sug.body);
-  phoneNotify({ suggestion: sug }).catch((e) => console.error('[orbit] push:', e.message));
+// Every window and the phone redraw the orb and the cards from one frame; a moment the level lets interrupt is also
+// a notification: Real.app posts it from the `suggestion` frame, a phone gets a push that opens its chat.
+brain.on('changed', () => broadcast({ type: 'proactive', proactive: brain.snapshot() }));
+brain.on('notify', (mo) => {
+  broadcast({ type: 'suggestion', suggestion: mo });
+  osNotify(mo.title, mo.why);
+  phoneNotify(null, momentPayload(mo)).catch((e) => console.error('[orbit] push:', e.message));
 });
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
@@ -894,16 +912,19 @@ journal.startReminders();
 
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
-// A push to the phone when nobody is at the Mac: Web Push to the phone page, and the Real iPhone app's chats through the
-// relay (it schedules note reminders itself; suggestions go to Web Push only).
-async function phoneNotify(ev, payload = ev?.suggestion ? suggestionPayload(ev.suggestion) : notifyPayload(ev)) {
+// A push to the phone when nobody is at the Mac: Web Push to the phone page, and the Real iPhone app's chats and
+// moments through the relay (it schedules note reminders itself).
+async function phoneNotify(ev, payload = notifyPayload(ev)) {
   if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await Promise.all([hasSubscriptions() && sendPush(payload), ev && !ev.suggestion && hasPushDevices() && pushToDevices(payload)]);
+  // The iPhone app schedules a note's reminder itself; its APNs notifications are only about chats (a moment opens its
+  // chat there).
+  await Promise.all([hasSubscriptions() && sendPush(payload), (ev || payload.kind === 'moment') && hasPushDevices() && pushToDevices(payload)]);
 }
 
-function suggestionPayload(sug) {
-  return { title: sug.title, body: sug.body, kind: 'suggestion', suggestionId: sug.id, url: `./?suggestion=${encodeURIComponent(sug.id)}` };
+// A moment as a push: the phone page opens its chat with the card; the iPhone app opens the chat (`agentId`).
+function momentPayload(mo) {
+  return { title: mo.title, body: mo.why || '', kind: 'moment', suggestionId: mo.id, agentId: mo.agentId || undefined, url: `./?suggestion=${encodeURIComponent(mo.id)}` };
 }
 
 async function macIdleSeconds() {

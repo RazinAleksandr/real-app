@@ -125,8 +125,13 @@ let state = {
   version: '',
   // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
   features: {},
-  // Where the proactive brain is on (features.proactive): {spaces: {id: level}, projects: {"space/project": level}}.
-  proactive: { spaces: {}, projects: {} },
+  // The proactive layer as the server sees it: {spaces: {id: level}, projects: {"space/project": level}, muted, quiet,
+  // moments, today: {spaces: {id: {looks, costUsd}}}, looking: [spaceId]}; null until loaded or when the server has it
+  // off. proactivePanel: the orb's panel is open (proactiveFocus: the moment to show first).
+  proactive: null,
+  proactivePanel: false,
+  proactiveFocus: null,
+  proactiveSpace: null,
   events: 'connecting',
   spaces: [],
   agents: [],
@@ -680,8 +685,8 @@ function startEvents() {
         onReminder(msg.note);
       } else if (msg.type === 'machines') {
         loadMachines(); // another machine came online, went offline, was added or removed
-      } else if (msg.type === 'proactive' && msg.levels) {
-        setState({ proactive: msg.levels });
+      } else if (msg.type === 'proactive' && msg.proactive) {
+        setState({ proactive: msg.proactive });
       } else if (msg.type === 'suggestion' && msg.suggestion) {
         onSuggestion(msg.suggestion);
       } else if (msg.type === 'board') {
@@ -730,13 +735,15 @@ export function renameAgent(from, to, reuse) {
 }
 
 const notifiedTurns = new Set();
+// ------------------------------------------------------------------ the proactive layer
 
-// ------------------------------------------------------------------ the proactive brain (on hold)
+export const PROACTIVE_LEVELS = ['off', 'light', 'medium', 'high'];
+// What a moment is, in the user's words.
+export const MOMENT_KIND = { owed: 'Waiting on you', unfinished: 'Left unfinished', next_step: 'Next step', idea: 'Idea' };
 
-// Where the brain is on, when the server has the feature.
+// The server's picture (levels, quiet hours, moments, the day's looks); null when the server has the layer off.
 export function loadProactive() {
-  if (!featureOn('proactive')) return;
-  api.proactive().then((r) => setState({ proactive: r.levels || { spaces: {}, projects: {} } }), () => {});
+  return api.proactive().then((r) => setState({ proactive: r }), () => setState({ proactive: null }));
 }
 
 // The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
@@ -745,17 +752,113 @@ export function proactiveLevel(spaceId, projectId = null, s = state) {
   return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
 }
 
+// Moments waiting for an answer, newest first; the one of a chat.
+export const liveMoments = (s = state) => (s.proactive?.moments || []).filter((m) => m.status === 'shown');
+export const momentOf = (agentId, s = state) => (agentId ? liveMoments(s).find((m) => m.agentId === agentId) || null : null);
+
 export async function setProactiveLevel(spaceId, projectId, level) {
   try {
-    const r = await api.setProactiveLevel(spaceId, projectId || null, level);
-    setState({ proactive: r.levels });
+    setState({ proactive: await api.setProactiveLevel(spaceId, projectId || null, level) });
   } catch (e) {
     errorToast(e, 'Could not change the proactive level');
   }
 }
 
-// A suggestion the brain let through. Real.app posts it as a macOS notification itself; a browser tab shows one
-// only with desktop notifications on, like the chats' own.
+export async function setProactiveQuiet(quiet) {
+  try {
+    setState({ proactive: await api.setProactiveQuiet(quiet) });
+  } catch (e) {
+    errorToast(e, 'Could not change the quiet hours');
+  }
+}
+
+export async function unmuteMoments(spaceId, kind) {
+  try {
+    setState({ proactive: await api.unmuteProactive(spaceId, kind) });
+  } catch (e) {
+    errorToast(e, 'Could not turn it back on');
+  }
+}
+
+// "Look now": one look at a Space past the waiting; says what it found or why nothing.
+export async function proactiveLook(spaceId) {
+  try {
+    const r = await api.proactiveLook(spaceId);
+    if (r.skipped) toast({ title: 'No look this time', body: LOOK_SKIPPED[String(r.skipped).replace(/_\d+pct$/, '')] || r.skipped, timeout: 5000 });
+    else if (!r.moments?.length) toast({ title: 'Nothing new', body: r.silentReason || 'Everything recent is handled.', timeout: 5000 });
+  } catch (e) {
+    errorToast(e, 'Could not look now');
+  }
+}
+const LOOK_SKIPPED = {
+  budget: 'The account is past 80 % of its 5-hour window. Real looks again when it frees up.',
+  no_signed_in_agent: 'This Space has no signed-in Claude or Codex account.',
+  judge_timeout: 'The model did not answer in time. Try again in a minute.',
+};
+
+// focus: the moment to show first; spaceId: the Space whose level the slider shows (else the selected one).
+export function toggleProactivePanel(open = !state.proactivePanel, focus = null, spaceId = null) {
+  setState({ proactivePanel: open, proactiveFocus: open ? focus : null, proactiveSpace: open ? spaceId : null });
+  if (open && !state.proactive) loadProactive();
+}
+
+// The answers. Yes comes back with what to do: the server sent the draft (send), or the page types it (draft) or opens
+// the New chat form (new_chat); app.js does that (it knows the terminals).
+let momentOpener = () => {};
+export function onMomentPlan(fn) {
+  momentOpener = fn;
+}
+
+export async function answerMoment(mo, answer, body = {}) {
+  try {
+    const r = await api.momentAnswer(mo.id, answer, body);
+    if (answer === 'yes') {
+      momentOpener(r);
+      if (r.action === 'send') toast({ title: `Sent to ${agentById(r.agentId)?.name || 'the chat'}`, body: 'Rate it when you have seen the result.', timeout: 4000 });
+    } else if (answer === 'later') {
+      toast({ title: 'Later', body: `Back ${dayTime(r.snoozedUntil)}.`, timeout: 3000 });
+    } else if (answer === 'no' && body.reason === 'mute') {
+      toast({ title: `No more “${MOMENT_KIND[mo.kind]}” here`, body: 'Turn it back on in the orb’s panel.', timeout: 5000 });
+    }
+    if (!['seen', 'closed'].includes(answer)) loadProactive();
+    return r;
+  } catch (e) {
+    if (answer !== 'seen') errorToast(e, 'Could not answer the moment');
+    if (e.status === 409 || e.status === 404) loadProactive();
+    return null;
+  }
+}
+
+// "today at 14:30", "tomorrow at 09:00", "Mon at 09:00".
+export function dayTime(t, now = Date.now()) {
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400e3);
+  if (days === 0) return `today at ${hm}`;
+  if (days === 1) return `tomorrow at ${hm}`;
+  return `${d.toLocaleDateString([], { weekday: 'short' })} at ${hm}`;
+}
+
+// A notification of a moment was clicked (macOS, a push, the browser): open its chat, where the card is; an idea has
+// no chat yet, so the orb's panel opens on it.
+export async function openMoment(id) {
+  let mo = (state.proactive?.moments || []).find((m) => m.id === id);
+  if (!mo) {
+    await loadProactive();
+    mo = (state.proactive?.moments || []).find((m) => m.id === id);
+  }
+  if (!mo) {
+    toast({ title: 'That moment is gone', body: 'It was answered or its chat moved on.', timeout: 4000 });
+    return;
+  }
+  if (mo.agentId && mo.status === 'shown') {
+    setState({ proactivePanel: false });
+    openAgent(mo.agentId);
+  } else toggleProactivePanel(true, mo.id);
+}
+
+// A moment the level lets interrupt. Real.app posts it as a macOS notification itself; a browser tab shows one only
+// with desktop notifications on, like the chats' own.
 let openSuggestionHandler = () => {};
 export function onOpenSuggestion(fn) {
   openSuggestionHandler = fn;
@@ -764,7 +867,7 @@ function onSuggestion(sug) {
   if (window.webkit?.messageHandlers?.orbit) return;
   if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
   try {
-    const n = new Notification(sug.title, { body: sug.body || '', tag: `orbit-suggestion-${sug.id}` });
+    const n = new Notification(sug.title, { body: sug.why || '', tag: `orbit-suggestion-${sug.id}` });
     n.onclick = () => {
       window.focus();
       openSuggestionHandler(sug.id);
@@ -2072,8 +2175,12 @@ export function resolveDialog(value) {
 
 // An omitted name gets a readable default. The server also checks names from other windows.
 // No name: the agent names the chat (Claude Code from its first message, Codex its thread name or first message).
+// A form opened by Yes on a proactive idea (momentId) takes the idea once its chat starts; Cancel leaves it waiting.
 export async function createFromForm(options) {
-  return createAgent({ ...options, name: options.name?.trim() || undefined });
+  const momentId = state.newForm?.momentId;
+  const agent = await createAgent({ ...options, name: options.name?.trim() || undefined });
+  if (momentId && agent?.id) api.momentAnswer(momentId, 'yes', { started: agent.id }).then(loadProactive, () => {});
+  return agent;
 }
 
 // Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
