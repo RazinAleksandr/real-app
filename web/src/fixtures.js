@@ -650,13 +650,13 @@ function fakeQr(text) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#000">${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}${cells.join('')}</g></svg>`;
 }
 
-const TAILSCALE = { installed: true, running: true, dnsName: 'orbit-mac.tail4f2a.ts.net', httpsUrl: 'https://orbit-mac.tail4f2a.ts.net' };
+const TAILSCALE = { installed: true, running: true, dnsName: 'mac.tail0.ts.net', httpsUrl: 'https://mac.tail0.ts.net' };
 
 function remoteView() {
   const r = getDb().remote;
   const urls = r.enabled
     ? [
-        `https://orbit-mac.tail4f2a.ts.net/#token=${r.token}`,
+        `https://mac.tail0.ts.net/#token=${r.token}`,
         `http://100.101.102.103:47800/#token=${r.token}`,
         `http://192.168.1.23:47800/#token=${r.token}`,
       ]
@@ -1686,7 +1686,7 @@ export async function fixtureRequest(method, rawPath, body) {
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
     return { text: FIXTURE_MD.replace('{name}', name) };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|vscode|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
@@ -1805,7 +1805,7 @@ export async function fixtureRequest(method, rawPath, body) {
         a.lastActive = Date.now();
         emitAgents();
         addMsg(a, { role: 'user', text: body.text });
-        replyLater(a, DEMO ? 'On it.' : '(fixtures) Got it. In a live session Claude would now work on this.');
+        replyLater(a, DEMO ? 'On it.' : 'Got it. In a live session Claude would now work on this.');
         finishLater(a);
       } else answerQuestion(a, body?.text);
       return { ok: true, via };
@@ -1819,7 +1819,7 @@ function finishLater(a) {
     if (a.status !== 'working') return;
     a.status = 'idle';
     a.lastActive = Date.now();
-    a.lastReply = DEMO ? 'Done: the change is in place.' : '(fixtures) Done. In a live session this is the last thing Claude said.';
+    a.lastReply = DEMO ? 'Done: the change is in place.' : 'Done. In a live session this is the last thing Claude said.';
     if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
     emitAgents();
     emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
@@ -1901,8 +1901,10 @@ const DEMO_TOOL = {
 };
 function demoTranscript(agent, w, cols) {
   const L = [];
-  wrap(agent.asked || agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
-  L.push('');
+  if (agent.lastPrompt) { // a new chat without a first message has none
+    wrap(agent.asked || agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+    L.push('');
+  }
   if (DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
   if (agent.status === 'needs_input') {
     L.push(...said('The toggle is ready. One question first:', w), '');
@@ -1985,7 +1987,7 @@ function inputBox(cols) {
 function codexBanner(agent, cols) {
   const w = Math.max(24, Math.min(cols - 1, 60));
   return [
-    ...box([`${BOLD}>_ OpenAI Codex${RESET} ${GREY}(fixtures)${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
+    ...box([`${BOLD}>_ OpenAI Codex${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
     '',
     `${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`,
     '',
@@ -2013,12 +2015,12 @@ function exchange(text, cols, codex) {
   if (codex) {
     let out = '';
     wrap(text, cols - 4).forEach((l, i) => (out += `${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}\r\n`));
-    return `${out}\r\n\u2022 ${GREY}(fixtures)${RESET} Got it. In a live session Codex would now work on this.\r\n\r\n`;
+    return `${out}\r\n\u2022 Got it. In a live session Codex would now work on this.\r\n\r\n`;
   }
   let out = '';
   wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
   out += '\r\n';
-  out += `⏺ ${GREY}(fixtures)${RESET} Got it. In a live session Claude Code would now work on this.\r\n`;
+  out += `⏺ Got it. In a live session Claude Code would now work on this.\r\n`;
   out += `  Start the Real server to attach to real background agents.\r\n\r\n`;
   return out;
 }
