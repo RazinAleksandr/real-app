@@ -797,6 +797,38 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('Sample world: the journal has notes in every Space, a task gets its own reply, and no chat shows the same text as another', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&view=map`);
+      await p.click('.ab-journal');
+      await p.click('.jn-seg-btn:has-text("All")');
+      const notes = (await p.locator('.jn-note-row').allInnerTexts()).join('\n');
+      for (const t of ['On the way home', 'Before the launch', 'Pasta that worked']) expect(notes.includes(t), `no "${t}" in the journal: ${notes.slice(0, 300)}`);
+      const seen = new Map();
+      for (const [space, names] of [['side', ['onboarding-flow', 'pricing-page']], ['acme', ['write-tests', 'fix-login-bug']]]) {
+        await p.click(`.ab-space[data-space="${space}"]`);
+        for (const n of names) {
+          await p.locator(`.row-agent:has-text("${n}")`).first().click();
+          await p.waitForSelector(`.tab.active:has-text("${n}")`);
+          await p.waitForFunction(() => /[>›] \S+ \S+/.test([...document.querySelectorAll('.group .xterm-rows')].find((x) => x.getClientRects().length)?.innerText || ''));
+          const text = await p.evaluate(() => [...document.querySelectorAll('.group .xterm-rows')].find((x) => x.getClientRects().length).innerText);
+          const task = text.split('\n').find((l) => /^[>›] \S+ \S+/.test(l));
+          expect(!seen.has(task), `${n} shows the task of ${seen.get(task)}: ${task}`);
+          seen.set(task, n);
+        }
+      }
+      await p.keyboard.press('Meta+k');
+      await p.waitForSelector('.pal-input');
+      await p.keyboard.type('People get logged out again');
+      await p.waitForSelector('.pal-item.route.top:has-text("fix-login-bug")');
+      await p.keyboard.press('Meta+Enter');
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await p.locator('.row-agent:has-text("fix-login-bug")').first().click();
+      await p.waitForFunction(() => /People get logged out again[\s\S]*Fixed: the cookie was lost/.test([...document.querySelectorAll('.group .xterm-rows')].find((x) => x.getClientRects().length)?.innerText || ''), null, { timeout: 15000 });
+    } finally { await p.close(); }
+  });
+
   await check('Remote on through the relay alone: its button in the activity bar says on', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
@@ -2079,8 +2111,8 @@ try {
         await m.waitForSelector(`.c-user:not(.pending):has-text("${text}")`, { timeout: 4000 });
         expect((await m.locator('.c-user.pending').count()) === 0, 'pending bubble left behind');
         await m.waitForSelector('.c-assistant:has-text("On it.")', { timeout: 5000 });
-        await m.waitForSelector('.c-step:has-text("src/App.tsx") .c-step-ok', { timeout: 5000 }); // result filled in place
-        expect((await m.locator('.c-step:has-text("src/App.tsx")').count()) === 1, 'the updated step was appended twice');
+        await m.waitForSelector('.c-step:has-text("tests/api/login.test.ts") .c-step-ok', { timeout: 5000 }); // result filled in place
+        expect((await m.locator('.c-step:has-text("tests/api/login.test.ts")').count()) === 1, 'the updated step was appended twice');
       });
 
       await check('phone chat: Terminal shows the xterm for a background chat; Chat comes back', async () => {

@@ -165,10 +165,10 @@ const DEMO_AGENT_DEFS = [
   ['acme', 'api', 'write-tests', 'idle', 50, 'Write API tests for signup, orders and login', { uc: 5, reply: 'Signup and orders are covered: 9 tests, all pass. Login is next.' }],
   ['acme', 'api', 'rate-limits', 'dormant', 26 * H, 'Add rate limits to the public API', { uc: 7, reply: 'Done: 100 requests a minute per key, with a clear error message.' }],
   ['side', 'mobile-app', 'onboarding-flow', 'working', 1, 'Build the three onboarding screens', { uc: 8, reply: 'Screens 1 and 2 are done. Now the last one, with the sign-up button.' }],
-  ['side', 'mobile-app', 'push-notifications', 'dormant', 2 * D, 'Send a push notification when someone replies', { uc: 3 }],
-  ['side', 'landing', 'pricing-page', 'idle', 3 * H, 'Make a simple pricing page with three plans', { uc: 5, reply: 'Done: Free, Pro and Team, with a monthly or yearly switch.' }],
-  ['personal', 'blog', 'next-post', 'dormant', 20 * H, 'Outline my next post about learning to cook', { uc: 3 }],
-  ['personal', null, 'weekly-plan', 'dormant', 2 * D, 'Plan my week: gym, groceries and the dentist', { uc: 2 }],
+  ['side', 'mobile-app', 'push-notifications', 'dormant', 2 * D, 'Send a push notification when someone replies', { uc: 3, reply: 'Done: a reply sends one push, and quiet hours are respected.' }],
+  ['side', 'landing', 'pricing-page', 'idle', 3 * H, 'Make a simple pricing page with three plans', { uc: 5, codex: true, reply: 'Done: Free, Pro and Team, with a switch for monthly or yearly prices.' }],
+  ['personal', 'blog', 'next-post', 'dormant', 20 * H, 'Outline my next post about learning to cook', { uc: 3, reply: 'The outline has five parts. The third one still needs a recipe.' }],
+  ['personal', null, 'weekly-plan', 'dormant', 2 * D, 'Plan my week: gym, groceries and the dentist', { uc: 2, reply: 'Gym on Monday and Thursday, groceries on Saturday, the dentist on Wednesday at 10.' }],
 ];
 const DEMO_SPACE_ACCOUNT = { acme: 'acme', side: 'default', personal: 'default' };
 const NEW_USER_AGENT_DEFS = [
@@ -437,6 +437,17 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
+  if (DEMO) {
+    const { ids, parts, ...own } = byId.default;
+    byId.default = own;
+    byId.acme = {
+      plan: 'team',
+      limits: { source: 'claude', asOf: now, plan: 'team', available: true, fiveHour: { pct: 38, resetsAt: now + 1.6 * H },
+        week: { pct: 46.5, resetsAt: now + 77 * H }, more: [] },
+      today: claude(18.2, 22.6e6, [{ model: 'claude-opus-5-5', cost: 14.9, tokens: 16.4e6 }, { model: 'claude-sonnet-5-5', cost: 3.3, tokens: 6.2e6 }]),
+      week: claude(96.4, 124e6, [{ model: 'claude-opus-5-5', cost: 79.1, tokens: 92e6 }, { model: 'claude-sonnet-5-5', cost: 17.3, tokens: 32e6 }]),
+    };
+  }
   const accounts = accountsView().accounts.map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
     ...(byId[a.id] || {
@@ -592,7 +603,7 @@ function route({ text, spaceId }) {
   const candidates = d.agents.filter((a) => !a.archived && (!spaceId || a.spaceId === spaceId || true));
   const scored = candidates
     .map((a) => {
-      const hay = `${a.name} ${a.projectId || ''} ${a.lastPrompt || ''}`.toLowerCase();
+      const hay = `${a.name} ${a.projectId || ''} ${a.lastPrompt || ''}${DEMO ? ` ${a.lastReply || ''}` : ''}`.toLowerCase();
       let s = 0;
       const hits = [];
       for (const w of words) {
@@ -873,7 +884,7 @@ function messagesView(a, q) {
 function replyLater(a, text) {
   setTimeout(() => {
     addMsg(a, { role: 'assistant', text });
-    const s = addMsg(a, step('Read', DEMO ? 'src/App.tsx' : 'src/index.ts', null));
+    const s = addMsg(a, step('Read', DEMO ? demoFile(a) : 'src/index.ts', null));
     setTimeout(() => changeMsg(s, { tool: { ...s.tool, status: 'ok', output: 'Read 120 lines' } }), 1200);
   }, 1500);
 }
@@ -885,7 +896,7 @@ function answerQuestion(a, keys) {
   const opt = m && last?.role === 'question' ? last.question.options[m[1].length / 3] : null;
   if (!opt) return;
   addMsg(a, { role: 'user', text: opt.label });
-  Object.assign(a, { asked: a.lastPrompt, answered: opt.label });
+  Object.assign(a, { asked: a.lastPrompt, answered: opt.label, pending: true });
   a.status = 'working';
   a.lastActive = Date.now();
   emitAgents();
@@ -946,17 +957,56 @@ const HEARD = [
   { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week for the streaming vocoder tests.', title: 'Book the A100 node', topic: 'GPU time' },
   { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
 ];
+// The same in the small world
+const DEMO_HEARD = [
+  { start: 0, end: 4.4, text: 'Ask the designer if the dark mode toggle should also be in the phone menu.', title: 'Toggle in the phone menu', topic: 'Design' },
+  { start: 4.4, end: 8.8, text: 'The login tests need a second test user, the one with two-step sign-in.', title: 'A second test user', topic: 'Tests' },
+  { start: 8.8, end: 13, text: 'And put the October invoice in the note for the accountant.', title: 'October invoice', topic: 'Invoice', projectFiles: ['docs/invoice-october.pdf'] },
+];
+const ON_PAPER = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="460" viewBox="0 0 800 460">
+<rect width="800" height="460" fill="#f4f1ea"/><rect x="20" y="20" width="760" height="420" rx="10" fill="#fbfaf6" stroke="#d9d3c4" stroke-width="3"/>
+<g fill="none" stroke="#2f5aa8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="70" y="70" width="170" height="290" rx="22"/><rect x="315" y="70" width="170" height="290" rx="22"/><rect x="560" y="70" width="170" height="290" rx="22"/>
+<path d="M252 215h44M286 205l10 10-10 10M497 215h44M531 205l10 10-10 10"/><circle cx="155" cy="160" r="34"/><path d="M105 235h100M120 258h70"/><circle cx="400" cy="140" r="24"/><path d="M345 200h110M345 235h110M345 270h80"/><path d="M590 140h110M590 180h110"/></g>
+<rect x="590" y="288" width="110" height="38" rx="12" fill="#c0392b"/><g font-family="Marker Felt, Comic Sans MS, sans-serif" font-size="25" fill="#2f5aa8"><text x="108" y="402">welcome</text><text x="362" y="402">profile</text><text x="604" y="402">sign up</text></g></svg>`);
 const blankNote = (n) => !n.title.trim() && !n.text.trim();
 // A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
-function heardVoice(n, ideas = HEARD) {
+function heardVoice(n, ideas = DEMO ? DEMO_HEARD : HEARD) {
   const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
   const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [] }));
   if (blankNote(n)) entries[0].id = n.id;
-  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
+  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: DEMO ? 'Toggle, tests and the invoice' : 'Evals, GPU time and the demo', passages, entries };
+}
+
+// The small world's journal: a recording with three ideas, words kept from a chat, a reminder, a sketch, a kept call.
+function demoNotes(mk, agentId, now, tomorrow9) {
+  const memo = mk(14 * MIN, 'On the way home\nThree things before I forget.', ['acme', 'website'], { reason: 'About the toggle dark-mode works on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
+  memo.attachments[0].voice = heardVoice(memo);
+  const call = mk(DAY + 2 * HOUR, 'Call with Acme\nDark mode has to be in before Friday. The toggle goes next to the profile menu; prices stay as they are.', ['acme'], {
+    reason: 'About Acme',
+    files: [attachment('acme-call.wav', { url: humUrl(5), size: 80044, mime: 'audio/wav' })],
+  });
+  call.attachments[0].voice = {
+    key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
+    passages: [{ start: 0, end: 2.2, text: 'Dark mode has to be in before Friday.' }, { start: 2.2, end: 5, text: 'The toggle goes next to the profile menu; prices stay as they are.' }],
+    entries: [{ id: call.id, title: 'Call with Acme', topic: 'Release', text: call.text, first: 0, last: 1, files: [], projectFiles: [], saved: true }],
+  };
+  return [
+    memo,
+    mk(HOUR + 20 * MIN, 'Before the launch\n- Yearly prices first\n- One real screenshot, not three\n- Ask two people to buy a plan while I watch', ['side', 'landing'], { by: 'user', more: { remindAt: tomorrow9, work: { agentId: agentId('pricing-page'), at: now - HOUR } } }),
+    mk(3 * HOUR, 'Why people were logged out\nTell support: anyone signed in before Tuesday has to sign in once more.', ['acme', 'website'], {
+      by: 'user',
+      more: { source: { agentId: agentId('fix-login-bug'), role: 'assistant', quote: 'Fixed: the session cookie expired too early. Added a test for it.' } },
+    }),
+    mk(5 * HOUR, 'Onboarding on paper\nThree screens, one thing on each. Sign up comes last, when people know what they get.', ['side', 'mobile-app'], { by: 'user', files: [attachment('onboarding.svg', { url: ON_PAPER, size: 41200 })] }),
+    call,
+    mk(DAY + 7 * HOUR, 'Pasta that worked\nGarlic, chili, two anchovies, lemon at the very end. Ten minutes. Goes into the third part of the post.', ['personal', 'blog'], { reason: 'The recipe next-post still needs' }),
+    mk(3 * DAY, 'Idea: show the work on the page instead of describing it.', [], { by: null }),
+    mk(6 * DAY, 'Error codes for the API docs\n429 comes with Retry-After. Say what a key’s limit is and where to see it.', ['acme', 'api'], { reason: 'About the limits rate-limits added' }),
+    mk(12 * DAY, 'Dentist\nAsk about the night guard. The good slots are Wednesday mornings.', ['personal'], { by: 'user' }),
+  ];
 }
 
 function buildNotes(d) {
-  if (DEMO) return [];
   const now = Date.now();
   const agentId = (name) => d.agents.find((a) => a.name === name)?.id || null;
   // text: a title line, then the note (an empty title line: no title).
@@ -976,6 +1026,7 @@ function buildNotes(d) {
     ...(extra.more || {}),
   });
   const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
+  if (DEMO) return demoNotes(mk, agentId, now, tomorrow9);
   // a recording with three ideas, not split yet
   const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
   memo.title = '';
@@ -1275,6 +1326,31 @@ function notesRoute(d, method, path, q, body) {
   return undefined;
 }
 
+// The documents the small world's chats wrote, for a click on their names
+const DEMO_DOCS = {
+  'learning-to-cook.md': `# Learning to cook at thirty
+
+1. **Why now.** Takeaway every evening, and a kitchen with one pan.
+2. **The first week.** Eggs, rice, salt. What went wrong and why.
+3. **One recipe that works.** _A recipe goes here: short, with what to buy._
+4. **What I bought.** A knife, a board, a second pan. Nothing else.
+5. **A month later.** Four dinners a week, and friends who come back.
+
+> Keep it under 900 words.
+`,
+  'week.md': `# This week
+
+| Day | Plan |
+|---|---|
+| Monday | Gym, 7:30 |
+| Wednesday | Dentist, 10:00 |
+| Thursday | Gym, 7:30 |
+| Saturday | Groceries |
+
+- [x] book the dentist
+- [ ] a list for Saturday
+`,
+};
 const FIXTURE_MD = `# Eval suite
 
 Runs the **staging** model against the eval set and compares it with last week ({name}).
@@ -1610,7 +1686,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
-    if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
+    if (!DEMO && kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
@@ -1624,7 +1700,10 @@ export async function fixtureRequest(method, rawPath, body) {
     };
     d.agents.push(a);
     emitAgents();
-    if (prompt) finishLater(a);
+    if (prompt) {
+      a.pending = true;
+      finishLater(a);
+    }
     return { ...a };
   }
   // Branch… (server Agents.branch): a new running chat with the conversation, in the same place; the agent names it
@@ -1684,7 +1763,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const name = (q.get('path') || '').split('/').pop();
     if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
-    return { text: FIXTURE_MD.replace('{name}', name) };
+    return { text: (DEMO && DEMO_DOCS[name]) || FIXTURE_MD.replace('{name}', name) };
   }
   m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|vscode|messages|commands|take-over))?$/);
   if (m) {
@@ -1797,6 +1876,8 @@ export async function fixtureRequest(method, rawPath, body) {
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
         if (a.status === 'needs_input') Object.assign(a, { asked: a.lastPrompt, answered: body.text });
+        else if (a.lastPrompt) a.turns = [...(a.turns || []), { prompt: a.lastPrompt, reply: a.pending ? null : a.lastReply }];
+        a.pending = true;
         a.lastPrompt = body?.text || a.lastPrompt;
         if (resumes && a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
@@ -1819,7 +1900,8 @@ function finishLater(a) {
     if (a.status !== 'working') return;
     a.status = 'idle';
     a.lastActive = Date.now();
-    a.lastReply = DEMO ? 'Done: the change is in place.' : 'Done. In a live session this is the last thing Claude said.';
+    a.lastReply = DEMO ? demoReply(a) : 'Done. In a live session this is the last thing Claude said.';
+    a.pending = false;
     if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
     emitAgents();
     emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
@@ -1898,26 +1980,46 @@ const DEMO_TOOL = {
   'write-tests': ['Bash', 'npm test', `${GREEN}9 passing${RESET}`],
   'onboarding-flow': ['Write', 'src/screens/Welcome.tsx', 'Wrote 64 lines'],
   'fix-login-bug': ['Update', 'src/auth/session.ts', 'Cookie now lasts 30 days'],
+  'rate-limits': ['Update', 'src/middleware/limit.ts', '100 requests a minute per key'],
+  'push-notifications': ['Write', 'src/push/reply.ts', 'Wrote 47 lines'],
+  'pricing-page': ['Write', 'src/pages/pricing.tsx', 'Wrote 118 lines'],
+  'next-post': ['Write', 'drafts/learning-to-cook.md', 'Wrote 38 lines'],
+  'weekly-plan': ['Write', 'week.md', 'Wrote 21 lines'],
 };
+const demoFile = (a) => (a.name === 'write-tests' ? 'tests/api/login.test.ts' : DEMO_TOOL[a.name]?.[1] || 'README.md');
+// What a chat says about a task that the site and the guide send it; any other text gets a plain sample reply.
+const DEMO_REPLIES = {
+  'people get logged out again': 'Fixed: the cookie was lost when a tab slept. It is kept now, and a test covers it.',
+  'show yearly prices first': 'Done: the switch starts on yearly, and monthly is one tap away.',
+  'add the pasta recipe to the post': 'Done: the recipe is in the third part, with the shopping list on top.',
+  'add tests for login': 'Login is covered too: 14 tests, all pass.',
+};
+const DEMO_REPLY = 'Done. In a live session the agent’s own answer is here: this is sample data.';
+const demoReply = (a) => (a.answered && !a.turns?.length ? 'Done: the change is in place.' : DEMO_REPLIES[String(a.lastPrompt || '').trim().toLowerCase().replace(/[.!?]+$/, '')] || DEMO_REPLY);
 function demoTranscript(agent, w, cols) {
   const L = [];
-  if (agent.lastPrompt) { // a new chat without a first message has none
-    wrap(agent.asked || agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+  const prompt = (text) => {
+    wrap(text, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
     L.push('');
-  }
-  if (DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
+  };
+  // the turns before the last message, then the last one (a new chat without a first message has none)
+  const turns = [...(agent.turns || []), ...(agent.lastPrompt ? [{ prompt: agent.lastPrompt, reply: agent.pending ? null : agent.lastReply }] : [])];
+  turns.forEach((t, i) => {
+    const answer = i === 0 && agent.answered;
+    prompt(answer ? agent.asked : t.prompt);
+    if (i === 0 && DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
+    if (answer) {
+      L.push(...said('The toggle is ready. One question first: should dark mode follow the system setting?', w), '');
+      prompt(agent.answered);
+    }
+    if (agent.status !== 'needs_input' && t.reply) L.push(...said(t.reply, w), '');
+  });
   if (agent.status === 'needs_input') {
     L.push(...said('The toggle is ready. One question first:', w), '');
     L.push(...box([`${BOLD}Should dark mode follow the system setting?${RESET}`, '', `${BLUE}❯${RESET} 1. Yes, follow the system`, '  2. No, start in light mode'], Math.max(24, Math.min(cols - 1, 52)), BLUE));
     return L;
   }
-  if (agent.answered) {
-    L.push(...said('The toggle is ready. One question first: should dark mode follow the system setting?', w), '');
-    wrap(agent.answered, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
-    L.push('');
-  }
-  if (agent.lastReply && !(agent.answered && agent.status === 'working')) L.push(...said(agent.lastReply, w), '');
-  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} Working… ${GREY}(${agent.answered ? '2s' : '12s'} · esc to interrupt)${RESET}`, '');
+  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} Working… ${GREY}(${agent.pending ? '2s' : '12s'} · esc to interrupt)${RESET}`, '');
   return L;
 }
 
@@ -1989,13 +2091,28 @@ function codexBanner(agent, cols) {
   return [
     ...box([`${BOLD}>_ OpenAI Codex${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
     '',
-    `${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`,
-    '',
+    ...(DEMO ? [] : [`${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`, '']),
   ].join('\r\n');
+}
+// The small world's Codex chat, with its earlier turns
+function demoCodexTranscript(agent, w) {
+  const L = [];
+  const turns = [...(agent.turns || []), ...(agent.lastPrompt ? [{ prompt: agent.lastPrompt, reply: agent.pending ? null : agent.lastReply }] : [])];
+  turns.forEach((t, i) => {
+    wrap(t.prompt, w).forEach((l, j) => L.push(`${BOLD}${j ? '  ' : '\u203a '}${l}${RESET}`));
+    L.push('');
+    const did = i === 0 && DEMO_TOOL[agent.name];
+    if (did) L.push(`${GREY}\u2022${RESET} ${BOLD}Edited${RESET} ${did[1]}`, `  ${GREY}\u2514 ${did[2]}${RESET}`, '');
+    if (t.reply) wrap(t.reply, w).forEach((l, j) => L.push(`${j ? '  ' : '\u2022 '}${l}`));
+    if (t.reply) L.push('');
+  });
+  if (agent.status === 'working') L.push(`${GREY}\u2022${RESET} ${BOLD}Working${RESET} ${GREY}(2s \u2022 esc to interrupt)${RESET}`, '');
+  return L;
 }
 function codexTranscript(agent, cols) {
   if (!agent.userCount && !agent.lastPrompt && !agent.lastReply) return '';
   const w = Math.max(30, cols - 4);
+  if (DEMO) return demoCodexTranscript(agent, w).join('\r\n');
   const L = [];
   if (agent.lastPrompt) wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}`));
   L.push('');
@@ -2043,6 +2160,16 @@ export class FakeTermSocket {
       this.onopen && this.onopen({});
       this._redraw();
     }, 120);
+    if (!DEMO) return;
+    // the small world's terminal shows its chat as it goes on, whoever wrote to it
+    const now = () => `${this.agent.status} ${this.agent.turns?.length || 0} ${this.agent.lastReply}`;
+    let was = now();
+    this._follow = (m) => {
+      if (m.type !== 'agents' || was === now()) return;
+      was = now();
+      if (this.readyState === 1) this._redraw();
+    };
+    listeners.add(this._follow);
   }
   _out(data) {
     if (this.readyState !== 1) return;
@@ -2110,6 +2237,10 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
+    if (DEMO && text.trim()) {
+      fixtureRequest('POST', `/api/agents/${this.agent.id}/send`, { text: text.trim(), submit: true }).catch(() => {});
+      return;
+    }
     let out = `\r${ESC}1A${ESC}J`;
     if (text.trim()) {
       this.history.push(text);
@@ -2121,6 +2252,7 @@ export class FakeTermSocket {
   close() {
     clearTimeout(this._t);
     clearTimeout(this._rt);
+    if (this._follow) listeners.delete(this._follow);
     if (this.readyState === 3) return;
     this.readyState = 3;
     this.onclose && this.onclose({ code: 1000, reason: 'closed' });
@@ -2137,8 +2269,9 @@ globalThis.__orbitFixtureFinish = (name) => {
   if (!a) return false;
   a.status = 'idle';
   a.lastActive = Date.now();
-  if (a.answered) {
-    a.lastReply = 'Done: the change is in place.';
+  if (a.pending) {
+    a.pending = false;
+    a.lastReply = DEMO ? demoReply(a) : 'Done: the change is in place.';
     if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
   }
   emitAgents();
