@@ -2337,6 +2337,39 @@ try {
     }
   });
 
+  await check('Remote access icon: its tooltip and its dot say on when the local network or Use from anywhere is on, like the status bar', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await pg.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const icon = pg.locator('.ab-bottom .ab-item').first();
+      const says = async (word, when) => {
+        await pg.waitForSelector(`.statusbar .sb-item:has-text("Remote ${word}")`);
+        const title = await icon.getAttribute('title');
+        expect(title === `Remote access: ${word}`, `${when}: ${title}`);
+        expect((await icon.locator('.ab-on').count()) === (word === 'on' ? 1 : 0), `${when}: the dot does not say ${word}`);
+      };
+      await says('off', 'both off');
+      await icon.click();
+      await pg.click('.relay-section .switch');
+      await pg.waitForSelector('.relay-section .relay-qr svg');
+      await says('on', 'only Use from anywhere on');
+      await pg.click('.local-access summary');
+      await pg.click('.local-access .switch');
+      await pg.waitForSelector('.toast:has-text("Remote access on")');
+      await says('on', 'both on');
+      await pg.click('.relay-section .switch');
+      await pg.waitForSelector('.relay-section .relay-qr', { state: 'detached' });
+      await says('on', 'only the local network on');
+      await pg.click('.local-access .switch');
+      await pg.waitForSelector('.toast:has-text("Remote access off")');
+      await says('off', 'both off again');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- remote phone: pairing code, push, service worker
   // A live server is mocked with page routes (every /api and /ws request), so nothing reaches 127.0.0.1:47800.
   {
@@ -5798,6 +5831,33 @@ try {
       await p.waitForFunction(() => window.__posted.some((m) => m.type === 'theme' && m.dark === false));
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('title bar: the mark and "Real" in a browser and in Real.app; a home icon in Real for Windows, whose own title bar has both; the click opens Home', async () => {
+    const bridges = {
+      browser: () => {},
+      mac: () => { window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } }; },
+      windows: () => { window.chrome = { ...(window.chrome || {}), webview: { postMessage: () => {} } }; },
+    };
+    for (const [host, bridge] of Object.entries(bridges)) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      await ctx.addInitScript(bridge);
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${host === 'windows' ? '&host=windows' : ''}`);
+        const brand = p.locator('.titlebar .brand');
+        await brand.waitFor();
+        const [text, marks, icons] = [(await brand.innerText()).trim(), await brand.locator('img').count(), await brand.locator('svg.icon').count()];
+        expect(host === 'windows' ? text === '' && !marks && icons === 1 : text === 'Real' && marks === 1 && !icons, `${host}: "${text}", ${marks} marks, ${icons} icons`);
+        expect((await brand.getAttribute('title')) === 'Home: the start keys and the guide', `${host}: the tooltip changed`);
+        expect((await p.getByRole('button', { name: host === 'windows' ? 'Home' : 'Real', exact: true }).and(brand).count()) === 1, `${host}: no accessible name`);
+        await brand.click();
+        await p.waitForSelector('.tab.active:has-text("Home")');
+      } finally {
+        await ctx.close();
+      }
     }
   });
 

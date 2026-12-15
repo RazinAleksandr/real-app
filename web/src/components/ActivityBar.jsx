@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
   machineFor, machineLine, openConnectServer, openConnectPhone,
   openWall, addToWall,
 } from '../state.js';
@@ -9,7 +9,7 @@ import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps, WALL_KBD } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -21,8 +21,7 @@ export default function ActivityBar() {
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
-  // On a server remote access is always on (the only way in): the mark shows the phone relay instead.
-  const remoteOn = useApp((s) => (hostCaps.lan ? !!s.remote?.enabled : !!s.relay?.enabled));
+  const remote = useApp(remoteAccess);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const boardActive = useApp((s) => activeTabKey(s) === 'board');
   const wallActive = useApp((s) => activeTabKey(s) === 'wall');
@@ -182,11 +181,11 @@ export default function ActivityBar() {
         <button
           type="button"
           className={cx('ab-item', visible && view === 'remote' && 'active')}
-          title={`Remote access: ${remoteOn ? 'on' : 'off'}`}
+          title={`Remote access: ${remote}`}
           onClick={() => showSidebarView('remote')}
         >
           <Icon name="remote" size={22} strokeWidth={1.1} />
-          {remoteOn && <span className="ab-on" />}
+          {remote === 'on' && <span className="ab-on" />}
         </button>
         <button type="button" className={cx('ab-item ab-usage', usageActive && 'active-tab')} title="Usage: limits and cost per account" onClick={openUsage}>
           <Icon name="gauge" size={22} strokeWidth={1.1} />
