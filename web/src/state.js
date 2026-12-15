@@ -861,6 +861,14 @@ async function restoreNoteDraft() {
   draftRestored = true;
   const d = ls.get('noteDraft', null);
   if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
+  // A new note set to Auto is placed by them, as Done would have.
+  const there = d.id && state.notes.find((n) => n.id === d.id);
+  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
+    keepNoteDraft(null);
+    if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
+    return;
+  }
   const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
   if (!note) return; // kept for the next start
   keepNoteDraft(null);
@@ -968,7 +976,8 @@ export function toggleJournal(open = !state.journalOpen) {
     requestAnimationFrame(() => {
       const pane = document.querySelector('.journal-panel');
       if (!pane || pane.contains(document.activeElement)) return;
-      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex]') || pane.querySelector('button'))?.focus({ preventScroll: true });
+      // focusVisible: a ring even when the mouse was used last (WebKit shows none for a focus made by a script then)
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex]') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
     });
   } else if (!open && was) {
     const back = journalReturn;

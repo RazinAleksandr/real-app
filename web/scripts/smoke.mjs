@@ -603,9 +603,10 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-row');
       await change(m, other);
-      // On the phone toasts drop from the top, clear of the tab bar and the message field.
+      // On the phone toasts drop from the top, clear of the tab bar and the message field, and under the bar's buttons.
       const box = await m.locator('.toast:has-text("Northwind: Claude account is now Other Org")').boundingBox({ timeout: 4000 });
-      expect(box && box.y < 120, `the phone toast at ${box?.y}`);
+      const bar = await m.locator('.m-top').first().boundingBox();
+      expect(box && box.y < 140 && (!bar || box.y >= bar.y + bar.height - 1), `the phone toast at ${box?.y}, the bar to ${bar && bar.y + bar.height}`);
       await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     } finally {
@@ -6232,6 +6233,12 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForFunction(() => document.activeElement?.matches('.journal-panel .jn-entry'));
       const id = await p.evaluate(() => document.activeElement.dataset.note);
+      // ↓ and ↑ go from note to note.
+      await p.keyboard.press('ArrowDown');
+      const second = await p.evaluate(() => document.activeElement?.dataset.note);
+      expect(second && second !== id && (await p.evaluate(() => document.activeElement.matches('.journal-panel .jn-entry'))), `↓ went to ${second}`);
+      await p.keyboard.press('ArrowUp');
+      expect((await p.evaluate(() => document.activeElement?.dataset.note)) === id, '↑ did not come back to the first note');
       await p.keyboard.press('Enter');
       await p.waitForSelector('.jn-sheet[aria-label="Note"]');
       await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
@@ -6274,6 +6281,25 @@ try {
       const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
       expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
       expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+      // A copy of words the server has already (saved as they were typed; the page went before the answer came back):
+      // dropped at the next start without a word.
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      const row = p.locator('.journal-panel .jn-entry:has-text("Quarterly planning")').first();
+      const noteId = await row.getAttribute('data-note');
+      await row.click();
+      const words = { title: await p.locator('.jn-sheet .jn-title-input').inputValue(), text: await p.locator('.jn-sheet .jn-text').inputValue() };
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.evaluate((d) => localStorage.setItem('orbit.noteDraft', JSON.stringify(d)), { id: noteId, fresh: false, ...words, place: null, source: null, remindAt: null });
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForFunction(() => !localStorage.getItem('orbit.noteDraft'));
+      await p.waitForTimeout(600);
+      expect(!(await p.locator('.toast:has-text("were saved"), .toast:has-text("was saved")').count()), 'a toast about words the server had');
+      const sentAgain = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).length);
+      expect(!sentAgain, 'the words the server had were sent again');
     } finally {
       await ctx.close();
     }
@@ -6342,6 +6368,25 @@ try {
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/notes\/[^/]+$/.test(r.path)));
       await p.waitForSelector('.journal-panel .jn-entry:has-text("A thought to drop")', { state: 'detached' });
+      // A server that does not answer, and typing that never pauses: the words are kept on this device at least every
+      // second, for the next start to save.
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // typed in the page, a letter every 60 ms for 3 s (Playwright's own typing can pause longer under load)
+      await p.evaluate(() => new Promise((done) => {
+        const el = document.querySelector('.jn-sheet .jn-text');
+        const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
+        const words = 'Nobody answers while this is typed without a pause';
+        let i = 0;
+        const tick = setInterval(() => {
+          set.call(el, words.slice(0, ++i));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          if (i === words.length) (clearInterval(tick), done());
+        }, 60);
+      }));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(copy?.text?.startsWith('Nobody answers'), `no copy on this device: ${JSON.stringify(copy)}`);
     } finally {
       await ctx.close();
     }
@@ -6411,11 +6456,20 @@ try {
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
       const split = (await reqs('POST', '/voice$')).pop();
       expect(split.body.entries.length === 2 && split.body.entries[1].title === 'Book the A100 for Tuesday', `split: ${JSON.stringify(split.body)}`);
+      // The new note keeps when its idea was said (the recording, 25 minutes ago), not when it was split.
+      const minuteOf = async () => {
+        const m = (await p.locator('.jn-sheet .jn-ed-date, .jn-sheet .jn-m-date').first().innerText()).match(/(\d+):(\d+)\s*(AM|PM)/);
+        return m ? ((+m[1] % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] : NaN;
+      };
+      const recorded = await minuteOf();
       await p.click('.jn-sheet .jn-back');
       const child = p.locator('.journal-panel .jn-entry:has-text("Book the A100 for Tuesday")');
       await child.waitFor();
       await child.click();
       await p.waitForSelector('.jn-sheet .jn-rec-line:has-text("Part of a longer recording")');
+      const said = await minuteOf();
+      const apart = Math.abs(said - recorded) % 1440;
+      expect(Math.min(apart, 1440 - apart) <= 1, `the idea was said at minute ${said}, the recording at ${recorded}`);
       // In the new note: the screenshot attached (the newest), gpu-schedule.pdf found twice (pick one), the CSV not found.
       const askedRow = (said) => p.locator(`.jn-sheet .jn-asked-row[aria-label^="${said}:"]`);
       await p.waitForSelector('.jn-sheet .jn-asked');

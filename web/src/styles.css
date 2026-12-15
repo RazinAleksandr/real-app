@@ -2454,7 +2454,7 @@ mark.match {
   }
 }
 .app.mobile .toasts {
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  top: calc(env(safe-area-inset-top, 0px) + 64px); /* under the bar and a note's round buttons (Done, Remind Me, More) */
   bottom: auto;
   left: 12px;
   right: 12px;
