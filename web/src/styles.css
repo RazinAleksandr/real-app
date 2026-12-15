@@ -5204,6 +5204,7 @@ html.palette-page #root {
 
 /* ---------------------------------------------------------------- Settings tab (⌘,) */
 .settings-page {
+  container: settings / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -5294,7 +5295,8 @@ html.palette-page #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 8px 24px;
   min-height: 46px;
   padding: 10px 16px;
 }
@@ -5311,7 +5313,9 @@ html.palette-page #root {
   border-radius: 2px;
   background: var(--accent);
 }
-.sp-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* in a narrow pane the control goes under its words, which keep a readable width */
+.sp-label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sp-row.wide .sp-label { flex: none; }
 .sp-title {
   display: inline-flex;
   align-items: center;
@@ -5444,7 +5448,8 @@ html.palette-page #root {
 .sp-btns { display: inline-flex; gap: 8px; }
 .sign-in .si-orgs { margin-top: 12px; }
 .sp-empty { padding: 48px 0; text-align: center; }
-@media (max-width: 760px) {
+/* a narrow pane (a split, or AJournal beside it) has no room for the list of sections */
+@container settings (max-width: 480px) {
   .sp-nav { display: none; }
   .sp-body { padding: 4px 16px 40px; }
 }

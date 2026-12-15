@@ -16,7 +16,7 @@ export default function ActivityBar() {
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
-  const remoteOn = useApp((s) => !!s.remote?.enabled);
+  const remoteOn = useApp((s) => !!s.remote?.enabled || (!!s.relay?.enabled && Array.isArray(s.relay.devices))); // as the status bar
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');

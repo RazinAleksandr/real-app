@@ -797,6 +797,29 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('Remote on through the relay alone: its button in the activity bar says on', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&remote=on`);
+      await p.waitForSelector('.statusbar:has-text("Remote on")');
+      const title = await p.getAttribute('.ab-item[title^="Remote"]', 'title');
+      expect(title === 'Remote access: on', `the tooltip: ${title}`);
+    } finally { await p.close(); }
+  });
+
+  await check('Settings beside AJournal: a setting keeps its text readable and puts its controls under it', async () => {
+    const p = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.click('.ab-journal');
+      await p.click('.ab-settings');
+      await p.waitForSelector('.sp-row .sp-label', { state: 'attached' });
+      const rows = await p.$$eval('.sp-row', (els) => els.filter((e) => e.getClientRects().length && e.querySelector('.sp-label')).map((e) => [e.querySelector('.sp-label').innerText.split('\n')[0], Math.round(e.querySelector('.sp-label').getBoundingClientRect().width)]));
+      const thin = rows.filter(([, w]) => w < 160);
+      expect(rows.length > 3 && !thin.length, `squeezed: ${JSON.stringify(thin.slice(0, 4))} of ${rows.length}`);
+    } finally { await p.close(); }
+  });
+
   await check('Sample world: a new chat without a first message starts with an empty terminal', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
