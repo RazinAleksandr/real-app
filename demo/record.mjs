@@ -7,7 +7,7 @@
 //   node demo/record.mjs --stills 2.9,5.9     → only PNG stills at those seconds (demo/out/stills/)
 //   node demo/record.mjs --lang all --voice-only → only lay the voice-over (demo/voice.mjs) on the last render again
 //
-// Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the demo" player
+// Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the video" player
 // loads them; run `npm run build` in web/ afterwards to ship them.
 //
 // How it works: a small static server serves web/dist (no proxy: nothing can reach the live server) and demo/.

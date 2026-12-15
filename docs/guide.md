@@ -38,7 +38,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - **Main screen**, or Home (no tabs open, or the Real mark in the title bar): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
   **Needs you**: chats that wait for you or have finished, as cards; a click opens the chat. Below, **Spaces**: one card
   per Space in its colour, with its counts and latest chat; click the card to switch to the Space, or the chat to open
-  it. Beside them, the guide "How Real works", in English or Russian, with **Watch the demo** (the 40-second video,
+  it. Beside them, the guide "How Real works", in English or Russian, with **Watch the video** (the 40-second video,
   with a voice-over); Settings → Show the guide hides it. Before your first Space the screen is just the start keys
   and the guide. The **?** in the title bar opens the same guide from anywhere.
 - **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface

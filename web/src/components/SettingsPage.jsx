@@ -231,7 +231,7 @@ function useRows() {
         section: 'general',
         id: 'guideLang',
         label: 'Language of the guide',
-        desc: 'The "How Real works" card and the demo video.',
+        desc: 'The "How Real works" card and the video.',
         keywords: 'english russian язык',
         control: <Segmented label="Language" value={lang} options={[['en', 'English'], ['ru', 'Русский']]} onChange={setGuideLang} />,
       },
@@ -439,7 +439,7 @@ function useRows() {
             </div>
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
-              <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
               {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
               {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
               <button type="button" className="btn small" onClick={openSupport}>Report a Problem</button>

@@ -154,13 +154,13 @@ try {
     await page.waitForSelector('.guide-modal h2:has-text("How Real works")');
     await page.click('.guide-modal .guide-lang button:has-text("RU")');
     await page.waitForSelector('.guide-modal h2:has-text("Как устроен Real")');
-    await page.waitForSelector('.welcome-guide .guide-demo:has-text("Смотреть демо")');
+    await page.waitForSelector('.welcome-guide .guide-demo:has-text("Смотреть видео")');
     await page.click('.guide-modal .guide-lang button:has-text("EN")');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.guide-modal', { state: 'detached' });
   });
 
-  await check('Watch the demo: the player loads the 40 s video for the language; Esc returns to the guide', async () => {
+  await check('Watch the video: the player loads the 40 s video for the language; Esc returns to the guide', async () => {
     await page.click('.titlebar .help-btn');
     await page.click('.guide-modal .guide-demo');
     await page.waitForSelector('.demo-player video');

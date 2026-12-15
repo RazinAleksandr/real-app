@@ -9,7 +9,7 @@ Outputs are written to `demo/out/`:
 | `real-guide-{ru,en}-poster.png` | poster (end card, 39 s), 1920×1200 |
 | `real-guide-ru.gif` | 960×600, 10 fps, silent |
 
-Each MP4 and its poster are also copied to `web/public/demo/`: the app's "Watch the demo" button (in the guide on
+Each MP4 and its poster are also copied to `web/public/demo/`: the app's "Watch the video" button (in the guide on
 the main screen and behind "?") plays them, and the website copies them too (`site/build.mjs`). Rebuild `web/`
 afterwards (`--build` builds before rendering, so run `npm run build` once more to ship the new files).
 
