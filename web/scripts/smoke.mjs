@@ -5577,6 +5577,12 @@ try {
       await p.keyboard.press('Enter');
       await p.waitForSelector('.jn-sheet[aria-label="Note"]');
       await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
+      // Esc closes the More menu and gives the keyboard back to the note, so the next Esc closes the note.
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.context-menu'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.context-menu', { state: 'detached' });
+      expect(await p.evaluate(() => !!document.activeElement?.closest('.jn-editor')), 'Esc in the More menu did not give the keyboard back to the note');
       await p.keyboard.press('Escape');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       await p.waitForFunction((id) => document.activeElement?.dataset.note === id, id);
