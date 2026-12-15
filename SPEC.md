@@ -916,6 +916,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - The chat search is on hold (`features.sessionSearch`): off, the Chats list matches names only and "the last chat
     about X" is answered from the chat list.
   - Choosing a non-top suggestion posts `/api/route/feedback`.
+  - Closed without opening a chat (Esc, Cmd+K again, a click outside, a command), it gives the keyboard back to where it
+    was: a field with its caret, or the chat. When that is gone or was nowhere, the active chat's terminal gets it.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.

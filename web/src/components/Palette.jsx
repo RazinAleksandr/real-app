@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -19,8 +19,14 @@ import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
 import { notePaletteShown } from '../tour.js';
 
+let opener = null; // where the keyboard was when the palette opened
+
 export default function Palette() {
   const palette = useApp((s) => s.palette);
+  const open = !!palette;
+  useLayoutEffect(() => {
+    if (open) opener = document.activeElement; // before the palette's input takes the focus
+  }, [open]);
   if (!palette) return null;
   return <PaletteInner key={palette.nonce} initial={palette.text || ''} />;
 }
@@ -115,12 +121,18 @@ function panelCommands(s) {
     ]);
 }
 
-function close({ refocus = true } = {}) {
+// refocus: the keyboard goes back to where it was, at once, so the next key lands there (a command that opens a field
+// takes it from there). When that was nowhere, or the command removed it: to the active chat's terminal.
+export function close({ refocus = true } = {}) {
   closePalette();
-  if (refocus) {
-    const a = activeAgent();
-    if (a) setTimeout(() => peekSession(a.id)?.focus(), 0);
-  }
+  if (!refocus) return;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  const a = activeAgent();
+  if (!a) return;
+  setTimeout(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) peekSession(a.id)?.focus();
+  }, 0);
 }
 
 async function jump(agent, text) {
@@ -732,7 +744,14 @@ function PaletteInner({ initial, panel = false, onDone }) {
   );
   if (panel) return card;
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // the click itself would take the focus away again
+        close();
+      }}
+    >
       {card}
     </div>
   );
