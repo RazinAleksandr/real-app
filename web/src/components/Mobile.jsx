@@ -7,6 +7,7 @@ import {
   machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
+import { windowOpen } from '../focus.js';
 import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
@@ -37,7 +38,7 @@ export default function Mobile() {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
         e.preventDefault();
         if (getState().mobile.switcher) setState({ mobile: { ...getState().mobile, switcher: null } });
-        else openSwitcher(true);
+        else if (!windowOpen()) openSwitcher(true);
       }
     };
     window.addEventListener('keydown', onKey, true);

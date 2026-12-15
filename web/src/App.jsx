@@ -4,7 +4,7 @@ import {
   showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal,
 } from './state.js';
 import { isMac } from './lib.js';
-import { keepTabInside } from './focus.js';
+import { keepTabInside, windowOpen } from './focus.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
@@ -30,7 +30,7 @@ import { RELAY_MODE } from './api.js';
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.fileView || st.isMobile || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
+  if (st.isMobile || windowOpen()) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups

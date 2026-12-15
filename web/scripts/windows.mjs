@@ -29,23 +29,36 @@ export const chatMenu = (item) => async (p) => {
 };
 
 // Opens the window over a chat that has the keyboard (narrow: over the chat's screen), walks it both ways, closes it
-// with Esc. back: where the keyboard is then, the chat unless the window opened from somewhere else. ring: every control
-// shows that it has the keyboard.
-export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true } = {}) {
+// with Esc from the control after its first one. The page's own shortcuts do nothing under it. back: where the keyboard
+// is then, the chat unless the window opened from somewhere else. ring: every control shows that it has the keyboard.
+// keys: false for the palette, where the shortcuts work.
+export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true, keys = true } = {}) {
   for (const name of Object.keys(engines)) {
-    const ctx = await (await launch(name)).newContext({ viewport: { width: narrow ? 700 : 1280, height: 820 } });
+    const ctx = await (await launch(name)).newContext({ viewport: { width: narrow ? 700 : 1280, height: 820 }, colorScheme: name === 'WebKit' ? 'dark' : 'light' });
     const p = await ctx.newPage();
     p.setDefaultTimeout(5000);
     const at = () =>
       p.evaluate((b) => {
         const a = document.activeElement;
+        // on a button filled with the accent the ring has to differ from the fill (3:1)
+        const shows = (el) => {
+          const c = getComputedStyle(el);
+          const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+          const filled = `#${rgb(c.backgroundColor).map((x) => x.toString(16).padStart(2, '0')).join('')}` === accent && !/, 0\)$/.test(c.backgroundColor);
+          if (!filled || parseFloat(c.outlineOffset) >= 0) return true;
+          const light = (s) => rgb(s).map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((l, x, i) => l + x * [0.2126, 0.7152, 0.0722][i], 0);
+          const [hi, lo] = [light(c.outlineColor), light(c.backgroundColor)].sort((x, y) => y - x);
+          return (hi + 0.05) / (lo + 0.05) >= 3;
+        };
         if (a && !a.__walked) a.__walked = window.__walks = (window.__walks || 0) + 1; // the same control, whatever loads around it
-        return { inside: !!a?.closest(b), n: a?.__walked, ring: !!a?.matches(':focus-visible'), what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
+        return { inside: !!a?.closest(b), n: a?.__walked, ring: !!a?.matches(':focus-visible') && shows(a), what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
       }, box);
     try {
       await p.goto(url);
       if (narrow) await p.click('.m-row-name:has-text("atlas-evals")');
       else {
+        await p.click('.row-agent:has-text("atlas-main")'); // a second tab, for the shortcuts that go to another
         await p.click('.row-agent:has-text("atlas-evals")');
         await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
       }
@@ -76,8 +89,20 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
         if (tries === 3) throw new Error(`${name}: Tab visits ${down}, Shift+Tab ${up}`);
         up = await around('Shift+Tab');
       }
+      if (keys) {
+        const page = () => p.evaluate(() => [...document.querySelectorAll('.tab, .palette, .new-form, .m-switcher')].map((el) => `${el.className} ${el.matches('.tab') ? el.innerText.trim() : ''}`).join('\n'));
+        const was = await page();
+        for (const key of narrow ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', 'Meta+w']) {
+          await p.keyboard.press(key);
+          await p.waitForTimeout(30);
+          const a = await at();
+          if (!a.inside) throw new Error(`${name}: ${key} put the keyboard in ${a.what}`);
+          if ((await page()) !== was) throw new Error(`${name}: ${key} changed the page under it`);
+        }
+      }
+      await p.keyboard.press('Tab');
       await p.keyboard.press('Escape');
-      await p.waitForSelector(box, { state: 'detached' });
+      await p.waitForSelector(box, { state: 'detached', timeout: 1500 }).catch(() => { throw new Error(`${name}: Esc did not close it`); });
       if (back && !(await p.evaluate((b) => !!document.activeElement?.closest(b), back))) throw new Error(`${name}: after Esc the keyboard was in ${(await at()).what}`);
     } finally {
       await ctx.close();

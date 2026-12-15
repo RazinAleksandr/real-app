@@ -11,6 +11,7 @@ import { getState, subscribeState, setOnTabClosed, agentById, openAgent, resumeA
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
+import { windowOpen } from './focus.js';
 
 export { MONO };
 
@@ -572,10 +573,10 @@ class TermSession {
     this.focus();
   }
 
-  // Programmatic focus never steals from an open overlay (palette, dialog, new-agent form).
+  // Programmatic focus never steals from a window over the page, the palette, a menu or the new-agent form.
   focus() {
     const s = getState();
-    if (!this.opened || s.palette || s.dialog || s.newForm || s.contextMenu || s.serverDialog || s.phoneDialog) return;
+    if (!this.opened || s.palette || s.newForm || s.contextMenu || windowOpen()) return;
     this.term.focus();
   }
 
