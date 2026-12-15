@@ -36,6 +36,7 @@ await mkdir(tmp, { recursive: true });
 // What to make: the kind (lab.js stages it), the screen, the crop (in CSS px) and the widths of the WebP files.
 const DESK = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TEL = { width: 390, height: 740 }; // the phone in front of the window: the page under the browser's address
 const DUO = { width: 1104, height: 672 }; // the Mac beside the phone: its sidebar and dark-mode's tab
 const JOBS = [
   { kind: 'hero-mac', group: 'hero', view: DESK, widths: [1280, 2560], ring: 'mac' },
@@ -49,10 +50,12 @@ const JOBS = [
   { kind: 'duo-mac-working2', group: 'duo', view: DUO, widths: [828, 1656] },
   { kind: 'duo-mac-done1', group: 'duo', view: DUO, widths: [828, 1656] },
   { kind: 'duo-mac-done2', group: 'duo', view: DUO, widths: [828, 1656] },
-  { kind: 'tile-phone', group: 'tile', view: PHONE, widths: [320, 640] },
-  { kind: 'tile-phone-answered1', group: 'tile', view: PHONE, widths: [320, 640] },
-  { kind: 'tile-phone-answered2', group: 'tile', view: PHONE, widths: [320, 640] },
-  { kind: 'keys-find', group: 'keys', view: DESK, widths: [1280] },
+  { kind: 'tile-phone', group: 'tile', view: TEL, widths: [320, 640] },
+  { kind: 'tile-phone-answered1', group: 'tile', view: TEL, widths: [320, 640] },
+  { kind: 'tile-phone-answered2', group: 'tile', view: TEL, widths: [320, 640] },
+  { kind: 'keys-find', group: 'keys', view: DESK, widths: [1280], crop: { x: 176, y: 0, width: 928, height: 580 } },
+  // ⇧⌘J for real: words selected in dark-mode's terminal, and the note they become
+  { kind: 'keys-note', group: 'keys', view: DESK, widths: [928, 1856], crop: { x: 338, y: 32, width: 942, height: 589 }, note: { line: 'Added a toggle next to the profile menu', title: 'Where the toggle is', text: 'Tell the docs writer before the release.' } },
 ];
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.mp4': 'video/mp4' };
@@ -99,6 +102,29 @@ try {
         for (const el of document.querySelector('iframe').contentDocument.querySelectorAll('*')) if (el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
       });
       await page.waitForTimeout(300);
+    }
+    if (job.note) {
+      const at = await page.evaluate((line) => {
+        const doc = document.querySelector('iframe').contentDocument;
+        const row = [...doc.querySelectorAll('.xterm-rows > div')].find((el) => el.textContent.includes(line));
+        const r = row.getBoundingClientRect();
+        const cell = doc.querySelector('.xterm-screen').getBoundingClientRect().width / Math.max(...[...doc.querySelectorAll('.xterm-rows > div')].map((el) => el.textContent.length));
+        const from = row.textContent.indexOf(line);
+        return { y: r.top + r.height / 2, x: r.left, cell, from, to: from + line.length };
+      }, job.note.line);
+      await page.mouse.dblclick(at.x + (at.from + 1) * at.cell, at.y);
+      await page.mouse.move(at.x + (at.from + 0.1) * at.cell, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x + (at.to + 0.2) * at.cell, at.y, { steps: 12 });
+      await page.mouse.up();
+      await page.keyboard.press('Meta+Shift+KeyJ');
+      await page.waitForTimeout(900);
+      const app = page.frameLocator('iframe');
+      await app.getByPlaceholder('Title').click();
+      await page.keyboard.type(job.note.title);
+      await app.getByPlaceholder(/Why keep this/).click();
+      await page.keyboard.type(job.note.text);
+      await page.waitForTimeout(700);
     }
     if (errors.length) throw new Error(`${job.kind}: ${errors[0]}`);
     const crop = job.crop || { x: 0, y: 0, ...job.view };

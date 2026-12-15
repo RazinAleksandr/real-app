@@ -513,61 +513,27 @@ for (const r of REDIRECTS) {
 `);
 }
 // Real Lab (/lab/): an experimental page (src/lab/), built beside the site but never linked from it, kept out of the
-// sitemap and llms.txt, and marked noindex. Its facts come from the repository at build time: the version and its date
-// and the last releases from CHANGELOG.md, the iPhone app's status from site.config.json (the same words as the iPhone
+// sitemap and llms.txt, and marked noindex. Its facts come from the repository at build time: the version's date
+// from CHANGELOG.md, the iPhone app's status from site.config.json (the same words as the iPhone
 // page), and the place of the waiting chat on the posters from media/lab/posters.json (tools/lab-posters.mjs).
-function labReleases(count) {
+function labVersionDate() {
   const md = readFileSync(path.join(here, '..', 'CHANGELOG.md'), 'utf8');
-  const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
-  const out = [];
-  for (const sec of md.split(/^## /m).slice(1)) {
-    const head = /^(\d+\.\d+\.\d+)\s+\S\s+(\d{4}-\d{2}-\d{2})/.exec(sec);
-    if (!head) continue;
-    // the bold lead-ins of each list (New, Improved, Fixed), a bullet's continuation lines included
-    const groups = [];
-    let group = null;
-    let bullet = null;
-    const flush = () => {
-      if (bullet && group) group.leads.push(...[...bullet.matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1].replace(/[.,:;]+$/, '')));
-      bullet = null;
-    };
-    for (const line of sec.split('\n')) {
-      const h = /^### (.+)/.exec(line);
-      if (h) {
-        flush();
-        groups.push((group = { name: h[1].trim(), leads: [] }));
-      } else if (/^- /.test(line)) {
-        flush();
-        bullet = line.slice(2);
-      } else if (bullet && /^\s+\S/.test(line)) bullet += ` ${line.trim()}`;
-      else flush();
-    }
-    flush();
-    const main = groups.find((g) => g.name === 'New') || groups[0];
-    out.push({ version: head[1], date: head[2], main: main ? main.leads.map(inline) : [] });
-    if (out.length === count) break;
-  }
-  if (!out.length) throw new Error('CHANGELOG.md: no release sections for the Lab');
-  return out;
+  const m = [...md.matchAll(/^## (\d+\.\d+\.\d+)\s+\S\s+(\d{4}-\d{2}-\d{2})/gm)].find((x) => x[1] === VERSION);
+  if (!m) throw new Error(`CHANGELOG.md: no section for ${VERSION}, the version the Lab names`);
+  return m[2];
 }
-const labDate = (iso, month = 'long') => new Intl.DateTimeFormat('en-US', { month, day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+const labDate = (iso) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
 
 async function buildLab() {
   const dir = path.join(here, 'src', 'lab');
   if (!existsSync(dir)) return;
   const [html, labCss, labJs] = ['index.html', 'lab.css', 'lab.js'].map((f) => readFileSync(path.join(dir, f), 'utf8'));
   const t = T.en;
-  const releases = labReleases(5);
-  const current = releases.find((r) => r.version === VERSION) || releases[0];
   // Where the waiting chat (dark-mode) sits on each poster, in % of the embed's virtual size: the ring's place before
   // the live app reports it. Defaults for a build without posters.
   const postersFile = path.join(here, 'static', 'media', 'lab', 'posters.json');
   const posters = existsSync(postersFile) ? JSON.parse(readFileSync(postersFile, 'utf8')) : {};
   const ring = (r) => (r ? `--rx:${r.x}%;--ry:${r.y}%;--rw:${r.w}%;--rh:${r.h}%` : '--rx:0%;--ry:0%;--rw:0%;--rh:0%');
-  const releasesHtml = releases.map((r) =>
-    `<li><span class="rel-v">${esc(r.version)}</span><time class="rel-d" datetime="${r.date}">${esc(labDate(r.date, 'short'))}</time>` +
-    `<div class="rel-t"><p>${r.main.join(' · ')}</p>` +
-    '</div></li>').join('\n');
   // The iPhone app's status, in the iPhone page's words (storeButton above)
   const iphoneStatus = cfg.iosAppUrl ? 'In the App Store' : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon;
   const vars = {
@@ -583,9 +549,8 @@ async function buildLab() {
     iosUrl: `${REPO}/blob/main/ios/README.md`,
     licenseUrl: LICENSE_URL,
     version: VERSION,
-    versionDate: labDate(current.date),
+    versionDate: labDate(labVersionDate()),
     iphoneStatus,
-    releasesHtml,
     ringMac: ring(posters.mac?.ring),
     ringWin: ring(posters.win?.ring),
     ringNarrow: ring(posters.narrow?.ring),
@@ -600,7 +565,7 @@ async function buildLab() {
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: [REPO], url: siteUrl,
     }).replace(/</g, '\\u003c'),
   };
-  const RAW = new Set(['apple', 'win', 'gh', 'ld', 'releasesHtml']);
+  const RAW = new Set(['apple', 'win', 'gh', 'ld']);
   const out = html.replace(/<!--[\s\S]*?-->\n?/g, '').replace(/\{\{(\w+)\}\}/g, (m, k) => {
     if (!(k in vars)) throw new Error(`site/src/lab/index.html: unknown placeholder ${m}`);
     return RAW.has(k) ? vars[k] : val(vars[k]);

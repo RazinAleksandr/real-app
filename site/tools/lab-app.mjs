@@ -40,6 +40,30 @@ function shim() {
     localStorage.setItem('orbit.theme', JSON.stringify(theme));
     if ((q.get('view') || 'map') === 'map') localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: ['map'], active: 'map' }]));
   } catch (e) { /* storage off: the app starts on its defaults */ }
+  // In a page's iframe the app's own focus and scrollIntoView would move that page and take the visitor's keyboard:
+  // focus waits until the page says the visitor is inside (window.__labQuiet = false), and scrolling stays in the app's
+  // own lists. This runs before the app, which scrolls its active tab into view as it starts.
+  if (window.parent !== window) {
+    window.__labQuiet = true;
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {
+      if (!window.__labQuiet) focus.call(this, { preventScroll: true });
+    };
+    Element.prototype.scrollIntoView = function (o) {
+      var block = o === false ? 'end' : (o && o.block) || 'start';
+      for (var p = this.parentElement; p; p = p.parentElement) {
+        var cs = getComputedStyle(p);
+        var tall = p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(cs.overflowY);
+        var wide = p.scrollWidth > p.clientWidth + 1 && /auto|scroll/.test(cs.overflowX);
+        if (!tall && !wide) continue;
+        var a = this.getBoundingClientRect(), b = p.getBoundingClientRect();
+        var up = a.top - b.top, down = a.bottom - b.bottom, left = a.left - b.left, right = a.right - b.right;
+        if (tall) p.scrollTop += block === 'start' ? up : block === 'end' ? down : block === 'center' ? (up + down) / 2 : up < 0 ? up : down > 0 ? down : 0;
+        if (wide) p.scrollLeft += left < 0 ? left : right > 0 ? right : 0;
+        return;
+      }
+    };
+  }
   // No service worker and no permission prompts on the site's origin (push, desktop notifications, the microphone).
   var refuse = function () { return Promise.reject(new DOMException('Not available in this demo', 'NotAllowedError')); };
   try { if (navigator.serviceWorker) navigator.serviceWorker.register = refuse; } catch (e) {}

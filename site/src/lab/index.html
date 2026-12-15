@@ -15,8 +15,8 @@
 <link rel="icon" href="{{base}}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="lab.css?v={{v}}">
 <!-- Before the first paint: the visitor's system picks the download pair and the hero window's frame (macOS by
-     default); #text-only turns on the text-only version. -->
-<script>(function(h,n){var u=n.userAgent,p=(n.userAgentData&&n.userAgentData.platform)||n.platform||'',os=/iPhone|iPad|iPod|Android/.test(u)||(/Mac/.test(p)&&n.maxTouchPoints>1)?'mobile':/Win/.test(p)||/Windows NT/.test(u)?'win':/Linux|X11|CrOS/.test(p+' '+u)?'linux':'mac';h.className+=' js os-'+os+(location.hash==='#text-only'?' text-only':'')})(document.documentElement,navigator)</script>
+     default), a mouse and a wide screen get the live copies (html.live-here), #text-only the text-only version. -->
+<script>(function(h,n){var u=n.userAgent,p=(n.userAgentData&&n.userAgentData.platform)||n.platform||'',os=/iPhone|iPad|iPod|Android/.test(u)||(/Mac/.test(p)&&n.maxTouchPoints>1)?'mobile':/Win/.test(p)||/Windows NT/.test(u)?'win':/Linux|X11|CrOS/.test(p+' '+u)?'linux':'mac';h.className+=' js os-'+os+(matchMedia('(pointer: fine) and (min-width: 1024px)').matches&&!(n.connection&&n.connection.saveData)?' live-here':'')+(location.hash==='#text-only'?' text-only':'')})(document.documentElement,navigator)</script>
 <script defer src="lab.js?v={{v}}"></script>
 <script type="application/ld+json">{{ld}}</script>
 </head>
@@ -28,9 +28,10 @@
   <div class="wrap bar-in">
     <a class="brand" href="#top"><img src="{{base}}icon.svg" width="22" height="22" alt="">Real</a>
     <nav class="nav" aria-label="Sections">
-      <a href="#everywhere">Everywhere</a><a href="#keys">Keys</a><a href="#specs">Specs</a><a href="#releases">Releases</a>
+      <a href="#everywhere">Everywhere</a><a href="#keys">Keys</a><a href="#specs">Specs</a>
     </nav>
     <div class="bar-end">
+      <a class="state bar-st" href="#top" data-state="needs"><i aria-hidden="true"></i><span>dark-mode <span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></a>
       <a class="gh" href="{{repo}}" rel="noopener">{{gh}}<span class="gh-t">GitHub</span></a>
       <a class="btn btn-primary btn-sm" href="#download"><span class="only-wide">Download</span><span class="only-narrow">Get Real</span></a>
     </div>
@@ -40,45 +41,54 @@
 <main id="main">
   <section class="hero" id="top" aria-labelledby="h1">
     <div class="wrap">
-      <h1 id="h1"><span class="l1">All your coding agents, one window.</span> <span class="l2">The one that needs you is <em>amber</em>.</span></h1>
+      <h1 id="h1"><span class="l1">All your coding agents, one window.</span> <span class="l2 say" id="say" data-state="needs"><span class="v v-needs">The one that needs you is <em>amber</em>.</span></span></h1>
       <div class="hero-row grid">
         <div class="lede">
-          <p>Real is a free, open-source app for people who run many <strong>Claude Code</strong> and <strong>Codex</strong> sessions at once. It sorts them by Space, project and chat, and one click opens the real session: on a Mac, on Windows, or from your phone.</p>
+          <p>Real is a free, open-source app for running many <strong>Claude Code</strong> and <strong>Codex</strong> sessions at once, and answering them from your computer or your phone.</p>
           <p class="meta">Free, MIT · Version {{version}} · macOS 13.3+ on Apple silicon · Windows 10 or 11, x64</p>
         </div>
         <div class="cta">
           <div class="dl-pair for-mac"><a class="btn btn-primary" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}Download for macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Windows</a></div>
           <div class="dl-pair for-win"><a class="btn btn-primary" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Download for Windows</a><a class="btn" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}macOS</a></div>
           <div class="dl-pair for-linux"><a class="btn btn-primary" href="{{repo}}" rel="noopener">{{gh}}Source on GitHub</a><a class="btn" href="{{downloadUrl}}" data-dl="Real.dmg">macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">Windows</a></div>
-          <p class="brew"><span>or</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="Copy the brew command">Copy</button></p>
+          <p class="brew for-brew"><span>or</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="Copy the brew command">Copy</button></p>
+          <p class="meta win-note">The installer isn’t code-signed yet, so Windows may warn the first time.</p>
         </div>
       </div>
     </div>
 
     <figure class="stage wrap" aria-labelledby="stage-cap">
-      <ol class="anatomy" aria-label="What the window shows">
-        <li style="--x:1.72%">Spaces</li>
-        <li style="--x:14.22%">Projects and chats</li>
-        <li style="--x:47.19%"><kbd class="k-mac">⌘K</kbd><kbd class="k-win">Ctrl K</kbd> Search every chat</li>
-        <li style="--x:75%">Map: who works, who waits</li>
-      </ol>
+      <p class="drive" id="drive"><span class="drive-t">Try it:</span>
+        <button type="button" data-drive="open">Open dark-mode</button>
+        <button type="button" data-drive="find"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>K</kbd>Find “cookie”</button>
+        <button type="button" data-drive="map"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>G</kbd>The Map</button>
+        <button type="button" data-reset hidden>Start over</button>
+      </p>
+      <div class="stage-in">
       <!-- The window: the poster first, then the live app on a desktop (lab.js). Its frame is a Mac's, or Windows 11's
            for visitors on Windows. Virtual size 1280×800, scaled to the frame's width. -->
       <div class="win frame" id="hero-win">
         <div class="win-cap" aria-hidden="true"><img src="{{base}}icon.svg" width="16" height="16" alt=""><span>Real</span><i class="cb cb-min"></i><i class="cb cb-max"></i><i class="cb cb-close"></i></div>
         <div class="screen" id="hero-screen">
-          <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster poster-mac" src="../media/lab/hero-mac-1280.webp" srcset="../media/lab/hero-mac-1280.webp 1280w, ../media/lab/hero-mac-2560.webp 2560w" sizes="(min-width: 1280px) 1200px, calc(100vw - 64px)" width="1280" height="800" fetchpriority="high" alt="Real on a Mac with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer. onboarding-flow in Side project is blue: working. The others are green (open) or grey (not running)."></picture>
-          <img class="poster poster-win" src="../media/lab/hero-win-1280.webp" srcset="../media/lab/hero-win-1280.webp 1280w, ../media/lab/hero-win-2560.webp 2560w" sizes="(min-width: 1280px) 1200px, calc(100vw - 64px)" width="1280" height="800" loading="lazy" alt="Real on Windows with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer.">
+          <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster poster-mac" src="../media/lab/hero-mac-1280.webp" srcset="../media/lab/hero-mac-1280.webp 1280w, ../media/lab/hero-mac-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" fetchpriority="high" alt="Real on a Mac with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer. onboarding-flow in Side project is blue: working. The others are green (open) or grey (not running)."></picture>
+          <img class="poster poster-win" src="../media/lab/hero-win-1280.webp" srcset="../media/lab/hero-win-1280.webp 1280w, ../media/lab/hero-win-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" loading="lazy" alt="Real on Windows with sample data. The Map shows the Spaces Acme, Side project and Personal; in Acme › website the chat dark-mode is amber: it needs an answer.">
           <span class="ring" style="{{ringMac}}" aria-hidden="true"></span>
-          <button class="try" type="button" data-open-phone>Try it live</button>
         </div>
         <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="live"><span class="live-t">Sample data</span><button class="live-reset" type="button" data-reset hidden>↺ Start over</button></span>
         <p class="frame-note" role="status" hidden></p>
+      </div>
+      <!-- The phone page in any phone's browser, as the relay serves it (docs/guide.md, Phone): the address is the relay's -->
+      <div class="phone frame hero-phone" id="hero-phone"><div class="phone-screen">
+        <div class="addr" aria-hidden="true"><span>real-relay.real-agents.workers.dev</span></div>
+        <div class="ph-app">
+          <img class="poster" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-640.webp 640w" sizes="272px" width="390" height="740" alt="Real in a phone’s browser: the dark-mode chat with its question, “Should dark mode follow the system setting?”, and two answers to tap.">
+        </div>
+        <button class="tap-phone" type="button" data-open-phone="dark-mode"><span>Try it live</span></button>
+      </div></div>
       </div>
       <!-- Under 768 px: Real's own phone layout, as a card (the visitor already holds a phone) -->
       <div class="narrow">
-        <p class="card-head"><span>Real in a phone’s browser</span><span class="live"><span class="live-t">Sample data</span></span></p>
+        <p class="card-head"><span>Real in a phone’s browser</span><span>Sample data</span></p>
         <div class="card frame">
           <div class="card-in"><picture><source media="(min-width: 768px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster" src="../media/lab/narrow-home-390.webp" srcset="../media/lab/narrow-home-390.webp 390w, ../media/lab/narrow-home-780.webp 780w, ../media/lab/narrow-home-1170.webp 1170w" sizes="calc(100vw - 40px)" width="390" height="844" alt="Real’s phone layout with sample data. Needs you: dark-mode, in Acme › website, amber. Working: onboarding-flow, blue. Then the open chats."></picture>
             <span class="ring" style="{{ringNarrow}}" aria-hidden="true"></span></div>
@@ -86,12 +96,8 @@
         </div>
       </div>
       <figcaption class="stage-cap" id="stage-cap">
-        <span class="cap-l"><span id="hero-cap"><span class="dot dot-needs" aria-hidden="true"></span><b>dark-mode</b> waits for an answer. <span class="t-fine">Double-click it:</span><span class="t-touch">Tap it:</span> the session opens at its question.</span> <span class="cap-2">This is Real’s own interface, running in the page on sample data.</span></span>
-        <span class="drive" id="drive" hidden><span class="drive-t">Drive it:</span>
-          <button type="button" data-drive="map"><kbd class="k-mac">⌘G</kbd><kbd class="k-win">Ctrl G</kbd>The Map</button>
-          <button type="button" data-drive="find"><kbd class="k-mac">⌘K</kbd><kbd class="k-win">Ctrl K</kbd>Find “cookie”</button>
-          <button type="button" data-drive="open"><kbd>1 · 2</kbd>Answer dark-mode</button>
-        </span>
+        <span id="hero-cap"><b>dark-mode</b> waits for an answer. <span class="if-live">Pick one on the phone, or double-click the chat on the Map.</span><span class="if-poster"><span class="only-wide">Tap the phone to answer it live.</span><span class="only-narrow">Tap it: the session opens at its question.</span></span></span>
+        <span class="cap-r"><span id="cap-live" hidden>Live: </span>Real’s own interface, on a computer and in a phone’s browser, with sample data.</span>
       </figcaption>
     </figure>
   </section>
@@ -99,67 +105,52 @@
   <section class="sec eco" id="everywhere" aria-labelledby="eco-h">
     <div class="wrap">
       <div class="sec-head grid">
-        <div class="sh-l">
-          <p class="kicker">One session, every screen</p>
-          <h2 id="eco-h"><span>Your agents work.</span> <span class="l2">You answer from anywhere.</span></h2>
-        </div>
-        <p class="sh-p">A chat in Real is the agent’s own Claude Code or Codex session. Open it in Real, attach to it from a terminal or VS Code, or answer it from your phone, on any network, end-to-end encrypted, with no account.</p>
+        <h2 id="eco-h" class="sh-l"><span>Your agents work.</span> <span>You answer from anywhere.</span></h2>
+        <p class="sh-p">A chat in Real is the agent’s own Claude Code or Codex session. Open it in Real, attach to it from a terminal, or answer it from your phone, on any network, end-to-end encrypted, with no account.</p>
       </div>
-
       <div class="sync" id="sync">
-        <p id="sync-t" role="status"><b>Answer it.</b> <span class="if-live">Tap an answer on the phone, or press 1 or 2 on the Mac, and watch the other screens.</span><span class="if-poster">Tap an answer on the phone page, then look at the Mac and the terminal.</span></p>
-        <button class="btn btn-primary btn-sm try-phone" type="button" data-open-phone="dark-mode"><span class="only-wide">Open the phone page</span><span class="only-narrow">Answer from this phone</span></button>
+        <p id="sync-t" role="status"><b>dark-mode is still waiting.</b> <span class="if-live">Click an answer on the iPhone, or click into the Mac and press 1 or 2.</span><span class="if-poster">Tap an answer on the iPhone.</span></p>
         <button class="btn btn-sm" type="button" data-reset hidden>Start over</button>
       </div>
       <div class="duo" id="duo">
         <figure class="scr s-mac">
-          <figcaption><b>Real on a Mac or a PC</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span>dark-mode <span class="state-t">needs you</span></span></span></figcaption>
+          <figcaption><b>Real on a Mac or a PC</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></figcaption>
           <div class="mac-d frame" id="duo-mac"><div class="screen">
-            <img class="poster" src="../media/lab/duo-mac-828.webp" srcset="../media/lab/duo-mac-828.webp 828w, ../media/lab/duo-mac-1656.webp 1656w" sizes="(max-width: 767px) 620px, (max-width: 1023px) calc(100vw - 64px), 828px" width="1104" height="672" loading="lazy" alt="Real on a Mac: the sidebar with Acme’s projects, and the dark-mode tab with its Claude Code session, which asks whether dark mode should follow the system setting.">
+            <img class="poster" src="../media/lab/duo-mac-828.webp" srcset="../media/lab/duo-mac-828.webp 828w, ../media/lab/duo-mac-1656.webp 1656w" sizes="(max-width: 767px) 460px, (max-width: 1023px) calc(100vw - 64px), 828px" width="1104" height="672" loading="lazy" alt="Real on a Mac: the sidebar with Acme’s projects, and the dark-mode tab with its Claude Code session, which asks whether dark mode should follow the system setting.">
           </div><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
         </figure>
         <figure class="scr s-term">
-          <div class="term frame">
-            <div class="term-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>Any terminal, the same session</span></div>
-<pre id="term" tabindex="-1"><span class="p">$</span> claude attach 3f9a1c2e
+          <div class="term frame" id="duo-term">
+            <div class="term-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><b>Any terminal</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></div>
+<pre id="term"><span class="p">$</span> claude attach d52464e8
 
 ⏺ The toggle is ready. One question first: should dark mode follow the system setting?
 
-<span class="sel">❯ 1. Yes, follow the system</span>
+<b>❯ 1. Yes, follow the system</b>
   2. No, start in light mode</pre>
           </div>
           <figcaption class="sr">Any terminal: claude attach opens the same Claude Code session, codex resume the same Codex one.</figcaption>
         </figure>
-        <figure class="scr s-phone">
-          <figcaption><b>Any phone’s browser</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span class="state-t">needs you</span></span></figcaption>
-          <div class="phone frame" id="duo-phone"><div class="phone-screen">
-            <img class="poster" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-640.webp 640w" sizes="316px" width="390" height="844" loading="lazy" alt="Real in a phone’s browser: the dark-mode chat with its question and two answers to tap.">
+        <figure class="scr s-ios">
+          <figcaption><b>Real for iPhone</b><span>{{iphoneStatus}}</span></figcaption>
+          <div class="phone frame" id="duo-ios"><div class="phone-screen">
+            <div class="ios-in">
+              <img class="poster" src="../media/lab/ios-needs-340.webp" srcset="../media/lab/ios-needs-340.webp 340w, ../media/lab/ios-needs-680.webp 680w" sizes="320px" width="402" height="874" loading="lazy" alt="Real for iPhone, a native app: the dark-mode chat with the same question and two answers to tap.">
+              <button class="ios-a" type="button" data-answer="0" aria-label="Answer on the iPhone: Yes, follow the system"></button>
+              <button class="ios-a" type="button" data-answer="1" aria-label="Answer on the iPhone: No, start in light mode"></button>
+            </div>
           </div></div>
         </figure>
       </div>
-
-      <div class="ios grid">
-        <div class="ios-t">
-          <h3>Real for iPhone</h3>
-          <p class="ios-st">{{iphoneStatus}}</p>
-          <p>A native app for iOS 26. Home starts with the chats that need you. A chat opens as its own terminal, or as a chat with answers to tap.</p>
-          <p>Notifications are sealed on your Mac: the relay and Apple carry only “A chat is waiting for you”.</p>
-          <p>It pairs with your Mac by QR code, with no account. Today you can <a href="{{iosUrl}}" rel="noopener">build it from source</a>.</p>
-        </div>
-        <ul class="ios-shots" aria-label="Screens of Real for iPhone, on the app’s sample data">
-          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-home-240.webp" srcset="../media/lab/ios-home-240.webp 240w, ../media/lab/ios-home-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="Home: two chats and a reminder under Needs you, two chats under Working, and a chip per Space."></div></div><figcaption>What needs you, first</figcaption></figure></li>
-          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-chat-240.webp" srcset="../media/lab/ios-chat-240.webp 240w, ../media/lab/ios-chat-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="A chat: the agent’s plan, and its question with three answers to tap."></div></div><figcaption>Answer with a tap</figcaption></figure></li>
-          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-term-240.webp" srcset="../media/lab/ios-term-240.webp 240w, ../media/lab/ios-term-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="The same chat as its terminal, with a row of keys: Esc, arrows, Enter, Tab."></div></div><figcaption>Or in its terminal</figcaption></figure></li>
-          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-map-240.webp" srcset="../media/lab/ios-map-240.webp 240w, ../media/lab/ios-map-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="The Map: the Spaces Northwind, Research and Personal with their projects and chats."></div></div><figcaption>The whole Map</figcaption></figure></li>
-        </ul>
-      </div>
+      <p class="duo-note" id="duo-note"><span class="if-live">The Mac is live. </span>The iPhone’s pictures are the native app’s own screens. All on sample data.</p>
+      <button class="btn btn-sm reset-narrow" type="button" data-reset hidden>Start over</button>
 
       <h3 class="where-h">Where Real runs</h3>
       <ul class="where">
-        <li><h4>Mac</h4><p class="st">Available · {{version}}</p><p>Apple silicon, macOS 13.3 or later. Everything, including ⌥Space and a desktop per Space.</p></li>
-        <li><h4>Windows</h4><p class="st">Available since 0.9.0</p><p>Windows 10 (1903+) or 11, x64. ⌥Space, Space windows and VS Code are Mac only for now.</p></li>
-        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>Native, for iOS 26. Pairs with your Mac by QR code, with no account.</p></li>
-        <li><h4>Any phone’s browser</h4><p class="st">Available</p><p>The Mac’s QR code opens Real in the browser. Through the relay, end-to-end encrypted, or over Wi‑Fi and Tailscale.</p></li>
+        <li><h4>Mac</h4><p class="st">Available · {{version}}</p><p>Apple silicon, macOS 13.3 or later. Signed and notarized by Apple. Everything, with ⌥Space and a desktop per Space.</p></li>
+        <li><h4>Windows</h4><p class="st">Available since 0.9.0</p><p>Windows 10 (1903+) or 11, x64. No admin rights. The installer isn’t code-signed yet. ⌥Space, Space desktops and VS Code are Mac only for now.</p></li>
+        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>A native app for iOS 26. Pairs with your Mac by QR code. Today you can <a href="{{iosUrl}}" rel="noopener">build it from source</a>.</p></li>
+        <li><h4>Any phone’s browser</h4><p class="st">Available</p><p>The Mac’s QR code opens Real in the browser. No app, no account.</p></li>
         <li class="wip"><h4>Linux server</h4><p class="st"><span>In the works</span></p><p>Agents on a headless Linux machine, reached from your Mac and your phone.</p></li>
       </ul>
     </div>
@@ -168,8 +159,7 @@
   <section class="sec keys" id="keys" aria-labelledby="keys-h">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">Keys</p>
-        <h2 id="keys-h"><span>What you’ll do all day.</span> <span class="l2">One key or one click each.</span></h2>
+        <h2 id="keys-h">Four things you’ll do all day.</h2>
       </div>
       <div class="keys-grid grid">
         <div class="k-list" role="tablist" aria-label="Daily moves" aria-orientation="vertical">
@@ -186,16 +176,16 @@
             <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-find-1280.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:50%;--fy:22%"></span>
           </button>
           <button class="k-tab" type="button" role="tab" id="kt-space" aria-controls="kp-space" aria-selected="false" tabindex="-1" data-k="space">
-            <span class="caps"><span class="k-btn">Enter</span></span>
+            <span class="caps"><span class="k-btn">Enter Acme</span></span>
             <span class="k-t">A Space of its own</span>
             <span class="k-d"><span>Its own folder, Claude and Codex accounts and, on a Mac, its own desktop with the browser tabs and editor you left there.</span></span>
             <span class="k-sm" aria-hidden="true"><img src="../media/space.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:15%;--fy:30%"></span>
           </button>
           <button class="k-tab" type="button" role="tab" id="kt-note" aria-controls="kp-note" aria-selected="false" tabindex="-1" data-k="note">
-            <span class="caps"><kbd class="k-mac">⇧⌘</kbd><kbd class="k-win">Ctrl Shift</kbd><kbd>J</kbd></span>
+            <span class="caps"><kbd class="k-mac">⇧</kbd><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd class="k-win">Shift</kbd><kbd>J</kbd></span>
             <span class="k-t">Remember This, in AJournal</span>
             <span class="k-d"><span>Keep a chat’s words as a note in the project’s AJournal. Notes hold text, pictures, files and voice; Remind Me brings one back in Needs you.</span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/ajournal-896.webp" width="896" height="560" loading="lazy" alt="" style="--fx:30%;--fy:40%"></span>
+            <span class="k-sm" aria-hidden="true"><img src="../media/lab/keys-note-928.webp" width="928" height="580" loading="lazy" alt="" style="--fx:100%;--fy:0%"></span>
           </button>
         </div>
         <div class="k-stage">
@@ -215,7 +205,7 @@
               <figcaption class="sr">A Space of its own: Enter.</figcaption>
             </figure></div>
             <div class="k-panel" role="tabpanel" id="kp-note" aria-labelledby="kt-note" hidden><figure>
-              <img src="../media/ajournal-896.webp" srcset="../media/ajournal-896.webp 896w, ../media/ajournal-1792.webp 1792w" sizes="792px" width="896" height="560" loading="lazy" alt="AJournal beside the chats, with sample notes: a decision, a whiteboard photo and a voice memo.">
+              <img src="../media/lab/keys-note-928.webp" srcset="../media/lab/keys-note-928.webp 928w, ../media/lab/keys-note-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="Words selected in dark-mode’s terminal, and beside it the AJournal note they became: in Acme › website, “From dark-mode”, with a title and a line of text.">
               <figcaption class="sr">Remember This, in AJournal.</figcaption>
             </figure></div>
           </div>
@@ -228,44 +218,27 @@
   <section class="sec specs" id="specs" aria-labelledby="specs-h">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kicker">Specs</p>
-        <h2 id="specs-h"><span>What it is, exactly.</span> <span class="l2">And what it is not.</span></h2>
+        <h2 id="specs-h">What it is, and what it isn’t.</h2>
       </div>
       <dl class="sheet">
-        <div><dt>Price</dt><dd>Free. Open source, <a href="{{licenseUrl}}" rel="license noopener">MIT license</a>.</dd></div>
-        <div><dt>Version</dt><dd><span class="num">{{version}}</span>, {{versionDate}}. Updates itself.</dd></div>
-        <div><dt>Mac</dt><dd>Apple silicon, macOS 13.3 or later. Signed and notarized by Apple.</dd></div>
-        <div><dt>Windows</dt><dd>Windows 10 (1903+) or 11, x64. Installs for your user, no admin rights. The installer isn’t code-signed yet, so Windows may warn the first time.</dd></div>
-        <div><dt>iPhone</dt><dd>iOS 26. {{iphoneStatus}}; <a href="{{iosUrl}}" rel="noopener">build it from source</a> today.</dd></div>
-        <div><dt>Any phone</dt><dd>Open Real in the browser from the Mac’s QR code.</dd></div>
-        <div><dt>Agents</dt><dd>Claude Code: verified. Codex 0.172.0 or later: verified (its chats don’t open in VS Code yet). Others: not tested.</dd></div>
+        <div><dt>Agents</dt><dd>Claude Code, and Codex 0.172.0 or later. Codex chats don’t open in VS Code yet. Other agents are not tested.</dd></div>
         <div><dt>Accounts</dt><dd>None for Real. Each Space can sign in to its own Claude and Codex accounts.</dd></div>
-        <div><dt>Privacy</dt><dd>No analytics in the app. The server listens on 127.0.0.1; Remote is off by default.</dd></div>
+        <div><dt>Privacy</dt><dd>No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.</dd></div>
         <div><dt>Network</dt><dd>The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.</dd></div>
-        <div><dt>Install</dt><dd><span class="brew brew-dd"><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="Copy the brew command">Copy</button></span></dd></div>
+        <div><dt>Notifications</dt><dd>On the iPhone they are sealed by your Mac: the relay and Apple carry only “A chat is waiting for you”.</dd></div>
         <div><dt>Not included</dt><dd>No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer. No Linux desktop app; a Linux server is in the works.</dd></div>
-        <div><dt>Source</dt><dd><a href="{{repo}}" rel="noopener">{{repoShort}}</a></dd></div>
+        <div><dt>Source</dt><dd>Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a></dd></div>
       </dl>
     </div>
   </section>
 
-  <section class="sec rel" id="releases" aria-labelledby="rel-h">
-    <div class="wrap">
-      <div class="sec-head">
-        <p class="kicker">Releases</p>
-        <h2 id="rel-h"><span>Shipped in the open.</span> <span class="l2">The last five releases, from the changelog.</span></h2>
-      </div>
-      <ol class="releases">
-{{releasesHtml}}
-      </ol>
-      <p class="rel-all"><a href="{{releasesUrl}}" rel="noopener">All releases on GitHub →</a></p>
-    </div>
-  </section>
-
   <section class="sec dl" id="download" aria-labelledby="dl-h">
-    <div class="wrap">
-      <h2 id="dl-h"><span>Stop reading code.</span> <span class="l2">Talk to your agents.</span></h2>
-      <p class="dl-p">Real is free and open source, and it updates itself.</p>
+    <div class="wrap grid">
+      <div class="dl-l">
+        <p class="state dl-st" id="dl-st" data-state="needs" hidden><i aria-hidden="true"></i><span></span></p>
+        <h2 id="dl-h"><span>Stop reading code.</span> <span class="l2">Talk to your agents.</span></h2>
+      </div>
+      <div class="dl-r">
       <div class="share">
         <p>Real runs on a Mac or a Windows PC. Send this page to yourself:</p>
         <button class="btn btn-primary" type="button" data-share>Share link</button>
@@ -275,9 +248,10 @@
         <div class="dl-pair for-win"><a class="btn btn-primary btn-lg" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Download for Windows</a><a class="btn btn-lg" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}macOS</a></div>
         <div class="dl-pair for-linux"><a class="btn btn-primary btn-lg" href="{{repo}}" rel="noopener">{{gh}}Source on GitHub</a><a class="btn btn-lg" href="{{downloadUrl}}" data-dl="Real.dmg">macOS</a><a class="btn btn-lg" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">Windows</a></div>
       </div>
-      <p class="brew"><span>or</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="Copy the brew command">Copy</button></p>
-      <p class="req">Mac: Apple silicon, macOS 13.3 or later. Windows: 10 (1903+) or 11, x64, installed for your user without administrator rights. You need Claude Code installed and signed in, and Codex 0.172.0 or later if you use it.</p>
-      <p class="req">Real for iPhone is coming to the App Store. Until then, <a href="{{iosUrl}}" rel="noopener">build it from source</a> or open Real in the phone’s browser from the same QR code.</p>
+      <p class="brew for-brew"><span>or</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="Copy the brew command">Copy</button></p>
+      <p class="req">Version {{version}}, {{versionDate}}. It updates itself. <a href="{{releasesUrl}}" rel="noopener">What’s new</a></p>
+      <p class="req">You need Claude Code installed and signed in, or Codex 0.172.0 or later.</p>
+      </div>
     </div>
   </section>
 </main>
@@ -299,9 +273,10 @@
     </div></div>
     <div class="pdlg-side">
       <p class="pdlg-t" id="pdlg-t">Real in a phone’s browser.</p>
-      <p class="pdlg-s">Live, sample data.</p>
+      <p class="pdlg-s">Live, on sample data.</p>
       <p class="pdlg-hint" id="pdlg-hint">Tap <b>dark-mode</b> under Needs you, then tap an answer.</p>
       <p class="pdlg-done" id="pdlg-done" hidden></p>
+      <button class="btn btn-primary btn-sm pdlg-see" type="button" data-see hidden>See the Mac</button>
       <button class="btn btn-sm pdlg-close" type="button" data-close>Close</button>
     </div>
   </div>
