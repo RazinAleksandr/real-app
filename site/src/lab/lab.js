@@ -1,9 +1,10 @@
 // Real Lab v2: the page's behaviour, a layer on a page that works without it. The live app is the real web UI on its
-// sample data (/lab/app/, built by site/tools/lab-app.mjs), driven through app/lab-driver.js: in the hero window on a
-// desktop (poster first, swapped in when ready), and in the phone dialog. "Answer once, every screen updates": an answer
-// to dark-mode in one copy is passed to the others with the fixture world's own hook (__orbitFixtureType), and the
-// posters and the drawn terminal show it too. Also: the Keys tabs and their clips, copy and share, the text-only
-// version, and ?poster=1 for site/tools/lab-posters.mjs (the posters come from the same staging as the live app).
+// sample data (/lab/app/, built by site/tools/lab-app.mjs), driven through app/lab-driver.js. On a desktop three copies
+// sit in the page as stages (the hero window, a Mac and a phone side by side), poster first; on a phone the phone page
+// opens in a dialog. "Answer once, every screen updates": an answer to dark-mode in one copy is passed to the others with
+// the sample world's own hook (__orbitFixtureType), and the drawn terminal and the posters show it too. Also: the keys
+// that drive the hero window, the Keys tabs and their clips, copy and share, the text-only version, and ?poster=1 for
+// site/tools/lab-posters.mjs (the posters come from the same staging as the live app).
 (() => {
   'use strict';
   const d = document;
@@ -66,7 +67,7 @@
     f.className = 'app-frame';
     f.title = 'Real’s interface with sample data';
     f.setAttribute('allow', "microphone 'none'; camera 'none'");
-    if (name === 'hero') f.tabIndex = -1;
+    if (name !== 'dialog') f.tabIndex = -1;
     f.src = `${APP}?theme=dark&${query}`;
     host.insertBefore(f, before); // once and in place: moving an iframe reloads it
     const e = { name, f, w: null, doc: null, app: null, live: false, timers: [], hooks: {} };
@@ -96,7 +97,8 @@
   function stage(e, chrome) {
     const { doc, w } = e;
     const st = doc.createElement('style');
-    st.textContent = STAGE_CSS + (chrome === 'mac' ? MAC_CSS : '');
+    // beside each other the copies show the news themselves: a toast would only cover the phone's message field
+    st.textContent = STAGE_CSS + (chrome === 'mac' ? MAC_CSS : '') + (e.name === 'hero' ? '' : '.toasts{display:none!important}');
     doc.head.appendChild(st);
     const scan = () => {
       for (const el of doc.querySelectorAll('button:not([data-lab-hide]), a:not([data-lab-hide]), [role="menuitem"]:not([data-lab-hide]), .pal-item:not([data-lab-hide])')) {
@@ -169,7 +171,12 @@
   }
 
   // ---------------------------------------------------------------- answer once, every screen updates
-  const sync = { answer: null };
+  // One state for the page: dark-mode needs you → works → is done, about 9 s after the answer, as in the sample world.
+  const ANSWER_MS = 9000;
+  const STATES = { needs: 'needs you', working: 'working', done: 'done' };
+  const sync = { answer: null, timer: 0 };
+  const stages = {}; // hero, mac, tel: the live copies that sit in the page; the dialog has its own (phone.embed)
+  const copies = () => [...Object.values(stages).map((s) => s.embed), phone.embed].filter((e) => e && e.live);
 
   function answerFrom(e, label) {
     if (sync.answer) return;
@@ -183,46 +190,54 @@
     sync.answer = { label, source, at: Date.now() };
     spread();
   }
-  // The same session in another copy: the answer goes in, and the chat finishes when the first one does (about 9 s).
+  // The same session in another copy: the answer goes in, and the chat finishes when the first one does.
   function applyAnswer(e) {
     if (!e || !e.live || !e.w.__orbitFixtureType) return;
     e.w.__orbitFixtureType('dark-mode', sync.answer.label);
-    setTimeout(() => redrawTerminals(e), 150);
-    const left = 9000 - (Date.now() - sync.answer.at);
-    if (left < 300) setTimeout(() => e.w && e.w.__orbitFixtureFinish && e.w.__orbitFixtureFinish('dark-mode'), 300);
-    setTimeout(() => redrawTerminals(e), Math.max(left, 300) + 400);
+    setTimeout(() => redrawTerminals(e), 60);
+    const left = Math.max(300, ANSWER_MS - (Date.now() - sync.answer.at));
+    setTimeout(() => e.live && e.w.__orbitFixtureFinish && e.w.__orbitFixtureFinish('dark-mode'), left);
   }
   function spread() {
     const a = sync.answer;
-    for (const e of [hero.embed, phone.embed]) if (e && e.live && e.name !== a.source) applyAnswer(e);
-    ringsOff();
+    for (const e of copies()) if (e.name !== a.source) applyAnswer(e);
+    const from = copies().find((e) => e.name === a.source);
+    if (from) setTimeout(() => redrawTerminals(from), 60);
+    for (const r of $$('.ring')) r.classList.add('off');
     showReset();
+    setState('working');
+    sync.timer = setTimeout(() => {
+      setState('done');
+      copies().forEach(redrawTerminals);
+    }, ANSWER_MS + 350);
     const n = OPTIONS.indexOf(a.label) + 1;
-    const steps = [];
-    if (!hero.win.classList.contains('live-on')) {
+    if (!stages.hero.embed) {
       const which = isWin ? 'win' : 'mac';
-      steps.push(() => swap($(`.poster-${which}`, hero.screen), `hero-${which}-answered`, [1280, 2560], 'Real with sample data: on the Map, dark-mode in Acme › website is blue now: working.'));
+      swap($(`.poster-${which}`, stages.hero.screen), `hero-${which}-answered`, [1280, 2560], 'Real with sample data: on the Map, dark-mode in Acme › website is blue now: working.');
     }
-    steps.push(() => swap($('.narrow .poster'), 'narrow-answered', [390, 780, 1170], 'Real’s phone layout with sample data: dark-mode is under Working now.'));
-    steps.push(() => answerTerminal(a.label));
-    steps.push(() => swap($('.t-mac .shot'), 'tile-mac-answered', [544, 1088], 'Real on a Mac: dark-mode has its answer and works again; its dot is blue.'));
-    if (n) steps.push(() => swap($('.t-phone .shot'), `tile-phone-answered${n}`, [320, 480], `Real in a phone’s browser: dark-mode answered “${a.label}”, and working.`));
-    steps.forEach((fn, i) => setTimeout(fn, reduce.matches ? 0 : i * 80));
-    caption('.t-term .c2', 'Shows the answer, and the agent at work');
-    caption('.t-mac .c2', 'dark-mode turns blue: working');
-    caption('.t-phone .c2', a.source === 'phone' ? 'Answered here' : 'Shows the answer too');
-    const capL = $('.stage-cap > span');
-    capL.dataset.was ??= capL.innerHTML;
-    capL.innerHTML = '<span class="dot dot-working" aria-hidden="true"></span><b>dark-mode</b> has its answer and is working again.';
-    const note = $('#sync-note');
-    note.innerHTML = '<span class="dot dot-working" aria-hidden="true"></span>' + (a.source === 'phone'
-      ? 'You answered in the phone page. The window at the top and these screens show dark-mode working now: it is one session.'
-      : 'You answered in the window at the top. These screens show dark-mode working too: it is one session.');
-    note.hidden = false;
+    swap($('.narrow .poster'), 'narrow-answered', [390, 780, 1170], 'Real’s phone layout with sample data: dark-mode is under Working now.');
+    if (n && !stages.tel.embed) swap($('.s-phone .poster'), `tile-phone-answered${n}`, [320, 640], `Real in a phone’s browser: dark-mode answered “${a.label}”, and working.`);
+    const where = { hero: 'in the window at the top', mac: 'on the Mac', tel: 'on the phone', dialog: 'from this phone' }[a.source];
+    const rest = a.source === 'mac' ? 'The phone and the terminal' : a.source === 'hero' ? 'The phone, the Mac and the terminal' : 'The Mac and the terminal';
+    $('#sync .try-phone').hidden = true;
+    $('#sync-t').textContent = `Answered ${where}. ${rest} had it at once: it is one session.`;
+    $('#hero-cap').innerHTML = '<span class="dot dot-working" aria-hidden="true"></span><b>dark-mode</b> has its answer. The chip turned blue: working.';
     updateDialogText();
     announce(`dark-mode answered: “${a.label}”. It is working again, on every screen of this page.`);
   }
-  // A poster cross-fades to its "answered" twin (tools/lab-posters.mjs), made from the same embed.
+  // The words and dots beside the frames, the Mac's picture where it is not live, and the drawn terminal.
+  function setState(state) {
+    for (const el of $$('[data-state]')) {
+      el.dataset.state = state;
+      $('.state-t', el).textContent = STATES[state];
+    }
+    const a = sync.answer;
+    const n = a ? OPTIONS.indexOf(a.label) + 1 : 0;
+    if (n && !stages.mac.embed) swap($('.mac-d .poster'), `duo-mac-${state}${n}`, [828, 1656], `Real on a Mac: dark-mode has the answer “${a.label}” and is ${STATES[state]}.`);
+    drawTerminal(state);
+    if (state === 'done') $('#hero-cap').innerHTML = '<span class="dot dot-done" aria-hidden="true"></span><b>dark-mode</b> is done. Green: open, nothing to answer.';
+  }
+  // A poster cross-fades to its twin in the new state (tools/lab-posters.mjs), made from the same embed.
   function swap(img, base, widths, alt) {
     if (!img) return;
     img.dataset.alt ??= img.alt;
@@ -235,143 +250,191 @@
     s.src = `${MEDIA}${base}-${widths[0]}.webp`;
     s.decoding = 'async';
     s.onload = () => requestAnimationFrame(() => s.classList.add('on'));
-    img.after(s);
+    (img.parentElement.tagName === 'PICTURE' ? img.parentElement : img.parentElement.lastElementChild.classList.contains('swap') ? img.parentElement.lastElementChild : img).after(s);
     img.alt = alt;
   }
-  function caption(sel, text) {
-    const el = $(sel);
-    el.dataset.was ??= el.innerHTML;
-    el.textContent = text;
-  }
-  // The drawn terminal (the one thing on the page not made from Real): the question answered, the agent at work.
-  function answerTerminal(label) {
-    const pre = $('.t-term pre');
+  // The drawn terminal (the one thing on the page not made from Real): what Claude Code prints in each state.
+  function drawTerminal(state) {
+    const pre = $('#term');
     pre.dataset.was ??= pre.innerHTML;
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const lines = pre.dataset.was.split('\n');
-    const keep = lines.slice(0, lines.findIndex((l) => l.includes('╭')));
-    const words = label.split(' ');
-    const wrapped = [];
-    let line = '';
-    for (const w of words) {
-      if ((line + ' ' + w).trim().length > 30) {
-        wrapped.push(line);
-        line = w;
-      } else line = (line + ' ' + w).trim();
-    }
-    wrapped.push(line);
-    const answer = wrapped.map((l, i) => `<span class="p">${i ? '  ' : '&gt; '}</span>${esc(l)}`).join('\n');
-    pre.style.opacity = '0';
-    setTimeout(() => {
-      pre.innerHTML = keep.join('\n').replace(/\n+$/, '') + '\n\n' + answer + '\n\n<span class="wk">✻ Working…</span> <span class="p">(esc to interrupt)</span>';
-      pre.style.opacity = '';
-    }, reduce.matches ? 0 : 120);
-  }
-  function resetAnswered() {
-    sync.answer = null;
-    for (const s of $$('.swap')) s.remove();
-    for (const img of $$('img[data-alt]')) {
-      img.alt = img.dataset.alt;
-      delete img.dataset.alt;
-    }
-    for (const el of $$('[data-was]')) {
-      el.innerHTML = el.dataset.was;
-      delete el.dataset.was;
-    }
-    $('#sync-note').hidden = true;
-    updateDialogText();
+    const head = pre.dataset.was.split('\n').slice(0, 1).join('\n');
+    const tail = state === 'done' ? '⏺ Done: the change is in place.' : '<span class="wk">✻ Working…</span> <span class="p">(esc to interrupt)</span>';
+    pre.innerHTML = `${head}\n\n⏺ The toggle is ready. One question first: should dark mode follow the system setting?\n\n<span class="p">&gt;</span> ${esc(sync.answer.label)}\n\n${tail}`;
   }
 
-  // ---------------------------------------------------------------- the hero window
-  const hero = {
-    win: $('#hero-win'),
-    screen: $('#hero-screen'),
-    pill: $('#hero-win .live-t'),
-    reset: $('#hero-win .live-reset'),
-    note: $('#hero-win .frame-note'),
-    cap: $('#hero-cap-r'),
-    embed: null,
-    gate: null,
-    gated: true,
-    touched: false,
-  };
-  const rings = () => $$('.ring');
-  function ringsOff() {
-    for (const r of rings()) r.classList.add('off');
+  // ---------------------------------------------------------------- stages: live copies in the page
+  // Poster first, then the live app over it. Until the first click a copy is a picture to the wheel (the Map would zoom
+  // instead of the page scrolling). The click that opens it passes through to the app; Esc in the app, a click or the
+  // focus elsewhere gives the page back.
+  function makeStage(o) {
+    const s = Object.assign(stages[o.name] = {}, o, { embed: null, gate: null, gated: true });
+    new ResizeObserver(() => o.root.style.setProperty('--k', String(o.screen.clientWidth / o.vw))).observe(o.screen);
+
+    s.load = async () => {
+      if (s.embed || h.classList.contains('text-only')) return false;
+      const e = (s.embed = makeEmbed(o.name, o.screen, o.query, o.chrome, $('.ring', o.screen)));
+      e.hooks.note = o.note || (() => {});
+      e.hooks.interact = () => o.touched && o.touched();
+      e.hooks.change = () => o.name === 'hero' && !s.gated && showReset(); // opening a chat marks it read: not a change
+      e.hooks.esc = () => s.close(true);
+      try {
+        await e.ready(12000);
+        if (s.embed === e && sync.answer) applyAnswer(e);
+        if (s.embed === e && o.after) await o.after(e);
+      } catch {
+        if (s.embed !== e) return false;
+        e.destroy();
+        s.embed = null;
+        if (o.failed) o.failed();
+        return false;
+      }
+      if (s.embed !== e) return false;
+      s.close(false);
+      o.root.classList.add('live-on');
+      return true;
+    };
+    s.unload = () => {
+      if (!s.embed) return false;
+      s.embed.destroy();
+      s.embed = null;
+      o.root.classList.remove('live-on');
+      if (s.gate) s.gate.hidden = true;
+      return true;
+    };
+    s.close = (focus) => {
+      const e = s.embed;
+      if (!e || !e.live) return;
+      if (!s.gate) {
+        const g = (s.gate = d.createElement('button'));
+        g.type = 'button';
+        g.className = 'gate';
+        g.setAttribute('aria-label', o.label);
+        g.addEventListener('click', s.open);
+        o.screen.insertBefore(g, $('.ring', o.screen));
+      }
+      s.gated = true;
+      s.gate.hidden = false;
+      e.f.tabIndex = -1;
+      if (o.gated) o.gated(true);
+      if (focus) s.gate.focus({ preventScroll: true });
+    };
+    s.open = (ev) => {
+      const e = s.embed;
+      if (!e || !e.live) return;
+      s.gated = false;
+      if (s.gate) s.gate.hidden = true;
+      e.f.tabIndex = 0;
+      if (o.touched) o.touched();
+      if (o.gated) o.gated(false);
+      e.f.focus({ preventScroll: true });
+      if (ev && ev.detail > 0) {
+        // the click goes on to what is under it, as the visitor meant it
+        const fr = e.f.getBoundingClientRect();
+        const k = fr.width / o.vw;
+        const x = (ev.clientX - fr.left) / k;
+        const y = (ev.clientY - fr.top) / k;
+        const t = e.doc.elementFromPoint(x, y);
+        if (!t) return;
+        const at = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: e.w };
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+          t.dispatchEvent(new (type.startsWith('pointer') ? e.w.PointerEvent : e.w.MouseEvent)(type, { buttons: type.endsWith('down') ? 1 : 0, ...at }));
+        }
+        const term = t.closest && t.closest('.term-container, .xterm');
+        if (term) term.querySelector('.xterm-helper-textarea')?.focus({ preventScroll: true });
+        else if (t.focus && /^(INPUT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) t.focus({ preventScroll: true });
+      } else if (ev) {
+        const first = (o.first && e.doc.querySelector(o.first)) || e.doc.querySelector('.command-center, button, [tabindex="0"]');
+        if (first) first.focus({ preventScroll: true });
+      }
+    };
+    const away = (t) => s.embed && s.embed.live && !s.gated && t !== s.embed.f && !o.root.contains(t) && s.close(false);
+    d.addEventListener('pointerdown', (ev) => away(ev.target));
+    d.addEventListener('focusin', (ev) => away(ev.target));
+    return s;
   }
+  // Runs once when an element comes within the margin of the screen.
+  function near(el, margin, fn) {
+    const io = new IntersectionObserver((ents) => {
+      if (!ents.some((x) => x.isIntersecting)) return;
+      io.disconnect();
+      fn();
+    }, { rootMargin: margin });
+    io.observe(el);
+  }
+  const afterLoad = (fn) => (d.readyState === 'complete' ? idle(fn) : addEventListener('load', () => idle(fn), { once: true }));
+  const liveHere = () => desktopMq.matches && !saveData; // else: posters, and the phone page in the dialog
+
+  const pill = $('#hero-win .live-t');
+  const resets = $$('[data-reset]');
   function setPill(text) {
-    for (const t of $$('.live-t')) t.textContent = text;
+    pill.textContent = text;
   }
   function showReset() {
-    if (!hero.embed && !phone.embed) return;
-    hero.pill.hidden = true;
-    hero.reset.hidden = false;
+    pill.hidden = true;
+    for (const b of resets) b.hidden = false;
   }
-  let noteTimer = 0;
-  function frameNote(text) {
-    hero.note.textContent = text;
-    hero.note.hidden = false;
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => (hero.note.hidden = true), 5000);
-  }
-
   function heroInit() {
-    new ResizeObserver(() => hero.win.style.setProperty('--k', String(hero.screen.clientWidth / 1280))).observe(hero.screen);
-    // the ring around the waiting chip pulses twice once the window has been on screen for a second
-    const ringIo = new IntersectionObserver((ents) => {
-      if (!ents.some((x) => x.isIntersecting)) return;
-      ringIo.disconnect();
-      if (!reduce.matches) setTimeout(() => rings().forEach((r) => r.classList.add('pulse')), 1000);
-    }, { threshold: 0.4 });
-    ringIo.observe(narrowMq.matches ? $('.narrow .card') : hero.screen);
-    if (narrowMq.matches) return; // a phone: the card's Try it live opens the dialog
-    if (!desktopMq.matches || saveData) {
-      hero.win.classList.add('tap-live');
-      return;
-    }
-    // After load and idle, if the window is on screen; at once when the pointer or the focus reaches it.
-    const go = () => heroLoad();
-    hero.win.addEventListener('pointerenter', go, { once: true });
-    hero.win.addEventListener('focusin', go, { once: true });
-    const later = () => idle(() => {
-      const io = new IntersectionObserver((ents) => {
-        if (ents.some((x) => x.isIntersecting)) {
-          io.disconnect();
-          go();
-        }
-      });
-      io.observe(hero.win);
+    const root = $('#hero-win');
+    const screen = $('#hero-screen');
+    const note = $('.frame-note', root);
+    let noteTimer = 0;
+    makeStage({
+      name: 'hero', root, screen, vw: 1280, query: 'view=map', chrome: isWin ? 'win' : 'mac',
+      label: 'Use the live app: Real’s interface with sample data',
+      note(text) {
+        note.textContent = text;
+        note.hidden = false;
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(() => (note.hidden = true), 5000);
+      },
+      touched: () => $$('.ring').forEach((r) => r.classList.add('off')),
+      gated: (on) => setPill(on ? 'Live · sample data · click to use' : 'Live · sample data'),
+      failed: () => setPill('Sample screenshot'),
+      after(e) {
+        const r = e.app.rectOf('dark-mode');
+        if (r) setRing($('.ring', screen), r, 1280, 800);
+        $('#drive').hidden = false;
+      },
     });
-    if (d.readyState === 'complete') later();
-    else addEventListener('load', later, { once: true });
+    // the ring around the waiting chip pulses twice once the window has been on screen for a second
+    near(narrowMq.matches ? $('.narrow .card') : screen, '-30% 0px', () => {
+      if (!reduce.matches) setTimeout(() => $$('.ring').forEach((r) => r.classList.add('pulse')), 1000);
+    });
   }
-
-  async function heroLoad() {
-    if (hero.embed || h.classList.contains('text-only')) return;
-    const e = (hero.embed = makeEmbed('hero', hero.screen, 'view=map', isWin ? 'win' : 'mac', $('.ring', hero.screen)));
-    e.hooks.note = frameNote;
-    e.hooks.interact = heroTouched;
-    e.hooks.change = showReset;
-    e.hooks.esc = () => gate(true);
-    try {
-      await e.ready(8000);
-    } catch {
-      if (hero.embed !== e) return;
-      e.destroy();
-      hero.embed = null;
-      setHeroPill('Sample screenshot');
-      hero.cap.textContent = 'A screenshot of Real’s interface with sample data.';
-      return;
-    }
-    if (hero.embed !== e) return;
-    const r = e.app.rectOf('dark-mode');
-    if (r) setRing($('.ring', hero.screen), r, 1280, 800);
-    if (sync.answer) applyAnswer(e);
-    gate(false);
-    hero.win.classList.add('live-on');
+  function duoInit() {
+    makeStage({
+      name: 'mac', root: $('#duo-mac'), screen: $('#duo-mac .screen'), vw: 1104, query: 'view=map', chrome: 'mac',
+      label: 'Use the live Mac window: dark-mode’s session. 1 or 2 answers its question',
+      first: '.xterm-helper-textarea',
+      after: (e) => openDark(e),
+    });
+    makeStage({
+      name: 'tel', root: $('#duo-phone'), screen: $('#duo-phone .phone-screen'), vw: 390, query: 'view=home', chrome: null,
+      label: 'Use the live phone page: dark-mode with its question',
+      after: (e) => openDark(e),
+    });
   }
-  function setHeroPill(text) {
-    hero.pill.textContent = text;
+  async function openDark(e) {
+    e.app.openChat('dark-mode');
+    for (let i = 0; i < 40 && activeChat(e.doc) !== 'dark-mode'; i++) await sleep(50);
+    await sleep(450);
+    redrawTerminals(e);
+    await sleep(350);
+  }
+  function liveInit() {
+    if (narrowMq.matches) return; // a phone: the dialog
+    if (!liveHere()) return $('#hero-win').classList.add('tap-live');
+    h.classList.add('live-here');
+    const { hero, mac, tel } = stages;
+    // After load and idle, when the window is on screen; at once when the pointer or the focus reaches it.
+    hero.root.addEventListener('pointerenter', hero.load, { once: true });
+    hero.root.addEventListener('focusin', hero.load, { once: true });
+    afterLoad(() => near(hero.root, '0px', hero.load));
+    afterLoad(() => near($('#duo'), '500px 0px', async () => {
+      await tel.load();
+      await mac.load();
+    }));
   }
   function setRing(el, r, vw, vh) {
     const pct = (v, of) => `${((100 * v) / of).toFixed(3)}%`;
@@ -381,95 +444,75 @@
     el.style.setProperty('--rh', pct(r.y2 - r.y1, vh));
   }
 
-  // Until the first click the window is a picture to the wheel (the Map would zoom instead of the page scrolling). The
-  // click that opens it passes through to the app; Esc in the app, a click or the focus elsewhere gives the page back.
-  function gate(focus) {
-    const e = hero.embed;
-    if (!e || !e.live) return;
-    if (!hero.gate) {
-      const g = (hero.gate = d.createElement('button'));
-      g.type = 'button';
-      g.className = 'gate';
-      g.setAttribute('aria-label', 'Use the live app: Real’s interface with sample data');
-      g.addEventListener('click', ungate);
-      hero.screen.insertBefore(g, $('.ring', hero.screen));
-    }
-    hero.gated = true;
-    hero.gate.hidden = false;
-    e.f.tabIndex = -1;
-    setHeroPill('Live · sample data · click to use');
-    if (focus) hero.gate.focus();
+  // The keys under the hero window drive the app in it, and so does ⌘K on the page while the window is on screen.
+  async function drive(what) {
+    const { hero } = stages;
+    if (!hero.embed || !hero.embed.live) return;
+    hero.open();
+    const r = hero.root.getBoundingClientRect();
+    if (r.top < 64 || r.top > innerHeight * 0.5) scrollTo({ top: scrollY + r.top - 88, behavior: reduce.matches ? 'auto' : 'smooth' });
+    const { app } = hero.embed;
+    app.closePalette();
+    if (what === 'map') app.showMap();
+    else if (what === 'open') app.openChat('dark-mode');
+    else app.openPalette(what === 'find' ? 'cookie' : '');
   }
-  function ungate(ev) {
-    const e = hero.embed;
-    hero.gated = false;
-    hero.gate.hidden = true;
-    e.f.tabIndex = 0;
-    heroTouched();
-    if (!hero.pill.hidden) setHeroPill('Live · sample data');
-    if (ev && ev.detail > 0) {
-      // the click goes on to what is under it, as the visitor meant it
-      const fr = e.f.getBoundingClientRect();
-      const k = fr.width / 1280;
-      const x = (ev.clientX - fr.left) / k;
-      const y = (ev.clientY - fr.top) / k;
-      const t = e.doc.elementFromPoint(x, y);
-      if (t) {
-        const o = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: e.w };
-        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-          t.dispatchEvent(new (type.startsWith('pointer') ? e.w.PointerEvent : e.w.MouseEvent)(type, { buttons: type.endsWith('down') ? 1 : 0, ...o }));
-        }
-        if (t.focus && /^(INPUT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) t.focus();
-      }
-      e.f.focus({ preventScroll: true });
-    } else {
-      e.f.focus({ preventScroll: true });
-      const first = e.doc.querySelector('.command-center, button, [tabindex="0"]');
-      if (first) first.focus({ preventScroll: true });
-    }
+  function driveInit() {
+    for (const b of $$('[data-drive]')) b.addEventListener('click', () => drive(b.dataset.drive));
+    addEventListener('keydown', (ev) => {
+      if (ev.code !== 'KeyK' || !(isWin ? ev.ctrlKey : ev.metaKey) || ev.shiftKey || ev.altKey) return;
+      const { hero } = stages;
+      const r = hero.root.getBoundingClientRect();
+      if (!hero.embed || !hero.embed.live || r.bottom < 200 || r.top > innerHeight - 100) return;
+      ev.preventDefault();
+      drive('k');
+    });
   }
-  function heroTouched() {
-    if (hero.touched) return;
-    hero.touched = true;
-    ringsOff();
-  }
-  d.addEventListener('pointerdown', (ev) => {
-    if (hero.embed && !hero.gated && !hero.win.contains(ev.target)) gate(false);
-  });
-  d.addEventListener('focusin', (ev) => {
-    if (hero.embed && !hero.gated && ev.target !== hero.embed.f && !hero.win.contains(ev.target)) gate(false);
-  });
-  hero.reset.addEventListener('click', resetAll);
 
-  // Reset: the sample world starts over everywhere (a fresh load of each copy is a fresh world).
+  // Start over: a fresh load of each copy is a fresh world.
   function resetAll() {
-    resetAnswered();
-    hero.touched = false;
-    for (const r of rings()) r.classList.remove('off', 'pulse');
-    hero.reset.hidden = true;
-    hero.pill.hidden = false;
+    clearTimeout(sync.timer);
+    sync.answer = null;
+    for (const s of $$('.swap')) s.remove();
+    for (const img of $$('img[data-alt]')) {
+      img.alt = img.dataset.alt;
+      delete img.dataset.alt;
+    }
+    for (const el of $$('[data-state]')) {
+      el.dataset.state = 'needs';
+      $('.state-t', el).textContent = STATES.needs;
+    }
+    const term = $('#term');
+    if (term.dataset.was) term.innerHTML = term.dataset.was;
+    $('#sync-t').innerHTML = syncWas;
+    $('#sync .try-phone').hidden = false;
+    $('#hero-cap').innerHTML = capWas;
+    for (const r of $$('.ring')) r.classList.remove('off', 'pulse');
+    for (const b of resets) b.hidden = true;
+    pill.hidden = false;
+    setPill('Sample data');
     if (phone.embed) {
       phone.embed.destroy();
       phone.embed = null;
       phone.screen.classList.remove('live-on');
       if (phone.dlg.open) phoneLoad();
     }
-    if (hero.embed) {
-      hero.embed.destroy();
-      hero.embed = null;
-      hero.win.classList.remove('live-on');
-      if (hero.gate) hero.gate.hidden = true;
-      setHeroPill('Sample data');
-      hero.screen.setAttribute('tabindex', '-1');
-      hero.screen.focus({ preventScroll: true });
-      heroLoad().then(() => {
-        if (d.activeElement === hero.screen && hero.gate && !hero.gate.hidden) hero.gate.focus({ preventScroll: true });
-      });
-    }
-    announce('Reset: dark-mode waits for an answer again.');
+    for (const s of Object.values(stages)) if (s.unload()) s.load();
+    updateDialogText();
+    announce('Started over: dark-mode waits for an answer again.');
+  }
+  const syncWas = $('#sync-t').innerHTML;
+  const capWas = $('#hero-cap').innerHTML;
+  for (const b of resets) {
+    b.addEventListener('click', () => {
+      const box = b.closest('.win') || $('#sync');
+      resetAll();
+      box.setAttribute('tabindex', '-1');
+      box.focus({ preventScroll: true });
+    });
   }
 
-  // ---------------------------------------------------------------- the phone page, live, in a dialog
+  // ---------------------------------------------------------------- the phone page in a dialog (phones, tablets)
   const phone = { dlg: $('#phone-dlg'), screen: $('#pdlg-screen'), embed: null, opener: null };
 
   function sizePhone() {
@@ -492,7 +535,7 @@
     updateDialogText();
     phone.dlg.showModal();
     // it grows from the screen it was opened from
-    const from = btn.closest('.tile, .card, .win');
+    const from = btn.closest('.s-phone, .card, .win');
     const src = from && (from.querySelector('.phone') || from);
     const el = $('.pdlg-phone', phone.dlg);
     if (src && !reduce.matches && !narrowMq.matches && el.animate) {
@@ -509,9 +552,8 @@
     else if (phone.embed.live && chat) phone.embed.app.openChat(chat);
   }
   async function phoneLoad() {
-    const e = (phone.embed = makeEmbed('phone', phone.screen, 'view=home', null));
+    const e = (phone.embed = makeEmbed('dialog', phone.screen, 'view=home', null));
     e.hooks.esc = () => phone.dlg.close();
-    e.hooks.change = showReset;
     e.hooks.note = (text) => {
       const hint = $('#pdlg-hint');
       hint.textContent = text;
@@ -547,17 +589,21 @@
     }
     done.textContent = '';
     const p = d.createElement('span');
-    p.textContent = a.source === 'phone'
-      ? `Answered: “${a.label}”. dark-mode works again here, and in the window at the top of the page. `
-      : 'Already answered in the window at the top: this phone shows the same session working. ';
+    p.textContent = `Answered: “${a.label}”. The Mac has it too. `;
     const link = d.createElement('a');
-    link.href = '#top';
-    link.textContent = 'See the window';
+    link.href = '#duo';
+    link.textContent = 'See the Mac';
     link.addEventListener('click', () => phone.dlg.close());
     done.append(p, link);
   }
   phone.dlg.addEventListener('close', () => {
-    if (phone.opener && phone.opener.isConnected) phone.opener.focus({ preventScroll: true });
+    const to = phone.opener && phone.opener.getClientRects().length ? phone.opener : $('#sync');
+    if (to.id === 'sync') {
+      // answered from here: the Mac and the terminal, which have it too, come into view
+      to.setAttribute('tabindex', '-1');
+      to.scrollIntoView({ block: 'start', behavior: reduce.matches ? 'auto' : 'smooth' });
+    }
+    to.focus({ preventScroll: true });
   });
   phone.dlg.addEventListener('click', (ev) => {
     if (ev.target === phone.dlg) phone.dlg.close();
@@ -723,14 +769,10 @@
   function textOnlyInit() {
     const set = (on) => {
       h.classList.toggle('text-only', on);
-      if (on && hero.embed) {
-        hero.embed.destroy();
-        hero.embed = null;
-        hero.win.classList.remove('live-on');
-        if (hero.gate) hero.gate.hidden = true;
+      if (on) {
+        for (const s of Object.values(stages)) s.unload();
         for (const v of $$('video')) v.pause();
-      }
-      if (!on) heroLoad();
+      } else if (liveHere()) for (const s of Object.values(stages)) s.load();
     };
     addEventListener('hashchange', () => location.hash === '#text-only' && set(true));
     $('.to-full').addEventListener('click', () => set(false));
@@ -744,7 +786,7 @@
   // Frames enter once, at 20 % on screen, left to right; text never moves.
   function revealInit() {
     if (reduce.matches || !('IntersectionObserver' in window)) return;
-    const groups = [$$('.lineup .tile'), [$('.k-frame')]];
+    const groups = [$$('.duo .scr'), $$('.ios-shots li'), [$('.k-frame')]];
     h.classList.add('anim');
     for (const els of groups) {
       els.forEach((el, i) => {
@@ -771,13 +813,14 @@
     d.head.appendChild(css);
     window.__labPoster = async (kind, opt = {}) => {
       const narrow = /^(narrow|tile-phone)/.test(kind);
+      const duo = kind.startsWith('duo-mac');
       const host = d.createElement('div');
       host.className = 'poster-host';
       d.body.appendChild(host);
-      const chrome = /^hero-mac|^keys/.test(kind) ? (kind.startsWith('keys') ? null : 'mac') : null;
+      const chrome = /^(hero|duo)-mac/.test(kind) ? 'mac' : null;
       const e = makeEmbed('poster', host, narrow ? 'view=home' : 'view=map', chrome);
-      e.f.style.width = narrow ? '390px' : '1280px';
-      e.f.style.height = narrow ? '844px' : '800px';
+      e.f.style.width = narrow ? '390px' : duo ? '1104px' : '1280px';
+      e.f.style.height = narrow ? '844px' : duo ? '672px' : '800px';
       await e.ready(20000);
       const w = e.w;
       const out = {};
@@ -798,15 +841,15 @@
           const b = row.getBoundingClientRect();
           out.ring = { x: +((100 * b.left) / 390).toFixed(3), y: +((100 * b.top) / 844).toFixed(3), w: +((100 * b.width) / 390).toFixed(3), h: +((100 * b.height) / 844).toFixed(3) };
         }
-      } else if (kind.startsWith('tile-mac')) {
-        e.app.showSidebar(false);
-        await sleep(300);
-        e.app.openChat('dark-mode');
-        await sleep(1600);
-        if (/answered/.test(kind)) {
-          redrawTerminals(e);
-          await sleep(900);
-        }
+      } else if (duo) {
+        const m = /(working|done)(\d)/.exec(kind);
+        if (m) w.__orbitFixtureType('dark-mode', OPTIONS[m[2] - 1]);
+        await openDark(e);
+        if (m && m[1] === 'done') w.__orbitFixtureFinish('dark-mode');
+        await sleep(400);
+        redrawTerminals(e);
+        await sleep(900);
+        e.doc.querySelectorAll('.toast, .toasts').forEach((t) => (t.style.display = 'none'));
         e.doc.activeElement && e.doc.activeElement.blur();
       } else if (kind.startsWith('tile-phone')) {
         e.app.openChat('dark-mode');
@@ -835,5 +878,8 @@
   textOnlyInit();
   keysInit();
   revealInit();
-  if (!h.classList.contains('text-only')) heroInit();
+  heroInit();
+  duoInit();
+  driveInit();
+  liveInit();
 })();

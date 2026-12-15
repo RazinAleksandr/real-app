@@ -544,8 +544,7 @@ function labReleases(count) {
     }
     flush();
     const main = groups.find((g) => g.name === 'New') || groups[0];
-    const rest = groups.filter((g) => g !== main && g.leads.length);
-    out.push({ version: head[1], date: head[2], main: main ? main.leads.map(inline) : [], rest: rest.map((g) => ({ name: g.name, leads: g.leads.map(inline) })) });
+    out.push({ version: head[1], date: head[2], main: main ? main.leads.map(inline) : [] });
     if (out.length === count) break;
   }
   if (!out.length) throw new Error('CHANGELOG.md: no release sections for the Lab');
@@ -568,7 +567,6 @@ async function buildLab() {
   const releasesHtml = releases.map((r) =>
     `<li><span class="rel-v">${esc(r.version)}</span><time class="rel-d" datetime="${r.date}">${esc(labDate(r.date, 'short'))}</time>` +
     `<div class="rel-t"><p>${r.main.join(' · ')}</p>` +
-    (r.rest.length ? `<p class="rel-more">${r.rest.map((g) => `${esc(g.name)}: ${g.leads.join(' · ')}.`).join(' ')}</p>` : '') +
     '</div></li>').join('\n');
   // The iPhone app's status, in the iPhone page's words (storeButton above)
   const iphoneStatus = cfg.iosAppUrl ? 'In the App Store' : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon;

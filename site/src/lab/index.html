@@ -73,7 +73,7 @@
           <button class="try" type="button" data-open-phone>Try it live</button>
         </div>
         <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="live"><span class="live-t">Sample data</span><button class="live-reset" type="button" hidden>↺ Reset</button></span>
+        <span class="live"><span class="live-t">Sample data</span><button class="live-reset" type="button" data-reset hidden>↺ Start over</button></span>
         <p class="frame-note" role="status" hidden></p>
       </div>
       <!-- Under 768 px: Real's own phone layout, as a card (the visitor already holds a phone) -->
@@ -86,8 +86,12 @@
         </div>
       </div>
       <figcaption class="stage-cap" id="stage-cap">
-        <span><span class="dot dot-needs" aria-hidden="true"></span><b>dark-mode</b> waits for an answer. <span class="t-fine">Double-click it:</span><span class="t-touch">Tap it:</span> the session opens at its question.</span>
-        <span class="cap-r" id="hero-cap-r">Real’s own interface, running in this page on sample data.</span>
+        <span class="cap-l"><span id="hero-cap"><span class="dot dot-needs" aria-hidden="true"></span><b>dark-mode</b> waits for an answer. <span class="t-fine">Double-click it:</span><span class="t-touch">Tap it:</span> the session opens at its question.</span> <span class="cap-2">This is Real’s own interface, running in the page on sample data.</span></span>
+        <span class="drive" id="drive" hidden><span class="drive-t">Drive it:</span>
+          <button type="button" data-drive="map"><kbd class="k-mac">⌘G</kbd><kbd class="k-win">Ctrl G</kbd>The Map</button>
+          <button type="button" data-drive="find"><kbd class="k-mac">⌘K</kbd><kbd class="k-win">Ctrl K</kbd>Find “cookie”</button>
+          <button type="button" data-drive="open"><kbd>1 · 2</kbd>Answer dark-mode</button>
+        </span>
       </figcaption>
     </figure>
   </section>
@@ -102,58 +106,59 @@
         <p class="sh-p">A chat in Real is the agent’s own Claude Code or Codex session. Open it in Real, attach to it from a terminal or VS Code, or answer it from your phone, on any network, end-to-end encrypted, with no account.</p>
       </div>
 
-      <ul class="lineup" id="lineup" aria-label="Where a chat can be answered">
-        <li class="tile t-term"><figure>
-          <div class="term frame" role="img" aria-label="A terminal in ~/work/acme/website runs claude attach 3f9a1c2e and shows the same session as dark-mode: the toggle is ready, and Claude Code asks whether dark mode should follow the system setting.">
-            <div class="term-bar"><span class="lights"><i></i><i></i><i></i></span><span>~/work/acme/website</span></div>
-<pre class="term-q" aria-hidden="true"><span class="p">$</span> claude attach 3f9a1c2e
-<span class="p">&gt; Add a dark mode toggle to the</span>
-<span class="p">  header</span>
+      <div class="sync" id="sync">
+        <p id="sync-t" role="status"><b>Answer it.</b> <span class="if-live">Tap an answer on the phone, or press 1 or 2 on the Mac, and watch the other screens.</span><span class="if-poster">Tap an answer on the phone page, then look at the Mac and the terminal.</span></p>
+        <button class="btn btn-primary btn-sm try-phone" type="button" data-open-phone="dark-mode"><span class="only-wide">Open the phone page</span><span class="only-narrow">Answer from this phone</span></button>
+        <button class="btn btn-sm" type="button" data-reset hidden>Start over</button>
+      </div>
+      <div class="duo" id="duo">
+        <figure class="scr s-mac">
+          <figcaption><b>Real on a Mac or a PC</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span>dark-mode <span class="state-t">needs you</span></span></span></figcaption>
+          <div class="mac-d frame" id="duo-mac"><div class="screen">
+            <img class="poster" src="../media/lab/duo-mac-828.webp" srcset="../media/lab/duo-mac-828.webp 828w, ../media/lab/duo-mac-1656.webp 1656w" sizes="(max-width: 767px) 620px, (max-width: 1023px) calc(100vw - 64px), 828px" width="1104" height="672" loading="lazy" alt="Real on a Mac: the sidebar with Acme’s projects, and the dark-mode tab with its Claude Code session, which asks whether dark mode should follow the system setting.">
+          </div><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        </figure>
+        <figure class="scr s-term">
+          <div class="term frame">
+            <div class="term-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>Any terminal, the same session</span></div>
+<pre id="term" tabindex="-1"><span class="p">$</span> claude attach 3f9a1c2e
 
-<span class="ok">⏺</span> <b>Update</b>(src/components/Header.tsx)
-  <span class="p">⎿ Added a toggle next to the</span>
-  <span class="p">  profile menu</span>
+⏺ The toggle is ready. One question first: should dark mode follow the system setting?
 
-⏺ The toggle is ready. One question
-  first:
-
-<span class="box">╭──────────────────────────────╮</span>
-<span class="box">│</span> <span class="q">Should dark mode follow the</span>  <span class="box">│</span>
-<span class="box">│</span> <span class="q">system setting?</span>              <span class="box">│</span>
-<span class="box">│</span> <span class="sel">❯ 1. Yes, follow the system</span>  <span class="box">│</span>
-<span class="box">│</span>   2. No, start in light mode <span class="box">│</span>
-<span class="box">╰──────────────────────────────╯</span></pre>
+<span class="sel">❯ 1. Yes, follow the system</span>
+  2. No, start in light mode</pre>
           </div>
-          <figcaption><b>Any terminal</b><span class="c2"><code>claude attach</code> or <code>codex resume</code></span></figcaption>
-        </figure></li>
-        <li class="tile t-mac"><figure>
-          <div class="mac-s frame">
-            <img class="shot" src="../media/lab/tile-mac-544.webp" srcset="../media/lab/tile-mac-544.webp 544w, ../media/lab/tile-mac-1088.webp 1088w" sizes="(max-width: 767px) 300px, 544px" width="544" height="340" loading="lazy" alt="Real on a Mac: the dark-mode tab shows its Claude Code session, which asks whether dark mode should follow the system setting.">
-            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          </div>
-          <figcaption><b>Real on a Mac or a PC</b><span class="c2">The chat opens at its question</span></figcaption>
-        </figure></li>
-        <li class="tile t-phone"><figure>
-          <div class="phone frame"><div class="phone-screen">
-            <img class="shot" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-480.webp 480w" sizes="(max-width: 767px) 186px, 151px" width="320" height="692" loading="lazy" alt="Real in a phone’s browser: the dark-mode chat with its question and two answers to tap.">
+          <figcaption class="sr">Any terminal: claude attach opens the same Claude Code session, codex resume the same Codex one.</figcaption>
+        </figure>
+        <figure class="scr s-phone">
+          <figcaption><b>Any phone’s browser</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span class="state-t">needs you</span></span></figcaption>
+          <div class="phone frame" id="duo-phone"><div class="phone-screen">
+            <img class="poster" src="../media/lab/tile-phone-320.webp" srcset="../media/lab/tile-phone-320.webp 320w, ../media/lab/tile-phone-640.webp 640w" sizes="316px" width="390" height="844" loading="lazy" alt="Real in a phone’s browser: the dark-mode chat with its question and two answers to tap.">
           </div></div>
-          <figcaption><b>Any phone’s browser</b><span class="c2">Live here. Tap an answer</span></figcaption>
-          <button class="btn btn-sm try-phone" type="button" data-open-phone="dark-mode">Try the phone page</button>
-        </figure></li>
-        <li class="tile t-iphone"><figure>
-          <div class="phone iphone frame"><div class="phone-screen"><span class="island" aria-hidden="true"></span>
-            <img class="shot" src="../media/iphone-home-390.webp" srcset="../media/iphone-home-390.webp 390w, ../media/iphone-home-780.webp 780w" sizes="(max-width: 767px) 186px, 151px" width="390" height="847" loading="lazy" alt="Real for iPhone, on the app’s own sample data: Home lists the chat that needs you first, then one card per Space.">
-          </div></div>
-          <figcaption><b>Real for iPhone</b><span class="c2">{{iphoneStatus}}</span></figcaption>
-        </figure></li>
-      </ul>
-      <p class="sync-note" id="sync-note" role="status" hidden></p>
+        </figure>
+      </div>
+
+      <div class="ios grid">
+        <div class="ios-t">
+          <h3>Real for iPhone</h3>
+          <p class="ios-st">{{iphoneStatus}}</p>
+          <p>A native app for iOS 26. Home starts with the chats that need you. A chat opens as its own terminal, or as a chat with answers to tap.</p>
+          <p>Notifications are sealed on your Mac: the relay and Apple carry only “A chat is waiting for you”.</p>
+          <p>It pairs with your Mac by QR code, with no account. Today you can <a href="{{iosUrl}}" rel="noopener">build it from source</a>.</p>
+        </div>
+        <ul class="ios-shots" aria-label="Screens of Real for iPhone, on the app’s sample data">
+          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-home-240.webp" srcset="../media/lab/ios-home-240.webp 240w, ../media/lab/ios-home-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="Home: two chats and a reminder under Needs you, two chats under Working, and a chip per Space."></div></div><figcaption>What needs you, first</figcaption></figure></li>
+          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-chat-240.webp" srcset="../media/lab/ios-chat-240.webp 240w, ../media/lab/ios-chat-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="A chat: the agent’s plan, and its question with three answers to tap."></div></div><figcaption>Answer with a tap</figcaption></figure></li>
+          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-term-240.webp" srcset="../media/lab/ios-term-240.webp 240w, ../media/lab/ios-term-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="The same chat as its terminal, with a row of keys: Esc, arrows, Enter, Tab."></div></div><figcaption>Or in its terminal</figcaption></figure></li>
+          <li><figure><div class="phone frame"><div class="phone-screen"><img src="../media/lab/ios-map-240.webp" srcset="../media/lab/ios-map-240.webp 240w, ../media/lab/ios-map-480.webp 480w" sizes="(max-width: 767px) 200px, 168px" width="402" height="874" loading="lazy" alt="The Map: the Spaces Northwind, Research and Personal with their projects and chats."></div></div><figcaption>The whole Map</figcaption></figure></li>
+        </ul>
+      </div>
 
       <h3 class="where-h">Where Real runs</h3>
       <ul class="where">
         <li><h4>Mac</h4><p class="st">Available · {{version}}</p><p>Apple silicon, macOS 13.3 or later. Everything, including ⌥Space and a desktop per Space.</p></li>
         <li><h4>Windows</h4><p class="st">Available since 0.9.0</p><p>Windows 10 (1903+) or 11, x64. ⌥Space, Space windows and VS Code are Mac only for now.</p></li>
-        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>Native, iOS 26. Pairs with your Mac by QR code, no account. Until then, <a href="{{iosUrl}}" rel="noopener">build it from source</a>.</p></li>
+        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>Native, for iOS 26. Pairs with your Mac by QR code, with no account.</p></li>
         <li><h4>Any phone’s browser</h4><p class="st">Available</p><p>The Mac’s QR code opens Real in the browser. Through the relay, end-to-end encrypted, or over Wi‑Fi and Tailscale.</p></li>
         <li class="wip"><h4>Linux server</h4><p class="st"><span>In the works</span></p><p>Agents on a headless Linux machine, reached from your Mac and your phone.</p></li>
       </ul>
@@ -168,19 +173,7 @@
       </div>
       <div class="keys-grid grid">
         <div class="k-list" role="tablist" aria-label="Daily moves" aria-orientation="vertical">
-          <button class="k-tab" type="button" role="tab" id="kt-map" aria-controls="kp-map" aria-selected="true" data-k="map">
-            <span class="caps"><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd>G</kbd></span>
-            <span class="k-t">The Map</span>
-            <span class="k-d"><span>Each Space a region, each project a block, each chat a chip. Blue works, amber needs you, green is open.</span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/map.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:9%;--fy:50%"></span>
-          </button>
-          <button class="k-tab" type="button" role="tab" id="kt-open" aria-controls="kp-open" aria-selected="false" tabindex="-1" data-k="open">
-            <span class="caps"><kbd class="k-word">double-click</kbd></span>
-            <span class="k-t">Open a chat</span>
-            <span class="k-d"><span>The real session opens at the question it is asking. Close the tab and the session keeps running.</span></span>
-            <span class="k-sm" aria-hidden="true"><img src="../media/session.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:0%;--fy:50%"></span>
-          </button>
-          <button class="k-tab" type="button" role="tab" id="kt-route" aria-controls="kp-route" aria-selected="false" tabindex="-1" data-k="route">
+          <button class="k-tab" type="button" role="tab" id="kt-route" aria-controls="kp-route" aria-selected="true" data-k="route">
             <span class="caps"><kbd>⌥</kbd><kbd>Space</kbd></span>
             <span class="k-t">Route a task <span class="k-os">(Mac)</span></span>
             <span class="k-d"><span>Over any app, type the task: Real suggests the chat that has the context and passes your words as they are.</span></span>
@@ -207,17 +200,7 @@
         </div>
         <div class="k-stage">
           <div class="k-frame frame">
-            <div class="k-panel on" role="tabpanel" id="kp-map" aria-labelledby="kt-map"><figure>
-              <img src="../media/map.webp" width="1280" height="800" loading="lazy" alt="The Map with sample data: Acme, Side project and Personal as regions, their projects as blocks and their chats as chips; dark-mode is amber.">
-              <video muted playsinline preload="none" data-src="../media/map.mp4" aria-hidden="true"></video>
-              <figcaption class="sr">The Map, ⌘G.</figcaption>
-            </figure></div>
-            <div class="k-panel" role="tabpanel" id="kp-open" aria-labelledby="kt-open" hidden><figure>
-              <img src="../media/session.webp" width="1280" height="800" loading="lazy" alt="The dark-mode tab: its Claude Code session shows the change it made and asks whether dark mode should follow the system setting, with two answers.">
-              <video muted playsinline preload="none" data-src="../media/session.mp4" aria-hidden="true"></video>
-              <figcaption class="sr">Open a chat with a double-click.</figcaption>
-            </figure></div>
-            <div class="k-panel" role="tabpanel" id="kp-route" aria-labelledby="kt-route" hidden><figure>
+            <div class="k-panel on" role="tabpanel" id="kp-route" aria-labelledby="kt-route"><figure>
               <img src="../media/palette.webp" width="1280" height="800" loading="lazy" alt="The ⌥Space palette over Notes: “add tests for login” goes to the write-tests chat in Acme / api, with three other chats as alternatives.">
               <video muted playsinline preload="none" data-src="../media/palette.mp4" aria-hidden="true"></video>
               <figcaption class="k-note">Recorded on sample data, where a keyword match stands in for the router. In Real, Claude haiku on your default account picks the chat.</figcaption>
@@ -281,7 +264,8 @@
 
   <section class="sec dl" id="download" aria-labelledby="dl-h">
     <div class="wrap">
-      <h2 id="dl-h"><span>Download Real.</span> <span class="l2">Free, open source, updates itself.</span></h2>
+      <h2 id="dl-h"><span>Stop reading code.</span> <span class="l2">Talk to your agents.</span></h2>
+      <p class="dl-p">Real is free and open source, and it updates itself.</p>
       <div class="share">
         <p>Real runs on a Mac or a Windows PC. Send this page to yourself:</p>
         <button class="btn btn-primary" type="button" data-share>Share link</button>
@@ -300,7 +284,6 @@
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <p class="foot-line">Stop reading code. Talk to your agents.</p>
     <p class="foot-by">Real · Made by {{authorName}} · <a href="{{licenseUrl}}" rel="license noopener">MIT</a></p>
     <nav class="foot-nav" aria-label="More about Real">
       <a href="{{repo}}" rel="noopener">GitHub</a><a href="{{guideUrl}}" rel="noopener">Guide</a><a href="{{howUrl}}" rel="noopener">How it works</a><a href="{{base}}privacy/">Privacy</a><a href="{{base}}llms.txt">llms.txt</a><a href="#text-only" class="to-text">Text-only version</a><a href="#top" class="to-full">Pictures and live demo</a><a href="{{base}}">The usual site</a>

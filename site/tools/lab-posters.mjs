@@ -3,7 +3,7 @@
 //   node site/build.mjs && node site/tools/lab-posters.mjs && node site/build.mjs
 // (build first: the script opens the built /lab/?poster=1, where src/lab/lab.js stages one copy at its virtual size;
 // build again after: it copies the posters and puts their ring geometry, posters.json, into the page).
-//   --only hero,narrow,tile,keys   → some of them;  --q 84   → WebP quality (default 82)
+//   --only hero,narrow,duo,tile,keys   → some of them;  --q 84   → WebP quality (default 82)
 // Needs web/node_modules (Playwright, linked from a checkout that has it) and cwebp (brew install webp).
 // Writes site/static/media/lab/*.webp and posters.json. Commit the results: the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
@@ -36,7 +36,7 @@ await mkdir(tmp, { recursive: true });
 // What to make: the kind (lab.js stages it), the screen, the crop (in CSS px) and the widths of the WebP files.
 const DESK = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
-const TILE = { x: 0, y: 32, width: 800, height: 468 }; // the Mac tile: under the app's title bar, tab bar and terminal
+const DUO = { width: 1104, height: 672 }; // the Mac beside the phone: its sidebar and dark-mode's tab
 const JOBS = [
   { kind: 'hero-mac', group: 'hero', view: DESK, widths: [1280, 2560], ring: 'mac' },
   { kind: 'hero-mac-answered', group: 'hero', view: DESK, widths: [1280, 2560] },
@@ -44,11 +44,14 @@ const JOBS = [
   { kind: 'hero-win-answered', group: 'hero', view: DESK, widths: [1280, 2560], win: true },
   { kind: 'narrow-home', group: 'narrow', view: PHONE, widths: [390, 780, 1170], scale: 3, ring: 'narrow' },
   { kind: 'narrow-answered', group: 'narrow', view: PHONE, widths: [390, 780, 1170], scale: 3 },
-  { kind: 'tile-mac', group: 'tile', view: DESK, crop: TILE, widths: [544, 1088] },
-  { kind: 'tile-mac-answered', group: 'tile', view: DESK, crop: TILE, widths: [544, 1088] },
-  { kind: 'tile-phone', group: 'tile', view: PHONE, widths: [320, 480] },
-  { kind: 'tile-phone-answered1', group: 'tile', view: PHONE, widths: [320, 480] },
-  { kind: 'tile-phone-answered2', group: 'tile', view: PHONE, widths: [320, 480] },
+  { kind: 'duo-mac', group: 'duo', view: DUO, widths: [828, 1656] },
+  { kind: 'duo-mac-working1', group: 'duo', view: DUO, widths: [828, 1656] },
+  { kind: 'duo-mac-working2', group: 'duo', view: DUO, widths: [828, 1656] },
+  { kind: 'duo-mac-done1', group: 'duo', view: DUO, widths: [828, 1656] },
+  { kind: 'duo-mac-done2', group: 'duo', view: DUO, widths: [828, 1656] },
+  { kind: 'tile-phone', group: 'tile', view: PHONE, widths: [320, 640] },
+  { kind: 'tile-phone-answered1', group: 'tile', view: PHONE, widths: [320, 640] },
+  { kind: 'tile-phone-answered2', group: 'tile', view: PHONE, widths: [320, 640] },
   { kind: 'keys-find', group: 'keys', view: DESK, widths: [1280] },
 ];
 
