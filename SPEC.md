@@ -480,9 +480,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - **The pane is sized for the computer**: a head of one line as the other panes' (Back, the title with how many notes
     under it, New Note in the place shown, Close; 28 px buttons), 13 px names, 28 px marks. Under the pointer, or with
     the keyboard in it, a card or a reminder has Add to <chat in focus>; it drags into a chat. A right click or "…" has
-    the note's menu: Open, Add to <chat in focus> (the words selected, when some are), Add to Another Chat… (Add to Chat…
-    with no chat in focus), Mark Done / Remind Me…, Copy Text, Place Automatically (both read a note's quote too),
-    Delete… (last, in red).
+    the note's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
+    Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). A card's words are
+    not selected, a press drags it; in the open note selected words have their own Add to.
   - **The phone's page** has a large title that shrinks into the bar, and a round + over the list (away during a search;
     the list's end clears it); a long press opens the menu. A chat's book button opens its project's notes, with Back to
     the chat and Which Notes.

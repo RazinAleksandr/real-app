@@ -142,27 +142,18 @@ export async function addNotesToChat(notes, part = null, a = activeAgent()) {
   return true;
 }
 
-// The words selected in a note's text in the open note, or in a note of the list, with the note and where they are
-// (null when the selection is elsewhere). In the text field, "where" is the pointer that made the selection.
+// The words selected in the open note's text, with the note and where the pointer that selected them was (null when
+// nothing is selected there). A card's words are not selected: a press drags the card.
 let pointerUp = null;
-export function selectionIn(root = document) {
+function selectionIn() {
   const ta = document.activeElement;
   const sheetNote = getState().noteSheet?.id;
-  if (ta?.matches?.('.jn-sheet .jn-text') && sheetNote && root.contains(ta) && ta.selectionEnd > ta.selectionStart) {
-    const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
-    const note = getState().notes.find((n) => n.id === sheetNote);
-    const r = ta.getBoundingClientRect();
-    const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
-    return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
-  }
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-  const node = sel.getRangeAt(0).commonAncestorContainer;
-  const card = (node.nodeType === 1 ? node : node.parentElement)?.closest('.jn-entry[data-note]');
-  const text = sel.toString().trim();
-  if (!card || !text || !root.contains(card)) return null;
-  const note = getState().notes.find((n) => n.id === card.dataset.note);
-  return note ? { note, text, card, rect: sel.getRangeAt(0).getBoundingClientRect() } : null;
+  if (!ta?.matches?.('.jn-sheet .jn-text') || !sheetNote || ta.selectionEnd <= ta.selectionStart) return null;
+  const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+  const note = getState().notes.find((n) => n.id === sheetNote);
+  const r = ta.getBoundingClientRect();
+  const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
+  return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
 }
 
 // Words selected in a note: a small button over them attaches just those words to the chat in focus.

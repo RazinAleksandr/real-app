@@ -10,7 +10,7 @@ import { noteFileUrl } from '../api.js';
 import { cx, isMac, MOD, initials, journalInsights, notePlaces, projectTitle, relTime, sortProjects, spaceAccent } from '../lib.js';
 import { useNow } from './common.jsx';
 import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
-import { AddHover, NeedsMark, NoteMeta, VoiceTile, selectionIn, hereKey, hereOf, matchesNote, noteDrag, noteMenuItems, scopeMenu, scopeOf, stepRows, summaryOf, useNoteDrop, whenLabel } from './Journal.jsx';
+import { AddHover, NeedsMark, NoteMeta, VoiceTile, hereKey, hereOf, matchesNote, noteDrag, noteMenuItems, scopeMenu, scopeOf, stepRows, summaryOf, useNoteDrop, whenLabel } from './Journal.jsx';
 
 const ROWS = '.jh-row, .jn-entry[tabindex]'; // ↑ and ↓ go through them
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -448,8 +448,8 @@ function NoteCard({ note, now, place, pane }) {
   const ref = useRef(null);
   const near = useNear(ref);
   const shown = useApp((s) => s.mobileWide && s.noteSheet?.id === note.id); // a wide window shows it beside the list
-  // On the computer the menu is the right click's (the words selected in the card go to it), a press drags the card.
-  const { tapped, props } = useHold(() => noteMenuItems(note, selectionIn(ref.current)?.text), { mouse: !pane });
+  // On the computer the menu is the right click's, a press drags the card; its words are selected in the open note.
+  const { tapped, props } = useHold(() => noteMenuItems(note), { mouse: !pane });
   useNoteDrop(ref, note);
   const of = (kind) => note.attachments.filter((f) => f.kind === kind);
   const [images, voices, files] = [of('image'), of('audio'), of('file')];
@@ -469,7 +469,7 @@ function NoteCard({ note, now, place, pane }) {
       data-path-drop=""
       role="listitem"
       tabIndex={0}
-      onClick={() => tapped() && !selectionIn(ref.current) && open()}
+      onClick={() => tapped() && open()}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
       {...(pane ? noteDrag(note, title || words) : null)}
       {...props}
