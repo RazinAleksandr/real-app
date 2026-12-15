@@ -4,7 +4,7 @@ import { chromium, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { spaceRows } from '../src/lib.js';
+import { journalInsights, notePlaces, spaceRows } from '../src/lib.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -54,6 +54,24 @@ const expect = (cond, msg) => {
 try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
   await page.waitForSelector('.activity-bar');
+
+  // the iPhone app's cases for AJournal's home (ios/RealKit realkit-check, JournalHome): the same answers here
+  await check('AJournal\'s home: a Space\'s projects in the Spaces tab\'s order, others by name, General last, a new note moves none; weeks in a row, this year\'s notes and days as in RealKit JournalHome', async () => {
+    const titles = { atlas: 'atlas', billing: 'billing', docs: 'docs', old: 'archive' };
+    const order = ['docs', 'atlas', 'billing']; // the Spaces tab's: the newest chat first
+    const notes = [null, 'billing', 'old', 'docs'].map((projectId) => ({ projectId }));
+    const places = notePlaces(notes, order, (id) => titles[id]);
+    expect(JSON.stringify(places) === JSON.stringify(['docs', 'billing', 'old', null]), `places: ${JSON.stringify(places)}`);
+    const after = notePlaces([{ projectId: 'billing' }, ...notes], order, (id) => titles[id]);
+    expect(JSON.stringify(after) === JSON.stringify(places), `a new note moved a project: ${JSON.stringify(after)}`);
+    const noon = (day) => new Date(`${day}T12:00:00`).getTime();
+    const seen = ['2025-12-30', '2026-01-02', '2026-01-05', '2026-01-05', '2026-01-14'].map(noon);
+    const at = (day, list = seen) => JSON.stringify(journalInsights(list, noon(day)));
+    expect(at('2026-01-16') === '{"weeks":3,"year":4,"days":3}', `across the new year: ${at('2026-01-16')}`);
+    expect(at('2026-01-20') === '{"weeks":3,"year":4,"days":3}', `a new week without a note yet: ${at('2026-01-20')}`);
+    expect(at('2026-01-27') === '{"weeks":0,"year":4,"days":3}', `the week after: ${at('2026-01-27')}`);
+    expect(at('2026-01-16', []) === '{"weeks":0,"year":0,"days":0}', 'without notes');
+  });
 
   // the iPhone app's cases for a Space's rows (ios/RealKit realkit-check, ChatOrder.spaceRows): the same answers here
   await check('a Space on the phone: Active (14 days), Older, General and Recent as in RealKit spaceRows', async () => {
@@ -4398,12 +4416,14 @@ try {
       expect((await m.inputValue('.m-search-screen .m-find input')) === 'ledger' && (await m.locator('.m-search-screen .m-row.open').count()) === 1, 'the search did not stay beside its chat');
       await clears('Search', '.m-search-screen .m-row');
       await m.click('.m-tab[data-tab="journal"]');
-      await m.click('.jn-note-row:has-text("Eval drop")');
+      await clears('AJournal', '.m-list .jh-place');
+      await m.click('.jh-place[data-at="space/northwind/atlas"]');
+      await m.click('.jh-note:has-text("Eval drop")');
       await m.waitForSelector('.m-detail .jn-sheet');
-      expect((await m.locator('.m-list .jn-note-row.open').count()) === 1, 'the open note is not marked in the list');
+      expect((await m.locator('.m-list .jh-note.open').count()) === 1, 'the open note is not marked in the list');
       const [list, sheet] = [await m.locator('.m-list').boundingBox(), await m.locator('.m-detail .jn-sheet').boundingBox()];
       expect(Math.abs(sheet.x - list.width) <= 1, `the note covers the list: it starts at ${sheet.x}`);
-      await clears('AJournal', '.m-list .jn-note-row');
+      await clears('a project in AJournal', '.m-list .jh-note');
       await m.click('.m-tab[data-tab="map"]');
       await m.waitForSelector('.m-list.full .map-view');
       expect(Math.round((await m.locator('.map-view').boundingBox()).width) === 1194 && !(await m.locator('.m-detail').count()), 'the Map does not take the window');
@@ -4521,9 +4541,9 @@ try {
     await wideMobile(async (m) => {
       await openWide(m, 'voice-latency');
       await m.click('.m-journal-btn');
-      await m.waitForSelector('.m-notes .jn-note-row');
-      expect((await m.locator('.m-notes .m-large-sub').innerText()).startsWith('voice-agents'), 'the notes are not of the chat\'s project');
-      await m.locator('.m-notes .jn-note-row').first().click();
+      await m.waitForSelector('.m-notes .jh-note');
+      expect((await m.locator('.m-notes .m-large-title').innerText()) === 'voice-agents', 'the notes are not of the chat\'s project');
+      await m.locator('.m-notes .jh-note .jh-note-title').first().click();
       await m.waitForSelector('.m-notes .jn-sheet');
       expect((await m.locator('.m-detail .m-agent').count()) === 1 && !(await m.locator('.m-detail .jn-sheet').count()), 'the note covers the chat');
       const place = await m.locator('.m-notes .jn-place-btn').boundingBox();
@@ -4534,7 +4554,7 @@ try {
       await m.click('.m-detail .jn-sheet [aria-label="Done"]');
       await m.waitForSelector('.jn-sheet', { state: 'detached' });
       await m.click('.m-journal-btn');
-      await m.waitForSelector('.m-list .m-journal .m-large-sub:has-text("voice-agents")');
+      await m.waitForSelector('.m-list .m-journal .m-large-title:text-is("voice-agents")');
       await m.click('.m-journal-btn');
       await m.waitForSelector('.m-list .m-home');
       await m.keyboard.press('Meta+k');
@@ -4678,7 +4698,7 @@ try {
     }
   });
 
-  await check('phone AJournal as on the iPhone: the reminder that came first in Home and in the AJournal tab (a large title with the count, a card a day, no Back); Which Notes picks a Space and New Note goes there; a note has Remind Me, More and Done on top, Attach, the mic and the place at the foot (its menu opens upward); Done saves an edit; a chat\'s AJournal button opens its project\'s notes and Back returns to it; Notes in a chat attaches one to the message as a card (not sent), sent as its file and shown as a chip', async () => {
+  await check('phone AJournal as on the iPhone: the reminder that came first in Home and in the AJournal tab (no Back there); a Space opens from its card and New Note goes there; a note has Remind Me, More and Done on top, Attach, the mic and the place at the foot (its menu opens upward); Done saves an edit; a chat\'s AJournal button opens its project\'s notes and Back returns to it; Notes in a chat attaches one to the message as a card (not sent), sent as its file and shown as a chip', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     const m = await ctx.newPage();
     watch(m);
@@ -4688,21 +4708,18 @@ try {
       await m.waitForSelector('.m-screen');
       // Home: the reminder that came is first in Needs you.
       await m.waitForSelector('.m-group[data-group="needs"] .m-card > .m-row.m-reminder:first-child:has-text("Vocoder needs 24 GB")');
-      // The AJournal tab: a large title with the count, the reminder that came first, a card a day, no Back.
+      // The AJournal tab: the reminder that came over the Spaces, no Back.
       await m.click('.m-tab[data-tab="journal"]');
-      await m.waitForSelector('.m-journal .jn-group.due .jn-entry:has-text("Vocoder needs 24 GB")');
+      await m.waitForSelector('.m-journal .jh-due .jh-due-row:has-text("Vocoder needs 24 GB")');
       expect((await m.innerText('.m-journal .m-large-title')) === 'AJournal', 'the large title');
-      const count = await m.innerText('.m-journal .m-large-sub');
-      expect(/^\d+ notes$/.test(count), `the count: ${count}`);
       expect((await m.locator('.m-journal .m-top .m-back').count()) === 0, 'Back on the AJournal tab');
-      expect((await m.locator('.m-journal .jn-group .m-card .jn-entry').count()) >= 3, 'the days are not on cards');
 
-      // Which Notes → Research: its notes; New Note is in Research (Real picks the project).
-      await m.click('.m-journal [aria-label="Which Notes"]');
-      await m.evaluate(() => [...document.querySelectorAll('.context-menu .cm-item')].find((b) => b.firstElementChild?.textContent.replace('✓', '').trim() === 'Research').click());
-      await m.waitForFunction(() => /^Research · \d+ notes?$/.test(document.querySelector('.m-journal .m-large-sub')?.innerText));
-      const places = await m.locator('.m-journal .jn-entry .jn-nr-place').allTextContents();
-      expect(places.length >= 3 && places.every((t) => t.includes('Research')), `places: ${places}`);
+      // Research: its projects, then its notes on cards, each with its project; New Note is in Research (Real picks the project).
+      await m.click('.m-journal .jh-shelf-open:has-text("Research")');
+      await m.waitForSelector('.m-journal .m-large-title:text-is("Research")');
+      expect(/^\d+ notes$/.test(await m.innerText('.m-journal .m-large-sub')), 'the count');
+      const places = await m.locator('.m-journal .jh-note .jh-where').allTextContents();
+      expect(places.length >= 3 && places.every((t) => ['voice-agents', 'General'].includes(t)), `places: ${places}`);
       await m.click('.m-journal [aria-label="New Note"]');
       await m.waitForSelector('.jn-sheet .jn-m-foot .jn-place-btn[aria-label="Place: Research, Auto"]');
       await m.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
@@ -4745,7 +4762,7 @@ try {
       await m.click('.m-tab[data-tab="spaces"]');
       await phoneChat(m, 'Northwind', 'atlas-evals');
       await m.click('.m-journal-btn');
-      await m.waitForFunction(() => document.querySelector('.m-journal .m-large-sub')?.innerText.startsWith('Atlas'));
+      await m.waitForFunction(() => document.querySelector('.m-journal .m-large-title')?.innerText === 'Atlas');
       await m.click('.m-journal .m-top .m-back');
       await m.waitForSelector('.m-top .m-title-text:text-is("atlas-evals")');
 
@@ -4779,6 +4796,118 @@ try {
       expect(/^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md $/.test(alone), `sent alone: ${JSON.stringify(alone)}`);
     } finally {
       await ctx.close();
+    }
+  });
+  await check('AJournal\'s home in a narrow window and in the wide mobile layout, as on the iPhone: the Spaces in their order with their projects, General last, Unsorted the last card; a Space without notes is dimmed in the row and has no card; a folded Space stays folded; the circle marks a reminder done; + clears the last row; Back keeps the place in the list; search looks in all notes, on a page in its own; Enter, the arrows, Esc and Go to Chat work from the keyboard', async () => {
+    for (const [width, layout] of [[600, null], [1240, 'mobile']]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 720 }, colorScheme: 'dark' });
+      if (layout) await ctx.addInitScript((l) => localStorage.getItem('orbit.settings') || localStorage.setItem('orbit.settings', JSON.stringify({ layout: l })), layout);
+      const m = await ctx.newPage();
+      watch(m);
+      const texts = (sel) => m.locator(sel).evaluateAll((els) => els.map((x) => x.innerText));
+      const title = (t) => m.waitForFunction((x) => document.querySelector('.jh .m-large-title')?.innerText === x, t);
+      const focused = () => m.evaluate(() => document.activeElement.dataset.at || document.activeElement.dataset.note || document.activeElement.className);
+      const scrollTo = (y) => m.locator('.jh .jn-scroll').evaluate((el, to) => (el.scrollTop = to), y);
+      const at = `${width} px`;
+      try {
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await m.click('.m-tab[data-tab="journal"]');
+        await m.waitForSelector('.jh-shelf');
+        expect((await texts('.jh-shelf-name')).join() === 'Northwind,Research,Personal', `${at}, the Spaces: ${await texts('.jh-shelf-name')}`);
+        expect((await texts('.jh-journal-name')).join() === 'All,Northwind,Research,Personal,Unsorted', `${at}, the row: ${await texts('.jh-journal-name')}`);
+        const places = await texts('.jh-place-name');
+        expect(places.join() === 'Atlas,General,voice-agents,General,home-lab,General,Unsorted', `${at}, the projects: ${places}`);
+        expect(/^\d+ weeks? (in a row )?· \d+ notes this year on \d+ days$/.test((await m.innerText('.jh-insights')).replace(/\s+/g, ' ').trim()), `${at}, the insights: ${await m.innerText('.jh-insights')}`);
+
+        // + floats over the list, and its end clears it.
+        await scrollTo(99999);
+        const [last, plus] = [await m.locator('.jh-place').last().boundingBox(), await m.locator('.jh-new').boundingBox()];
+        expect(last.y + last.height <= plus.y, `${at}: + covers the last row: ${JSON.stringify([last, plus])}`);
+
+        // A project and back: the list is where it was.
+        const top = await m.locator('.jh .jn-scroll').evaluate((el) => el.scrollTop);
+        await m.click('.jh-place:has-text("home-lab")');
+        await title('home-lab');
+        expect((await m.innerText('.jh .m-large-sub')) === 'Personal · 1 note', `${at}, the project's line: ${await m.innerText('.jh .m-large-sub')}`);
+        expect(!(await m.locator('.jh-note .jh-where').count()), `${at}: a project's notes repeat the project`);
+        await m.click('.jh .m-back');
+        await title('AJournal');
+        const back = await m.locator('.jh .jn-scroll').evaluate((el) => el.scrollTop);
+        expect(Math.abs(back - top) <= 1, `${at}: Back scrolled the list from ${top} to ${back}`);
+
+        // A Space's last note deleted: its card goes, its mark in the row stays, dimmed.
+        for (const [place, note] of [['space/personal/home-lab', 'second SSD'], ['space/personal/', 'Desk setup']]) {
+          await m.click(`.jh-place[data-at="${place}"]`);
+          await m.click(`.jh-note:has-text("${note}") .jh-dots`);
+          await m.click('.context-menu .cm-item:has-text("Delete…")');
+          await m.click('.modal .btn.primary:has-text("Delete")');
+          await m.waitForSelector('.jh .m-empty-title:has-text("No notes in")');
+          await m.click('.jh .m-back');
+          await title('AJournal');
+        }
+        expect((await texts('.jh-shelf-name')).join() === 'Northwind,Research', `${at}: an empty Space has a card`);
+        expect((await texts('.jh-journal.empty .jh-journal-name')).join() === 'Personal', `${at}: the empty Space is not dimmed in the row`);
+        await m.click('.jh-journal[aria-label="Personal, no notes"]');
+        await title('Personal');
+        await m.click('.jh .m-back');
+
+        // Folding, kept after a reload; the fixture's notes come back with it.
+        await m.click('[aria-label="Hide projects of Northwind"]');
+        await m.waitForSelector('.jh-place:has-text("Atlas")', { state: 'detached' });
+        await m.reload();
+        await m.click('.m-tab[data-tab="journal"]');
+        await m.waitForSelector('[aria-label="Show projects of Northwind"]');
+        expect(!(await m.locator('.jh-place:has-text("Atlas")').count()), `${at}: the fold is gone after a reload`);
+        await m.click('[aria-label="Show projects of Northwind"]');
+
+        // Search: on the home in every note, on a page in its own; Esc clears it.
+        await m.click('.jh .m-find input');
+        await m.keyboard.type('whiteboard');
+        await m.waitForFunction(() => document.querySelectorAll('.jh-note').length === 1 && !document.querySelector('.jh-shelf'));
+        expect(!(await m.locator('.jh-new').count()), `${at}: + stands over the results`);
+        await m.keyboard.press('Escape');
+        await m.waitForSelector('.jh-shelf');
+
+        // The keyboard: Enter opens, the first row has the focus; the arrows step; Esc goes back to the row it came from.
+        await m.locator('.jh-shelf-open:has-text("Research")').focus();
+        await m.keyboard.press('Enter');
+        await title('Research');
+        expect((await focused()) === 'space/research/voice-agents', `${at}: Enter left the focus on ${await focused()}`);
+        await m.keyboard.press('ArrowDown');
+        expect((await focused()) === 'space/research/', `${at}: ↓ went to ${await focused()}`);
+        await m.keyboard.press('ArrowUp');
+        await m.keyboard.press('Enter');
+        await title('voice-agents');
+        const first = await m.locator('.jh-note').first().getAttribute('data-note');
+        expect((await focused()) === first, `${at}: the first note has no focus: ${await focused()}`);
+        await m.click('.jh .m-find input');
+        await m.keyboard.type('whiteboard');
+        await m.waitForSelector('.jh .m-empty-title:text-is("No notes match")');
+        await m.keyboard.press('Escape');
+        await m.locator('.jh-note').first().focus();
+        await m.keyboard.press('Escape');
+        await title('Research');
+        expect((await focused()) === 'space/research/voice-agents', `${at}: Esc went back to ${await focused()}`);
+        await m.keyboard.press('Escape');
+        await title('AJournal');
+        await m.keyboard.press('Meta+k');
+        await m.waitForSelector('.m-switcher');
+        await m.keyboard.press('Escape');
+        await m.waitForSelector('.m-switcher', { state: 'detached' });
+        await title('AJournal');
+
+        // A reminder that came: its circle marks it done; the note stays in its project.
+        await m.click('.jh-due-row:has-text("Vocoder needs 24 GB") .jh-done');
+        await m.waitForSelector('.jh-due', { state: 'detached' });
+        await m.click('.jh-place:has-text("voice-agents")');
+        await m.waitForSelector('.jh-note:has-text("Vocoder needs 24 GB")');
+
+        // The open tab again: the home.
+        await m.click('.m-tab[data-tab="journal"]');
+        await title('AJournal');
+      } finally {
+        await ctx.close();
+      }
     }
   });
   await check('File links: a path in the terminal that is a file is a link: click = Quick Look, ⌘-click = open, right-click = Quick Look / Open / Open in VS Code / Copy Path (Real.app)', async () => {
