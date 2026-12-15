@@ -1309,6 +1309,12 @@ try {
       expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 4, 'not 4 moments under Now');
       expect((await p.locator('.pv-section:has-text("Later") .moment-row').count()) === 1, 'the snoozed moment is not under Later');
       expect((await p.locator('.pv-section:has-text("Earlier") .moment-row .rating').count()) === 1, 'the answered moment has no rating');
+      // the narrowest window has the whole panel
+      await p.setViewportSize({ width: 360, height: 900 });
+      await p.waitForSelector('.app.narrow');
+      const panel = await p.locator('.pv-panel').boundingBox();
+      expect(panel.x >= 0 && panel.x + panel.width <= 360, `cut at 360 px: ${JSON.stringify(panel)}`);
+      await p.setViewportSize({ width: 1440, height: 900 });
       // the keyboard moves the level: ← from High is Medium, for the Space shown
       await p.focus('.pv-slider');
       await p.keyboard.press('ArrowLeft');

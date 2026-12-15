@@ -10357,7 +10357,7 @@ a.jn-asked-name:hover {
   top: 38px;
   right: 10px;
   z-index: 55;
-  width: 404px;
+  width: min(404px, calc(100vw - 20px));
   max-height: calc(100vh - 78px);
   display: flex;
   flex-direction: column;
