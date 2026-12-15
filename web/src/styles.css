@@ -8529,6 +8529,9 @@ a.jn-asked-name:hover {
   .jh-foot:has(.jn-remind-tag) .jh-when {
     display: none; /* the narrowest pane: the reminder says when */
   }
+  .jh-foot:has(.jn-remind-tag) .jn-nr-meta {
+    margin-right: auto;
+  }
 }
 .jh-foot .jn-nr-meta:empty {
   display: none;
@@ -8548,7 +8551,6 @@ a.jn-asked-name:hover {
 }
 .jh .jh-dots {
   flex: none;
-  margin-left: auto;
   width: 34px;
   height: 34px;
   display: grid;
