@@ -39,7 +39,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
       p.evaluate((b) => {
         const a = document.activeElement;
         if (a && !a.__walked) a.__walked = window.__walks = (window.__walks || 0) + 1; // the same control, whatever loads around it
-        return { inside: !!a?.closest(b), n: a?.__walked, what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
+        return { inside: !!a?.closest(b), n: a?.__walked, ring: !!a?.matches(':focus-visible'), what: a?.closest('.xterm') ? 'the chat' : `${a?.tagName.toLowerCase()}.${a?.className}` };
       }, box);
     try {
       await p.goto(url);
@@ -61,6 +61,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
           let a = await at();
           if (a.what.startsWith('iframe')) a = await p.waitForTimeout(60).then(at); // the page in it passes its Tab on by a message
           if (!a.inside) throw new Error(`${name}: ${key} ×${times} went to ${a.what}`);
+          if (!a.ring && !a.what.startsWith('iframe')) throw new Error(`${name}: ${key} ×${times} is on ${a.what} and nothing shows it`);
           if (times > 80) throw new Error(`${name}: ${key} does not go around`);
           known = seen.has(a.n) ? known + 1 : 0;
           seen.add(a.n);
