@@ -3,6 +3,11 @@
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
+// The Wall's keys (App.jsx): zoom the focused tile, the next chat that needs input, move between tiles, add from ⌘K.
+// The Wall's keys. Elsewhere it opens with Ctrl+Shift+E: Ctrl+E is the end of the line in the chats' terminals.
+export const WALL_KBD = isMac
+  ? { open: '⌘E', zoom: '⇧⌘⏎', next: '⇧⌘I', move: '⌥⌘ arrows', add: '⌥⏎' }
+  : { open: 'Ctrl+Shift+E', zoom: 'Ctrl+Shift+Enter', next: 'Ctrl+Shift+I', move: 'Ctrl+Alt+arrows', add: 'Alt+Enter' };
 // A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
 export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
 

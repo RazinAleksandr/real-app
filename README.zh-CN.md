@@ -78,6 +78,12 @@ brew install --cask razinaleksandr/real/real
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开它的 Claude Code 会话和其中的问题"></p>
 
+### 同时看多个对话
+
+<kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。可以一键放入所有在等你的对话，或某个空间里所有正在工作的对话；
+拖动调整磁贴大小，用 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>⏎</kbd> 把一个放大到整个窗口再还原，按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd>
+跳到等待最久的对话。每个空间都有自己的 Wall。
+
 ### Real for iPhone
 
 扫描 Mac 上的二维码，你的空间、对话、地图和 AJournal 就都在手机上了：任何网络都能用，不需要账号。手机和 Mac 之间端到端加密，
