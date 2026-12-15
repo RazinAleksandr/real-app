@@ -12,8 +12,8 @@ process.env.ORBIT_HOME = path.join(temp, 'orbit');
 process.env.ORBIT_CONTEXTS_FILE = path.join(temp, 'contexts.json');
 process.env.OPENAI_BASE_URL = 'http://127.0.0.1:1/v1';
 process.env.OTEL_SDK_DISABLED = 'true';
-// Nothing leaves the computer: Codex's model list and plugin sync fail at once on a closed loopback port. Over the real
-// network a slow chatgpt.com held thread/resume past the test's timeout on CI.
+// Nothing leaves the computer: Codex's model list and plugin sync fail at once on a closed loopback port, so the test
+// does not depend on the network. thread/resume takes about 6 s here: Codex retries the model list before it answers.
 process.env.HTTPS_PROXY = process.env.HTTP_PROXY = 'http://127.0.0.1:1';
 process.env.NO_PROXY = '127.0.0.1,localhost';
 delete process.env.OPENAI_API_KEY;
@@ -46,17 +46,21 @@ async function checkRemotePermissions(home, cwd, id) {
       ? new WebSocket('ws://localhost', { createConnection: () => connect(remote.slice('unix://'.length)) })
       : new WebSocket(remote, { headers: { Authorization: 'Bearer ' + env[tokenEnv] } });
     await once(client, 'open');
-    async function request(seq, method, params) {
-      const signal = AbortSignal.timeout(30000);
-      client.send(JSON.stringify({id:seq, method, params}));
-      for (;;) {
-        const [bytes] = await once(client, 'message', { signal });
-        const reply = JSON.parse(bytes);
-        if (reply.id !== seq) continue;
-        assert(!reply.error, reply.error?.message);
-        return reply.result;
-      }
-    }
+    // One listener for the whole connection. Codex sends thread/status/changed and the thread/resume reply within a
+    // millisecond: when one read brings both, ws emits them in the same tick, and a once() per message misses the reply.
+    const replies = new Map(), received = [];
+    client.on('message', bytes => {
+      const m = JSON.parse(bytes);
+      received.push(m.method || 'reply ' + m.id);
+      if (!m.method) replies.get(m.id)?.(m);
+    });
+    const request = (seq, method, params) => new Promise((resolve, reject) => {
+      const failed = why => reject(new Error(`${method}: ${why}; received: ${received.join(', ') || 'nothing'}`));
+      const timer = setTimeout(failed, 30000, 'no reply in 30 s');
+      client.once('close', () => { clearTimeout(timer); failed('the connection closed'); });
+      replies.set(seq, m => { clearTimeout(timer); m.error ? failed(m.error.message) : resolve(m.result); });
+      client.send(JSON.stringify({ id: seq, method, params }));
+    });
     await request(1, 'initialize', { clientInfo: { name: 'real_test', version: '1' } });
     client.send(JSON.stringify({method:'initialized', params:{}}));
     const result = await request(2, 'thread/resume', {threadId:id});
