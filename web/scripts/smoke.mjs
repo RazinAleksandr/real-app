@@ -5701,6 +5701,88 @@ try {
     }, { height: 560 });
   });
 
+  await check('mobile layout: the note you write in keeps the keyboard when the layout changes (the switch, ⌘K, the window\'s width), over a running chat and one that is not; with the keyboard nowhere the chat takes it', async () => {
+    await simpleWin(async (m) => {
+      const note = '.jn-sheet .jn-text';
+      const chat = (name) => m.click(`.s-seg-btn:text-is("${name}")`);
+      const bySwitch = () => m.click('.layout-switch');
+      const byPalette = async () => {
+        await m.keyboard.press('Meta+k');
+        await m.waitForFunction(() => document.activeElement?.matches('.palette .pal-input'));
+        await m.keyboard.type('Switch to');
+        await m.click('.palette .pal-item:has-text("Switch to"):has-text("Layout")'); // chats whose words match may stand above it
+      };
+      const width = (w) => () => m.setViewportSize({ width: w, height: 900 });
+      let said = '';
+      // a letter at once, the rest when everything has settled
+      const goesOn = async (what, change, sel) => {
+        await change();
+        await m.waitForSelector(sel);
+        const word = ` ${what}`;
+        await m.keyboard.type(word.slice(0, 2));
+        await m.waitForTimeout(400);
+        await m.keyboard.type(word.slice(2));
+        said += word;
+        expect((await m.inputValue(note)) === said, `${what}: the note has "${await m.inputValue(note)}", the keyboard is in ${await focused(m)}`);
+      };
+      await goTo(m, 'aiops-mcp-tools');
+      await chat('Chat'); // the desktop has its terminal, which comes on screen anew
+      await m.waitForSelector('.c-text');
+      await m.click('.ab-journal');
+      await m.click('.journal-panel button[aria-label="New Note"]');
+      await m.click(note);
+      await goesOn('desktop', bySwitch, '.sidebar');
+      await goesOn('mobile', bySwitch, '.app.simple');
+      await goesOn('palette', byPalette, '.sidebar');
+      await goesOn('back', byPalette, '.app.simple');
+      await chat('Terminal');
+      await m.click(note);
+      await m.keyboard.press('Meta+ArrowDown');
+      await m.keyboard.press('End');
+      // AJournal covers a narrow window; a wider one has the chat beside it again
+      await goesOn('narrow', width(420), '.app.narrow');
+      await goesOn('wide', width(1440), '.app.simple:not(.narrow)');
+      await bySwitch();
+      await m.waitForSelector('.sidebar');
+      await goesOn('narrower', width(420), '.app.narrow');
+      await goesOn('wider', width(1440), '.sidebar');
+      const typed = await m.evaluate(() => document.querySelector('.editor .xterm-rows').textContent.replace(/\u00a0/g, ' '));
+      expect(!/desktop|mobile|palette|wider/.test(typed), `the chat got it: ${typed.slice(-160)}`);
+      // a chat that is not running: its Resume would take the next Enter
+      await bySwitch();
+      await m.waitForSelector('.app.simple');
+      await goTo(m, 'news-summary-tool');
+      await chat('Chat');
+      await m.click(note);
+      await m.keyboard.press('End');
+      await goesOn('dormant', bySwitch, '.agent-panel .btn.primary');
+      // the keyboard nowhere: the terminal takes it, as when a chat opens
+      await goTo(m, 'aiops-mcp-tools');
+      await bySwitch();
+      await m.waitForSelector('.app.simple .c-text');
+      await m.evaluate(() => document.activeElement.blur());
+      await bySwitch();
+      await m.waitForSelector('.sidebar');
+      await m.waitForTimeout(300);
+      expect(await m.evaluate(() => !!document.activeElement.closest('.xterm')), `the keyboard is in ${await focused(m)}`);
+      // the Wall under AJournal, its search being typed
+      const search = '.journal-panel input';
+      await m.click('.ab-wall');
+      await m.locator('.editor button:has-text("Everything That Needs Me")').click();
+      await m.waitForSelector('.wall-tile .xterm-rows');
+      await m.click('.journal-panel .jn-sheet button[aria-label="Back"]');
+      await width(420)();
+      await m.waitForSelector('.app.narrow.journal-open');
+      await m.locator(search).first().focus();
+      await m.keyboard.type('ca');
+      await width(1440)();
+      await m.waitForSelector('.sidebar');
+      await m.waitForTimeout(400);
+      await m.keyboard.type('che');
+      expect((await m.locator(search).first().inputValue()) === 'cache', `the search has "${await m.locator(search).first().inputValue()}", the keyboard is in ${await focused(m)}`);
+    });
+  });
+
   await check('mobile layout: a recording in a note goes on through the switch and a narrow window, and is saved once', async () => {
     await simpleWin(async (m) => {
       const time = () => m.locator('.jn-recorder').innerText().then((t) => t.replace(/\s+/g, ' '));

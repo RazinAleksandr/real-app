@@ -1335,8 +1335,11 @@ function watchLayout() {
     if (window.innerWidth !== state.winW) setState({ winW: window.innerWidth });
   });
 }
+let layoutTurning = false;
 function applyLayout() {
   if (state.paletteMode) return;
+  layoutTurning = true;
+  setTimeout(() => (layoutTurning = false)); // a timer runs after React has shown the new layout and its effects
   const next = layoutOf(state.settings.layout);
   if (next.isMobile === state.isMobile) {
     if (next.simple === state.simple && next.narrow === state.narrow && next.touch === state.touch) return;
@@ -1359,6 +1362,11 @@ function applyLayout() {
 /** The mobile layout on a computer, on and off (the title bar's switch, the Mac's View menu). */
 export function switchLayout() {
   updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
+}
+/** The layout is changing (the switch, the window's width) while the keyboard is in AJournal or a field: what comes on
+    screen with it (a terminal, a chat's Resume) leaves it there. */
+export function keyboardStays() {
+  return layoutTurning && !!document.activeElement?.matches('.journal-panel *, input, textarea:not(.xterm-helper-textarea), [contenteditable="true"]');
 }
 
 // Where nothing is open the mobile layout shows the chat you had last: at the start, and as the layout comes on. Not
