@@ -294,7 +294,8 @@ loopback TCP with a random token each, because Node on Windows has no Unix socke
 dialog), `openFile` and `previewFile` (the file's app), `openFolder` (File Explorer), `update`, `openAgent`;
 `enterSpace`/`closeSpace` answer `spaceEvent` `failed`.
 
-**Window.** The title bar takes the page's colours (`theme`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
+**Window.** The title bar takes the page's colours (`theme`) and shows the icon and "Real", so the page's own title row
+has a home icon instead of them (`appHost()` in `web/src/app.js`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
 Real.app (WebView2's own zoom, browser keys, autofill and the browser's context-menu items are off). Closing the
 window keeps Real in the notification area (a one-time toast says so); its menu has Open Real, the chats that need
 input or just finished, Launch at Login (the per-user Run key, `Real.exe --background`), Check for Updates… and Quit
