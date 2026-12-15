@@ -1,15 +1,17 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, toggleMobileList,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, listShown,
 } from './state.js';
-import { isMac } from './lib.js';
+import { isMac, cx } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
 import { JournalPanel } from './components/Journal.jsx';
 import Palette from './components/Palette.jsx';
-import Mobile, { goTab } from './components/Mobile.jsx';
+import Mobile from './components/Mobile.jsx';
+import { SimpleList } from './components/Simple.jsx';
+import { NewChatScreen } from './components/MobileCreate.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
@@ -24,20 +26,11 @@ import PairScreen from './components/Pair.jsx';
 import { RelayInstall, RelayPair, RelayWait, RelayBanner } from './components/RelayScreens.jsx';
 import { RELAY_MODE } from './api.js';
 
-// The desktop's keys that a wide mobile window has something for (a narrow one has only ⌘K).
-const WIDE_KEYS = {
-  KeyB: toggleMobileList,
-  KeyN: newAgentHere,
-  KeyG: () => openMapAt(),
-  KeyI: () => goTab('spaces', true),
-  ...(isMac && { KeyJ: () => goTab('journal') }),
-};
-
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.fileView || (st.isMobile && !st.mobileWide) || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
+  if (st.fileView || st.isMobile || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -47,14 +40,6 @@ function onGlobalKey(e) {
   }
   if (!mod || e.altKey) return;
   const c = e.code;
-  if (st.isMobile) {
-    const run = !e.shiftKey && !st.mobile.newSpace && !st.newForm && WIDE_KEYS[c];
-    if (!run) return; // ⌘K is Mobile.jsx's
-    run();
-    e.preventDefault();
-    e.stopPropagation();
-    return;
-  }
   let handled = true;
   if (c === 'KeyK' && !e.shiftKey) (st.palette ? closePalette() : openPalette());
   else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
@@ -83,7 +68,9 @@ function onGlobalKey(e) {
 export default function App() {
   const boot = useApp((s) => s.boot);
   const isMobile = useApp((s) => s.isMobile);
-  const wide = useApp((s) => s.mobileWide);
+  const simple = useApp((s) => s.simple);
+  const narrow = useApp((s) => s.narrow);
+  const list = useApp((s) => listShown(s));
   const sidebarVisible = useApp((s) => s.sidebarVisible);
   const journalOpen = useApp((s) => s.journalOpen);
   useEffect(() => {
@@ -121,7 +108,7 @@ export default function App() {
   }
 
   return (
-    <div className={isMobile ? `app mobile${wide ? ' wide' : ''}` : 'app'}>
+    <div className={cx('app', isMobile && 'mobile', simple && 'simple', narrow && 'narrow', !isMobile && journalOpen && 'journal-open')}>
       {isMobile ? (
         <Mobile />
       ) : (
@@ -129,11 +116,12 @@ export default function App() {
           <TitleBar />
           <div className="main">
             <ActivityBar />
-            {sidebarVisible && <Sidebar />}
+            {simple ? list && <SimpleList /> : sidebarVisible && <Sidebar />}
             <Editor />
             {journalOpen && <JournalPanel />}
           </div>
-          <StatusBar />
+          {!simple && <StatusBar />}
+          {simple && <NewChatScreen />}
           <Palette />
         </>
       )}

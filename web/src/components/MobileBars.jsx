@@ -1,4 +1,4 @@
-// The narrow window's bars (Mobile.jsx, and AJournal's list in Journal.jsx), as the iPhone app draws them: a bar
+// The phone page's bars (Mobile.jsx, and AJournal's list in Journal.jsx), as the iPhone app draws them: a bar
 // with a round Back, the title and round buttons, over a large title that shrinks into the bar as the list scrolls.
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
@@ -28,9 +28,8 @@ export function Round({ icon, label, title = label, onClick, className, size = 1
 }
 
 // The bar: Back (round), the title (with `large`, only once the large title has scrolled away), the buttons.
-// `onTitle`: the title is a button (a chat's title opens Go to Chat). `onHoldBack`: touch and hold Back. `side`: a
-// button in Back's place (a wide window's Hide List).
-export function NavBar({ title, sub, large = false, scrolled = false, onBack, onHoldBack, onTitle, actions, side }) {
+// `onTitle`: the title is a button (a chat's title opens Go to Chat). `onHoldBack`: touch and hold Back.
+export function NavBar({ title, sub, large = false, scrolled = false, onBack, onHoldBack, onTitle, actions }) {
   const hold = useRef(null);
   const held = useRef(false);
   const holdProps = onHoldBack
@@ -51,7 +50,6 @@ export function NavBar({ title, sub, large = false, scrolled = false, onBack, on
   return (
     <header className={cx('m-top', large && 'large', scrolled && 'scrolled')}>
       <div className="m-nav-side">
-        {side}
         {onBack && (
           <button type="button" className="m-back m-round" onClick={() => !held.current && onBack()} aria-label="Back" title="Back" {...holdProps}>
             <Icon name="back" size={19} strokeWidth={1.6} />
@@ -69,13 +67,6 @@ export function NavBar({ title, sub, large = false, scrolled = false, onBack, on
     </header>
   );
 }
-
-// A press on the dimmed page beside a sheet (in a wide window, where a sheet does not fill it).
-export const pressBeside = (close) => (e) => {
-  if (e.target !== e.currentTarget) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-};
 
 export function LargeTitle({ title, sub }) {
   return (
