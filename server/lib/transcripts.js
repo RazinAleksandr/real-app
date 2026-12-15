@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_DIR, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 
-const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const CACHE_FILE = path.join(ORBIT_HOME, 'cache', 'transcripts.json');
 const CACHE_VERSION = 9;
 const HEAD = 32 * 1024;
@@ -203,26 +202,29 @@ export async function readTranscript(file) {
   return parseFile(file, st.size, st.mtimeMs);
 }
 
-export async function scanTranscripts() {
+export async function scanTranscripts(accounts = [null]) {
   if (!loaded) loadCache();
   const seen = new Set();
   const todo = [];
-  let dirs = [];
-  try { dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }); } catch {}
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    const dir = path.join(PROJECTS_DIR, d.name);
-    let files = [];
-    try { files = fs.readdirSync(dir); } catch { continue; }
-    for (const f of files) {
-      if (!UUID_RE.test(f)) continue;
-      const file = path.join(dir, f);
-      let st;
-      try { st = fs.statSync(file); } catch { continue; }
-      seen.add(file);
-      const hit = cache.get(file);
-      if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) continue;
-      todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+  const projects = new Set(accounts.map(account => path.join(account || CLAUDE_DIR, 'projects')));
+  for (const root of projects) {
+    let dirs = [];
+    try { dirs = fs.readdirSync(root, { withFileTypes: true }); } catch {}
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue;
+      const dir = path.join(root, d.name);
+      let files = [];
+      try { files = fs.readdirSync(dir); } catch { continue; }
+      for (const f of files) {
+        if (!UUID_RE.test(f)) continue;
+        const file = path.join(dir, f);
+        let st;
+        try { st = fs.statSync(file); } catch { continue; }
+        seen.add(file);
+        const hit = cache.get(file);
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) continue;
+        todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+      }
     }
   }
   await pool(todo, 8, async ({ file, size, mtimeMs }) => {

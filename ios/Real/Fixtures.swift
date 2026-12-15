@@ -32,8 +32,16 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
+    static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
+    /// `-RealShowOlder YES | NO`: a Space opens with its Older section open or folded (and remembers that).
+    static var showOlder: Bool { UserDefaults.standard.bool(forKey: "RealShowOlder") }
+    /// `-RealSearch <text>`: a Space opens with this typed in its Find a project field.
+    static var search: String? { UserDefaults.standard.string(forKey: "RealSearch") }
+    /// `-RealManyProjects YES`: Personal has 34 projects more (36 in all), Cyrillic and long names among them, and General chats, Cyrillic and long names among them.
+    static var manyProjects: Bool { UserDefaults.standard.bool(forKey: "RealManyProjects") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
     static var switcher: Bool { UserDefaults.standard.bool(forKey: "RealSwitcher") }
     /// `-RealBranch YES`: the opened chat starts with Branch… asked (its name field).
@@ -46,6 +54,16 @@ enum Fixtures {
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
     /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
     static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
+    /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
+    static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
+    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer with moments waiting (as
+    /// without it), off in every Space, with nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac
+    /// without the layer (no orb).
+    static var proactiveState: String? { UserDefaults.standard.string(forKey: "RealProactive") }
+    /// `-RealOrb YES`: the home starts with the orb's sheet open.
+    static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }
+    /// `-RealPush <chat id> | idea`: a notification about that chat's moment (or about an idea) was tapped.
+    static var push: String? { UserDefaults.standard.string(forKey: "RealPush") }
   #endif
 
   static let pairing = Pairing(
@@ -53,27 +71,151 @@ enum Fixtures {
     mac: "MacBook Pro")
 
   private static func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+  /// `-RealWorld <folder>`: Spaces, chats, notes and their files from JSON there, in place of the fixture world: to see
+  /// a screen with more, less or longer data than the fixtures have.
+  private static var world: URL? {
+    #if DEBUG
+      UserDefaults.standard.string(forKey: "RealWorld").map { URL(filePath: $0, directoryHint: .isDirectory) }
+    #else
+      nil
+    #endif
+  }
+  private static func fromWorld<T: Decodable>(_ name: String) -> T? {
+    guard let w = world, let d = try? Data(contentsOf: w.appending(path: name + ".json")) else { return nil }
+    return try! JSONDecoder().decode(T.self, from: d)
+  }
   private static var now: Double { Date().timeIntervalSince1970 * 1000 }
   private static func ago(_ minutes: Double) -> Int { Int(now - minutes * 60_000) }
 
   static var spaces: [Space] {
-    decode(
+    if let w: [Space] = fromWorld("spaces") { return w }
+    return decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
           {"path":"/Users/dev/work/northwind/atlas/atlas-main","branch":"main","main":true},
           {"path":"/Users/dev/work/northwind/atlas/atlas-passkeys","branch":"feat/passkeys"},
           {"path":"/Users/dev/work/northwind/atlas/atlas-streaming","branch":"fix/stream-flush"}]},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
        {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
-       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}\(manyProjectsJSON)]}]
       """)
+  }
+
+  /// -RealManyProjects: the projects, and their chats (name, status, minutes ago, prompt); some have none.
+  private static let many: [(String, [(String, String, Double, String)])] = [
+    ("дача-ремонт", [("смета-крыши", "working", 0.5, "Посчитай смету на крышу: металлочерепица, 120 м², с доставкой")]),
+    ("рецепты", [("меню-на-неделю", "needs_input", 4, "Составь меню на неделю без глютена, список покупок отдельно")]),
+    ("photo-archive-2019-2024-family-and-travel-full-resolution", [("dedupe-photos", "idle", 95, "Find duplicate photos by content, keep the largest file")]),
+    ("заметки-по-книгам-и-статьям-за-прошлый-год", [("конспект-глав", "dormant", 25000, "Сделай конспект глав 3–7 и выпиши цитаты")]),
+    ("home-lab", [("proxmox-backups", "idle", 400, "Nightly backups of the VMs to the NAS, keep 14 days"), ("dns-ad-block", "dormant", 9000, "Set up ad blocking on the home DNS")]),
+    ("bike-trip-planner", [("route-gpx", "dormant", 26000, "Merge the three GPX tracks and mark the water stops")]),
+    ("learning-swift", [("swiftui-lists", "dormant", 26000, "Explain List vs LazyVStack with an example")]),
+    ("тренировки", [("план-на-май", "dormant", 31000, "План тренировок на май: три раза в неделю, бег и турник")]),
+    ("budget", [("csv-import", "dormant", 52000, "Import the bank CSV and sort spending by category")]),
+    ("garden", []),
+    ("old-blog", [("migrate-posts", "dormant", 160000, "Move the old posts to Markdown with their images")]),
+    ("курсы-английского", [("слова-unit-5", "dormant", 23000, "Сделай карточки для слов из unit 5")]),
+    ("resume", [("resume-update", "dormant", 40000, "Shorten the resume to one page")]),
+    ("wedding-site", []),
+    ("advent-of-code", [("day-12", "dormant", 90000, "Day 12 part two runs too slow, find a better approach")]),
+    ("raspberry-pi-weather-station", [("sensor-logging", "dormant", 70000, "Log the sensor every minute to SQLite")]),
+    ("translations", []),
+    ("music-playlists", [("sort-by-bpm", "dormant", 21500, "Sort the running playlist by BPM")]),
+    ("tax-2025", [("receipts", "dormant", 24000, "Collect the receipts from the mail into one folder")]),
+    ("квартира-переезд-и-ремонт-кухни", [("кухня-замеры", "dormant", 30000, "Сведи замеры кухни в одну таблицу и проверь, влезет ли посудомойка")]),
+    ("newsletter", []),
+    ("chess-engine", [("perft-tests", "dormant", 120000, "Add perft tests for the move generator")]),
+    ("scanner-scripts", []),
+    ("vacation-2026", [("маршрут", "idle", 600, "Маршрут на 10 дней: Тбилиси, Казбеги, Батуми")]),
+    ("ипотека-рефинансирование", [("сравнение-ставок", "dormant", 36000, "Сравни три предложения по рефинансированию, посчитай переплату")]),
+    ("kids-school-schedule", []),
+    ("car-maintenance-log", [("oil-change", "dormant", 48000, "Remind me of the service intervals from the manual")]),
+    ("подарки-на-новый-год", [("список-идей", "dormant", 27000, "Идеи подарков для родителей до 10 000 ₽")]),
+    ("podcast-notes", [("episode-42", "dormant", 64000, "Pull the timestamps and links from episode 42")]),
+    ("keyboard-firmware-qmk-custom-layout-split", [("layer-3", "dormant", 33000, "Move the arrows to layer 3 on the home row")]),
+    ("налоговый-вычет-за-лечение-и-обучение", [("документы", "dormant", 44000, "Какие документы нужны для вычета за лечение зубов")]),
+    ("smart-home", [("zigbee-sensors", "dormant", 29000, "Pair the new Zigbee door sensors")]),
+    ("reading-list", []),
+    ("languages-duolingo-export", [("export-words", "dormant", 100000, "Export the learned words to Anki")]),
+  ]
+
+  /// -RealManyProjects: Personal's chats outside its projects (General).
+  private static let manyGeneral: [(String, String, Double, String)] = [
+    ("быстрые-вопросы", "working", 1, "Переведи письмо арендодателю на английский, вежливо"),
+    ("покупки", "dormant", 3000, "Сравни два пылесоса по шуму и цене"),
+  ]
+
+  private static func json(_ s: String) -> String {
+    String(data: try! JSONSerialization.data(withJSONObject: s, options: .fragmentsAllowed), encoding: .utf8)!
+  }
+
+  private static var manyProjectsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().map { i, p in #",{"id":"m\#(i)","title":\#(json(p.0))}"# }.joined()
+  }
+
+  private static var manyChatsJSON: String {
+    guard UserDefaults.standard.bool(forKey: "RealManyProjects") else { return "" }
+    return many.enumerated().flatMap { i, p in
+      p.1.enumerated().map { j, c in
+        #",{"id":"m\#(i)-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":"m\#(i)","status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+      }
+    }.joined() + manyGeneral.enumerated().map { j, c in
+      #",{"id":"mg-\#(j)","name":\#(json(c.0)),"spaceId":"personal","projectId":null,"status":"\#(c.1)","agentKind":"claude","attachable":true,"lastActive":\#(ago(c.2)),"lastPrompt":\#(json(c.3))}"#
+    }.joined()
+  }
+
+  /// The proactive layer, as the web's fixture world: Northwind on High, Research on Light, Personal off; a fix left
+  /// on a failing check, a check by hand the user owes, the next step after finished work, an idea, one for later and
+  /// one answered.
+  static var proactive: Proactive? {
+    let full: Proactive = decode(
+      """
+      {"spaces":{"northwind":"high","research":"light"},"projects":{},"muted":{},"quiet":{"from":22,"to":9},"looking":[],
+       "today":{"spaces":{"northwind":{"looks":6,"costUsd":0.021},"research":{"looks":2,"costUsd":0.006}}},
+       "moments":[
+        {"id":"mo1","kind":"unfinished","spaceId":"northwind","projectId":"billing","agentId":"a12","action":"send","status":"shown","createdAt":\(ago(50)),"shownAt":\(ago(50)),
+         "title":"Finish the CI-only currency test fix","why":"The agent found the cause 5 hours ago and stopped; the test still fails.","evidence":"The currency test still fails on CI; I have not changed the formatter yet.",
+         "draft":"Make the currency formatter use the invoice’s locale, not the machine’s, then run the whole suite. Stop before pushing."},
+        {"id":"mo2","kind":"owed","spaceId":"northwind","projectId":"atlas","agentId":"a8","action":"draft","status":"shown","createdAt":\(ago(35)),"shownAt":\(ago(35)),
+         "title":"Check the stream fix on a slow connection","why":"The agent finished the fix and asked for a check by hand; no answer since.","evidence":"Before and after on a slow connection",
+         "draft":"Checked the stream on a slow connection: …"},
+        {"id":"mo3","kind":"next_step","spaceId":"northwind","projectId":"atlas","agentId":"a3","action":"send","status":"shown","createdAt":\(ago(20)),"shownAt":\(ago(20)),
+         "title":"Run the session-expiry test fifty times","why":"It passes now, but it used to fail once in a dozen runs.","evidence":"The session-expiry test now passes.",
+         "draft":"Run the session-expiry test fifty times with random order and tell me how many runs failed."},
+        {"id":"mo4","kind":"idea","spaceId":"northwind","projectId":"atlas","agentId":null,"action":"new_chat","status":"shown","createdAt":\(ago(12)),"shownAt":\(ago(12)),
+         "title":"Measure the cold start of atlas","why":"Two chats this week guessed at the start time; none measured it.","evidence":"probably the cold start again",
+         "draft":"Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet."},
+        {"id":"mo5","kind":"unfinished","spaceId":"northwind","projectId":"atlas","agentId":"a10","action":"send","status":"snoozed","createdAt":\(ago(200)),"shownAt":\(ago(200)),"snoozedUntil":\(ago(-120)),
+         "title":"Pick up the rate limits again","why":"The limits stopped before the friendly message.","evidence":"with a friendly message","draft":"Pick up the rate limits where they stopped."},
+        {"id":"mo6","kind":"unfinished","spaceId":"research","projectId":"evals","agentId":"a4","action":"send","status":"accepted","answer":"sent","createdAt":\(ago(1560)),"shownAt":\(ago(1560)),"answeredAt":\(ago(1500)),
+         "title":"Rerun the evals with the old prompt","why":"The drop was all in multi-tool questions.","evidence":"the drop is all in multi-tool questions","draft":"Rerun the eval suite with the old system prompt."}]}
+      """)
+    #if DEBUG
+      if world != nil { return nil }  // the moments are about the fixture world's chats
+      var p = full
+      switch proactiveState {
+      case "none": return nil
+      case "off": (p.spaces, p.moments) = ([:], [])
+      case "quiet": (p.moments, p.quiet) = ([], nil)
+      case "paused":
+        let h = Calendar.current.component(.hour, from: .now)
+        (p.moments, p.quiet) = ([], .init(from: h, to: (h + 11) % 24))
+      case "looking": p.looking = ["northwind"]
+      default: break
+      }
+      return p
+    #else
+      return full
+    #endif
   }
 
   /// The first messages of the chats started in the demo, by id.
   nonisolated(unsafe) static var started: [String: String] = [:]
 
   static var agents: [Agent] {
-    decode(
+    if let w: [Agent] = fromWorld("agents") { return w }
+    return decode(
       """
       [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
         "lastActive":\(ago(2)),"lastPrompt":"Add passkey sign-in to the admin console, keep password login as a fallback"},
@@ -112,7 +254,7 @@ enum Fixtures {
        {"id":"o3","name":"scratch-script","spaceId":"other","cwd":"/Users/dev/scratch","status":"dormant","agentKind":"claude",
         "lastActive":\(ago(21000)),"lastPrompt":"A script that renames the photos by date"},
        {"id":"a15","name":"zsh-startup","spaceId":"personal","projectId":"dotfiles","status":"idle","agentKind":"codex","attachable":true,
-        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}]
+        "lastActive":\(ago(1200)),"lastPrompt":"Speed up zsh startup, it takes 900 ms"}\(manyChatsJSON)]
       """)
   }
 
@@ -132,7 +274,7 @@ enum Fixtures {
       return decode(
         """
         [{"id":"m1","role":"user","ts":\(ago(60)),"text":"\(agents.first { $0.id == agentId }?.lastPrompt ?? "Hello")"},
-         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"Done. The change is on its branch, the checks pass."}]
+         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"\(lastReply(agentId))"}]
         """)
     }
     return decode(
@@ -156,6 +298,14 @@ enum Fixtures {
 
   // MARK: file links (atlas-streaming)
 
+  /// The end of the demo's other chats, in Chat and in Terminal; a moment's words (above) go by it.
+  private static func lastReply(_ agentId: String) -> String {
+    switch agentId {
+    case "a3": "The session-expiry test now passes. It depended on the clock; it has its own now."
+    case "a12": "I can reproduce it: the CI machine formats 1.234,50 where the test expects 1,234.50. The currency test still fails on CI; I have not changed the formatter yet."
+    default: "Done. The change is on its branch, the checks pass."
+    }
+  }
   static let streamingReply = """
     Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, \
     with a test in test/stream.test.ts.
@@ -427,6 +577,7 @@ enum Fixtures {
   }
 
   static var notes: [Note] {
+    if let w: NotesPage = fromWorld("notes") { return w.notes }
     let page: NotesPage = decode(
       """
       {"notes":[
@@ -498,15 +649,17 @@ enum Fixtures {
       out += box(shown, plain: q.map { String($0.prefix(w - 4)) })
       out += ["\(dim)  Enter to select · ↑/↓ to move · Esc to cancel\(off)"]
     } else {
-      out += ["\(bold)⏺\(off) Done. The change is on its branch, the checks pass.", ""]
+      out += ["\(bold)⏺\(off) \(lastReply(agentId))", ""]
       out += box([">"], plain: [">"])
       out += ["\(dim)  ? for shortcuts\(off)"]
     }
-    return "\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
+    // a cursor that does not blink ([2 q): a UI test waits for every animation to end
+    return "\u{1B}[2 q\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
   }
 
   /// A fixture photo: a whiteboard sketch (boxes, arrows, a red mark), as a photo of one would look.
   static func image(_ name: String) -> Data? {
+    if let w = world, let d = try? Data(contentsOf: w.appending(path: "files").appending(path: name)) { return d }
     guard name.hasSuffix(".jpg") else { return nil }
     let seed = name.utf8.reduce(0) { $0 + Int($1) }
     let size = CGSize(width: 800, height: 600)

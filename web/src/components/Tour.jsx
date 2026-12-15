@@ -5,9 +5,9 @@
 //   every step is done or it is closed with ×.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette } from '../state.js';
-import { isApp } from '../app.js';
-import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
+import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette, activeTabKey, listShown } from '../state.js';
+import { appHost } from '../app.js';
+import { MOD, cx, spaceAccount, isSignedOut, projectTitle, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
   DESKTOP_STEPS, MOBILE_STEPS, OPTIONAL_STEPS,
@@ -33,8 +33,11 @@ const rectOf = (els) => {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-// The project rows of the sidebar and their chats, down to the General section.
+// The project rows of the sidebar and their chats, down to the General section; in the mobile layout's list, the
+// projects of the Space on screen.
 function projectRows() {
+  const list = $$('.s-list .m-fold[data-section="active"] .m-project-head, .s-list .m-fold[data-section="older"] .m-project-head');
+  if (list.length) return list;
   const rows = $$('.tree .row');
   const first = rows.findIndex((r) => r.classList.contains('row-project'));
   if (first < 0) return [];
@@ -42,15 +45,29 @@ function projectRows() {
   return rows.slice(first, general < 0 ? undefined : general);
 }
 
+// On the phone: what each step points at.
+function mobileTarget(step) {
+  if (step === 'space') return $('.m-new-space');
+  if (step === 'chat') return $('.m-new-chat-row') || $('.m-project-row') || $('.m-space-row');
+  if (step === 'map') return $('.m-tab[data-tab="map"]');
+  return null;
+}
+
+// A long Home can hold the phone's target below the tab bar: it is scrolled into view (once a step, so the list can
+// still be scrolled). False while there is no target yet.
+function bringIntoView(step) {
+  const el = mobileTarget(step);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const bottom = $('.m-tabbar')?.getBoundingClientRect().top ?? window.innerHeight;
+  if (el.closest('.m-scroll') && (r.top < 0 || r.bottom > bottom)) el.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 function target(step, st) {
-  if (st.isMobile) {
-    if (step === 'space') return rectOf([$('.m-new-space')]);
-    if (step === 'chat') return rectOf([$('.m-new-chat-row')]) || rectOf([$('.m-project-row')]) || rectOf([$('.m-space-row')]);
-    if (step === 'map') return rectOf([$('.m-mode')]);
-    return null;
-  }
-  if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]);
-  if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]);
+  if (st.isMobile) return rectOf([mobileTarget(step)]);
+  if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]) || rectOf([$('.s-list .m-new-space')]);
+  if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]) || rectOf([$('.s-list .m-compose')]);
   if (step === 'chat') return rectOf([$('.new-form')]);
   if (step === 'map') return rectOf([$('.ab-map')]);
   if (step === 'palette') return rectOf([$('.command-center')]);
@@ -60,11 +77,14 @@ function target(step, st) {
 // The Space the steps are about: the one on screen.
 const currentSpace = (st) => realSpaces(st).find((s) => s.id === (st.isMobile ? st.mobile.spaceId || st.selectedSpaceId : st.selectedSpaceId)) || realSpaces(st)[0];
 
-// Claude Code signed out for this Space (and no Codex to use instead): the chat step signs in first.
+// Only prompt for sign-in when no installed agent can start a chat.
 function signInFirst(space) {
   const claude = spaceAccount(space, 'claude');
-  const codex = spaceAccount(space, 'codex');
-  return isSignedOut(claude) && (!codex || isSignedOut(codex) || codex.problem === 'not_installed') ? claude : null;
+  const ready = AGENT_KINDS.some(k => {
+    const a = spaceAccount(space, k);
+    return a && !isSignedOut(a) && a.problem !== 'not_installed';
+  });
+  return isSignedOut(claude) && !ready ? claude : null;
 }
 
 // ---- what each step says ---------------------------------------------------------------------------------------
@@ -84,12 +104,12 @@ function listItem(step, st) {
     const newChat = () => (mobile && space ? openNewForm({ spaceId: space.id, projectId: null }) : newAgentHere());
     return {
       title: 'Give an agent its first task',
-      line: 'Claude Code or Codex. The chat is the agent’s own session, not a copy.',
+      line: 'Start a session with Claude Code, Codex or Antigravity.',
       button: out ? ['Sign In…', () => openSignIn(space.id, out.id)] : ['New Chat', newChat],
     };
   }
   if (step === 'map') return { title: 'See who needs you', line: 'Blue works, amber waits for you, green is open.', button: ['Open Map', () => openMapAt()] };
-  return { title: isApp() ? '⌥Space from any app' : `${MOD}K from anywhere`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
+  return { title: appHost() === 'mac' ? '⌥Space from any app' : `${MOD}K from anywhere`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
 }
 
 // The tour card per step.
@@ -117,7 +137,7 @@ function cardContent(step, st) {
       return {
         kicker: 'Chat',
         title: 'Start a chat',
-        body: <p>Open a project and tap New chat. Pick Claude Code or Codex and write the first task.</p>,
+        body: <p>Open a project and tap New chat. Pick Claude Code, Codex or Antigravity and write the first task.</p>,
         action: signIn,
       };
     }
@@ -137,7 +157,7 @@ function cardContent(step, st) {
       title: out ? 'Sign in, then give it a task' : 'Give an agent its first task',
       body: (
         <>
-          <p>Pick Claude Code or Codex and write what to do. The chat is the agent’s own session in that folder, the one you would open in a terminal.</p>
+          <p>Pick Claude Code, Codex or Antigravity and write what to do. The chat opens the agent’s own session in that folder.</p>
           {out && <p>Claude Code is not signed in for {space?.title || 'this Space'} yet.</p>}
         </>
       ),
@@ -158,7 +178,7 @@ function cardContent(step, st) {
       hint: mobile ? 'Tap Map.' : <>Open the Map: <Keys keys={[MOD, 'G']} /></>,
     };
   }
-  const app = isApp();
+  const app = appHost() === 'mac'; // its ⌥Space panel
   return {
     kicker: 'Anywhere',
     title: app ? '⌥Space from any app' : `${MOD}K from anywhere`,
@@ -205,8 +225,9 @@ function covered(st, step, helpOpen) {
   if (helpOpen || st.signIn || st.accountDialog || st.dialog || st.quickPick || st.contextMenu || st.fileView || st.whatsNew) return true;
   if (st.palette && step !== 'palette') return true;
   if (st.spaceDialog && step !== 'space') return true;
-  // the narrow window's New Space and New chat are screens of their own: they speak for themselves
+  // the phone's New Space and New chat are screens of their own, as is a narrow window's chat: they speak for themselves
   if (st.isMobile && (st.mobile.newSpace || st.newForm || st.mobile.screen === 'agent')) return true;
+  if (st.narrow && (st.newForm || (/^(agent|draft):/.test(activeTabKey(st) || '') && !listShown(st)))) return true;
   return false;
 }
 
@@ -280,16 +301,21 @@ export default function Tour() {
 
 function Spotlight({ step, steps, st, helpOpen, deps }) {
   const isMobile = st.isMobile;
+  const small = isMobile || st.narrow; // no room at the sides of anything
   const hidden = covered(st, step, helpOpen);
 
   // Follow the target as the layout moves (a form opening, a list growing, the window resizing).
   const [spot, setSpot] = useState(null);
+  const brought = useRef(null); // the phone's step whose target was scrolled into view
   useEffect(() => {
     if (hidden) return undefined;
-    const measure = () => setSpot((old) => {
-      const r = target(step, getState());
-      return sameRect(old, r) ? old : r;
-    });
+    const measure = () => {
+      if (isMobile && brought.current !== step && bringIntoView(step)) brought.current = step;
+      setSpot((old) => {
+        const r = target(step, getState());
+        return sameRect(old, r) ? old : r;
+      });
+    };
     measure();
     const t = setInterval(measure, 120);
     window.addEventListener('resize', measure);
@@ -305,7 +331,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
   useLayoutEffect(() => {
     if (hidden || !card.current) return;
     const r = card.current.getBoundingClientRect();
-    const p = place(spot, { width: r.width, height: r.height }, isMobile);
+    const p = place(spot, { width: r.width, height: r.height }, small);
     setPos((old) => (old && old.left === p.left && old.top === p.top && old.side === p.side && old.arrow === p.arrow ? old : p));
   });
 
@@ -347,7 +373,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
       <div
         ref={card}
         key={step}
-        className={cx('tour-card', isMobile && 'mobile', pos ? `side-${pos.side}` : 'measuring')}
+        className={cx('tour-card', small && 'mobile', pos ? `side-${pos.side}` : 'measuring')}
         role="dialog"
         aria-label={`Tour: ${c.title}`}
         style={pos ? { left: pos.left, top: pos.top, '--arrow': `${pos.arrow || 0}px` } : undefined}
@@ -372,14 +398,14 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
   );
 }
 
-// On the Mac the list sits at the foot of the sidebar, where it covers no chat's terminal and no card of the start
+// On the Mac the list sits at the foot of the sidebar (or of the mobile layout's list), where it covers no chat's terminal and no card of the start
 // screen; with the sidebar hidden, next to the activity bar.
 function useDock(mobile) {
   const [dock, setDock] = useState(null);
   useEffect(() => {
     if (mobile) return undefined;
     const measure = () => {
-      const side = $('.sidebar')?.getBoundingClientRect();
+      const side = $('.sidebar, .s-list')?.getBoundingClientRect();
       const bar = $('.activity-bar')?.getBoundingClientRect();
       const d = side && side.width >= 240 ? { left: side.left + 8, width: side.width - 16 } : { left: (bar?.right || 0) + 8, width: 280 };
       setDock((old) => (old && old.left === d.left && old.width === d.width ? old : d));
@@ -397,9 +423,10 @@ function useDock(mobile) {
 
 function Checklist({ step, steps, rec, st }) {
   const n = steps.filter((s) => rec.done.includes(s)).length;
-  const dock = useDock(st.isMobile);
+  const small = st.isMobile || st.narrow;
+  const dock = useDock(small);
   return (
-    <section className={cx('gs', st.isMobile && 'mobile', rec.collapsed && 'collapsed')} style={dock} aria-label="Get started">
+    <section className={cx('gs', small && 'mobile', rec.collapsed && 'collapsed')} style={dock} aria-label="Get started">
       <div className="gs-head">
         <button type="button" className="gs-fold" onClick={() => foldChecklist(!rec.collapsed)} aria-expanded={!rec.collapsed} title={rec.collapsed ? 'Show the steps' : 'Fold the list'}>
           <span className="gs-title">Get started</span>

@@ -56,6 +56,7 @@ const cache = new Map();
 
 // `home`: the user's home folder (~/.agents/skills); the tests give their sandbox.
 export function listCommands(agent, { home = HOME } = {}) {
+  if (agent.agentKind === 'antigravity') return { commands: [] }; // agy offers its own interactive command picker
   const kind = agent.agentKind === 'codex' ? 'codex' : 'claude';
   const key = `${kind}\0${agent.configDir || ''}\0${agent.cwd || ''}\0${home}`;
   const hit = cache.get(key);

@@ -37,7 +37,7 @@ jobs:
         run: |
           $failed = @()
           foreach ($t in 'launch', 'chat', 'commands', 'codex-startup', 'registry', 'topics', 'usage', 'journal', 'files', 'term-size',
-                         'branch', 'noise', 'spaces', 'accounts', 'takeover') {
+                         'branch', 'noise', 'spaces', 'accounts', 'no-claude', 'takeover') {
             Write-Host "::group::$t"
             node test/$t.mjs
             if ($LASTEXITCODE -ne 0) { $failed += $t }

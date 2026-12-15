@@ -44,7 +44,19 @@ struct AppPaths: Sendable {
                 .appendingPathComponent(".config/orbit", isDirectory: true)
         }
         resources = bundle.resourceURL ?? bundle.bundleURL
+        // ctx's folder: the server's contexts.json lives there (a test points ORBIT_CONTEXTS_FILE elsewhere).
+        if let file = environment["ORBIT_CONTEXTS_FILE"], !file.isEmpty {
+            contextsHome = URL(fileURLWithPath: (file as NSString).expandingTildeInPath).deletingLastPathComponent()
+        } else if let home = environment["CONTEXTS_HOME"], !home.isEmpty {
+            contextsHome = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true)
+        } else {
+            contextsHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/contexts", isDirectory: true)
+        }
     }
+
+    /// ctx's folder (contexts.json, snapshots); Real.app writes desktops.json there for ctx.
+    let contextsHome: URL
+    var desktopMap: URL { contextsHome.appendingPathComponent("desktops.json") }
 
     var serverLog: URL { orbitHome.appendingPathComponent("server.log") }
     var configFile: URL { orbitHome.appendingPathComponent("config.json") }
@@ -58,6 +70,19 @@ struct AppPaths: Sendable {
     var hasBundledServer: Bool {
         FileManager.default.isExecutableFile(atPath: node.path)
             && FileManager.default.fileExists(atPath: serverEntry.path)
+    }
+}
+
+/// Features on hold (the server's `CONFIG_DEFAULTS.features`): on only with `"features": {"<name>": true}` in
+/// `config.json`, the file the server reads too.
+enum HeldFeature: String {
+    case journalActions, sessionSearch
+
+    func isOn(configFile: URL) -> Bool {
+        guard let data = try? Data(contentsOf: configFile),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let value = (object["features"] as? [String: Any])?[rawValue] as? NSNumber else { return false }
+        return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue
     }
 }
 
@@ -132,6 +157,12 @@ extension NSApplication {
     /// Brings the app to the front (cooperative activation on macOS 14+).
     func activateApp() {
         if #available(macOS 14.0, *) { activate() } else { activate(ignoringOtherApps: true) }
+    }
+
+    /// Quits as ⌘Q does, also from inside a Task. `terminate(_:)` called there never returns: it waits for the app
+    /// delegate's answer, which comes from another Task, while this one holds the main queue. So the run loop calls it.
+    func quit() {
+        perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 }
 

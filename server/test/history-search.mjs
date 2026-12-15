@@ -42,6 +42,9 @@ try {
   const q = parseQuestion('open the last chat about first-token latency');
   assert(q && q.kind === 'about' && q.latest && q.topic === 'first-token latency');
   assert.equal(parseQuestion('implement a history command'), null);
+  // on hold and off, only the plain "last chat about X" is a question; "the session where …" goes to the router
+  assert.equal(parseQuestion('session where I fixed the empty cart'), null);
+  assert.equal(parseQuestion('session where I fixed the empty cart', { history: true })?.topic, 'i fixed the empty cart');
 
   // Words: Russian endings, English plurals, one key for a loanword in either alphabet.
   assert.equal(stem('приложения'), stem('приложение'));
@@ -49,6 +52,12 @@ try {
   assert.equal(stem('screenshots'), stem('screenshot'));
   assert.equal(crossKey('скриншот').key, crossKey('screenshot').key);
   assert.equal(crossKey('деплой').key, crossKey('deploy').key);
+  // the forms of a word share its key in both alphabets, the way Russian writes English words
+  for (const [ru, en] of [['деплой', 'deployed'], ['деплоя', 'deploying'], ['тестирование', 'tested'], ['мониторинг', 'monitoring'],
+    ['интерфейс', 'interfaces'], ['интеграция', 'integrations'], ['саджесты', 'suggested'], ['браузер', 'browser'],
+    ['версия', 'version'], ['бюджет', 'budget'], ['процесс', 'process']]) assert.equal(crossKey(ru)?.key, crossKey(en)?.key, `${ru} ~ ${en}`);
+  assert.notEqual(crossKey('настройки')?.key, crossKey('instructions')?.key, '"-ция" is not any "-к"');
+  assert.notEqual(crossKey('поиск')?.key, crossKey('position')?.key);
   assert.deepEqual(queryTerms('где мы делали тур').map((t) => t.text), ['тур'], 'search-intent words are dropped');
   const snip = snippet('a '.repeat(200) + 'the empty cart bug ' + 'b '.repeat(200), queryTerms('empty cart'));
   assert(snip.text.startsWith('…') && snip.text.endsWith('…') && snip.ranges.length === 2);
@@ -82,6 +91,18 @@ try {
   assert.equal((await ids('удалить файлы'))[0], 'disk');
   assert.equal((await ids('скриншот'))[0], 'drop');
   assert.equal((await ids('ссылки на файлы'))[0], 'links');
+  // words of software work, either way: a form of a loanword, a short loanword, a Russian term
+  add('ship-notes', [user('Ship the new build to staging'), reply('Deployed to staging; the logs are clean, one bug left.')], { lastActive: 7 });
+  add('fix-notes', [user('Посмотри логи после деплоя'), reply('Откатил релиз, в логах был баг кэша.')], { lastActive: 1 });
+  for (const q of ['деплой', 'логи', 'баг', 'выкатить']) assert((await ids(q)).includes('ship-notes'), `${q} finds the English chat`);
+  for (const q of ['deployed', 'logs', 'bugs', 'cache', 'rollback', 'releases']) assert((await ids(q)).includes('fix-notes'), `${q} finds the Russian chat`);
+  // other forms of a dictionary word: a noun's oblique case, a borrowed verb; «выкатить» is a rollout, not a rollback
+  add('cache-layer', [user('Plan the deployment of the cache layer'), reply('Caching is on.')], { lastActive: 1 });
+  add('rollback', [user('Prepare the rollback of the release'), reply('The rollback of the release is ready.')], { lastActive: 1 });
+  for (const q of ['деплоя', 'кэшировать', 'логирование']) assert((await ids(q)).includes(q === 'логирование' ? 'ship-notes' : 'cache-layer'), `${q} finds its English word`);
+  assert(!(await ids('выкатить')).includes('rollback'), '«выкатить» does not find a rollback');
+  add('ru-ops', [user('Включи логирование и надо кэшировать ответы'), reply('После деплоя воркера всё работает.')], { lastActive: 1 });
+  for (const q of ['logs', 'logging', 'caching', 'cache', 'deployment', 'deployments']) assert((await ids(q)).includes('ru-ops'), `${q} finds a Russian derived form`);
   assert.equal((await ids('scre', { prefix: true }))[0], 'drop', 'the last word is a prefix while typing');
   // a name with a hyphen, typed halfway: its last part is a prefix too, in the name and in the conversation
   const [typed] = await find('shell-be', { prefix: true });
@@ -147,10 +168,14 @@ try {
   await assert.rejects(searchChats(registry, { q: 'x'.repeat(501) }), (e) => e.status === 400 && e.body.error === 'bad_query');
 
   // The router puts chats whose history matches the request first; with no answer from the model it picks the best.
-  const router = new Router({ registry, state: { routerExamples: [] } });
+  const router = new Router({ registry, config: { features: { sessionSearch: true } }, state: { routerExamples: [] } });
   const routed = await router.route({ text: 'fix the invoice ledger totals again', agentId: 'coordinator' });
   assert.equal(routed.target.id, 'billing');
   assert.match(routed.reason, /history/);
+  // on hold: with session search off the router does not look at the history
+  const off = await new Router({ registry, config: { features: { sessionSearch: false } }, state: { routerExamples: [] } })
+    .route({ text: 'fix the invoice ledger totals again', agentId: 'coordinator' });
+  assert.doesNotMatch(off.reason || '', /history/);
 
   console.log('PASS history search: text, ranking, languages, scope, updates, branches, images, router');
 } finally {

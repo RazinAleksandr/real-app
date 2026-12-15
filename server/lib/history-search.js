@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { COPIED } from './history-index.js';
 import { loadSpaces } from './spaces.js';
+import { rolloutPrefix } from './rollouts.js';
 import { HttpError, ORBIT_HOME } from './util.js';
 
 const INDEX_FILE = path.join(ORBIT_HOME, 'cache', 'chat-search.sqlite');
@@ -70,16 +71,16 @@ export function stopSearch() {
 // the records /branch copied; for Codex, the ones from before the branch.
 function filesOf(all, registry) {
   const known = new Set(all.map((a) => a.id));
-  return all.map((a) => {
+  return all.flatMap((a) => {
     const codex = a.agentKind === 'codex';
     const parent = a.branchOf && known.has(a.branchOf);
-    return {
-      chat: a.id,
-      kind: codex ? 'codex' : 'claude',
-      path: registry.meta.get(a.id)?.transcript || null,
-      skip: !parent ? 0 : codex ? a.branchedAt || 0 : COPIED,
-    };
-  }).filter((f) => f.path);
+    const path = registry.meta.get(a.id)?.transcript;
+    if (!path) return [];
+    const file = { chat: a.id, kind: a.agentKind || 'claude', path, skip: !parent ? 0 : codex ? a.branchedAt || 0 : COPIED };
+    // A Codex chat that went on in a new rollout after a rewind: its earlier rollouts are the same conversation.
+    const before = codex ? rolloutPrefix(path)?.parts || [] : [];
+    return [...before.map((part) => ({ ...file, path: part.file })), file];
+  });
 }
 
 // The chats a search ranks: without the Other Space unless asked, or only the given ones (the router's).

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Stop reading code. Talk to your agents.</b><br>
-  Real: Agent Spaces, a free, open-source Mac app for people who run many Claude Code and Codex sessions at once.
+  Real: Agent Spaces, a free, open-source Mac app for people who run Claude Code, Codex and Antigravity sessions together.
 </p>
 
 <p align="center">
@@ -27,10 +27,11 @@
 Real puts every coding-agent session you have into one window, sorted the way your work already is: by Space (a
 company, a client, research, your own projects), then by project folder, then by chat. You see which chat is working
 and which one waits for you, and one click takes you into the real session. Each Space can sign in to its own Claude
-and Codex accounts. Real does not wrap the agent in another chat: every chat stays a normal Claude Code or Codex
-session that you can also open from a terminal.
+and Codex accounts. Antigravity uses the computer's Google sign-in. Each chat stays a native terminal session.
 
 AJournal keeps notes for your projects. Record your voice in a note: Real transcribes it, offers to split several ideas into notes of their own, and attaches a project file you name. **Remind Me** brings a note back in Needs you; **Remember This** keeps a chat's words; **Add to <chat>** puts a note into the chat you are in.
+
+The orb at the top of the window is Real's proactive layer, off until you turn it on for a Space. It points out work that looks forgotten or half-done (a question you owe, broken work, the next step, an idea) right in the chat it is about, and you answer **Yes**, **Later** or **No**. A slider sets how much it says; nothing is sent without your Yes.
 
 ## Install
 
@@ -53,12 +54,15 @@ user, without administrator rights, and Real updates itself. The installer is no
 [Claude Code for Windows](https://docs.anthropic.com/en/docs/claude-code) installed and signed in (Codex too, if
 you use it).
 
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## How it works
 
 ### Spaces, projects, chats
 
 A Space is a part of your work with its own root folder, its own Claude Code and Codex accounts, and its own macOS
-desktop with the browser tabs and editor you left there. Every folder inside it is a project, and every chat lands
+desktops with the browser, editor and Finder windows you left there; Close saves them, Enter brings them back. Every folder inside it is a project, and every chat lands
 in the project it runs in. A clone and its worktrees are one project, and a new chat runs in one of its copies, so the
 agent reads the repository's AGENTS.md and CLAUDE.md.
 
@@ -81,6 +85,13 @@ chat by its name or by anything said in it, older chats too, and shows the line 
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="Double-clicking the dark-mode chat opens its Claude Code session with the question it asks"></p>
 
+### Many chats at once
+
+<kbd>⌘</kbd> <kbd>E</kbd> opens the Wall: up to 12 chats side by side, each with its live terminal. Fill it with every
+chat that needs you or every one working in a Space, resize the tiles, zoom one to the whole window and back with
+<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>⏎</kbd>, and press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> to go to the chat that has waited
+longest. Each Space keeps its own Wall.
+
 ### Real for iPhone
 
 Scan the Mac's QR code and your Spaces, chats, the map and AJournal are on the phone, on any network, with no
@@ -102,9 +113,11 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 ## Limits
 
 - Mac (Apple silicon, macOS 13.3 or later) and Windows (10 version 1903 or later, or 11; x64). On Windows there are
-  no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel.
-- Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
-  quits (they resume when you open them).
+  no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel. On a Linux server Real runs
+  without the Mac's windows and VS Code features ([docs/self-hosting.md](docs/self-hosting.md)).
+- Install the [Antigravity CLI](https://antigravity.google/docs/cli/) (`agy`) to choose **Antigravity** in **New Chat**.
+  Real lists Antigravity chats started here. All Spaces share the CLI's Google account.
+- Codex and Antigravity chats run in Real and stop when Real quits. You can resume them with their history.
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume
   when you open or message them.

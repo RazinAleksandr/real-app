@@ -115,6 +115,28 @@ public enum ChatOrder {
     return full + empty.sorted(by: byTitle) + (chats.contains { $0.projectId == nil } ? [nil] : [])
   }
 
+  /// A Space's projects on the phone without a chat for longer than this go to its Older section.
+  public static let quietAfter: Double = 14 * 86_400_000
+
+  /// The rows of a Space on the phone, from `spaceProjects`: the projects that moved in the last two weeks, in their
+  /// order (Active); then the quiet ones (older chats only, or none yet: Older); and whether General has chats. When
+  /// nothing moved lately, the newest few stay out (`keepNewest`) and `quiet` is set, so the section says Recent, not
+  /// Active. `keep`: projects made on this screen, which stay out though they have no chats yet.
+  public static func spaceRows(_ projects: [String?], chats: [Agent], now: Double, keep: Set<String> = []) -> (shown: [String], older: [String], general: Bool, quiet: Bool) {
+    var newest: [String: Double] = [:]
+    for a in chats { if let p = a.projectId { newest[p] = max(newest[p] ?? 0, a.lastActive ?? 0) } }
+    let ids = projects.compactMap { $0 }
+    var shown = ids.filter { keep.contains($0) || (newest[$0].map { now - $0 <= quietAfter } ?? false) }
+    var quiet = false
+    if !shown.contains(where: { newest[$0] != nil }) {
+      let recent = ids.filter { newest[$0] != nil }.sorted { newest[$0]! > newest[$1]! }.prefix(keepNewest)
+      shown = ids.filter { shown.contains($0) || recent.contains($0) }
+      quiet = !recent.isEmpty
+    }
+    let out = Set(shown)
+    return (shown, ids.filter { !out.contains($0) }, projects.contains(nil), quiet)
+  }
+
   /// A project is folded when its header was tapped shut; one without chats starts folded (the sidebar's default)
   /// until it is opened, as a new project is.
   public static func folded(_ key: String, empty: Bool, collapsed: Set<String>, opened: Set<String>) -> Bool {
@@ -130,6 +152,44 @@ public enum ChatOrder {
     if words.allSatisfy({ n.contains($0) }) { return 2 }
     let all = n + " " + text.joined(separator: " ").lowercased()
     return words.allSatisfy({ all.contains($0) }) ? 1 : 0
+  }
+}
+
+/// AJournal's home (SPEC.md "iPhone app AJournal"): where a Space's notes are, and its Insights.
+public enum JournalHome {
+  /// The places of a Space's notes: its projects in `order` (the Spaces tab's, taken when AJournal opens, so nothing
+  /// moves while you look), then projects that order does not have, by name; General (nil) last.
+  public static func places(_ notes: [Note], order: [String], title: (String) -> String) -> [String?] {
+    let used = Set(notes.compactMap(\.projectId))
+    let known = order.filter(used.contains)
+    let rest = used.subtracting(known).sorted { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
+    return known + rest + (notes.contains { $0.projectId == nil } ? [nil] : [])
+  }
+
+  public struct Insights: Equatable, Sendable {
+    /// Weeks in a row (Monday first) with a note, up to this week, or to last week while this one has none yet.
+    public var weeks = 0
+    /// This year's notes, and the days they were written on.
+    public var notes = 0
+    public var days = 0
+
+    public init(weeks: Int = 0, notes: Int = 0, days: Int = 0) { (self.weeks, self.notes, self.days) = (weeks, notes, days) }
+  }
+
+  public static func insights(_ dates: [Date], now: Date = .now, timeZone: TimeZone = .current) -> Insights {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = timeZone
+    cal.firstWeekday = 2
+    let week = { (d: Date) in cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d }
+    let before = { (w: Date) in week(cal.date(byAdding: .day, value: -3, to: w) ?? w) }
+    let weeks = Set(dates.map(week))
+    var out = Insights()
+    var w = week(now)
+    if !weeks.contains(w) { w = before(w) }
+    while weeks.contains(w) { (out.weeks, w) = (out.weeks + 1, before(w)) }
+    let year = dates.filter { cal.isDate($0, equalTo: now, toGranularity: .year) }
+    (out.notes, out.days) = (year.count, Set(year.map { cal.startOfDay(for: $0) }).count)
+    return out
   }
 }
 
