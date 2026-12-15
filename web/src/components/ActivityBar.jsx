@@ -107,6 +107,7 @@ export default function ActivityBar() {
           type="button"
           className="ab-item ab-add"
           title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect iPhone'}
+          onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
           onClick={(e) => {
             if (RELAY_MODE) return openNewSpace();
             const r = e.currentTarget.getBoundingClientRect();

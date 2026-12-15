@@ -3,6 +3,7 @@ import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -13,6 +14,7 @@ export function ContextMenu() {
 
 function ContextMenuInner({ menu }) {
   const ref = useRef(null);
+  useFocusReturn(ref);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const items = menu.items.filter(Boolean);
   const actionable = items.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
