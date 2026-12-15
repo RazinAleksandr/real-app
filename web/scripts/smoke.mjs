@@ -4136,6 +4136,9 @@ try {
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.click('.m-row-name:has-text("atlas-evals")');
+      await m.waitForSelector('.m-top .m-back');
+      const chatView = m.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await chatView.count()) await chatView.click();
       const box = '.c-chat .c-text';
       for (const [way, leave] of [['Esc', () => m.keyboard.press('Escape')], ['⌘K again', () => m.keyboard.press('Meta+k')], ['Cancel', () => m.click('.m-switcher-cancel')]]) {
         await m.click(box);
