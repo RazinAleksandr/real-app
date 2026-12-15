@@ -522,12 +522,23 @@ function labVersionDate() {
   if (!m) throw new Error(`CHANGELOG.md: no section for ${VERSION}, the version the Lab names`);
   return m[2];
 }
+const APP_ICONS = readFileSync(path.join(here, '..', 'web', 'src', 'icons.jsx'), 'utf8');
+function appIcon(name) {
+  const m = new RegExp(`^  ${name}: \\(\\n([\\s\\S]*?)\\n  \\),`, 'm').exec(APP_ICONS);
+  if (!m) throw new Error(`web/src/icons.jsx has no icon “${name}”`);
+  const body = m[1].replace(/<\/?>/g, '').replace(/([a-z])([A-Z])/g, (all, a, b) => (/^[a-z]$/.test(a) ? `${a}-${b.toLowerCase()}` : all)).replace(/=\{([^}]+)\}/g, '="$1"').replace(/\s+/g, ' ').trim();
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
 const labDate = (iso) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
 
 async function buildLab() {
   const dir = path.join(here, 'src', 'lab');
   if (!existsSync(dir)) return;
-  const [html, labCss, labJs] = ['index.html', 'lab.css', 'lab.js'].map((f) => readFileSync(path.join(dir, f), 'utf8'));
+  const read = (f) => readFileSync(path.join(dir, f), 'utf8');
+  const html = read('index.html');
+  // the first screen (world.*) and the rest of the page (lab.*) ship as one stylesheet and one script
+  const labCss = read('lab.css') + read('world.css');
+  const labJs = read('lab.js') + read('world.js');
   const t = T.en;
   // Where the waiting chat (dark-mode) sits on each poster, in % of the embed's virtual size: the ring's place before
   // the live app reports it. Defaults for a build without posters.
@@ -551,6 +562,11 @@ async function buildLab() {
     version: VERSION,
     versionDate: labDate(labVersionDate()),
     iphoneStatus,
+    // the app's own icons (web/src/icons.jsx) on the windows of the first screen
+    icMap: appIcon('graph'),
+    icBoard: appIcon('board'),
+    icJournal: appIcon('journal'),
+    icOpen: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>',
     ringNarrow: ring(posters.narrow?.ring),
     authorName: AUTHOR.name.en,
     apple: APPLE,

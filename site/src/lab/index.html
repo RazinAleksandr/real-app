@@ -38,9 +38,40 @@
 </header>
 
 <main id="main">
-  <section class="hero" id="top" aria-labelledby="h1">
+  <section class="first" id="top" aria-labelledby="h1">
+    <div class="world" id="world">
+      <div class="say">
+        <h1 id="h1"><span>Stop reading code.</span> <span>Talk to your agents<i class="dot0"><span class="sr">.</span></i></span></h1>
+        <p class="lede-w">Real is the place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.</p>
+        <div class="cta-w">
+          <div class="dl-pair for-mac"><a class="btn btn-primary" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}Download for macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Windows</a></div>
+          <div class="dl-pair for-win"><a class="btn btn-primary" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Download for Windows</a><a class="btn" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}macOS</a></div>
+          <div class="dl-pair for-linux"><a class="btn btn-primary" href="{{repo}}" rel="noopener">{{gh}}Source on GitHub</a><a class="btn" href="{{downloadUrl}}" data-dl="Real.dmg">macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">Windows</a></div>
+        </div>
+        <p class="meta">Free and open source, MIT · Version {{version}}</p>
+      </div>
+      <figure class="pane p-map" data-piece="map">
+        <figcaption>{{icMap}}<b>Map</b><span>who is on what</span><button class="open-p" type="button" aria-label="Open the Map in the whole app">Open{{icOpen}}</button></figcaption>
+        <div class="slot"><img class="pb" src="../media/lab/w-map-before.webp" width="662" height="270" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="../media/lab/w-map-phone-350.webp 350w, ../media/lab/w-map-phone-700.webp 700w, ../media/lab/w-map-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="../media/lab/w-map-after.webp" width="662" height="270" loading="lazy" decoding="async" alt="The Map with sample data: the Acme Space with its projects api and website and their chats. fix-login-bug is at work, dark-mode waits for an answer. Beside it, Side project and Personal."></picture></div>
+      </figure>
+      <figure class="pane p-board" data-piece="board">
+        <figcaption>{{icBoard}}<b>Board</b><span>you both write on it</span><button class="open-p" type="button" aria-label="Open the board in the whole app">Open{{icOpen}}</button></figcaption>
+        <div class="slot"><img class="pb" src="../media/lab/w-board-before.webp" width="648" height="364" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="../media/lab/w-board-phone-350.webp 350w, ../media/lab/w-board-phone-700.webp 700w, ../media/lab/w-board-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="../media/lab/w-board-after.webp" width="648" height="364" loading="lazy" decoding="async" alt="A board with sample data: “Why do people get logged out?”, Browser tab, Session cookie circled by hand, your sticky “Who sets how long it lasts?” and the agent’s answer: “It ends after 30 minutes. I can make it 30 days”."></picture></div><p class="bead" aria-hidden="true"><i>⠹</i>fix-login-bug · working</p>
+      </figure>
+      <figure class="pane p-journal" data-piece="journal">
+        <figcaption>{{icJournal}}<b>AJournal</b><span>you both read it</span><button class="open-p" type="button" aria-label="Open AJournal in the whole app">Open{{icOpen}}</button></figcaption>
+        <div class="slot"><img class="pb" src="../media/lab/w-journal-before.webp" width="328" height="364" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="../media/lab/w-journal-phone-350.webp 350w, ../media/lab/w-journal-phone-700.webp 700w, ../media/lab/w-journal-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="../media/lab/w-journal-after.webp" width="328" height="364" loading="lazy" decoding="async" alt="AJournal with sample data: the notes of the website project, with the agent’s new one on top, “How long a login lasts”."></picture></div><p class="bead" aria-hidden="true"><i>⠹</i>fix-login-bug · on your board</p>
+      </figure>
+      <figure class="pane p-pro" data-piece="proactive">
+        <figcaption><b>Proactive</b><span>Turn it on, and Real points at work left halfway. Nothing is sent until you say Yes.</span></figcaption>
+        <div class="slot"><img class="pb" src="../media/lab/w-proactive-before.webp" width="394" height="220" alt="" decoding="async"><picture><source media="(max-width: 899px)" srcset="../media/lab/w-proactive-phone-350.webp 350w, ../media/lab/w-proactive-phone-700.webp 700w, ../media/lab/w-proactive-phone-1050.webp 1050w" sizes="calc(100vw - 40px)"><img class="pa" src="../media/lab/w-proactive-after.webp" width="394" height="220" loading="lazy" decoding="async" alt="A Proactive card with sample data: left unfinished, “Write the login tests”, the message Real would send, and the buttons Yes, send; Edit first; Later; No."></picture></div><p class="bead ok" aria-hidden="true"><i>✓</i>fix-login-bug · in your journal</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="hero sec" id="ask" aria-labelledby="ask-h">
     <div class="wrap">
-      <h1 id="h1"><span class="l1">Type a task.</span> <span class="l2">Real knows which agent to ask.</span></h1>
+      <h2 id="ask-h"><span>Type a task.</span> <span>Real knows which agent to ask.</span></h2>
       <div class="hero-row grid">
         <div class="lede">
           <p>Press <span class="k-mac">⌘K</span><span class="k-win">Ctrl+K</span> and type it in your own words. Real searches your <strong>Claude Code</strong> and <strong>Codex</strong> chats and picks the one that already has the context, even if it stopped days ago. You see its choice before anything is sent.</p>

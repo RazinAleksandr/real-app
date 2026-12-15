@@ -7,7 +7,7 @@
 // index.html gets a small inline script (shim() below) that keeps this copy on its sample data, starts it fresh on every
 // load, refuses service workers and permission prompts, and hides the developer markers of the fixture world.
 import { existsSync } from 'node:fs';
-import { readFile, writeFile, copyFile, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
@@ -301,13 +301,20 @@ export async function labApp(dist) {
   }
   const out = path.join(dist, 'lab', 'app');
   const { build } = await import(pathToFileURL(vite).href);
+  // two pages over the same chunks: index.html is the app itself, stage.html its pieces (site/src/lab/stage)
+  const stageEntry = path.join(here, '..', 'src', 'lab', 'stage', 'stage.jsx');
   await build({
     root: web,
     configFile: path.join(web, 'vite.config.js'),
     base: './', // relative: works under any path (/lab/app/, /real-app/lab/app/)
     publicDir: false, // the 16 MB video guide, the service worker, the manifest and icons stay out
     logLevel: 'warn',
-    build: { outDir: out, emptyOutDir: true, reportCompressedSize: false },
+    // the stage lives outside web/, and web/ has the packages
+    resolve: { alias: Object.fromEntries(['react-dom', 'react'].map((m) => [m, path.join(web, 'node_modules', m)])) },
+    build: {
+      outDir: out, emptyOutDir: true, reportCompressedSize: false, cssCodeSplit: false, manifest: 'manifest.json',
+      rollupOptions: { input: { index: path.join(web, 'index.html'), stage: stageEntry } },
+    },
   });
   await copyFile(path.join(web, 'public', 'icon.svg'), path.join(out, 'icon.svg')); // the title bar's mark
   const index = path.join(out, 'index.html');
@@ -321,6 +328,13 @@ export async function labApp(dist) {
     .replace(/^(\s*)(<script type="module")/m, `$1<script>(${shim})()</script>\n$1<style>${CSS}</style>\n$1$2`);
   if (!html.includes('<script>(function shim')) throw new Error('lab-app: index.html changed shape: the shim was not added');
   await writeFile(index, html);
+  const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8'));
+  await rm(path.join(out, 'manifest.json'));
+  const entry = Object.values(manifest).find((c) => c.isEntry && c.name === 'stage');
+  const main = Object.values(manifest).find((c) => c.isEntry && c.name === 'index');
+  const stage = html.replace(`./${main.file}`, `./${entry.file}`);
+  if (stage === html) throw new Error('lab-app: index.html has no entry script to replace for stage.html');
+  await writeFile(path.join(out, 'stage.html'), stage);
   await writeFile(path.join(out, 'lab-driver.js'), `// Drives the Real web UI in the Lab's iframe (site/tools/lab-app.mjs)\n(${driver})();\n`);
   // What the iframe loads: index.html, its scripts and styles (everything in assets/ is linked from it), icon.svg.
   const files = [];

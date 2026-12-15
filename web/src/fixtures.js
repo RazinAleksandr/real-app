@@ -1353,21 +1353,14 @@ function demoBoards({ els, box, sticky, join, text, place }) {
   };
   const blue = { backgroundColor: '#e7f5ff' };
   const note = { strokeStyle: 'dashed', strokeWidth: 1, strokeColor: '#868e96' };
-  text(0, -112, 'Why do people get logged out?', 36);
-  text(0, -58, 'It happens after a refresh, and more often on phones.', 18, '#868e96');
-  const tab = box(0, 0, 170, 80, 'Browser tab', blue);
-  const api = box(260, 0, 170, 80, 'API', blue);
-  const cookie = box(520, 0, 170, 80, 'Session cookie', blue);
-  join(tab, api);
-  join(api, cookie);
-  join(tab, sticky(-15, 170, 'A sleeping tab comes back signed out'), note);
-  join(api, sticky(245, 170, 'It only says “401”. Say what happened', '#ffc9c9'), note);
-  join(cookie, sticky(505, 170, 'Who sets how long it lasts?', '#a5d8ff'), note);
+  text(0, -108, 'Why do people\nget logged out?', 30);
+  const cookie = box(16, 0, 190, 80, 'Session cookie', blue);
+  join(cookie, sticky(11, 144, 'Who sets how long it lasts?', '#a5d8ff'), note);
   const ring = newElement('freedraw', 0, 0, { strokeColor: '#e03131', strokeWidth: 2 });
   const pts = [];
   for (let i = 0; i <= 44; i++) {
     const t = (i / 40) * Math.PI * 2 - 0.4;
-    pts.push([605 + Math.cos(t) * (112 + Math.sin(i) * 3), 40 + Math.sin(t) * (60 + Math.cos(i * 1.3) * 3)]);
+    pts.push([111 + Math.cos(t) * (122 + Math.sin(i) * 3), 40 + Math.sin(t) * (56 + Math.cos(i * 1.3) * 3)]);
   }
   Object.assign(ring, { x: pts[0][0], y: pts[0][1], points: pts.map(([x, y]) => [x - pts[0][0], y - pts[0][1]]) });
   els.push(ring);

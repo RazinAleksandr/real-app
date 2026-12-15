@@ -3,7 +3,7 @@
 //   node site/build.mjs && node site/tools/lab-posters.mjs && node site/build.mjs
 // (build first: the script opens the built /lab/?poster=1, where src/lab/lab.js stages one copy at its virtual size;
 // build again after: it copies the posters and puts their ring geometry, posters.json, into the page).
-//   --only hero,route,narrow,duo,tile,keys,usage   → some of them;  --q 84   → WebP quality (default 82)
+//   --only world,hero,route,narrow,duo,tile,keys,usage   → some of them;  --q 84   → WebP quality (default 82)
 // Needs web/node_modules (Playwright, linked from a checkout that has it) and cwebp (brew install webp).
 // Writes site/static/media/lab/*.webp and posters.json. Commit the results: the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
@@ -64,6 +64,15 @@ const JOBS = [
   // ⇧⌘J for real: words selected in dark-mode's terminal, and the note they become
   { kind: 'keys-note', group: 'keys', view: DESK, widths: [928, 1856], crop: { x: 338, y: 32, width: 942, height: 589 }, note: { line: 'Added a toggle next to the profile menu', title: 'Where the toggle is', text: 'Tell the docs writer before the release.' } },
 ];
+
+// What the agent of the first screen leaves, in the page's words (src/lab/world.js STICKY, NOTE, TASK)
+const worldJs = await readFile(path.join(repo, 'site', 'src', 'lab', 'world.js'), 'utf8');
+const said = (name) => {
+  const m = new RegExp(`const ${name} = (.+);`).exec(worldJs);
+  if (!m) throw new Error(`world.js has no ${name}`);
+  return new Function(`return ${m[1]}`)();
+};
+const WORLD = [said('STICKY'), ...said('NOTE'), said('TASK')];
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.mp4': 'video/mp4' };
 const server = createServer(async (request, response) => {
@@ -138,6 +147,42 @@ try {
     }
     if (job.ring && r.ring) geometry[job.ring] = { ring: r.ring };
     log(job.kind, sizes.join(', '), r.ring ? `ring ${JSON.stringify(r.ring)}` : '');
+  }
+  // The four windows of the first screen (src/lab/world.js), one by one from the live pieces (app/stage.html): as they
+  // are before the agent comes, and with what it left; for a desktop and for a phone.
+  if (!ONLY || ONLY.includes('world')) {
+    const SETS = {
+      desk: { map: [662, 270], board: [648, 364, { l: 110, r: 18, t: 72, b: 26 }], journal: [328, 364], proactive: [394, 220] },
+      phone: { map: [350, 280], board: [350, 300, { l: 20, r: 20, t: 22, b: 22 }], journal: [350, 340], proactive: [350, 264] },
+    };
+    for (const [set, pieces] of Object.entries(SETS)) {
+      for (const [piece, [width, height, pad]] of Object.entries(pieces)) {
+        const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: set === 'desk' ? 2 : 3, colorScheme: 'dark', locale: 'en-US', reducedMotion: 'reduce' });
+        await ctx.clock.install({ time: new Date('2026-12-05T16:41:00') });
+        const page = await ctx.newPage();
+        await page.goto(`${origin}/lab/app/stage.html?fixtures=1&demo=simple&theme=dark&os=mac&features=proactive,journalActions,sessionSearch`);
+        await page.waitForFunction(() => window.realStage && window.realStage.ready);
+        await page.evaluate((task) => window.realStage.task('fix-login-bug', task), WORLD[3]);
+        await page.evaluate(([n, w, h, p]) => window.realStage.place({ [n]: { x: 0, y: 0, w, h, pad: p } }), [piece, width, height, pad]);
+        await page.waitForTimeout(1600);
+        const shot = async (name, widths) => {
+          const png = path.join(tmp, `w-${piece}.png`);
+          await page.screenshot({ path: png, clip: { x: 0, y: 0, width, height }, omitBackground: true });
+          for (const w of widths) webp(png, path.join(out, name(w)), w, Math.round((height * w) / width));
+        };
+        if (set === 'desk') await shot(() => `w-${piece}-before.webp`, [width * 2]);
+        await page.evaluate(async ([sticky, title, text]) => {
+          const S = window.realStage;
+          S.stick(sticky, 'Session cookie');
+          await S.write(title, text, 'fix-login-bug');
+        }, WORLD);
+        await page.waitForTimeout(900);
+        if (set === 'desk') await shot(() => `w-${piece}-after.webp`, [width * 2]);
+        else await shot((w) => `w-${piece}-phone-${w}.webp`, [350, 700, 1050]);
+        await ctx.close();
+        log(`w-${piece} (${set})`);
+      }
+    }
   }
   await writeFile(path.join(out, 'posters.json'), `${JSON.stringify(geometry, null, 1)}\n`);
 } finally {
