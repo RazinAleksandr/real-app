@@ -109,6 +109,25 @@ async function serverChecks() {
   check('PUT …/image keeps the picture; GET serves it; rev unchanged', pic.status === 200 && pic.data.hasImage && pic.data.rev === 2 && got.status === 200 && Buffer.from(await got.arrayBuffer()).equals(png), pic.status);
   check('board.md names the picture', fs.readFileSync(path.join(dir, 'board.md'), 'utf8').includes(`Picture: ${path.join(dir, 'board.png')}`), '');
 
+  // Pictures go once (POST …/files); a save with only the elements keeps them; one it uses that the server lacks is named.
+  const dataURL = `data:image/png;base64,${png.toString('base64')}`;
+  const pic1 = { type: 'image', id: 'pic1', x: 900, y: 0, width: 40, height: 40, fileId: 'f1' };
+  const sent = await api('POST', `/api/boards/${id}/files`, { files: { f1: { mimeType: 'image/png', dataURL, created: Date.now() }, junk: { dataURL: 'javascript:1' } } });
+  const withPic = await api('PATCH', `/api/boards/${id}`, { scene: { elements: [...SCENE.elements, pic1] } });
+  const keptFile = JSON.parse(fs.readFileSync(path.join(dir, 'board.excalidraw'), 'utf8')).files;
+  check('POST …/files keeps a picture (only a data: URL); a save without files keeps it; rev unchanged by the upload',
+    sent.status === 200 && sent.data.files.join() === 'f1' && withPic.data.rev === 3 && keptFile.f1?.dataURL === dataURL && !keptFile.junk && !withPic.data.missingFiles, `${sent.status} ${JSON.stringify(sent.data)} ${Object.keys(keptFile)}`);
+  const pic2 = { ...pic1, id: 'pic2', fileId: 'f2' };
+  const lacks = await api('PATCH', `/api/boards/${id}`, { scene: { elements: [...SCENE.elements, pic1, pic2] } });
+  check('a save that uses a picture the server lacks → missingFiles names it', lacks.data.missingFiles?.join() === 'f2', JSON.stringify(lacks.data.missingFiles));
+  const old = await api('PATCH', `/api/boards/${id}`, { scene: { elements: [...SCENE.elements, pic1, pic2], files: { f2: { id: 'f2', mimeType: 'image/png', dataURL, created: 1 } } } });
+  const both = JSON.parse(fs.readFileSync(path.join(dir, 'board.excalidraw'), 'utf8')).files;
+  check('a save that brings its pictures (an older page) adds them to the ones kept', !old.data.missingFiles && both.f1 && both.f2, Object.keys(both).join());
+  await api('PATCH', `/api/boards/${id}`, { scene: { elements: [...SCENE.elements, pic1] } });
+  const pruned = JSON.parse(fs.readFileSync(path.join(dir, 'board.excalidraw'), 'utf8')).files;
+  check('a picture nothing uses goes once it is old; a recent one stays (an undo may bring it back)', !pruned.f2 && pruned.f1, Object.keys(pruned).join());
+  await api('PATCH', `/api/boards/${id}`, { scene: SCENE });
+
   const bad = await api('PATCH', `/api/boards/${id}`, { scene: { nope: 1 } });
   check('a scene without elements → 400 bad_scene', bad.status === 400 && bad.data.error === 'bad_scene', bad.status);
   const badPlace = await api('POST', '/api/boards', { spaceId: 'nowhere' });

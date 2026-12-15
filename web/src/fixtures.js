@@ -1320,12 +1320,24 @@ function boardsRoute(d, method, path, q, body) {
     if (method === 'PATCH') {
       if (typeof b0.title === 'string') b.title = b0.title.trim() || 'Untitled board';
       if ('spaceId' in b0) Object.assign(b, boardPlace(d, b0));
-      if (b0.scene) b.scene = { ...emptyScene(), elements: b0.scene.elements, files: b0.scene.files || {} };
+      // as lib/boards.js: the pictures come apart (POST …/files); a save keeps them and names the ones it lacks
+      let missing = [];
+      if (b0.scene) {
+        b.scene = { ...emptyScene(), elements: b0.scene.elements, files: { ...b.scene.files, ...(b0.scene.files || {}) } };
+        missing = [...new Set(b.scene.elements.filter((e) => e.type === 'image' && e.fileId && !e.isDeleted).map((e) => e.fileId))].filter((f) => !b.scene.files[f]);
+      }
       b.updatedAt = Date.now();
       b.rev += 1;
       emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, sceneChanged: !!b0.scene } });
-      return boardView(b);
+      return missing.length ? { ...boardView(b), missingFiles: missing } : boardView(b);
     }
+  }
+  m = path.match(/^\/api\/boards\/([^/]+)\/files$/);
+  if (m && method === 'POST') {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    const fresh = Object.fromEntries(Object.entries(b0.files || {}).filter(([, f]) => typeof f?.dataURL === 'string' && f.dataURL.startsWith('data:')));
+    b.scene.files = { ...b.scene.files, ...fresh };
+    return { ok: true, files: Object.keys(fresh) };
   }
   m = path.match(/^\/api\/boards\/([^/]+)\/image$/);
   if (m && method === 'PUT') {
@@ -1614,7 +1626,7 @@ function fixtureDirs(asked, hidden, machine = null) {
   return { path: dir, home: home, parent: dir === home ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
 }
 
-export async function fixtureRequest(method, rawPath, body) {
+export async function fixtureRequest(method, rawPath, body, { keepalive = false } = {}) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
   const path = url.pathname;
@@ -1622,7 +1634,7 @@ export async function fixtureRequest(method, rawPath, body) {
   // test hook: scripts/smoke.mjs checks which actions the UI asked for
   if (method !== 'GET') {
     (globalThis.__orbitFixtureCalls ||= []).push(`${method} ${path}`);
-    (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+    (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)), keepalive });
   }
   await delay(method === 'GET' ? 40 : 160);
 

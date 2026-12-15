@@ -2360,7 +2360,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,saveAll,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -6610,6 +6610,90 @@ try {
         await b.waitForTimeout(150);
         const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
         expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved at once: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+      await check('Board: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the last change, then answers', async () => {
+        await b.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await b.waitForTimeout(400);
+        const added = await three();
+        const answer = await b.evaluate(() => (window.orbitApp?.saveAll ? window.orbitApp.saveAll() : 'no saveAll'));
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
+        expect(answer?.saved >= 1 && answer.failed === 0, `answer: ${JSON.stringify(answer)}`);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved before the answer: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board with a big picture (a 7 MB screenshot): it goes to the server once; the saves after it carry only the
+  // elements; the copy kept on leaving the page fits in localStorage; nothing goes out then that a reload would cut.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await b.click('.ab-board');
+      await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      const boardReqs = () => b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith('/api/boards/')));
+      await check('Board: a pasted 7 MB picture goes to the server once (POST …/files); the saves after it carry only the elements', async () => {
+        const size = await b.evaluate(async () => {
+          const side = 1500;
+          const c = Object.assign(document.createElement('canvas'), { width: side, height: side });
+          const g = c.getContext('2d');
+          const d = g.createImageData(side, side);
+          for (let i = 0; i < d.data.length; i += 4) {
+            d.data[i] = Math.random() * 255;
+            d.data[i + 1] = Math.random() * 255;
+            d.data[i + 2] = Math.random() * 255;
+            d.data[i + 3] = 255;
+          }
+          g.putImageData(d, 0, 0);
+          const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }));
+          const keys = document.querySelector('.board-keys');
+          keys.focus();
+          keys.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          return blob.size;
+        });
+        await b.waitForSelector('.board-ink g[data-id] image', { timeout: 10000 });
+        await b.waitForTimeout(1500); // the save after the paste
+        const reqs = await boardReqs();
+        const uploads = reqs.filter((r) => r.method === 'POST' && r.path.endsWith('/files'));
+        const patches = reqs.filter((r) => r.method === 'PATCH' && r.body?.scene);
+        const heavy = patches.filter((r) => JSON.stringify(r.body).length > 100000);
+        expect(size > 4e6, `the picture is only ${size} bytes`);
+        expect(uploads.length === 1 && Object.values(uploads[0].body.files || {}).some((f) => f.dataURL?.length > 4e6), `uploads: ${uploads.length}`);
+        expect(patches.length >= 1 && heavy.length === 0, `${heavy.length} of ${patches.length} saves carry the picture (${heavy.map((r) => JSON.stringify(r.body).length).join(', ')} chars)`);
+      });
+      let sentOnLeave = null;
+      await check('Board: leaving the page with that picture: the copy kept in localStorage has the new shapes (it fits: no picture in it)', async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id)));
+        await b.mouse.click(ui.x + 1000, ui.y + 650);
+        for (const y of [80, 160, 240]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + 1000, ui.y + y);
+        }
+        const added = (await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id))).filter((id) => !before.has(id));
+        const n = (await boardReqs()).length;
+        // the copy as it is the moment the page goes (it is dropped once the save arrives)
+        const draft = await b.evaluate(() => {
+          window.dispatchEvent(new Event('pagehide'));
+          const k = Object.keys(localStorage).find((x) => x.startsWith('orbit.boardDraft.'));
+          return k ? JSON.parse(localStorage.getItem(k)) : null;
+        });
+        await b.waitForTimeout(150);
+        sentOnLeave = (await boardReqs()).slice(n);
+        const kept = draft?.scene?.elements?.map((e) => e.id) || [];
+        expect(added.length === 3 && added.every((id) => kept.includes(id)), `the copy has ${added.filter((id) => kept.includes(id)).length} of ${added.length} new shapes (${draft ? 'a copy' : 'no copy'})`);
+        expect(JSON.stringify(draft).length < 100000, `the copy is ${JSON.stringify(draft).length} chars`);
+      });
+      await check('Board: on pagehide nothing goes out that the reload would cut (WebKit: "access control checks"): the save goes with keepalive', async () => {
+        const sent = sentOnLeave || [];
+        expect(sent.length >= 1 && sent.every((r) => r.keepalive === true), `sent on pagehide: ${sent.map((r) => `${r.method} ${r.path} keepalive=${r.keepalive} ${JSON.stringify(r.body).length} chars`).join('; ') || 'nothing'}`);
       });
     } finally {
       await ctx.close();
