@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spaceRows } from '../src/lib.js';
+import { chatMenu, closeEngines, command, keepsKeyboard, press } from './windows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -1551,18 +1552,15 @@ try {
             await p.click(field);
             await p.keyboard.press('Meta+a');
             await p.keyboard.press('Backspace');
-            const word = box !== '.new-project'; // a filter hides its field
-            if (word) {
-              await p.keyboard.type('atls');
-              await p.keyboard.press('ArrowLeft');
-            }
+            await p.keyboard.type('atls');
+            await p.keyboard.press('ArrowLeft');
             await open();
             await p.waitForFunction((b) => document.activeElement?.closest(b), box).catch(() => { throw new Error(`${where}, ${what}: the window did not take the keyboard`); });
             await leave();
             await p.waitForSelector(box, { state: 'detached' });
             await p.keyboard.type('a');
             const got = await p.locator(field).inputValue();
-            if (got !== (word ? 'atlas' : 'a')) bad.push(`${where}, ${what}, ${way}: "${got}"`);
+            if (got !== 'atlas') bad.push(`${where}, ${what}, ${way}: "${got}"`);
           }
         }
       }
@@ -1577,6 +1575,24 @@ try {
       await p.click(fields['Filter chats']);
       await p.waitForSelector('.new-project', { state: 'detached' });
       expect(await p.locator(fields['Filter chats']).evaluate((el) => el === document.activeElement), 'leaving New Project for Filter chats moved the keyboard elsewhere');
+    } finally { await p.close(); }
+  });
+
+  await check('New Project and New Chat with a filter that matches nothing: the field shows and takes the keyboard, the filter stays', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const filter = p.locator('.sidebar input[placeholder="Filter chats"]');
+      for (const [open, box] of [[command('new project', 'New Project in Northwind…'), '.new-project'], [(x) => x.keyboard.press('Meta+n'), '.new-form']]) {
+        await filter.fill('zzzz');
+        await p.waitForSelector('.row-agent', { state: 'detached' });
+        await open(p);
+        await p.waitForFunction((b) => document.activeElement?.closest(b), box).catch(() => { throw new Error(`${box} did not take the keyboard`); });
+        await p.keyboard.press('Escape');
+        await p.waitForSelector(box, { state: 'detached' });
+        expect((await filter.inputValue()) === 'zzzz' && !(await p.locator('.row-agent').count()), `${box} changed the filter: "${await filter.inputValue()}"`);
+      }
     } finally { await p.close(); }
   });
 
@@ -7786,7 +7802,111 @@ try {
       await ctx.close();
     }
   }
+  // Every window over the page keeps the keyboard, whatever Tab would do in the engine (Real.app's is WebKit). Last: it
+  // takes a minute or two, and the chats of the shared page change by themselves meanwhile.
+  {
+    const help = (p) => press(p, '.titlebar .help-btn');
+    const toChat = async (p) => {
+      const seg = p.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await seg.count()) await seg.click();
+    };
+    const back = async (p, to) => { // a chat's Back goes to its Space first, or right to Home
+      for (let i = 0; i < 2 && !(await p.locator(to).count()); i++) {
+        await p.click('.m-top .m-back[aria-label="Back"]');
+        await p.waitForSelector(`${to}, .m-project-row`);
+      }
+    };
+    const windows = [
+      ['New Space', command('new space', 'New Space…'), '.ns-dialog'],
+      ['New Space from "+"', async (p) => {
+        await p.click('.ab-add'); // by the mouse: it leaves the keyboard where it is
+        const item = p.locator('.cm-item:has-text("New Space…")'); // where "+" opens a menu
+        if (await item.count()) await item.click();
+      }, '.ns-dialog'],
+      ['Rename Space', command('rename northwind', 'Rename Northwind…'), '.ns-dialog'],
+      ['Remove Space (a question)', command('remove northwind', 'Remove Northwind…'), '[role="alertdialog"]'],
+      ['Trust This Folder', async (p) => {
+        await p.click('.ab-space[data-space="personal"]');
+        await p.keyboard.press('Meta+n');
+        await p.locator('.new-form select').first().selectOption('blog');
+        await press(p, '.new-form .btn.primary');
+      }, '[role="alertdialog"]', { back: '.new-form' }],
+      ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
+      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette'],
+      ['Accounts', async (p) => {
+        await press(p, '.space-menu-btn');
+        await press(p, '.cm-item:has-text("Accounts…")');
+      }, '.acct-dialog'],
+      ['Add Account (sign-in)', command('add account', 'Add'), '.sign-in'],
+      ['Rename Chat', chatMenu('Rename…'), '.modal[aria-labelledby="rename-title"]'],
+      ['Branch Chat', chatMenu('Branch…'), '.modal[aria-labelledby="rename-title"]'],
+      ['the guide', help, '.guide-modal'],
+      ['the demo', async (p) => {
+        await help(p);
+        await press(p, '.guide-modal .guide-demo');
+      }, '.demo-player', { back: '.guide-modal' }],
+      ["What's New", async (p) => {
+        await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
+          notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));
+        await p.waitForSelector('.toast');
+        await press(p, '.toast .btn:has-text("What\'s new")');
+      }, '.whats-new'],
+      ['a note\'s picture', async (p) => {
+        await p.keyboard.press('Meta+KeyJ');
+        await p.click('.journal-panel button[aria-label="New Note"]');
+        const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        await p.locator('.jn-sheet input[type="file"]').first().setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await p.waitForSelector('.jn-att-img-open');
+        await press(p, '.jn-att-img-open');
+      }, '.jn-viewer', { back: '.jn-sheet' }],
+      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
+      ['narrow window: New Space', async (p) => {
+        await back(p, '.m-new-space');
+        await p.click('.m-new-space');
+      }, '.m-create', { narrow: true }],
+      ['narrow window: New Chat', async (p) => {
+        await back(p, '.m-project-row, .m-compose');
+        if (await p.locator('.m-compose').count()) return p.click('.m-compose');
+        await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
+        await p.click('.m-new-chat-row');
+      }, '.m-new-chat', { narrow: true }],
+      ['narrow window: a note', async (p) => {
+        await back(p, '.m-journal-btn');
+        await p.click('.m-journal-btn');
+        await p.locator('.m-journal button[aria-label="New Note"]').first().click();
+      }, '.jn-sheet', { narrow: true }],
+      ['narrow window: a chat\'s Notes', async (p) => {
+        await toChat(p);
+        await p.click('.c-notes');
+      }, '.jn-picker', { narrow: true }],
+      ['narrow window: a Markdown file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("README.md")');
+        await p.waitForSelector('.fv-md');
+      }, '.fv', { narrow: true }],
+      ['narrow window: an HTML file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("View report")');
+        await p.frameLocator('.fv iframe').locator('h1').waitFor();
+      }, '.fv', { narrow: true }],
+    ];
+    // Share from Here… and the question about unsaved files after Close: where the build has them.
+    const p = await browser.newPage();
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.locator('.row-agent').first().click({ button: 'right' });
+    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat', { ring: false }]); // its own Tab (ShareChat.jsx) shows none in WebKit
+    await p.keyboard.press('Escape');
+    const close = (x) => press(x, '.sw-close');
+    await close(p);
+    if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
+    await p.close();
+    for (const [name, open, box, o] of windows) {
+      await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
+    }
+  }
+
 } finally {
+  await closeEngines();
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }

@@ -193,7 +193,8 @@ The palette also answers questions in English and Russian.
   turns it on (then restart Real). While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
   only at names, projects and last messages.
 
-Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat.
+Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
+windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
 The same palette opens over any app with ⌥Space.
 

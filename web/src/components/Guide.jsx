@@ -6,6 +6,7 @@ import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
 import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx } from '../lib.js';
+import { useFocusReturn } from '../focus.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -175,8 +176,13 @@ function useEsc(active, onEsc) {
 export function HelpLayer() {
   const { lang, guide, demo } = useHelp();
   const video = useRef(null);
+  const box = useRef(null); // the one that is open
+  const close = useRef(null); // its Close has the keyboard
   useEsc(guide && !demo, closeGuide);
   useEsc(demo, closeDemo);
+  useFocusReturn(box, guide && !demo);
+  useFocusReturn(box, demo);
+  useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
   }, [demo, lang]);
@@ -184,17 +190,17 @@ export function HelpLayer() {
     <>
       {guide && !demo && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeGuide()}>
-          <div className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
+          <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
-              <button type="button" className="btn" onClick={closeGuide}>{TEXT[lang].close}</button>
+              <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>
           </div>
         </div>
       )}
       {demo && (
         <div className="demo-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDemo()}>
-          <div className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
+          <div ref={box} className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
             <video
               ref={video}
               key={lang}
@@ -204,7 +210,7 @@ export function HelpLayer() {
               playsInline
               autoPlay
             />
-            <button type="button" className="demo-close" onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
+            <button type="button" className="demo-close" ref={close} onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
               <Icon name="close" size={14} />
             </button>
           </div>

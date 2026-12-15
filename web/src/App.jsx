@@ -5,6 +5,7 @@ import {
   openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
 import { isMac } from './lib.js';
+import { keepTabInside } from './focus.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
@@ -100,11 +101,13 @@ export default function App() {
     };
     const blur = () => document.body.classList.remove('mod-held');
     window.addEventListener('keydown', onGlobalKey, true);
+    window.addEventListener('keydown', keepTabInside);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', onGlobalKey, true);
+      window.removeEventListener('keydown', keepTabInside);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);

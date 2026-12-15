@@ -12,6 +12,7 @@ import {
   AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost, agentKindOf,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 // The Space header shows one chip per installed agent. Signed-out accounts open sign-in directly.
 export function AccountChip({ space }) {
@@ -201,6 +202,8 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const listRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-checked="true"]')?.focus();
@@ -258,7 +261,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeAccountDialog()}>
-      <div className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
+      <div ref={box} className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
         <h3 id="acct-title">Accounts for {space.title}</h3>
         {kinds.length > 1 && (
           <div className="seg acct-agents" role="tablist" aria-label="Coding agent">
@@ -396,6 +399,8 @@ function SignInInner({ si }) {
   const startRef = useRef(null);
   const codeRef = useRef(null);
   const cancelRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
   const account = status?.account || (google ? accountById('antigravity') : known) || started;
   const state = status?.state || null;
@@ -527,7 +532,7 @@ function SignInInner({ si }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && phase !== 'waiting' && cancel()}>
-      <div className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
+      <div ref={box} className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
         <h3 id="si-title">
           {google ? 'Antigravity · Google account' : isNew ? `Add a ${AGENT_SHORT[kind]} account` : `Sign in to ${AGENT_SHORT[kind]}${space ? ` for ${space.title}` : ''}`}
         </h3>

@@ -920,11 +920,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Choosing a non-top suggestion posts `/api/route/feedback`.
   - Closed without opening a chat (Esc, Cmd+K again, a click outside, a command), it gives the keyboard back to where it
     was: a field with its caret, or the chat. When that is gone or was nowhere, the active chat's terminal gets it.
-    New Space, Rename Space, New Project, Open a Space Beside and New Chat give it back too when they close
-    (`useFocusReturn`), and so does the narrow window's Go to Chat opened with Cmd+K.
+    Every other window, menu and inline form gives it back too when it closes (`useFocusReturn` in `focus.js`), and so
+    does the narrow window's Go to Chat opened with Cmd+K.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.
+- **Windows over the page** (dialogs, questions, the guide, What's New, a picture, a file, the narrow window's screens)
+  take the keyboard when they open and keep it: Tab and Shift+Tab go around the window's own controls, buttons too
+  (WebKit's own Tab passes them over), and never reach the chat under it. One listener does it for all of them
+  (`keepTabInside` in `focus.js`): it knows a window by its backdrop's class (`WINDOWS`), so a new dialog in a
+  `.modal-backdrop` needs nothing more, and the highest one gets the key. An HTML file's page passes its Tab on to the
+  viewer.
 - **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space. Antigravity shows the computer’s Google login or starts
