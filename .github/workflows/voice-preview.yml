@@ -1,0 +1,56 @@
+# A downloadable, isolated web preview for colleagues testing this staging PR on a Mac.
+name: AJournal voice test build
+on:
+  pull_request:
+    branches: [deploy]
+    paths:
+      - '.github/voice-preview/**'
+      - '.github/workflows/voice-preview.yml'
+      - 'server/lib/voice-*.js'
+      - 'server/lib/journal-voice.js'
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.head_ref == 'feat/ajournal-voice-ideas-deploy'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          architecture: ${{ matrix.arch }}
+      - run: npm ci --no-fund --no-audit && npm run build
+        working-directory: web
+      - run: npm ci --omit=dev --no-fund --no-audit
+        working-directory: server
+      - name: Package the tested UI, server and matching Node runtime
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          test "$(node -p 'process.arch')" = "$ARCH"
+          staging="$RUNNER_TEMP/AJournal"
+          mkdir -p "$staging/server"
+          cp -RL "$(command -v node)" "$staging/node"
+          cp -R web/dist "$staging/web"
+          cp -R server/{bin,index.js,lib,node_modules,package.json} "$staging/server/"
+          cp '.github/voice-preview/Start AJournal.command' "$staging/"
+          chmod +x "$staging/Start AJournal.command"
+          (cd "$staging/server" && ../node -e "require('@roamhq/wrtc'); require('node-pty')")
+          ditto -c -k --keepParent "$staging" "$RUNNER_TEMP/AJournal-Voice-$ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AJournal-Voice-macOS-${{ matrix.arch }}
+          path: ${{ runner.temp }}/AJournal-Voice-${{ matrix.arch }}.zip
+          compression-level: 0
+          retention-days: 30

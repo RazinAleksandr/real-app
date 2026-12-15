@@ -4,8 +4,9 @@ The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' jour
 (`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
-- **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
-  device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
+- **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
+  with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
+  the Mac cuts it off. More computers: the menu at the top right → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
@@ -37,7 +38,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Remember This…** on a Chat message: a new note in the chat's project with the words as a quote (**Open Chat** goes
   back to them). **Add to Chat…** in a note's menu: pick a chat and the note is attached to its message there; a new
   chat gets it in its first message. A note opened from a chat (Remember This, or touch and hold in the chat's
-  **Notes**) has **Add to This Chat** first. Nothing is sent until you send.
+  **Notes**) has **Add to This Chat** first. Nothing is sent until you send. Remember This, Remind Me and Add to Chat
+  are on hold: off unless the Mac has `"features": {"journalActions": true}` in `~/.config/orbit/config.json`.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
@@ -67,7 +69,7 @@ plugin).
 - **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
-It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
+It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
 
 ## Layout
 
@@ -130,18 +132,26 @@ xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -dest
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
 
+UI tests tap the app in the demo world (a Space's sections fold, open and stay so; the search finds a project in a
+folded section): `xcodebuild test -project Real.xcodeproj -scheme Real -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:RealUITests`.
+
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
+- `-RealJournalActions YES` turns on the AJournal actions on hold (Remember This…, Work on this, reminders) in the demo.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
   with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in
   that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
-  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealBottom YES` opens the home and a Space at their end.
+  first one, e.g. `-RealDraft … -RealAuto 4`). `-RealUntrusted YES` makes its folder one the agent hasn't trusted yet:
+  Start asks *Trust <folder>?* first (Trust and Start). `-RealBottom YES` opens the home and a Space at their end.
+  `-RealManyProjects YES` gives Personal 36 projects (Cyrillic and long names, empty ones, General chats);
+  `-RealShowOlder YES|NO` opens a Space with its Older section open or folded; `-RealSearch <text>` with that typed
+  in Find a project; `-RealScrollTo <row id>` scrolled to that row (a project's id, a chat's id or `general`).
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
@@ -155,4 +165,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
-- `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
+  after another.
+- `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Computers…, `-RealRoute add-computer`
+  Add Computer… (Scan QR Code, Paste Link).

@@ -167,10 +167,19 @@ console.log('PASS rename updates open clients, preserves session identity and hi
   fs.utimesSync(process.env.ORBIT_CONTEXTS_FILE, new Date(), new Date(Date.now() + 5000));
   const inCopy = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: path.join(work, 'web-feat') })]);
   const moved = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: work })], [], { [SID]: { projectSet: 'web-feat' } });
+  const state = { agents: { [codexId]: { projectSet: 'missing' } } };
+  const reg = new Registry({ config: {}, state });
+  reg.build([], [], new Map(), new Map([[codexId, { ...rollout, cwd: path.join(work, 'web') }]]));
+  assert.equal(reg.get(codexId).projectId, 'web');
+  assert.equal(reg.get(codexId).projectSource, 'folder');
+  assert.equal(state.agents[codexId].projectSet, 'missing'); // the folder may come back
+  assert.equal(build([entry({ pid: LIVE1, cwd: work })], [], { [SID]: { projectSet: 'missing' } }).projectId, null);
+  assert.equal(build([entry({ pid: LIVE1, cwd: work })], [], { [SID]: { projectSet: '__general__' } }).projectSource, 'manual');
+  console.log('PASS missing manual projects fall back to the folder or General without erasing the choice');
   const ok = inCopy?.projectId === 'web' && inCopy.spaceId === 'co' && moved?.projectId === 'web' && moved.projectSource === 'manual';
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} a chat in a worktree belongs to the grouped project; one moved to a copy's old id stays with it: ${inCopy?.projectId} ${moved?.projectId}`);
 }
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length + 2 - failed}/${cases.length + 2}`);
+console.log(`${cases.length + 3 - failed}/${cases.length + 3}`);
 process.exit(failed ? 1 : 0);

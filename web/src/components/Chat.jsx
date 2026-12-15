@@ -2,9 +2,10 @@
 // and a composer that sends through POST /api/agents/:id/send. Agent-neutral: it only reads the normalized messages.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from './Markdown.jsx';
+import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
+import { featureOn, openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
 import { noteItems, messageWith, isImagePath } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
@@ -612,8 +613,9 @@ export function ChatView({ agent, chat }) {
       )}
     </div>
   );
+  // On hold (features.journalActions): Remember This… on a message.
   const remember = (e, m) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || !featureOn('journalActions')) return;
     e.preventDefault();
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
@@ -647,6 +649,7 @@ export function ChatView({ agent, chat }) {
       rows.push(
         <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
+          {canShareHere() && <button className="share-turn" onClick={() => showShare(agent.id, it.msg.id)}>Share from here…</button>}
         </div>,
       );
     } else if (it.kind === 'question' && it.msg.question) {

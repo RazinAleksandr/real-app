@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -209,11 +209,11 @@ export async function jumpToAgent(id, text = '', items = null) {
   openAgent(target);
 }
 
-setOnAgentRenamed((from, to) => {
+setOnAgentRenamed((from, to, reuse) => {
   const session = sessions.get(from);
   if (!session) return;
   sessions.delete(from);
-  if (sessions.has(to)) session.dispose();
+  if (reuse || sessions.has(to)) session.dispose();
   else { session.agentId = to; sessions.set(to, session); }
 });
 
@@ -306,7 +306,7 @@ class TermSession {
       linkHandler: { activate: (e, uri) => {
         if (e.button) return; // a right-click's release over the link (its menu's rounded corner lets it through)
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, modClick(e));
+        if (path) openChatPage(this.agentId, path, modClick(e));
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,
@@ -327,9 +327,11 @@ class TermSession {
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => this.send(d));
+    this.term.onRender(() => this.scheduleChips());
+    this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -340,8 +342,6 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
-    this.term.onRender(() => this.scheduleChips());
-    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -350,7 +350,7 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) {
+        if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [

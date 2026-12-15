@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let events: EventStream
     private let desktops = Desktops()
     private let spaceController: SpaceController
+    private let windowWatcher: WindowWatcher
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
     private let zoom = InterfaceZoom()
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = ServerController(client: client, paths: paths)
         events = EventStream(endpoint: endpoint)
         spaceController = SpaceController(api: client, desktops: desktops)
+        windowWatcher = WindowWatcher(desktops: desktops, store: spaceController.store, file: paths.desktopMap)
         mainWindow = MainWindowController(endpoint: endpoint)
         palette = PaletteController(endpoint: endpoint)
         super.init()
@@ -90,6 +92,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) } else { updater.start() }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let link = urls.first(where: isShareLink) else { return }
+        showMainWindow()
+        mainWindow.bridge.call(.openShareLink(link.absoluteString))
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow() // Dock icon, Finder, `open -a Orbit`
         return false
@@ -100,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hotKey?.unregister()
         events.stop()
+        windowWatcher.stop()
         guard server.managesProcess else { return .terminateNow }
         Task {
             await server.stop(grace: 3)
@@ -131,6 +140,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
         spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+        spaceController.onBusyChange = { [weak self] id, busy in self?.windowWatcher.setBusy(id, busy) }
+        windowWatcher.onChanged = { [weak self] id in self?.autosaveSpace(id) }
+        windowWatcher.onTick = { [weak self] ids in ids.forEach { self?.spaceController.tidyIfDone($0) } }
+        windowWatcher.onWindowAdded = { [weak self] id, wid, title, app in
+            guard let self else { return }
+            self.mainWindow.bridge.call(.spaceWindowAdded(spaceId: id, wid: wid, title: title, app: app))
+        }
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
@@ -212,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         events.reconnectNow()
         refreshSpaces()
         startSpacesPoll()
+        if options.uiSmokeSeconds == nil { windowWatcher.start() } // a test run never writes the user's desktops.json
     }
 
     /// The only modal alert: the server could not be started at all.
@@ -248,7 +265,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func refreshSpaces() {
         Task {
             do {
-                state.setSpaces(try await client.spaces())
+                let spaces = try await client.spaces()
+                // Spaces of another machine show its name; an older server without /api/machines shows its id.
+                let machines = spaces.contains(where: \.isRemote) ? (try? await client.machines()) ?? [] : []
+                state.setSpaces(spaces, machines: machines)
             } catch {
                 state.setSpacesError(error.localizedDescription)
             }
@@ -281,6 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
             openAgent(id, draft: draft, viewOnly: viewOnly)
+        case .copyShareLink(let link):
+            guard page == .main else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
@@ -299,6 +323,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .showSpaceWindow(let id, let desktop, let wid):
+            if let wid, let w = windowWatcher.window(wid) {
+                Task { [weak self] in
+                    guard let self else { return }
+                    self.spaceController.show(id, desktop: desktop)
+                    await self.spaceController.idle()
+                    self.desktops.raise(wid: w.wid, pid: w.pid)
+                }
+            } else {
+                spaceController.show(id, desktop: desktop)
+            }
+        case .removeSpaceWindow(let id, let wid):
+            windowWatcher.exclude(wid: wid, from: id)
+            autosaveSpace(id)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -330,12 +368,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await updater.check(announce: true) }
     }
 
+    /// A Space of another machine has no windows on this Mac: Enter and Close are not offered for it, and a request
+    /// that comes anyway is dropped here (SpaceController checks again against a fresh list).
     private func enterSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("enter \(id) ignored: another machine's Space") }
         spaceController.enter(id)
     }
 
     private func closeSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("close \(id) ignored: another machine's Space") }
         spaceController.close(id)
+    }
+
+    /// A Space's windows changed: ctx saves it (only if something did change), then the sidebar refreshes.
+    private func autosaveSpace(_ id: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.client.windows(.autosave, space: id)
+            self.refreshSpaces()
+        }
     }
 
     /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.

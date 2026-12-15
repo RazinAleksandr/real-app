@@ -83,6 +83,7 @@ const P = {
   ),
   pin: <path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6 6 2ZM8 8.5V14" />,
   refresh: <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5" />,
+  code: <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13" />,
   windowOpen: (
     <>
       <rect x="2" y="3" width="12" height="10" rx="1" />
@@ -227,12 +228,37 @@ const P = {
   ),
   tool: <path d="M10 2.5a3.5 3.5 0 0 0-3.3 4.6L2.5 11.3l2.2 2.2 4.2-4.2A3.5 3.5 0 0 0 13.5 6l-2 .5-1.9-1.9.4-2.1Z" />,
   x: <path d="m4 4 8 8M12 4l-8 8" />,
+  // the narrow window's tab bar and toolbars (the iPhone app's Spaces, Map, compose, Which Notes, General)
+  layers: <path d="M8 2.5 14 5.5 8 8.5 2 5.5ZM2 8.25l6 3 6-3M2 11l6 3 6-3" />,
+  map: <path d="M2 4.25 6 2.5l4 1.75 4-1.75v9.25l-4 1.75-4-1.75-4 1.75ZM6 2.5v9.25M10 4.25v9.25" />,
+  compose: <path d="M7.5 3H3.5a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1v-4M11.5 2l2.5 2.5-5.5 5.5H6V7.5Z" />,
+  filter: <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" />,
+  tray: <path d="M2 9.5V13h12V9.5M2 9.5 3.5 3.5h9L14 9.5h-3.5a2.5 2.5 0 0 1-5 0Z" />,
   keyboard: (
     <>
       <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
       <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 10h6" />
     </>
   ),
+  // Board: a whiteboard on an easel (the activity bar), then the board's tools
+  board: (
+    <>
+      <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+      <path d="M8 11v1.5M5.5 14.5 8 12.5l2.5 2M4.5 8.5l2-2.5 1.5 1.5 2.5-3" />
+    </>
+  ),
+  bSelect: <path d="M4 2.5v10.5l3-2.8 2 4.3 1.6-.8-2-4.2 4.1-.4Z" />,
+  bHand: <path d="M5.5 8.5V4a1 1 0 0 1 2 0v3.5V3a1 1 0 0 1 2 0v4.5V4a1 1 0 0 1 2 0v5.5c0 2.5-1.6 4.5-4 4.5-1.5 0-2.4-.6-3.3-1.8L2.6 9.7a1 1 0 0 1 1.5-1.3l1.4 1.3" />,
+  bRect: <rect x="2.5" y="3.5" width="11" height="9" rx="1.2" />,
+  bDiamond: <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z" />,
+  bEllipse: <ellipse cx="8" cy="8" rx="5.8" ry="4.8" />,
+  bArrow: <path d="M2.5 13.5 13 3M7.5 3H13v5.5" />,
+  bLine: <path d="M2.5 13.5 13.5 2.5" />,
+  bText: <path d="M3 4V2.8h10V4M8 2.8v10.7M6 13.5h4" />,
+  bSticky: <path d="M2.5 2.5h11v7l-4 4h-7ZM13.5 9.5h-4v4" />,
+  bEraser: <path d="m6 13.5-3.2-3.2a1 1 0 0 1 0-1.4L8.9 2.8a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4L7.1 13.5ZM5.2 6.5l4.6 4.6M7 13.5h6.5" />,
+  undo: <path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7" />,
+  redo: <path d="m10.5 3.5 3 3-3 3M13.5 6.5h-7a4 4 0 0 0 0 8H9" />,
 };
 
 export default function Icon({ name, size = 16, className, title, strokeWidth = 1.25 }) {
