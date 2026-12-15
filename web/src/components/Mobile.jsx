@@ -62,6 +62,7 @@ export function goTab(tab, first = false) {
     const at = spacesAt || { screen: 'home' };
     go({ screen: at.screen, spaceId: at.spaceId || null, projectId: at.projectId ?? null, agentId: chat || at.agentId || null, spacesAt: null });
   } else {
+    if (tab === 'journal' && getState().journalAt?.kind === 'chat') setJournalAt(null); // left so by the notes beside a chat
     go({ screen: tab, spacesAt, journalFrom: tab === 'journal' ? 'home' : m.journalFrom, searchFocus: tab === 'search' ? Date.now() : null });
   }
 }
