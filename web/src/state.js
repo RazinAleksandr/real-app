@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
+import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -83,10 +83,38 @@ if (savedPair) {
   firstScreen = cleanScreen(savedScreens ? savedScreens[savedSpace] : { groups: wls.get('groups', null), activeGroup: wls.get('activeGroup', 0) });
 }
 
+// A Space's Wall (its 'wall' tab): up to WALL_MAX chats side by side, each a live terminal (Wall.jsx). It may hold
+// chats of any Space. tiles: chat ids in reading order; cols: 0 = as many columns as fit, else 1–4; colSizes and
+// rowSizes: the shares of the grid's tracks after a drag ([] = equal); zoom: the chat filling the Wall; focus: the chat
+// that takes the keys; views: { id: 'chat' } for the tiles in Chat view. Saved per device, like the tabs.
+export const WALL_MAX = 12;
+export const WALL_COLS = 4;
+const EMPTY_WALL = Object.freeze({ tiles: [], cols: 0, colSizes: [], rowSizes: [], zoom: null, focus: null, views: {} });
+const shares = (v) => (Array.isArray(v) && v.length > 1 && v.every((x) => Number.isFinite(x) && x > 0) ? v : []);
+function cleanWall(w) {
+  const tiles = [...new Set(Array.isArray(w?.tiles) ? w.tiles.filter((t) => typeof t === 'string' && t) : [])].slice(0, WALL_MAX);
+  const cols = Number.isInteger(w?.cols) && w.cols >= 0 && w.cols <= WALL_COLS ? w.cols : 0;
+  const views = {};
+  for (const id of tiles) if (w?.views?.[id] === 'chat') views[id] = 'chat';
+  const pick = (id) => (tiles.includes(id) ? id : null);
+  return { tiles, cols, colSizes: shares(w?.colSizes), rowSizes: shares(w?.rowSizes), zoom: pick(w?.zoom), focus: pick(w?.focus) || tiles[0] || null, views };
+}
+function cleanWalls(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).map(([id, w]) => [id, cleanWall(w)]));
+}
+function cleanWallLayouts(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((l) => l && typeof l.name === 'string' && l.name.trim())
+    .map((l) => ({ ...cleanWall(l), name: l.name.trim().slice(0, 60), zoom: null }))
+    .slice(0, 30);
+}
+
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts', 'walls', 'wallLayouts'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -118,6 +146,8 @@ let state = {
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
+  walls: cleanWalls(wls.get('walls', {})), // spaceId -> its Wall (the 'wall' tab): see "the Wall" below
+  wallLayouts: cleanWallLayouts(wls.get('wallLayouts', [])), // the Wall layouts saved by name, for any Space
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
   boards: [], // Boards: every board, newest first, without its drawing (loadBoards, then 'board' events)
@@ -684,8 +714,17 @@ export function renameAgent(from, to, reuse) {
   };
   const screens = Object.fromEntries(Object.entries(state.screens).map(([sid, sc]) => [sid, fix(sc)]));
   const m = state.mobile;
+  const id = (x) => (x === from ? to : x);
+  // on a Wall the chat keeps its tile (Codex's fork gets the new id): unless the new id has one already
+  const walls = Object.fromEntries(Object.entries(state.walls).map(([sid, w]) => [sid, !w.tiles.includes(from) ? w : cleanWall({
+    ...w,
+    tiles: w.tiles.includes(to) ? w.tiles.filter((t) => t !== from) : w.tiles.map(id),
+    zoom: id(w.zoom),
+    focus: id(w.focus),
+    views: Object.fromEntries(Object.entries(w.views).map(([k, v]) => [id(k), v])),
+  })]));
   const focused = state.groups[state.activeGroup]?.active === old;
-  setState({ ...fix(state), screens, mobile: m.agentId === from ? { ...m, agentId: to } : m });
+  setState({ ...fix(state), screens, walls, mobile: m.agentId === from ? { ...m, agentId: to } : m });
   chatsToTheirScreens();
   if (focused && !state.isMobile && agentById(to)?.spaceId && agentById(to).spaceId !== state.selectedSpaceId) openAgent(to);
 }
@@ -748,7 +787,10 @@ function onNotify(msg) {
   if (msg.kind === 'done' && !state.paletteMode) {
     noteFinishedTurn(() => !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
   }
-  const isOpenAndVisible = activeTabKey() === `agent:${msg.agentId}` && document.visibilityState === 'visible';
+  // no toast for a chat you are looking at: its tab, or a tile (or a chip, zoomed) of the Wall in front
+  const key = activeTabKey();
+  const onScreen = key === `agent:${msg.agentId}` || (key === 'wall' && wallOf(focusedSpaceId()).tiles.includes(msg.agentId));
+  const isOpenAndVisible = onScreen && document.visibilityState === 'visible';
   if (!isOpenAndVisible) {
     toast({
       kind: msg.kind === 'needs_input' ? 'warn' : 'success',
@@ -1365,7 +1407,9 @@ function onTabClosed(key) {
     delete drafts[key];
     setState({ chatDrafts: drafts });
   }
-  onSessionTabClosed(key);
+  // A chat's terminal stays connected while a Wall on screen still shows it; a closed Wall lets go of its chats.
+  if (key === 'wall') for (const id of new Set(Object.values(state.walls).flatMap((w) => w.tiles))) releaseChat(id);
+  else if (!key.startsWith('agent:') || !chatHeld(key.slice(6))) onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
   onSessionTabClosed = key => {
@@ -1468,6 +1512,225 @@ export function moveTabToOtherGroup(gi, key) {
 export function toggleSplit() {
   // Cmd+\ : move the active tab to the other group (creating it when needed)
   moveTabToOtherGroup(state.activeGroup);
+}
+
+// ------------------------------------------------------------------ the Wall
+
+export const wallOf = (spaceId, s = state) => s.walls[spaceId] || EMPTY_WALL;
+// The Space whose screen has the focus: its Wall is the one "Add to Wall" fills.
+export const focusedSpaceId = (s = state) => (isPair(s) ? s.groups[s.activeGroup].space : s.selectedSpaceId);
+// The Space of the Wall in group gi of the screen on view.
+export const wallSpaceOf = (gi, s = state) => (isPair(s) ? s.groups[gi]?.space : s.selectedSpaceId);
+
+function patchWall(spaceId, patch) {
+  if (!spaceId) return;
+  const w = { ...wallOf(spaceId), ...(typeof patch === 'function' ? patch(wallOf(spaceId)) : patch) };
+  setState({ walls: { ...state.walls, [spaceId]: cleanWall(w) } });
+}
+
+// Whether a chat is on view somewhere: a tab on any Space's screen, or a tile of a Wall whose tab is open.
+function chatHeld(id, s = state) {
+  const screens = withVisible(s);
+  if (!isPair(s) && !s.selectedSpaceId) screens[''] = { groups: s.groups };
+  return Object.entries(screens).some(([sp, sc]) =>
+    (sc.groups || []).some((g) => g.tabs.includes(`agent:${id}`) || (g.tabs.includes('wall') && wallOf(sp, s).tiles.includes(id))),
+  );
+}
+// A chat no view holds any more: its terminal disconnects (the chat keeps running), as when its tab closes.
+function releaseChat(id) {
+  if (!chatHeld(id)) onSessionTabClosed(`agent:${id}`);
+}
+
+// The Wall's tab on the focused screen (opened when missing).
+export function openWall() {
+  if (state.isMobile) return;
+  openTab('wall');
+}
+
+// Add chats to a Wall (the focused screen's) and show it; one that is there already just gets the focus. at: the
+// tile they go before (a chat dropped on a tile).
+export function addToWall(ids, { spaceId = focusedSpaceId(), at = null, open = true } = {}) {
+  if (state.isMobile) return;
+  if (!spaceId) return toast({ kind: 'warn', title: 'Select a Space first', body: 'Each Space has its own Wall.' });
+  const w = wallOf(spaceId);
+  const fresh = [...new Set(ids)].filter((id) => !w.tiles.includes(id));
+  const room = WALL_MAX - w.tiles.length;
+  if (fresh.length > room) {
+    toast({ kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
+  }
+  const adding = fresh.slice(0, Math.max(0, room));
+  const tiles = [...w.tiles];
+  const i = at && tiles.includes(at) ? tiles.indexOf(at) : tiles.length;
+  tiles.splice(i, 0, ...adding);
+  const focus = adding[0] || (ids.length === 1 && w.tiles.includes(ids[0]) ? ids[0] : w.focus);
+  patchWall(spaceId, { tiles, focus, zoom: w.zoom && focus !== w.focus ? null : w.zoom });
+  if (open && spaceId === focusedSpaceId()) openWall();
+}
+
+export function removeFromWall(spaceId, id) {
+  const w = wallOf(spaceId);
+  const i = w.tiles.indexOf(id);
+  if (i < 0) return;
+  const tiles = w.tiles.filter((t) => t !== id);
+  patchWall(spaceId, { tiles, zoom: w.zoom === id ? null : w.zoom, focus: w.focus === id ? tiles[Math.min(i, tiles.length - 1)] || null : w.focus });
+  releaseChat(id);
+}
+
+export function clearWall(spaceId) {
+  const before = wallOf(spaceId);
+  if (!before.tiles.length) return;
+  patchWall(spaceId, { tiles: [], zoom: null, focus: null });
+  before.tiles.forEach(releaseChat);
+  toast({ title: 'Wall cleared', actions: [{ label: 'Undo', run: () => restoreWall(spaceId, before) }], timeout: 8000 });
+}
+
+function restoreWall(spaceId, w) {
+  const now = wallOf(spaceId).tiles;
+  setState({ walls: { ...state.walls, [spaceId]: w } });
+  now.filter((id) => !w.tiles.includes(id)).forEach(releaseChat);
+}
+
+// A tile dragged onto another: they change places.
+export function swapWallTiles(spaceId, a, b) {
+  const w = wallOf(spaceId);
+  const i = w.tiles.indexOf(a);
+  const j = w.tiles.indexOf(b);
+  if (i < 0 || j < 0 || i === j) return;
+  const tiles = [...w.tiles];
+  [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+  patchWall(spaceId, { tiles, focus: a });
+}
+
+export const setWallCols = (spaceId, cols) => patchWall(spaceId, { cols, colSizes: [], rowSizes: [] });
+export const setWallSizes = (spaceId, sizes) => patchWall(spaceId, sizes);
+// The focus to a tile (a click, ⌘1–9, the arrows): zoomed, the zoom follows it. Its finished turn counts as seen.
+export function focusWallTile(spaceId, id) {
+  if (wallOf(spaceId).focus !== id) patchWall(spaceId, (w) => ({ focus: id, zoom: w.zoom ? id : null }));
+  seen(id);
+}
+function seen(id) {
+  if (!state.done[id]) return;
+  const done = { ...state.done };
+  delete done[id];
+  setState({ done });
+}
+// Zoom: the focused chat (or id) fills the Wall; again, back to the grid. The others keep running.
+export function toggleWallZoom(spaceId, id = null) {
+  const w = wallOf(spaceId);
+  const target = id || w.focus;
+  if (!target) return;
+  patchWall(spaceId, w.zoom === target ? { zoom: null, focus: target } : { zoom: target, focus: target });
+}
+export function setWallView(spaceId, id, view) {
+  patchWall(spaceId, (w) => {
+    const views = { ...w.views };
+    if (view === 'chat') views[id] = 'chat';
+    else delete views[id];
+    return { views, focus: id };
+  });
+}
+
+// The columns each Wall shows now (Wall.jsx measures them), for the arrow keys between its tiles.
+const wallGrid = new Map();
+export const noteWallGrid = (spaceId, cols) => wallGrid.set(spaceId, cols);
+// ⌥⌘← → ↑ ↓: the focus to the tile beside the focused one; ⌘1–9: to the tile with that number.
+export function moveWallFocus(spaceId, dir) {
+  const w = wallOf(spaceId);
+  if (!w.tiles.length) return;
+  const n = w.tiles.length;
+  const cols = Math.max(1, wallGrid.get(spaceId) || 1);
+  const i = Math.max(0, w.tiles.indexOf(w.focus));
+  const row = Math.floor(i / cols);
+  let j = i;
+  if (dir === 'left') j = i % cols ? i - 1 : i;
+  else if (dir === 'right') j = (i + 1) % cols && i + 1 < n ? i + 1 : i;
+  else if (dir === 'up') j = row ? i - cols : i;
+  // down from a row above the last, short one: its last tile spans the rest of that row
+  else if (dir === 'down') j = row < Math.floor((n - 1) / cols) ? Math.min(n - 1, i + cols) : i;
+  focusWallTile(spaceId, w.tiles[j]);
+}
+export function focusWallIndex(spaceId, n) {
+  const w = wallOf(spaceId);
+  const id = n === 9 ? w.tiles[w.tiles.length - 1] : w.tiles[n - 1];
+  if (id) focusWallTile(spaceId, id);
+}
+
+// Quick ways to fill a Wall: what works or waits in its Space, what needs you anywhere, the chats open as its tabs.
+const byAttention = (x, y) => (STATUS_ORDER[x.status] ?? 9) - (STATUS_ORDER[y.status] ?? 9) || (y.lastActive || 0) - (x.lastActive || 0);
+export function wallPresets(spaceId, s = state) {
+  const space = s.spaces.find((sp) => sp.id === spaceId);
+  const live = s.agents.filter((a) => !a.archived);
+  const here = live.filter((a) => a.spaceId === spaceId);
+  const title = space?.title || 'this Space';
+  const pick = (list) => list.sort(byAttention).map((a) => a.id);
+  return [
+    { id: 'needs', label: 'Everything That Needs Me', detail: 'chats waiting for an answer, in every Space', ids: pick(live.filter((a) => a.status === 'needs_input')) },
+    { id: 'working', label: `Working in ${title}`, detail: 'chats at work and the ones waiting for you', ids: pick(here.filter((a) => a.status === 'working' || a.status === 'needs_input')) },
+    { id: 'running', label: `Running in ${title}`, detail: 'every chat with a process: working, waiting or open', ids: pick(here.filter((a) => ['working', 'needs_input', 'open'].includes(stateOf(a)))) },
+    {
+      id: 'tabs',
+      label: 'Chats Open as Tabs',
+      detail: `the chats in ${title}'s tabs`,
+      ids: screenTabs(spaceId, s).filter((k) => k.startsWith('agent:')).map((k) => k.slice(6)).filter((id) => agentById(id, s)),
+    },
+  ];
+}
+export function fillWall(spaceId, presetId) {
+  const p = wallPresets(spaceId).find((x) => x.id === presetId);
+  if (!p) return;
+  if (!p.ids.length) return toast({ title: `${p.label}: no chats right now` });
+  const before = wallOf(spaceId);
+  const tiles = p.ids.slice(0, WALL_MAX);
+  patchWall(spaceId, { tiles, zoom: null, focus: tiles[0], colSizes: [], rowSizes: [] });
+  before.tiles.filter((id) => !tiles.includes(id)).forEach(releaseChat);
+  openWall();
+  toast({
+    title: `Wall: ${p.label}`,
+    body: `${tiles.length} chat${tiles.length === 1 ? '' : 's'}${p.ids.length > WALL_MAX ? ` of ${p.ids.length} (the Wall shows up to ${WALL_MAX})` : ''}`,
+    actions: before.tiles.length ? [{ label: 'Undo', run: () => restoreWall(spaceId, before) }] : [],
+    timeout: 6000,
+  });
+}
+
+// Named layouts: a Wall's chats, columns and sizes, kept to open again on any Space's Wall.
+export function saveWallLayout(spaceId, name) {
+  const n = String(name || '').trim().slice(0, 60);
+  const w = wallOf(spaceId);
+  if (!n || !w.tiles.length) return;
+  const layout = { ...cleanWall(w), name: n, zoom: null };
+  setState({ wallLayouts: [layout, ...state.wallLayouts.filter((l) => l.name !== n)].slice(0, 30) });
+  toast({ kind: 'success', title: `Layout ${n} saved`, body: `${w.tiles.length} chat${w.tiles.length === 1 ? '' : 's'}` });
+}
+export function loadWallLayout(spaceId, name) {
+  const l = state.wallLayouts.find((x) => x.name === name);
+  if (!l) return;
+  const known = l.tiles.filter((id) => agentById(id));
+  const before = wallOf(spaceId);
+  patchWall(spaceId, { ...l, tiles: known, zoom: null, focus: known[0] || null });
+  before.tiles.filter((id) => !known.includes(id)).forEach(releaseChat);
+  openWall();
+  if (known.length < l.tiles.length) toast({ kind: 'info', title: `Layout ${name}`, body: `${l.tiles.length - known.length} of its chats are gone or archived.` });
+}
+export function deleteWallLayout(name) {
+  setState({ wallLayouts: state.wallLayouts.filter((l) => l.name !== name) });
+}
+
+// ⇧⌘I: the next chat that waits for an answer, the one waiting longest first (then round to the others: a chat
+// you skip does not keep coming back). On a Wall: its tiles that wait, zoomed or not; none: the chat opens as a tab.
+export function nextNeedsInput() {
+  const st = state;
+  const longest = (list) => list.sort((x, y) => (x.lastActive || 0) - (y.lastActive || 0));
+  if (activeTabKey(st) === 'wall') {
+    const sp = focusedSpaceId(st);
+    const w = wallOf(sp, st);
+    const waiting = longest(w.tiles.map((id) => agentById(id, st)).filter((a) => a?.status === 'needs_input')).map((a) => a.id);
+    if (waiting.length) return focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+  }
+  const cur = activeAgent(st)?.id;
+  const waiting = longest(st.agents.filter((a) => !a.archived && a.status === 'needs_input'));
+  const next = waiting[(waiting.findIndex((a) => a.id === cur) + 1) % Math.max(1, waiting.length)];
+  if (next && next.id !== cur) openAgent(next.id);
+  else toast({ title: next ? 'No other chat needs input' : 'No chat needs input', key: 'next-needs-input' });
 }
 
 export function cycleTab(delta) {

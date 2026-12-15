@@ -3,7 +3,7 @@
 import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt, featureOn, proactiveLevel, setProactiveLevel,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, featureOn, proactiveLevel, setProactiveLevel, addToWall, wallOf, focusedSpaceId,
 } from './state.js';
 import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
@@ -97,6 +97,11 @@ export function agentMenuItems(a, extra = []) {
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
+    {
+      label: wallOf(focusedSpaceId()).tiles.includes(a.id) ? 'Show on Wall' : 'Add to Wall',
+      run: () => addToWall([a.id]),
+      hidden: getState().isMobile || !focusedSpaceId(),
+    },
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),

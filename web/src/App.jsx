@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, activeTabKey, focusedSpaceId,
+  openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
 import { isMac } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
@@ -39,6 +40,20 @@ function onGlobalKey(e) {
     e.stopPropagation();
     return;
   }
+  // On a Wall: ⇧⌘⏎ zooms the focused tile and back, ⌥⌘ arrows move the focus between tiles, ⌘1–9 go to a tile.
+  if (mod && activeTabKey(st) === 'wall' && !st.palette && !st.quickPick && !st.contextMenu) {
+    const arrow = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[e.code];
+    let done = true;
+    if (e.shiftKey && !e.altKey && (e.code === 'Enter' || e.code === 'NumpadEnter')) toggleWallZoom(focusedSpaceId(st));
+    else if (e.altKey && !e.shiftKey && arrow) moveWallFocus(focusedSpaceId(st), arrow);
+    else if (!e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) focusWallIndex(focusedSpaceId(st), Number(e.code.slice(5)));
+    else done = false;
+    if (done) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+  }
   if (!mod || e.altKey) return;
   const c = e.code;
   let handled = true;
@@ -49,6 +64,8 @@ function onGlobalKey(e) {
     closePalette();
     newAgentHere();
   } else if (c === 'KeyG' && !e.shiftKey) openMapAt();
+  else if (c === 'KeyE' && e.shiftKey === !isMac) openWall(); // ⌘E; Ctrl+Shift+E elsewhere (Ctrl+E: the line's end)
+  else if (c === 'KeyI' && e.shiftKey) nextNeedsInput();
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
   else if (c === 'Backslash') toggleSplit();
   else if (c === 'KeyB' && !e.shiftKey) toggleSidebar();
