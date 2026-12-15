@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch alert.runModal() {
         case .alertFirstButtonReturn: Task { await startServer() }
         case .alertSecondButtonReturn: NSWorkspace.shared.open(paths.serverLog)
-        default: NSApp.terminate(nil)
+        default: NSApp.quit()
         }
     }
 
@@ -493,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ]
             for (key, value) in report { print("ui-smoke \(key) = \(value)") }
             fflush(stdout)
-            NSApp.terminate(nil)
+            NSApp.quit()
         }
     }
 }
