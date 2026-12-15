@@ -641,7 +641,7 @@ export const openRequests = (n) => (n?.fileRequests || []).filter((r) => r.statu
 // A screenshot is known by when it was taken (its file name is long and says the same).
 const requestName = (r, now = Date.now()) => {
   const c = r.status === 'attached' && r.picked != null ? r.candidates[r.picked] : null;
-  if (c && r.kind === 'screenshot') return shotLabel(c.mtime, now);
+  if (c && r.kind === 'screenshot') return `Screenshot, ${shotWhen(c.mtime, now)}`;
   return c ? c.name : r.attached || r.said;
 };
 
@@ -684,7 +684,7 @@ function FileRequests({ note, now }) {
     const [x, y] = at(e);
     openContextMenu(x, y, [
       ...r.candidates.map((c, i) => ({
-        label: r.kind === 'screenshot' ? shotLabel(c.mtime, now) : c.name,
+        label: r.kind === 'screenshot' ? `Screenshot, ${shotWhen(c.mtime, now)}` : c.name,
         kbd: c.where,
         hint: `${c.name} · ${c.where} · ${writtenWhen(c.mtime, now)}`,
         checked: r.status === 'attached' && r.picked === i,
@@ -707,6 +707,7 @@ function FileRequests({ note, now }) {
           const c = got && r.picked != null ? r.candidates[r.picked] : null;
           const file = got && note.attachments.find((f) => f.name === r.attached);
           const more = r.candidates.length - (c ? 1 : 0);
+          const shot = c && r.kind === 'screenshot'; // its time goes on the second line, where the row has room for it
           return (
             <li key={r.id} className={cx('jn-asked-row', r.status)} aria-label={`${r.said}: ${got ? 'attached' : r.status === 'choose' ? 'pick a file' : 'not found'}`}>
               <span className="jn-asked-icon" aria-hidden="true">
@@ -715,15 +716,15 @@ function FileRequests({ note, now }) {
               <span className="jn-asked-what">
                 {got && file ? (
                   <a className="jn-asked-name" href={noteFileUrl(note, file)} target="_blank" rel="noreferrer" title={c ? `${c.name} · you asked for “${r.said}”` : `You asked for “${r.said}”`}>
-                    {requestName(r, now)}
+                    {shot ? 'Screenshot' : requestName(r, now)}
                   </a>
                 ) : (
                   <span className="jn-asked-name" title={`You asked for “${r.said}”`}>
-                    {got ? requestName(r, now) : r.kind === 'screenshot' ? 'Screenshot' : r.said}
+                    {r.kind === 'screenshot' && (shot || !got) ? 'Screenshot' : got ? requestName(r, now) : r.said}
                   </span>
                 )}
                 <span className="jn-asked-where">
-                  {got ? (c ? c.where : 'Added by you') : r.status === 'choose' ? `${r.candidates.length} found, pick one` : 'Not found'}
+                  {got ? (shot ? `${shotWhen(c.mtime, now)} · ${c.where}` : c ? c.where : 'Added by you') : r.status === 'choose' ? `${r.candidates.length} found, pick one` : 'Not found'}
                 </span>
               </span>
               {busy === r.id && <Spinner size={11} />}
@@ -1995,11 +1996,11 @@ function writtenWhen(ms, now) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-// A screenshot by when it was taken, always with the time: several of one day are told apart by it.
-function shotLabel(ms, now) {
+// When a screenshot was taken, always with the time: several of one day are told apart by it.
+function shotWhen(ms, now) {
   const time = timeOf(ms);
   const when = writtenWhen(ms, now);
-  return `Screenshot, ${when === time ? time : `${when} ${time}`}`;
+  return when === time ? time : `${when} ${time}`;
 }
 
 // A row's quick action (the IDE): Add to <the chat in focus>, or choose one.
