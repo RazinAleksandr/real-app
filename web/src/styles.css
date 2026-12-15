@@ -3730,6 +3730,10 @@ button.sb-item:hover {
   background: var(--m-bg);
   box-shadow: 0 0 0 100vmax var(--m-dim);
 }
+/* Go to Chat opens over a note (200), its picture (300) and a file too. */
+.m-switcher:not(.m-create) {
+  z-index: 350;
+}
 .m-switcher-top {
   flex: none;
   display: flex;

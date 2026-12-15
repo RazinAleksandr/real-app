@@ -56,9 +56,9 @@ enum Fixtures {
     static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
     /// `-RealFixtureMachines YES`: the demo with three machines (Research on "homelab", Personal on an offline one).
     static var machines: Bool { UserDefaults.standard.bool(forKey: "RealFixtureMachines") }
-    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer (on hold: without this
-    /// the demo has none) with moments waiting, off in every Space, with nothing waiting, in its quiet hours, looking
-    /// now, the Mac away, or a Mac without it (no orb).
+    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer with moments waiting (as
+    /// without it), off in every Space, with nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac
+    /// without the layer (no orb).
     static var proactiveState: String? { UserDefaults.standard.string(forKey: "RealProactive") }
     /// `-RealOrb YES`: the home starts with the orb's sheet open.
     static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }
@@ -180,7 +180,7 @@ enum Fixtures {
     #if DEBUG
       var p = full
       switch proactiveState {
-      case nil, "none": return nil
+      case "none": return nil
       case "off": (p.spaces, p.moments) = ([:], [])
       case "quiet": (p.moments, p.quiet) = ([], nil)
       case "paused":
@@ -191,7 +191,7 @@ enum Fixtures {
       }
       return p
     #else
-      return nil  // on hold
+      return full
     #endif
   }
 

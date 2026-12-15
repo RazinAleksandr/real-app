@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spaceRows } from '../src/lib.js';
-import { chatMenu, closeEngines, command, keepsKeyboard, press } from './windows.mjs';
+import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press } from './windows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -3273,6 +3273,28 @@ try {
         await p.click(`.cm-item:has-text("${name}…")`);
       }, box));
   }
+  await check('narrow window: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.m-row-name');
+      await p.locator('.m-journal-btn, [data-tab="journal"]').first().click();
+      await p.locator('.m-journal :is(button[aria-label="New Note"], .jn-fab)').first().click();
+      await p.waitForSelector('.jn-sheet');
+      await p.keyboard.type('Ask about the cache');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'), null, { timeout: 2000 });
+      expect(await p.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.m-switcher')), 'Go to Chat is under the note');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.m-switcher', { state: 'detached' });
+      const words = await p.locator('.jn-sheet').evaluate((el) => [el.innerText, ...[...el.querySelectorAll('input, textarea')].map((x) => x.value)].join(' '));
+      expect(words.includes('Ask about the cache'), `the note says ${words.slice(0, 80)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
@@ -7972,21 +7994,21 @@ try {
         await back(p, '.m-journal-btn');
         await p.click('.m-journal-btn');
         await p.locator('.m-journal button[aria-label="New Note"]').first().click();
-      }, '.jn-sheet', { narrow: true }],
+      }, '.jn-sheet', { narrow: true, goTo: true }],
       ['narrow window: a chat\'s Notes', async (p) => {
         await toChat(p);
         await p.click('.c-notes');
-      }, '.jn-picker', { narrow: true }],
+      }, '.jn-picker', { narrow: true, goTo: true }],
       ['narrow window: a Markdown file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("README.md")');
         await p.waitForSelector('.fv-md');
-      }, '.fv', { narrow: true }],
+      }, '.fv', { narrow: true, goTo: true }],
       ['narrow window: an HTML file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("View report")');
         await p.frameLocator('.fv iframe').locator('h1').waitFor();
-      }, '.fv', { narrow: true }],
+      }, '.fv', { narrow: true, goTo: true }],
     ];
     // Share from Here… and the question about unsaved files after Close: where the build has them.
     const p = await browser.newPage();
@@ -8001,6 +8023,7 @@ try {
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }
+    await check('narrow window: ⌘K over a note being written: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
   }
 
 } finally {

@@ -31,8 +31,8 @@ export const chatMenu = (item) => async (p) => {
 // Opens the window over a chat that has the keyboard (narrow: over the chat's screen), walks it both ways, closes it
 // with Esc from the control after its first one. The page's own shortcuts do nothing under it. back: where the keyboard
 // is then, the chat unless the window opened from somewhere else. ring: every control shows that it has the keyboard.
-// keys: false for the palette, where the shortcuts work.
-export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true, keys = true } = {}) {
+// keys: false for the palette, where the shortcuts work. goTo: a screen of the narrow window, where ⌘K opens Go to Chat.
+export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true, keys = true, goTo = false } = {}) {
   for (const name of Object.keys(engines)) {
     const ctx = await (await launch(name)).newContext({ viewport: { width: narrow ? 700 : 1280, height: 820 }, colorScheme: name === 'WebKit' ? 'dark' : 'light' });
     const p = await ctx.newPage();
@@ -89,7 +89,17 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
         if (tries === 3) throw new Error(`${name}: Tab visits ${down}, Shift+Tab ${up}`);
         up = await around('Shift+Tab');
       }
-      if (keys) {
+      if (goTo) {
+        await p.keyboard.press('Meta+k');
+        await p.waitForSelector('.m-switcher', { timeout: 1500 }).catch(() => { throw new Error(`${name}: ⌘K did not open Go to Chat`); });
+        await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'), null, { timeout: 1500 }).catch(() => {});
+        const on = await p.evaluate(() => [document.activeElement, document.elementFromPoint(innerWidth / 2, innerHeight / 2)].map((el) => !!el?.closest('.m-switcher')));
+        if (!on[0] || !on[1]) throw new Error(`${name}: Go to Chat ${on[1] ? 'has no keyboard' : 'is under it'}`);
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.m-switcher', { state: 'detached', timeout: 1500 }).catch(() => { throw new Error(`${name}: Esc did not close Go to Chat`); });
+        const a = (await p.locator(box).count()) ? await at() : { what: 'the page: Esc closed both' };
+        if (!a.inside) throw new Error(`${name}: after Go to Chat the keyboard was in ${a.what}`);
+      } else if (keys) {
         const page = () => p.evaluate(() => [...document.querySelectorAll('.tab, .palette, .new-form, .m-switcher')].map((el) => `${el.className} ${el.matches('.tab') ? el.innerText.trim() : ''}`).join('\n'));
         const was = await page();
         for (const key of narrow ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', 'Meta+w']) {
@@ -104,6 +114,44 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
       await p.keyboard.press('Escape');
       await p.waitForSelector(box, { state: 'detached', timeout: 1500 }).catch(() => { throw new Error(`${name}: Esc did not close it`); });
       if (back && !(await p.evaluate((b) => !!document.activeElement?.closest(b), back))) throw new Error(`${name}: after Esc the keyboard was in ${(await at()).what}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
+// The narrow window: ⌘K over a note being written, a chat picked in Go to Chat. The chat shows, the note is in the list.
+export async function picksOverNote(url) {
+  const toJournal = async (p) => {
+    const button = p.locator('.m-journal-btn, [data-tab="journal"]');
+    for (let i = 0; i < 3 && !(await button.count()); i++) {
+      await p.click('.m-top .m-back[aria-label="Back"]');
+      await p.waitForTimeout(100);
+    }
+    await button.first().click();
+  };
+  for (const name of Object.keys(engines)) {
+    const ctx = await (await launch(name)).newContext({ viewport: { width: 700, height: 820 } });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(url);
+      await p.waitForSelector('.m-row-name');
+      await toJournal(p);
+      await p.locator('.m-journal button[aria-label="New Note"]').first().click();
+      await p.waitForSelector('.jn-sheet');
+      await p.keyboard.type('Ask about the cache');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'));
+      await p.keyboard.type('atlas-main');
+      await p.waitForFunction(() => document.querySelector('.m-switcher .m-row-name')?.innerText.includes('atlas-main'));
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.m-switcher', { state: 'detached' });
+      await p.waitForFunction(() => !document.querySelector('.jn-sheet'), null, { timeout: 1500 }).catch(() => { throw new Error(`${name}: the chat opened under the note`); });
+      const title = await p.locator('.m-top').first().innerText();
+      if (!title.includes('atlas-main')) throw new Error(`${name}: the screen shows ${title}`);
+      await toJournal(p);
+      await p.waitForSelector('.m-journal :text("Ask about the cache")').catch(() => { throw new Error(`${name}: the note lost its words`); });
     } finally {
       await ctx.close();
     }
