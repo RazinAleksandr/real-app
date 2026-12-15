@@ -39,7 +39,8 @@ export function stepInside(back) {
   const from = at < 0 && back ? 0 : at; // from nowhere: the first one, or the last
   for (let i = 1; i <= all.length; i++) {
     const el = all[(from + (back ? all.length - i : i)) % all.length];
-    el.focus();
+    if (el === document.activeElement && !el.matches(':focus-visible')) el.blur(); // the only one: so that it gets its ring
+    el.focus({ focusVisible: true }); // WebKit shows no ring for a focus set from a script otherwise
     if (document.activeElement !== el) continue; // hidden: it cannot take the keyboard
     if (el.tagName === 'INPUT') el.select(); // as the engine's own Tab does
     break;
