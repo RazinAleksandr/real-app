@@ -45,12 +45,38 @@ export function wallColumns(n, width, height, cols = 0) {
   return best;
 }
 
+// The framed tile has the keys. A menu, a click on a title bar or a button of the Wall takes the browser's focus off its
+// terminal, and a tile in Chat view has no terminal to take it: without this the typing is lost, or goes on to the
+// chat that had the keys before. `asked`: the user chose this tile (⌘1–9, ⌘E…); otherwise whatever is being used
+// outside the Wall, and a name being typed in its bar, keep the keys.
+const typesIn = (el) => !!el?.matches?.('input, textarea, select, [contenteditable="true"]');
+const isCovered = (s) => !!(s.palette || s.quickPick || s.dialog || s.contextMenu || s.spaceDialog);
+
+function giveKeys(pane, asked) {
+  const tile = pane?.querySelector('.wall-tile.focused');
+  if (!tile || isCovered(getState())) return;
+  const at = document.activeElement;
+  if (at?.closest('[role="dialog"]')) return; // the notes picker over a Chat view
+  if (tile.contains(at) && typesIn(at)) return;
+  if (!asked && at && at !== document.body && (!pane.contains(at) || (typesIn(at) && !at.closest('.wall-tile')))) return;
+  const sel = window.getSelection();
+  if (!asked && sel && !sel.isCollapsed && tile.contains(sel.anchorNode)) return; // text selected in a Chat view, to copy it
+  const field = tile.querySelector('.term-elsewhere') ? null : tile.querySelector('.xterm-helper-textarea, .c-text:not(:disabled)');
+  if (field) field.focus({ preventScroll: true });
+  else if (!tile.contains(at)) tile.focus({ preventScroll: true }); // nothing to type in: at least not into another chat
+}
+
 const fracs = (sizes, n) => (sizes.length === n ? sizes : Array(n).fill(1));
 
 export default function WallPane({ spaceId, visible, active }) {
   const wall = useApp((s) => wallOf(spaceId, s));
   const agents = useApp((s) => s.agents);
   const fontSize = useApp((s) => s.settings.wallFontSize || WALL_FONT.fallback);
+  const paneRef = useRef(null);
+  const usedRef = useRef(true); // the last thing clicked or focused was the Wall: what closes next gives it the keys back
+  const pressedRef = useRef(false); // the mouse is down in the Wall
+  const covered = useApp(isCovered);
+  const asked = useApp((s) => s.wallKeys);
   const gridRef = useRef(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [over, setOver] = useState(false); // a chat dragged over the Wall's free space
@@ -76,6 +102,43 @@ export default function WallPane({ spaceId, visible, active }) {
   const zoomed = wall.zoom && wall.tiles.includes(wall.zoom) ? wall.zoom : null;
   const lastSpan = n % cols ? cols - (n % cols) + 1 : 1;
 
+  const focusView = wall.views[wall.focus];
+  useEffect(() => {
+    if (!active || pressedRef.current) return undefined; // a press in a tile: once it is let go (it may select text)
+    const t = setTimeout(() => giveKeys(paneRef.current, true), 0);
+    return () => clearTimeout(t);
+  }, [active, wall.focus, wall.zoom, focusView, asked]);
+  useEffect(() => {
+    if (!active || covered || !usedRef.current) return undefined;
+    const t = setTimeout(() => giveKeys(paneRef.current, false), 0);
+    return () => clearTimeout(t);
+  }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const note = (e) => {
+      if (isCovered(getState())) return;
+      usedRef.current = !!paneRef.current?.contains(e.target);
+      if (e.type === 'mousedown') pressedRef.current = usedRef.current;
+    };
+    const release = () => {
+      if (!pressedRef.current) return;
+      pressedRef.current = false;
+      if (active) setTimeout(() => giveKeys(paneRef.current, false), 0); // after the click did its work
+    };
+    const typed = () => (pressedRef.current = false); // a release that never came (outside the window) must not hold the keys
+    document.addEventListener('keydown', typed, true);
+    document.addEventListener('mousedown', note, true);
+    document.addEventListener('focusin', note, true);
+    document.addEventListener('mouseup', release, true);
+    document.addEventListener('dragend', release, true);
+    return () => {
+      document.removeEventListener('keydown', typed, true);
+      document.removeEventListener('mousedown', note, true);
+      document.removeEventListener('focusin', note, true);
+      document.removeEventListener('mouseup', release, true);
+      document.removeEventListener('dragend', release, true);
+    };
+  }, [active]);
+
   const dropChat = (e, at = null) => {
     const tile = e.dataTransfer.types.includes(WALL_DND) && readTile(e);
     const id = tile ? tile.id : e.dataTransfer.types.includes(AGENT_DND) && e.dataTransfer.getData(AGENT_DND);
@@ -90,7 +153,7 @@ export default function WallPane({ spaceId, visible, active }) {
   const takesDrop = (e) => e.dataTransfer.types.includes(AGENT_DND) || e.dataTransfer.types.includes(WALL_DND);
 
   return (
-    <div className={cx('wall', zoomed && 'zoomed')} data-space={spaceId}>
+    <div className={cx('wall', zoomed && 'zoomed')} data-space={spaceId} ref={paneRef}>
       <WallBar spaceId={spaceId} wall={wall} cols={cols} fontSize={fontSize} zoomed={zoomed} agents={agents} />
       {n === 0 ? (
         <WallEmpty spaceId={spaceId} over={over} setOver={setOver} dropChat={dropChat} takesDrop={takesDrop} />
@@ -392,6 +455,7 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
       style={{ display: hidden ? 'none' : undefined, gridColumn: span > 1 ? `span ${span}` : undefined, '--space': accent || undefined }}
       aria-label={agent ? `${agent.name}: ${STATE_LABEL[st]}` : id}
       data-chat={agent?.name || id}
+      tabIndex={-1}
       onMouseDownCapture={() => focusWallTile(spaceId, id)}
       onFocusCapture={() => focusWallTile(spaceId, id)}
       onDragOver={(e) => {
@@ -523,8 +587,6 @@ function Sashes({ gridRef, spaceId, wall, cols, rows, box }) {
     const origin = (axis === 'x' ? r.left - el.scrollLeft : r.top - el.scrollTop) + edgeAt(tracks, i - 1) + GAP / 2;
     const total = tracks[i] + tracks[i + 1] + GAP;
     const pair = sizes[i] + sizes[i + 1];
-    const target = e.currentTarget;
-    target.setPointerCapture(e.pointerId);
     document.body.classList.add(axis === 'x' ? 'resizing-col' : 'resizing-row');
     let raf = 0;
     const move = (ev) => {
@@ -536,12 +598,13 @@ function Sashes({ gridRef, spaceId, wall, cols, rows, box }) {
       raf = requestAnimationFrame(() => setWallSizes(spaceId, axis === 'x' ? { colSizes: next } : { rowSizes: next }));
     };
     const up = () => {
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', up);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
       document.body.classList.remove('resizing-col', 'resizing-row');
     };
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
+    // mouse events, not pointer ones: WebKit (Real.app) sends no pointerdown for the first press after a tile was dragged
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
   };
   return (
     <>
@@ -553,7 +616,7 @@ function Sashes({ gridRef, spaceId, wall, cols, rows, box }) {
           className="wall-sash x"
           style={{ left: x - 3, height }}
           title="Drag to resize the columns · double-click to make them equal"
-          onPointerDown={drag('x', i)}
+          onMouseDown={drag('x', i)}
           onDoubleClick={() => setWallSizes(spaceId, { colSizes: [] })}
         />
         );
@@ -564,7 +627,7 @@ function Sashes({ gridRef, spaceId, wall, cols, rows, box }) {
           className="wall-sash y"
           style={{ top: y - 3 }}
           title="Drag to resize the rows · double-click to make them equal"
-          onPointerDown={drag('y', i)}
+          onMouseDown={drag('y', i)}
           onDoubleClick={() => setWallSizes(spaceId, { rowSizes: [] })}
         />
       ))}

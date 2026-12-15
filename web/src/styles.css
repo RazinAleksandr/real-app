@@ -8536,6 +8536,9 @@ a.jn-file-name:hover {
   border-color: var(--fg-strong);
   box-shadow: 0 0 0 1px var(--fg-strong);
 }
+.wall-tile:focus {
+  outline: none; /* the frame says it */
+}
 .wall-tile.drop-on {
   outline: 2px dashed var(--tab-top);
   outline-offset: -4px;
