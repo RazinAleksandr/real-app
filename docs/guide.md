@@ -287,7 +287,8 @@ the activity bar opens AJournal on the right, beside the chat.
   a menu: All Notes, each Space and its projects, Unsorted.
 - **In the iPhone app** AJournal opens on your Spaces: a row with all of them (a pale one has no notes yet), then a card
   for each Space with notes, in its colour, with its projects: the project's newest photo, its last note and how many it
-  has. Tap a project for its notes, a Space's name for all of its notes, **All** for everything; the chevron folds a Space.
+  has. Notes without a Space are in **Unsorted**, the last card. Tap a project for its notes, a Space's name for all of
+  its notes, **All** for everything; the chevron folds a Space.
   Reminders that came are above the Spaces (tap the circle when one is done), and one line says how many weeks in a row
   you have written. Projects stand in the same order as on the Spaces tab. The round **+** writes a note in the place
   you are in; a note's **…** (or hold the note) has Add to Chat, Remind Me, Move and Delete.

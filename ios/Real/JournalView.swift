@@ -22,7 +22,7 @@ enum JScope: Hashable {
   func contains(_ n: Note) -> Bool {
     switch self {
     case .all: true
-    case .unsorted: n.spaceId == nil && n.placing != true
+    case .unsorted: n.spaceId == nil  // one Auto is placing too, until it has its Space
     case .space(let s): n.spaceId == s
     case .general(let s): n.spaceId == s && n.projectId == nil
     case .project(let s, let p): n.spaceId == s && n.projectId == p
@@ -143,6 +143,10 @@ struct JournalTab: View {
         ShelfCard(shelf: s, folded: folded.contains(s.id)) {
           withAnimation(.snappy) { foldedRaw = folded.symmetricDifference([s.id]).sorted().joined(separator: "\n") }
         }
+      }
+      if let unsorted = index.unsorted {
+        VStack(spacing: 0) { PlaceRows(places: [unsorted], accent: .gray) }
+          .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
       }
     }
   }

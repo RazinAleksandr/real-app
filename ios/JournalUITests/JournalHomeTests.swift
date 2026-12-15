@@ -85,6 +85,19 @@ final class JournalHomeTests: XCTestCase {
     XCTAssertFalse(app.buttons["shelf-personal"].exists)
   }
 
+  /// Notes without a Space are the last card of the home, and the last mark of the row.
+  @MainActor func testNotesWithoutASpaceAreOnTheHome() {
+    let app = launch()
+    XCTAssertTrue(app.buttons["journal-unsorted"].exists)
+    let card = app.buttons["place-unsorted"]
+    for _ in 0..<4 where !card.isHittable { app.swipeUp() }
+    XCTAssertTrue(card.label.contains("Ask about the offsite dates"), card.label)
+    XCTAssertEqual(places(app).last, "place-unsorted")
+    card.tap()
+    XCTAssertTrue(app.navigationBars["Unsorted"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Ask about the offsite dates")).firstMatch.exists)
+  }
+
   /// Search looks in every note, what a recording said included, and says when nothing matches.
   @MainActor func testSearch() {
     let app = launch()
@@ -94,6 +107,7 @@ final class JournalHomeTests: XCTestCase {
     field.typeText("vocoder node")
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Voice recording")).firstMatch.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["shelf-northwind"].exists)
+    XCTAssertFalse(app.buttons["New Note"].exists, "the + is over the results")
     field.typeText(" zzz")
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch.waitForExistence(timeout: 5))
   }
@@ -103,7 +117,7 @@ final class JournalHomeTests: XCTestCase {
     let app = launch()
     let large = app.navigationBars["AJournal"].frame.height
     for _ in 0..<4 { app.swipeUp() }
-    let last = app.buttons["place-project:personal/site"]
+    let last = app.buttons["place-unsorted"]
     XCTAssertTrue(last.waitForExistence(timeout: 5))
     XCTAssertLessThanOrEqual(last.frame.maxY, app.buttons["New Note"].frame.minY, "the last row is under the +")
     XCTAssertLessThan(app.navigationBars["AJournal"].frame.height, large, "the large title did not give way")

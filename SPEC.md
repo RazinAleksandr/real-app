@@ -748,7 +748,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   notes · projects; a tap opens all its notes, the chevron folds it, `UserDefaults` `journalFolded`) and its projects
   with notes as rows: the newest photo among the project's notes (else what they are: words or a recording), the name
   (two lines at most), how long ago the last note was written and its title, how many. A Space without notes has no
-  card: the row keeps it in reach. The projects stand in the Spaces tab's order (`ChatOrder.spaceProjects` with the
+  card: the row keeps it in reach. Notes without a Space (one Auto is still placing too) are the last card, Unsorted.
+  The projects stand in the Spaces tab's order (`ChatOrder.spaceProjects` with the
   same `projectSort`; General last), taken when the tab comes on screen: it follows chats, not notes, and holds while
   you look. A place opens as a page: a Space's projects first, then its notes as cards by month, newest first. A
   card: photos (four at most, then +N), title, six lines of words, the quote, the recording with its player; its place

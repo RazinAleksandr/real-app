@@ -2,7 +2,7 @@ import RealKit
 import SwiftUI
 
 /// AJournal's notes by place: Spaces in the Mac's order, in each its projects as the Spaces tab orders them, General
-/// last; the notes without a Space apart.
+/// last; then the notes without a Space.
 struct JournalIndex {
   /// A project, or a Space's General, with its notes (newest first).
   struct Place: Identifiable {
@@ -21,7 +21,8 @@ struct JournalIndex {
   }
 
   let shelves: [Shelf]
-  let unsorted: [Note]
+  /// The notes without a Space; nil when there are none.
+  let unsorted: Place?
 
   /// `order`: each Space's projects in the Spaces tab's order.
   init(_ notes: [Note], spaces: [Space], order: [String: [String]]) {
@@ -36,7 +37,8 @@ struct JournalIndex {
       }
       return Shelf(id: id, space: space, title: space?.title ?? id, notes: mine, places: places)
     }
-    unsorted = notes.filter(JScope.unsorted.contains)
+    let loose = notes.filter(JScope.unsorted.contains)
+    unsorted = loose.isEmpty ? nil : Place(scope: .unsorted, title: "Unsorted", notes: loose)
   }
 }
 
@@ -82,7 +84,7 @@ struct SpacesStrip: View {
             if let sp = s.space { SpaceMark(space: sp, size: 46) } else { symbol("folder.fill", .gray) }
           }
         }
-        if !index.unsorted.isEmpty { item(.unsorted, "Unsorted") { symbol("tray.fill", .gray) } }
+        if index.unsorted != nil { item(.unsorted, "Unsorted") { symbol("tray.fill", .gray) } }
       }
       .padding(.horizontal, 14)
     }
@@ -123,7 +125,7 @@ struct ShelfCard: View {
   let fold: () -> Void
 
   var body: some View {
-    let accent = model.accent(shelf.id)
+    let accent = shelf.space == nil ? .gray : model.accent(shelf.id)
     let projects = shelf.places.filter { $0.scope != .general(shelf.id) }.count
     VStack(spacing: 0) {
       HStack(spacing: 0) {
@@ -163,7 +165,7 @@ struct ShelfCard: View {
   }
 }
 
-/// A Space's projects: each its last photo (or what its notes are), its name, when and what the last note is, and how
+/// A Space's projects (or Unsorted): each its last photo (or what its notes are), its name, when and what the last note is, and how
 /// many it has.
 struct PlaceRows: View {
   let places: [JournalIndex.Place]
@@ -206,7 +208,7 @@ struct PlaceRows: View {
       NoteImage(noteId: n.id, name: photo.name).hairline(10)
     } else {
       Rectangle().fill(accent.opacity(0.16)).overlay {
-        Image(systemName: p.notes.contains { !$0.voices.isEmpty } ? "waveform" : "text.alignleft")
+        Image(systemName: p.scope == .unsorted ? "tray.fill" : p.notes.contains { !$0.voices.isEmpty } ? "waveform" : "text.alignleft")
           .font(.system(size: 15, weight: .semibold))
           .foregroundStyle(accent)
       }
