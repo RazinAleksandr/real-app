@@ -63,11 +63,25 @@ enum Fixtures {
     mac: "MacBook Pro")
 
   private static func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+  /// `-RealWorld <folder>`: Spaces, chats, notes and their files from JSON there, in place of the fixture world: to see
+  /// a screen with more, less or longer data than the fixtures have.
+  private static var world: URL? {
+    #if DEBUG
+      UserDefaults.standard.string(forKey: "RealWorld").map { URL(filePath: $0, directoryHint: .isDirectory) }
+    #else
+      nil
+    #endif
+  }
+  private static func fromWorld<T: Decodable>(_ name: String) -> T? {
+    guard let w = world, let d = try? Data(contentsOf: w.appending(path: name + ".json")) else { return nil }
+    return try! JSONDecoder().decode(T.self, from: d)
+  }
   private static var now: Double { Date().timeIntervalSince1970 * 1000 }
   private static func ago(_ minutes: Double) -> Int { Int(now - minutes * 60_000) }
 
   static var spaces: [Space] {
-    decode(
+    if let w: [Space] = fromWorld("spaces") { return w }
+    return decode(
       """
       [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
@@ -147,7 +161,8 @@ enum Fixtures {
   nonisolated(unsafe) static var started: [String: String] = [:]
 
   static var agents: [Agent] {
-    decode(
+    if let w: [Agent] = fromWorld("agents") { return w }
+    return decode(
       """
       [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
         "lastActive":\(ago(2)),"lastPrompt":"Add passkey sign-in to the admin console, keep password login as a fallback"},
@@ -501,6 +516,7 @@ enum Fixtures {
   }
 
   static var notes: [Note] {
+    if let w: NotesPage = fromWorld("notes") { return w.notes }
     let page: NotesPage = decode(
       """
       {"notes":[
@@ -581,6 +597,7 @@ enum Fixtures {
 
   /// A fixture photo: a whiteboard sketch (boxes, arrows, a red mark), as a photo of one would look.
   static func image(_ name: String) -> Data? {
+    if let w = world, let d = try? Data(contentsOf: w.appending(path: "files").appending(path: name)) { return d }
     guard name.hasSuffix(".jpg") else { return nil }
     let seed = name.utf8.reduce(0) { $0 + Int($1) }
     let size = CGSize(width: 800, height: 600)

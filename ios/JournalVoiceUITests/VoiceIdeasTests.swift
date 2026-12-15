@@ -2,7 +2,7 @@
 import XCTest
 
 final class VoiceIdeasTests: XCTestCase {
-  /// No recording outside a note: the list has New Note; a note has Attach and the mic (Remind Me is on hold here:
+  /// No recording outside a note: the home has New Note; a note has Attach and the mic (Remind Me is on hold here:
   /// `-RealJournalActions YES` turns it on).
   @MainActor func testRecordingIsInsideTheNote() {
     let app = XCUIApplication()
@@ -35,6 +35,9 @@ final class VoiceIdeasTests: XCTestCase {
     XCTAssertTrue(head.waitForNonExistence(timeout: 6))
     XCTAssertEqual(app.descendants(matching: .any)["Title"].value as? String, "Rerun the evals first")
     app.buttons["Done"].tap()
+    let atlas = app.buttons["place-project:northwind/atlas"]
+    XCTAssertTrue(atlas.waitForExistence(timeout: 6))
+    atlas.tap()
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Which node has 24 GB")).firstMatch.waitForExistence(timeout: 6))
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Latency report for the weekly notes")).firstMatch.exists)
   }

@@ -148,6 +148,21 @@ final class JournalOfflineTests: XCTestCase {
     XCTAssertNil(JournalNotificationInbox.cached(id, host: "other-host"))
   }
 
+  // A note that waits for the Mac shows its photos and plays its recordings: its files are on the phone only.
+  @MainActor func testFilesOfAWaitingNoteAreReadHere() async throws {
+    let store = JournalStore()
+    let id = UUID().uuidString
+    let photo = NewFile(name: "board.jpg", data: Data([1, 2, 3]), mime: "image/jpeg")
+    let problem = await store.create(id: id, title: "Board", text: "", place: .auto, files: [photo], api: nil, ready: false)
+    XCTAssertNil(problem)
+    let kept = try XCTUnwrap(store.outbox.first { $0.id == id })
+    let here = await NoteFiles.shared.data(id, "board.jpg", api: nil)
+    XCTAssertEqual(here, photo.data)
+    store.discard(kept)
+    let after = await NoteFiles.shared.data(id, "board.jpg", api: nil)
+    XCTAssertNil(after)
+  }
+
   // A note kept by an earlier build that recorded ideas from the home screen still loads, as an ordinary note.
   func testOldDictationLoadsAsANote() throws {
     let json = #"{"id":"old-1","title":"Voice recording","text":"","createdAt":1,"files":[{"name":"voice.m4a","kind":"audio"}],"dictation":true,"transferStarted":true}"#

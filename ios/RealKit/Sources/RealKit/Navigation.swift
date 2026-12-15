@@ -155,6 +155,44 @@ public enum ChatOrder {
   }
 }
 
+/// AJournal's home (SPEC.md "iPhone app AJournal"): where a Space's notes are, and its Insights.
+public enum JournalHome {
+  /// The places of a Space's notes: its projects in `order` (the Spaces tab's, taken when AJournal opens, so nothing
+  /// moves while you look), then projects that order does not have, by name; General (nil) last.
+  public static func places(_ notes: [Note], order: [String], title: (String) -> String) -> [String?] {
+    let used = Set(notes.compactMap(\.projectId))
+    let known = order.filter(used.contains)
+    let rest = used.subtracting(known).sorted { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
+    return known + rest + (notes.contains { $0.projectId == nil } ? [nil] : [])
+  }
+
+  public struct Insights: Equatable, Sendable {
+    /// Weeks in a row (Monday first) with a note, up to this week, or to last week while this one has none yet.
+    public var weeks = 0
+    /// This year's notes, and the days they were written on.
+    public var notes = 0
+    public var days = 0
+
+    public init(weeks: Int = 0, notes: Int = 0, days: Int = 0) { (self.weeks, self.notes, self.days) = (weeks, notes, days) }
+  }
+
+  public static func insights(_ dates: [Date], now: Date = .now, timeZone: TimeZone = .current) -> Insights {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = timeZone
+    cal.firstWeekday = 2
+    let week = { (d: Date) in cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d }
+    let before = { (w: Date) in week(cal.date(byAdding: .day, value: -3, to: w) ?? w) }
+    let weeks = Set(dates.map(week))
+    var out = Insights()
+    var w = week(now)
+    if !weeks.contains(w) { w = before(w) }
+    while weeks.contains(w) { (out.weeks, w) = (out.weeks + 1, before(w)) }
+    let year = dates.filter { cal.isDate($0, equalTo: now, toGranularity: .year) }
+    (out.notes, out.days) = (year.count, Set(year.map { cal.startOfDay(for: $0) }).count)
+    return out
+  }
+}
+
 /// New Space from the phone (SPEC.md "Phone navigation"): the folder it suggests while you type the name, and the
 /// folders of chats outside every Space (web lib.js suggestSpaceFolders). Paths are in the "~/…" form the Mac takes.
 public enum NewSpace {
