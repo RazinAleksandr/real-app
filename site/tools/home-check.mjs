@@ -318,7 +318,7 @@ await part('dot', async () => {
         const over = (r) => r.width > 1 && r.height > 1 && r.right > t.left + 1 && r.left < t.right - 1 && r.bottom > t.top + 1 && r.top < t.bottom - 1;
         const walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-          if (!n.data.trim() || n.parentElement.closest('#rail')) continue;
+          if (!n.data.trim() || n.parentElement.closest('#rail, .sr')) continue; // .sr: words for screen readers, not seen
           const g = document.createRange();
           g.selectNodeContents(n);
           if (over(g.getBoundingClientRect()) && [...g.getClientRects()].some(over) && shown(n.parentElement)) hits.push(`${y}: ${n.data.trim().slice(0, 30)}`);
