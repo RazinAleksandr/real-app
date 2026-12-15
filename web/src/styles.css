@@ -8341,6 +8341,9 @@ a.jn-asked-name:hover {
   box-shadow: var(--m-glass-shadow);
   font-size: 15px;
 }
+.wide .jn-m-foot .jn-place-btn {
+  max-width: 100%; /* of the note's column, not of the window */
+}
 .jn-m-foot .jn-menu {
   top: auto;
   bottom: calc(100% + 8px);
