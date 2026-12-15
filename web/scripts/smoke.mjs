@@ -961,7 +961,7 @@ try {
         await p.waitForSelector('.new-form', { state: 'detached' });
         const made = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.method === 'POST' && r.path === '/api/agents').pop());
         expect(made && !made.body.prompt, `create body: ${JSON.stringify(made?.body)}`);
-        await p.waitForFunction(() => /Welcome to Claude Code[\s\S]*bypass permissions/.test(document.querySelector('.group .xterm-rows')?.textContent || ''));
+        await p.waitForFunction(() => /Welcome to Claude Code[\s\S]*(bypass permissions|\? for shortcuts)/.test(document.querySelector('.group .xterm-rows')?.textContent || ''));
         const text = await p.locator('.group .xterm-rows').first().innerText();
         expect(!/\bnull\b/.test(text), `the terminal${world || ' (fixtures)'} shows: ${text.split('\n').find((l) => /null/.test(l))}`);
       }

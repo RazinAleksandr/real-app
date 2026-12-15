@@ -129,7 +129,7 @@
     };
     // a code file opens in its own app or tab, which this page doesn't have
     const open = w.open.bind(w);
-    w.open = (url, ...rest) => (/\/api\//.test(String(url)) ? (e.note('In Real this opens the file. There are no files behind this page.'), null) : open(url, ...rest));
+    w.open = (url, ...rest) => (/\/api\//.test(String(url)) ? (e.note(L('In Real this opens the file. There are no files behind this page.', 'В Real здесь откроется файл. За этой страницей файлов нет.')), null) : open(url, ...rest));
     w.addEventListener('keydown', (ev) => {
       const t = ev.target;
       if (!t || !t.classList || !t.classList.contains('xterm-helper-textarea')) return;
@@ -180,8 +180,8 @@
           }
         }
         const to = r.method === 'POST' && r.body && r.body.submit && /^\/api\/agents\/([^/]+)\/send$/.exec(r.path);
-        if (to) onTask(nameOf(to[1]) || 'The chat', String(r.body.text || '').trim(), e);
-        else if (r.method === 'POST' && r.path === '/api/agents' && r.body && r.body.prompt) onTask(r.body.name || 'A new chat', r.body.prompt, e, true);
+        if (to) onTask(nameOf(to[1]) || L('The chat', 'Чат'), String(r.body.text || '').trim(), e);
+        else if (r.method === 'POST' && r.path === '/api/agents' && r.body && r.body.prompt) onTask(r.body.name || L('A new chat', 'Новый чат'), r.body.prompt, e, true);
       }
       if (e.hooks.tick) e.hooks.tick(e);
     }, 300));
