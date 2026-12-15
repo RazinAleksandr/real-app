@@ -11,7 +11,7 @@ import { PREFIX_MIN, indexColumns, snippet } from './history-text.js';
 import { rankChats } from './history-rank.js';
 
 // Bump when what is stored changes (the stemmer, the columns): the index is then built again.
-const VERSION = 4;
+const VERSION = 5;
 const CHUNK = 1 << 20; // read size; also the one buffer a pass uses
 const MAX_LINE = 4 << 20; // longer records (pasted images, huge outputs) are skipped
 const MAX_PARSE = 1 << 20; // and records with more than this left after their images: a prompt is never that long

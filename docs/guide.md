@@ -143,7 +143,8 @@ Dashed arrows show work one chat delegated to another.
 Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
 chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
 to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
-technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+technical words in either alphabet, in any form (*скриншот* finds *screenshot*, *деплой* finds *deployed*, *логи*
+finds *logs*). The first search after installing reads your
 history once ("Indexing older chats…"); after that results come as you type.
 
 Type a request of three words or more, and the router also suggests the chat that already has the context, above
