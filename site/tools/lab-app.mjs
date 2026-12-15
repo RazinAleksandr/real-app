@@ -88,7 +88,7 @@ function shim() {
     queued = true;
     requestAnimationFrame(function () {
       queued = false;
-      document.querySelectorAll('.m-title-sub').forEach(function (el) {
+      document.querySelectorAll('.m-title-sub, .m-large-sub, .m-nav-sub').forEach(function (el) {
         if (el.textContent.indexOf(' · fixtures') >= 0) el.textContent = el.textContent.replace(' · fixtures', '');
       });
     });

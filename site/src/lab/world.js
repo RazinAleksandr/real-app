@@ -9,7 +9,9 @@
   const $ = (s, el = d) => el.querySelector(s);
   const $$ = (s, el = d) => [...el.querySelectorAll(s)];
   const world = $('#world');
-  if (!world) return;
+  if (!world || new URLSearchParams(location.search).has('poster')) return;
+  const L = (en, ru) => (h.lang === 'ru' ? ru : en);
+  const LAB = new URL('.', d.currentScript.src).href;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const LIVE = h.classList.contains('live-here');
   const isWin = h.classList.contains('os-win');
@@ -65,10 +67,10 @@
   async function start() {
     f = d.createElement('iframe');
     f.className = 'real-app';
-    f.title = 'Real with sample data: the Map, a board, AJournal and Proactive';
+    f.title = L('Real with sample data: the Map, a board, AJournal and Proactive', 'Real на вымышленных данных: Map, доска, AJournal и Proactive');
     f.setAttribute('allow', "microphone 'none'; camera 'none'");
     f.setAttribute('allowtransparency', 'true');
-    f.src = `app/stage.html?fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch&spaces=acme,side${isWin ? '&host=windows' : '&os=mac'}`;
+    f.src = `${LAB}app/stage.html?fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch&spaces=acme,side${isWin ? '&host=windows' : '&os=mac'}`;
     d.body.append(f);
     layout();
     for (let i = 0; i < 300 && !(f.contentWindow && f.contentWindow.realStage && f.contentWindow.realStage.ready); i++) await sleep(50);
@@ -113,10 +115,10 @@
     bg.className = 'whole-bg';
     const bar = d.createElement('div');
     bar.className = 'whole-bar';
-    bar.innerHTML = '<b>Real</b><span>the same world, put together. Sample data.</span><button class="btn btn-sm" type="button">Close</button>';
+    bar.innerHTML = `<b>Real</b><span>${L('the same four windows, put together. Sample data.', 'те же четыре окна, собранные вместе. Данные вымышленные.')}</span><button class="btn btn-sm" type="button">${L('Close', 'Закрыть')}</button>`;
     Object.assign(bar.style, { left: `${m}px`, right: `${m}px`, top: `${top}px` });
     d.body.append(bg, bar);
-    const back = d.activeElement;
+    const back = piece ? $('.open-p', panes[piece]) || d.activeElement : d.activeElement; // Safari does not focus a clicked button
     const rest = [...d.body.children].filter((el) => ![f, bg, bar].includes(el) && el.tagName !== 'SCRIPT');
     rest.forEach((el) => (el.inert = true));
     h.classList.add('is-whole');
@@ -140,6 +142,8 @@
       S.quiet(true);
       f.contentWindow.__labQuiet = true;
       layout();
+      f.blur();
+      window.focus();
       if (back && back.focus) back.focus({ preventScroll: true });
     };
     const esc = (e) => e.key === 'Escape' && close();
@@ -206,6 +210,7 @@
     return { x, y, w: Math.max(4, Math.min(r.x + r.w, b.x + b.w - 4) - x), h: Math.max(4, Math.min(r.y + r.h, b.y + b.h - 4) - y) };
   };
   let spots = null;
+  let tail = null; // the thread's last run, down the page's edge: the scroll agent takes it from there (day.js)
   let bend = { a: 0, b: 0, x: 0 }; // the thread's run between the two rows
   function measure() {
     if (!S || whole) return spots;
@@ -219,7 +224,7 @@
     const tools = toPage(S.el('.board-tools'));
     return (spots = { map, board, journal, chat, sticky, note, tools, from: { x: dot.x + dot.w / 2, y: dot.y + dot.h / 2 }, world: pageBox(world) });
   }
-  const railX = () => h.clientWidth - 33;
+  const railX = () => h.clientWidth - (innerWidth < 1240 ? 21 : 33); // .rail in day.css
   function route(s) {
     const { map, board, journal, chat, sticky, note, from } = s;
     const pad = 2;
@@ -240,6 +245,7 @@
     const ny = level ?? n.t + Math.min(22, (n.b - n.t) / 2);
     const g3 = (board.x + board.w + journal.x) / 2; // between the board and AJournal
     const end = Math.max(n.b + 60, Math.min(s.world.y + s.world.h, innerHeight - 64)); // the agent rests on the first screen
+    tail = { top: n.b + 10, y: end };
     bend = { a: Math.min(c.r, sx), b: Math.max(c.r, sx), x: sx };
     return [
       line([[from.x, from.y], [g1, from.y], [g1, cy], [c.l, cy]]),
@@ -318,19 +324,19 @@
     running = true;
     runner.classList.add('on');
     await leg(0, 900);
-    sayTag(`${AGENT} · working`);
+    sayTag(`${AGENT} · ${L('working', 'работает')}`);
     await sleep(500);
     await leg(1, 1300);
     S.stick(STICKY, 'Session cookie');
-    sayTag(`${AGENT} · on your board`);
+    sayTag(`${AGENT} · ${L('on your board', 'на вашей доске')}`);
     await sleep(900);
     await leg(2, 900);
     await write();
-    sayTag(`${AGENT} · in your journal`);
+    sayTag(`${AGENT} · ${L('in your journal', 'в вашем журнале')}`);
     await sleep(900);
     await leg(3, 900);
     S.finish(AGENT);
-    sayTag(`${AGENT} · done`, true);
+    sayTag(`${AGENT} · ${L('done', 'готово')}`, true);
     h.classList.add('thread-done');
     dispatchEvent(new CustomEvent('real-thread-done'));
   }
@@ -342,7 +348,7 @@
     await frame();
     for (const l of legs) l.shown = 1;
     draw();
-    sayTag(`${AGENT} · done`, true);
+    sayTag(`${AGENT} · ${L('done', 'готово')}`, true);
     placeAt(3, 1);
     h.classList.add('thread-done');
   }
@@ -367,7 +373,8 @@
         pts.push([x, y]);
       }
     });
-    pts.push([x, w.y + w.h - 8]);
+    pts.push([x, w.y + w.h - 40], [R, w.y + w.h - 40], [R, w.y + w.h]);
+    tail = { top: w.y + w.h - 30, y: w.y + w.h };
     return line(pts, 12);
   }
   function stackDraw() {
@@ -399,7 +406,7 @@
   async function solo(piece) {
     const bar = d.createElement('div');
     bar.className = 'whole-bar';
-    bar.innerHTML = `<b>${$('figcaption b', panes[piece]).textContent}</b><span>live, sample data</span><button class="btn btn-sm" type="button">Close</button>`;
+    bar.innerHTML = `<b>${$('figcaption b', panes[piece]).textContent}</b><span>${L('live, sample data', 'вживую, данные вымышленные')}</span><button class="btn btn-sm" type="button">${L('Close', 'Закрыть')}</button>`;
     Object.assign(bar.style, { left: 0, right: 0, top: 0 });
     d.body.append(bar);
     const back = d.activeElement;
@@ -449,6 +456,7 @@
   }
   if (LIVE) {
     const go = async () => {
+      while (h.classList.contains('text-only')) await sleep(400);
       if (!(await start())) return;
       draw();
       if (reduce.matches) await still();
@@ -462,5 +470,7 @@
     if (d.readyState === 'complete') setTimeout(go, 60);
     else addEventListener('load', () => setTimeout(go, 60), { once: true });
   }
-  window.__world = { open, draw, get S() { return S; } };
+  // Where the thread ends, once it is drawn to its end.
+  const end = () => (tail && (STACK.matches ? true : legs[3].shown >= 1) ? tail : null);
+  window.__world = { open, draw, end, get S() { return S; } };
 })();

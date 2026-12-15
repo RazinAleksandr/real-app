@@ -72,6 +72,9 @@ const said = (name) => {
   if (!m) throw new Error(`world.js has no ${name}`);
   return new Function(`return ${m[1]}`)();
 };
+// and what is said on the board of the day (src/lab/day.js)
+const dayJs = await readFile(path.join(repo, 'site', 'src', 'lab', 'day.js'), 'utf8');
+const DAY = { ask: /s\.S\.ask\('([^']+)'\)/.exec(dayJs)[1], reply: /s\.S\.reply\('([^']+)', '([^']+)'\)/.exec(dayJs).slice(1) };
 const WORLD = [said('STICKY'), ...said('NOTE'), said('TASK')];
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.mp4': 'video/mp4' };
@@ -182,6 +185,65 @@ try {
         await ctx.close();
         log(`w-${piece} (${set})`);
       }
+    }
+  }
+  // The two live stages of the day (app/stage.html?scene=…, src/lab/day.js), and the agent's note beside its chat
+  if (!ONLY || ONLY.includes('day')) {
+    const open = async (view, scale, query) => {
+      const ctx = await browser.newContext({ viewport: view, deviceScaleFactor: scale, colorScheme: 'dark', locale: 'en-US', reducedMotion: 'reduce' });
+      await ctx.clock.install({ time: new Date('2026-12-05T10:05:00') });
+      const page = await ctx.newPage();
+      await page.goto(`${origin}/lab/app/stage.html?fixtures=1&demo=simple&theme=dark&os=mac&features=proactive,journalActions,sessionSearch&spaces=acme,side${query}`);
+      await page.waitForFunction(() => window.realStage && window.realStage.ready);
+      await page.waitForTimeout(1500);
+      await page.addStyleTag({ content: '.dot{opacity:1!important}' });
+      return { ctx, page };
+    };
+    const shot = async (page, name, clip, widths) => {
+      const png = path.join(tmp, `${name}.png`);
+      await page.screenshot({ path: png, clip });
+      for (const w of widths) webp(png, path.join(out, `${name}-${w}.webp`), w, Math.round((clip.height * w) / clip.width));
+      log(name);
+    };
+    {
+      const { ctx, page } = await open({ width: 1080, height: 640 }, 2, '&scene=board&proactive=off');
+      await page.evaluate(() => window.realStage.add());
+      await page.waitForTimeout(1500);
+      await page.evaluate(([t]) => window.realStage.ask(t), [DAY.ask]);
+      await page.waitForTimeout(1500);
+      await page.evaluate(([, t, to]) => window.realStage.reply(t, to), [DAY.ask, ...DAY.reply]);
+      await page.waitForTimeout(1200);
+      await shot(page, 'day-board', { x: 0, y: 0, width: 1080, height: 640 }, [1080, 2160]);
+      await page.addStyleTag({ content: '.board-zoom,.board-tools{display:none!important}' });
+      const ink = await page.evaluate(() => {
+        const r = document.querySelector('.board-ink > g').getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      });
+      const k = (ink.w + 36) / 350;
+      await shot(page, 'day-board-phone', { x: ink.x - 18, y: ink.y - 18, width: 350 * k, height: ink.h + 36 }, [700]);
+      await ctx.close();
+    }
+    for (const [name, view, widths] of [['day-pro', { width: 440, height: 590 }, [880]], ['day-pro-m', { width: 350, height: 560 }, [700]]]) {
+      const { ctx, page } = await open(view, 2, '&scene=proactive&proactive=off');
+      for (const lv of ['off', 'light', 'medium', 'high']) {
+        await page.evaluate((x) => window.realStage.level(x), lv);
+        await page.waitForTimeout(1600);
+        await shot(page, `${name}-${lv}`, { x: 0, y: 0, ...view }, widths);
+      }
+      await ctx.close();
+    }
+    {
+      const { ctx, page } = await open(DESK, 2, '');
+      await page.evaluate(async ([, title, text]) => window.realStage.write(title, text, 'fix-login-bug'), WORLD);
+      await page.evaluate(() => window.realStage.place({}));
+      await page.evaluate(() => window.realStage.whole('journal'));
+      await page.waitForTimeout(700);
+      await page.evaluate(() => window.realStage.openChat('fix-login-bug'));
+      await page.waitForTimeout(900);
+      await page.getByText(WORLD[1]).first().click();
+      await page.waitForTimeout(900);
+      await shot(page, 'keys-agent', { x: 338, y: 32, width: 942, height: 589 }, [928, 1856]);
+      await ctx.close();
     }
   }
   await writeFile(path.join(out, 'posters.json'), `${JSON.stringify(geometry, null, 1)}\n`);

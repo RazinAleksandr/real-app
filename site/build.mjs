@@ -529,65 +529,106 @@ function appIcon(name) {
   const body = m[1].replace(/<\/?>/g, '').replace(/([a-z])([A-Z])/g, (all, a, b) => (/^[a-z]$/.test(a) ? `${a}-${b.toLowerCase()}` : all)).replace(/=\{([^}]+)\}/g, '="$1"').replace(/\s+/g, ' ').trim();
   return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
-const labDate = (iso) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+const labDate = (iso, locale = 'en_US') => new Intl.DateTimeFormat(locale.replace('_', '-'), { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso)).replace(/\s?г\.$/, ' года');
 
+// Real Lab: one page in two languages, /lab/ and /ru/lab/. Its template holds both: [[English||Russian]].
 async function buildLab() {
   const dir = path.join(here, 'src', 'lab');
   if (!existsSync(dir)) return;
   const read = (f) => readFileSync(path.join(dir, f), 'utf8');
   const html = read('index.html');
-  // the first screen (world.*) and the rest of the page (lab.*) ship as one stylesheet and one script
-  const labCss = read('lab.css') + read('world.css');
-  const labJs = read('lab.js') + read('world.js');
-  const t = T.en;
+  // the first screen (world.*), the day down the page (day.*) and the rest (lab.*) ship as one stylesheet and one script
+  const labCss = read('lab.css') + read('world.css') + read('day.css');
+  const labJs = read('lab.js') + read('world.js') + read('day.js');
+  await mkdir(path.join(dist, 'lab'), { recursive: true });
+  await writeFile(path.join(dist, 'lab', 'lab.css'), labCss);
+  await writeFile(path.join(dist, 'lab', 'lab.js'), labJs);
+  const v = createHash('sha1').update(labCss).update(labJs).digest('hex').slice(0, 8);
   // Where the waiting chat (dark-mode) sits on each poster, in % of the embed's virtual size: the ring's place before
   // the live app reports it. Defaults for a build without posters.
   const postersFile = path.join(here, 'static', 'media', 'lab', 'posters.json');
   const posters = existsSync(postersFile) ? JSON.parse(readFileSync(postersFile, 'utf8')) : {};
   const ring = (r) => (r ? `--rx:${r.x}%;--ry:${r.y}%;--rw:${r.w}%;--rh:${r.h}%` : '--rx:0%;--ry:0%;--rw:0%;--rh:0%');
-  // The iPhone app's status, in the iPhone page's words (storeButton above)
-  const iphoneStatus = cfg.iosAppUrl ? 'In the App Store' : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon;
-  const vars = {
-    base: '../',
-    v: createHash('sha1').update(labCss).update(labJs).digest('hex').slice(0, 8),
-    downloadUrl: cfg.downloadUrl,
-    downloadUrlWindows: cfg.downloadUrlWindows || cfg.downloadUrl,
-    repo: REPO,
-    repoShort: REPO.replace(/^https:\/\//, ''),
-    releasesUrl: `${REPO}/releases`,
-    guideUrl: `${REPO}/blob/main/docs/guide.md`,
-    howUrl: `${REPO}/blob/main/docs/how-it-works.md`,
-    iosUrl: `${REPO}/blob/main/ios/README.md`,
-    licenseUrl: LICENSE_URL,
-    version: VERSION,
-    versionDate: labDate(labVersionDate()),
-    iphoneStatus,
-    // the app's own icons (web/src/icons.jsx) on the windows of the first screen
-    icMap: appIcon('graph'),
-    icBoard: appIcon('board'),
-    icJournal: appIcon('journal'),
-    icOpen: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>',
-    ringNarrow: ring(posters.narrow?.ring),
-    authorName: AUTHOR.name.en,
-    apple: APPLE,
-    win: WIN,
-    gh: GH,
-    ld: JSON.stringify({
-      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Real', description: /<meta name="description" content="([^"]+)"/.exec(html)[1],
+  const post = PAGES.filter((p) => p.post).sort((a, b) => (a.post < b.post ? 1 : -1))[0];
+  for (const lang of ['en', 'ru']) {
+    const t = T[lang];
+    const base = lang === 'en' ? '../' : '../../';
+    const L = (en, ru) => (lang === 'ru' ? ru : en);
+    const root = base + t.path;
+    // The visitor's system first and filled (the head script: html.os-*), the other one beside it
+    const dlPair = (cls = '') => {
+      const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrl)}" data-dl="Real.dmg">${text}</a>`;
+      const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrlWindows || cfg.downloadUrl)}" data-dl="Real-Setup.exe">${text}</a>`;
+      return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + L('Download for macOS', 'Скачать для macOS'))}${win('', `${WIN}Windows`)}</div>` +
+        `<div class="dl-pair for-win">${win(' btn-primary', WIN + L('Download for Windows', 'Скачать для Windows'))}${mac('', `${APPLE}macOS`)}</div>` +
+        `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}</div>`;
+    };
+    // The site's own questions (i18n.mjs); the first answer says what Real is in this page's words.
+    const about = L('Real is a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the board and the journal are yours and theirs.',
+      'Real — нативное приложение для macOS и Windows, в котором вы работаете вместе с coding-агентами. Их сессии разложены по пространствам и проектам на живой карте, а доска и журнал у вас с ними общие.');
+    const faq = [['q1', about], ['qOss', t.aOss.replace('{repo}', esc(REPO))], ['q2', t.a2], ['q8', t.a8], ['q3', t.a3], ['q4', t.a4], ['q5', t.a5], ['q7', t.a7], ['qInstall', t.aInstall], ['qWin', t.aWin], ['q6', t.a6]]
+      .map(([q, a], i) => `        <details${i ? '' : ' open'}><summary>${esc(t[q])}</summary><p>${val(a)}</p></details>`).join('\n');
+    const showDl = DL_ON && downloads != null && downloads >= DL_MIN;
+    const vars = {
+      base, v, lang,
+      lab: lang === 'en' ? '' : '../../lab/',
+      downloadUrl: cfg.downloadUrl,
+      downloadUrlWindows: cfg.downloadUrlWindows || cfg.downloadUrl,
+      dlPair: dlPair(),
+      dlPairLg: dlPair(' btn-lg'),
+      dl: showDl ? `${new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads)} ${t.dlForms[new Intl.PluralRules(lang).select(downloads)] || t.dlForms.other} · ` : '',
+      langSwitch: `<div class="langs" role="group" aria-label="${esc(t.langLabel)}">` + ['en', 'ru'].map((l) => (l === lang ? `<span aria-current="page">${l.toUpperCase()}</span>`
+        : `<a href="${base}${T[l].path}lab/" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') + '</div>',
+      iphoneHref: `${root}iphone/`,
+      supportHref: `${root}support/`,
+      privacyHref: `${root}privacy/`,
+      faq,
+      postHref: base + post.path,
+      postTitle: T.en[post.title],
+      postDate: labDate(post.post, t.locale),
+      devNote: t.devNote.replace('{email}', `<a href="mailto:${esc(SUPPORT_EMAIL)}">${esc(SUPPORT_EMAIL)}</a>`),
+      repo: REPO,
+      repoShort: REPO.replace(/^https:\/\//, ''),
+      releasesUrl: `${REPO}/releases`,
+      guideUrl: `${REPO}/blob/main/docs/guide.md`,
+      howUrl: `${REPO}/blob/main/docs/how-it-works.md`,
+      iosUrl: `${REPO}/blob/main/ios/README.md`,
+      licenseUrl: LICENSE_URL,
+      version: VERSION,
+      versionDate: labDate(labVersionDate(), t.locale),
+      iphoneStatus: cfg.iosAppUrl ? L('In the App Store', 'В App Store') : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon, // as on the iPhone page
+      // the app's own icons (web/src/icons.jsx) on the windows of the first screen
+      icMap: appIcon('graph'),
+      icBoard: appIcon('board'),
+      icJournal: appIcon('journal'),
+      icOpen: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>',
+      ringNarrow: ring(posters.narrow?.ring),
+      madeBy: t.madeBy,
+      authorName: AUTHOR.name[lang],
+      authorEmail: AUTHOR.email,
+      authorLinkedin: AUTHOR.linkedin,
+      authorSite: AUTHOR.site,
+      authorSiteLabel: AUTHOR.site.replace(/^https:\/\/|\/$/g, ''),
+      apple: APPLE,
+      win: WIN,
+      gh: GH,
+    };
+    const said = html.replace(/<!--[\s\S]*?-->\n?/g, '').replace(/\[\[([\s\S]*?)\|\|([\s\S]*?)\]\]/g, (m, en, ru) => L(en, ru));
+    vars.ld = JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Real', description: /<meta name="description" content="([^"]+)"/.exec(said)[1],
       applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 13.3 or later (Apple silicon), Windows 10 (1903 or later) or 11 (x64)',
       softwareVersion: VERSION, license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: [REPO], url: siteUrl,
-    }).replace(/</g, '\\u003c'),
-  };
-  const RAW = new Set(['apple', 'win', 'gh', 'ld']);
-  const out = html.replace(/<!--[\s\S]*?-->\n?/g, '').replace(/\{\{(\w+)\}\}/g, (m, k) => {
-    if (!(k in vars)) throw new Error(`site/src/lab/index.html: unknown placeholder ${m}`);
-    return RAW.has(k) ? vars[k] : val(vars[k]);
-  });
-  await mkdir(path.join(dist, 'lab'), { recursive: true });
-  await writeFile(path.join(dist, 'lab', 'index.html'), out);
-  await writeFile(path.join(dist, 'lab', 'lab.css'), labCss);
-  await writeFile(path.join(dist, 'lab', 'lab.js'), labJs);
+    }).replace(/</g, '\\u003c');
+    const RAW = new Set(['apple', 'win', 'gh', 'ld', 'faq', 'langSwitch', 'dlPair', 'dlPairLg', 'devNote']);
+    const out = said.replace(/\{\{(\w+)\}\}/g, (m, k) => {
+      if (!(k in vars)) throw new Error(`site/src/lab/index.html: unknown placeholder ${m}`);
+      return RAW.has(k) ? vars[k] : val(vars[k]);
+    });
+    const to = path.join(dist, t.path, 'lab');
+    await mkdir(to, { recursive: true });
+    await writeFile(path.join(to, 'index.html'), out);
+  }
 }
 await buildLab();
 // Real Lab's embedded app (/lab/app/): the real web UI on sample data, built by tools/lab-app.mjs (skipped without web/node_modules)

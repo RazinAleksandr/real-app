@@ -1,4 +1,4 @@
-// Real Lab v2: the page's behaviour, a layer on a page that works without it. The live app is the real web UI on its
+// Real Lab: the page's behaviour, a layer on a page that works without it. The live app is the real web UI on its
 // sample data (/lab/app/, built by site/tools/lab-app.mjs), driven through app/lab-driver.js. On a desktop three copies
 // sit in the page as stages, poster first: the window on the first screen, the phone's browser in front of it, and the
 // Mac further down; on a phone the phone page opens in a dialog. The copies are one world for the visitor: a task sent
@@ -21,8 +21,10 @@
   // The window on the first screen is a Windows one for visitors on Windows: Real there has no Enter, Close or VS Code.
   const HOST = isWin ? '&host=windows' : '&os=mac';
   const POSTER = new URLSearchParams(location.search).has('poster');
-  const APP = 'app/';
-  const MEDIA = '../media/lab/';
+  const LAB = new URL('.', d.currentScript.src).href; // the Russian page is one folder deeper and shares these files
+  const APP = `${LAB}app/`;
+  const MEDIA = `${LAB}../media/lab/`;
+  const L = (en, ru) => (h.lang === 'ru' ? ru : en);
   const OPTIONS = ['Yes, follow the system', 'No, start in light mode'];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const frames = (n = 2) => new Promise((r) => { const f = () => (--n ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); });
@@ -75,7 +77,7 @@
     f.title = 'Real’s interface with sample data';
     f.setAttribute('allow', "microphone 'none'; camera 'none'");
     if (name !== 'dialog') f.tabIndex = -1;
-    f.src = `${APP}?theme=dark&${query}`;
+    f.src = `${APP}?theme=dark&features=proactive,journalActions,sessionSearch&proactive=off&${query}`;
     host.insertBefore(f, before); // once and in place: moving an iframe reloads it
     const e = { name, f, w: null, doc: null, app: null, live: false, timers: [], hooks: {} };
     e.ready = async (ms) => {
@@ -223,7 +225,7 @@
     for (const b of resets) b.hidden = false;
     light('working', e.name);
     heroCap();
-    announce(isNew ? `A new chat has the task: “${text}”.` : `${name} has the task: “${text}”. It is working.`);
+    announce(isNew ? L(`A new chat has the task: “${text}”.`, `Задачу взял новый чат: «${text}».`) : L(`${name} has the task: “${text}”. It is working.`, `Задача у ${name}: «${text}». Чат работает.`));
   }
   // A copy that starts later gets what the others already have.
   function applyTasks(e) {
@@ -267,12 +269,12 @@
     sync.timer = setTimeout(() => {
       setState('done', a.source);
       copies().forEach(redrawTerminals);
-      announce('dark-mode is done.');
+      announce(L('dark-mode is done.', 'dark-mode закончил.'));
     }, ANSWER_MS + 350);
     updateDialog();
-    announce(`dark-mode answered: “${a.label}”. It is working again, on every screen of this page.`);
+    announce(L(`dark-mode answered: “${a.label}”. It is working again, on every screen of this page.`, `Ответ для dark-mode: «${a.label}». Чат снова работает, на всех экранах этой страницы.`));
   }
-  const WHERE = { hero: 'in Real’s window', tel: 'in the phone’s browser', mac: 'on the Mac', ios: 'on the iPhone', dialog: 'in the phone’s browser' };
+  const WHERE = { hero: L('in Real’s window', 'в окне Real'), tel: L('in the phone’s browser', 'в браузере телефона'), mac: L('on the Mac', 'на Mac'), ios: L('on the iPhone', 'на iPhone'), dialog: L('in the phone’s browser', 'в браузере телефона') };
   // The words and dots, the pictures where a copy is not live, the drawn terminal, and the light that runs over the frames.
   function setState(state, source) {
     paint(state);
@@ -282,20 +284,20 @@
     const live = (name) => stages[name].embed && stages[name].embed.live;
     const label = `“${a.label}”`;
     const done = state === 'done';
-    const words = done ? 'done' : 'working';
+    const words = done ? L('done', 'готово') : L('working', 'работает');
     const kind = done ? 'done' : 'answered';
-    if (!live('tel')) swap($('.hero-phone .poster'), `tile-phone-${kind}`, [320, 640], `Real in a phone’s browser: dark-mode has its answer and is ${words}.`);
-    swap($('.narrow .poster'), `narrow-${kind}`, [390, 780, 1170], `Real’s phone layout with sample data: dark-mode is under ${done ? 'Open' : 'Working'} now.`);
-    if (n && !live('mac')) swap($('#duo-mac .poster'), `duo-mac-${state}${n}`, [828, 1656], `Real on a Mac: dark-mode has the answer ${label} and is ${words}.`);
-    if (n) swap($('#duo-ios .poster'), `ios-${state}${n}`, [340, 680], `Real for iPhone: dark-mode has the answer ${label} and is ${words}.`);
+    if (!live('tel')) swap($('.hero-phone .poster'), `tile-phone-${kind}`, [320, 640], L(`Real in a phone’s browser: dark-mode has its answer and is ${words}.`, `Real в браузере телефона: у dark-mode есть ответ, ${words}.`));
+    swap($('.narrow .poster'), `narrow-${kind}`, [390, 780, 1170], L(`Real’s phone layout with sample data: dark-mode is under ${done ? 'Open' : 'Working'} now.`, `Real на телефоне с вымышленными данными: dark-mode теперь в разделе ${done ? 'Open' : 'Working'}.`));
+    if (n && !live('mac')) swap($('#duo-mac .poster'), `duo-mac-${state}${n}`, [828, 1656], L(`Real on a Mac: dark-mode has the answer ${label} and is ${words}.`, `Real на Mac: у dark-mode ответ ${label}, ${words}.`));
+    if (n) swap($('#duo-ios .poster'), `ios-${state}${n}`, [340, 680], L(`Real for iPhone: dark-mode has the answer ${label} and is ${words}.`, `Real для iPhone: у dark-mode ответ ${label}, ${words}.`));
     else {
       // the pictures know the two answers only
       $('#duo-ios .poster').classList.add('dim');
       if (!live('mac')) $('#duo-mac .poster').classList.add('dim');
     }
     drawTerminal(state);
-    const why = n ? 'Every screen has it, because they all show one session.' : 'The live screens have your words; the iPhone here is a picture and knows only its two answers.';
-    $('#sync-t').innerHTML = state === 'done' ? `<b>dark-mode is done.</b> ${n ? 'One answer, and every screen had it.' : 'It went by your own words.'}` : `<b>Answered ${WHERE[source]}.</b> ${why}`;
+    const why = n ? L('Every screen has it, because they all show one session.', 'Он виден на всех экранах, потому что сессия одна.') : L('The live screens have your words; the iPhone here is a picture and knows only its two answers.', 'На живых экранах ваши слова, а iPhone здесь картинка и знает только два ответа.');
+    $('#sync-t').innerHTML = state === 'done' ? `<b>${L('dark-mode is done.', 'dark-mode закончил.')}</b> ${n ? L('One answer, and every screen had it.', 'Один ответ, и он был на всех экранах.') : L('It went by your own words.', 'Он сделал так, как вы написали.')}` : `<b>${L('Answered', 'Ответ дан')} ${WHERE[source]}.</b> ${why}`;
     heroCap();
     light(state, source);
   }
@@ -527,7 +529,7 @@
     let noteTimer = 0;
     makeStage({
       name: 'hero', root, screen, vw: 1280, query: `view=map&remote=on${HOST}`, chrome: isWin ? 'win' : 'mac',
-      label: 'Use the live window: the task field of Real, with sample data',
+      label: L('Use the live window: the task field of Real, with sample data', 'Открыть живое окно: поле задачи Real, данные вымышленные'),
       first: '.pal-input',
       note(text) {
         note.textContent = text;
@@ -541,7 +543,7 @@
     });
     makeStage({
       name: 'tel', root: $('#hero-phone .ph-app'), screen: $('#hero-phone .ph-app'), vw: 390, query: 'view=home', chrome: null,
-      label: 'Use the live phone page: the chats of the same sample world',
+      label: L('Use the live phone page: the chats of the same sample world', 'Открыть живую страницу телефона: те же чаты'),
     });
     // the ring around the waiting chat on the phone's card pulses twice once it has been on screen for a second
     if (narrowMq.matches) {
@@ -561,37 +563,37 @@
     let act = 'send';
     picked = '';
     if (narrowMq.matches) {
-      html = !sync.answer ? capWas : sync.state === 'done' ? '<b>dark-mode</b> is done.' : '<b>dark-mode</b> has your answer and is working.';
+      html = !sync.answer ? capWas : sync.state === 'done' ? L('<b>dark-mode</b> is done.', '<b>dark-mode</b> закончил.') : L('<b>dark-mode</b> has your answer and is working.', '<b>dark-mode</b> получил ваш ответ и работает.');
     } else if (e && e.live) {
       const top = e.doc.querySelector('.pal-item.route.top');
       const chat = activeChat(e.doc);
       if (e.doc.querySelector('.pal-input')) {
         const name = top && top.querySelector('.pal-label') ? top.querySelector('.pal-label').textContent.trim() : '';
         const sub = top && top.querySelector('.pal-sub') ? top.querySelector('.pal-sub').textContent.trim() : '';
-        if (/^New chat/.test(name)) html = `<b>Nothing here knows about it</b>, so Real suggests a new chat in ${esc(sub)}.`;
+        if (/^New chat/.test(name)) html = L(`<b>Nothing here knows about it</b>, so Real suggests a new chat in ${esc(sub)}.`, `<b>Об этом здесь никто не знает</b>, поэтому Real предлагает новый чат в ${esc(sub)}.`);
         else if (name) {
           picked = name;
-          html = `<b>Real picked ${esc(name)}</b>, in ${esc(sub)}${WHY[name] ? `: ${WHY[name]}` : ''}. Send it, or type a task of your own.`;
-        } else html = '<b>Type a task</b> of three words or more, and Real picks the chat for it.';
+          html = L(`<b>Real picked ${esc(name)}</b>, in ${esc(sub)}${WHY[name] ? `: ${WHY[name]}` : ''}. Send it, or type a task of your own.`, `<b>Real выбрал ${esc(name)}</b> в ${esc(sub)}${WHY[name] ? `: ${WHY[name]}` : ''}. Отправьте или напишите свою задачу.`);
+        } else html = L('<b>Type a task</b> of three words or more, and Real picks the chat for it.', '<b>Напишите задачу</b> хотя бы из трёх слов, и Real подберёт для неё чат.');
       } else if (chat === 'dark-mode' && !sync.answer) {
-        html = '<b>Press 1 or 2.</b> The answer goes into the session, as if you typed it in the terminal.';
+        html = L('<b>Press 1 or 2.</b> The answer goes into the session, as if you typed it in the terminal.', '<b>Нажмите 1 или 2.</b> Ответ попадёт в сессию, как если бы вы набрали его в терминале.');
         act = '';
       } else if (t) {
         act = chat === t.name ? '' : 'open';
-        html = t.isNew ? `<b>A new chat has it.</b> Its name is ${esc(t.name)}.`
-          : chat === t.name ? `<b>${esc(t.name)}</b> got your task under everything it already knew.`
-          : t.done ? `<b>${esc(t.name)} is done.</b> Open it to read the answer, or send another task.`
-          : `<b>${esc(t.name)} has it</b> and is working: on the Map, and on the phone.`;
+        html = t.isNew ? L(`<b>A new chat has it.</b> Its name is ${esc(t.name)}.`, `<b>Задачу взял новый чат.</b> Его имя ${esc(t.name)}.`)
+          : chat === t.name ? L(`<b>${esc(t.name)}</b> got your task under everything it already knew.`, `<b>${esc(t.name)}</b> получил вашу задачу вдобавок ко всему, что уже знал.`)
+          : t.done ? L(`<b>${esc(t.name)} is done.</b> Open it to read the answer, or send another task.`, `<b>${esc(t.name)} закончил.</b> Откройте его и прочитайте ответ или отправьте ещё задачу.`)
+          : L(`<b>${esc(t.name)} has it</b> and is working: on the Map, and on the phone.`, `<b>Задача у ${esc(t.name)}</b>, он работает: это видно и на карте, и на телефоне.`);
         if (t.isNew) act = '';
       } else {
-        html = `<b>Every chat, in its Space.</b> Press ${isMac ? '⌘K' : 'Ctrl+K'} in the window for the task field, or pick a task above.`;
+        html = L(`<b>Every chat, in its Space.</b> Press ${isMac ? '⌘K' : 'Ctrl+K'} in the window for the task field, or pick a task above.`, `<b>Все чаты, каждый в своём пространстве.</b> Нажмите в окне ${isMac ? '⌘K' : 'Ctrl+K'} или выберите задачу выше.`);
         act = '';
       }
     }
     const btn = $('[data-send]');
     btn.dataset.act = act;
     btn.hidden = !act;
-    $('[data-send-t]').textContent = act === 'open' ? 'Open it' : 'Send it';
+    $('[data-send-t]').textContent = act === 'open' ? L('Open it', 'Открыть') : L('Send it', 'Отправить');
     for (const k of $$('kbd', btn)) k.hidden = act === 'open';
     if (html === capNow) return;
     capNow = html;
@@ -599,9 +601,9 @@
   }
   // Why a chat is the one: what it did before, in the sample world
   const WHY = {
-    'fix-login-bug': 'it fixed the login before', 'pricing-page': 'it made the page with the prices', 'next-post': 'its outline waits for a recipe',
-    'write-tests': 'it writes the API tests', 'rate-limits': 'it set the limits', 'onboarding-flow': 'it is on the onboarding screens',
-    'push-notifications': 'it built the notifications', 'weekly-plan': 'it planned the week', 'dark-mode': 'it is on the toggle',
+    'fix-login-bug': L('it fixed the login before', 'этот чат уже чинил вход'), 'pricing-page': L('it made the page with the prices', 'он сделал страницу с ценами'), 'next-post': L('its outline waits for a recipe', 'его плану не хватает рецепта'),
+    'write-tests': L('it writes the API tests', 'он пишет тесты API'), 'rate-limits': L('it set the limits', 'он настроил лимиты'), 'onboarding-flow': L('it is on the onboarding screens', 'он делает экраны знакомства'),
+    'push-notifications': L('it built the notifications', 'он сделал уведомления'), 'weekly-plan': L('it planned the week', 'он планировал неделю'), 'dark-mode': L('it is on the toggle', 'он занят переключателем темы'),
   };
   // On a phone the task field is a picture, one per task (tools/lab-posters.mjs, route-1 … 3)
   function routeInit() {
@@ -616,9 +618,9 @@
         const [text, chat, space] = ROUTES[n - 1];
         for (const c of chips) c.setAttribute('aria-pressed', String(c === b));
         img.srcset = [390, 780, 1170].map((w) => `${MEDIA}route-${n}-${w}.webp ${w}w`).join(', ');
-        img.alt = `The ⌘K field with “${text}” typed in: Real sends it to the ${chat} chat in ${space}.`;
-        $('#route-cap').innerHTML = `<b>Real picked ${chat}</b>, in ${space}: ${WHY[chat]}.`;
-        announce(`Real picked ${chat}, in ${space}.`);
+        img.alt = L(`The ⌘K field with “${text}” typed in: Real sends it to the ${chat} chat in ${space}.`, `Поле ⌘K со словами «${text}»: Real отдаёт задачу чату ${chat} в ${space}.`);
+        $('#route-cap').innerHTML = L(`<b>Real picked ${chat}</b>, in ${space}: ${WHY[chat]}.`, `<b>Real выбрал ${chat}</b> в ${space}: ${WHY[chat]}.`);
+        announce(L(`Real picked ${chat}, in ${space}.`, `Real выбрал ${chat} в ${space}.`));
       });
     }
     near($('#route-m'), '200px 0px', () => {
@@ -633,7 +635,7 @@
   function duoInit() {
     makeStage({
       name: 'mac', root: $('#duo-mac'), screen: $('#duo-mac .screen'), vw: 1104, query: 'view=map&remote=on&os=mac', chrome: 'mac',
-      label: 'Use the live Mac window: dark-mode’s session. 1 or 2 answers its question',
+      label: L('Use the live Mac window: dark-mode’s session. 1 or 2 answers its question', 'Открыть живое окно Mac: сессия dark-mode, 1 или 2 отвечает на её вопрос'),
       first: '.xterm-helper-textarea',
       after: openDark,
     });
@@ -746,7 +748,7 @@
     }
     heroCap();
     updateDialog();
-    announce('Started over: the sample chats are as they were.');
+    announce(L('Started over: the sample chats are as they were.', 'Всё сначала: чаты такие, какими были.'));
   }
   const syncWas = $('#sync-t').innerHTML;
   const capWas = $('#hero-cap').innerHTML;
@@ -808,7 +810,7 @@
       if (phone.embed !== e) return;
       e.destroy();
       phone.embed = null;
-      $('#pdlg-hint').textContent = 'The live page didn’t load here. This is a picture of it.';
+      $('#pdlg-hint').textContent = L('The live page didn’t load here. This is a picture of it.', 'Живая страница здесь не загрузилась, это её картинка.');
       return;
     }
     if (phone.embed !== e) return;
@@ -828,9 +830,9 @@
     hint.hidden = !!a;
     done.hidden = !a;
     $('[data-see]').hidden = !a;
-    $('#pdlg-t').textContent = !a ? 'Real in a phone’s browser' : narrowMq.matches ? 'The Mac has it too' : 'Answered';
-    if (!a) hint.innerHTML = '<b>dark-mode</b> waits for you. Tap an answer.';
-    else done.textContent = `“${a.label}” is in the session now, so the Mac has it too.`;
+    $('#pdlg-t').textContent = !a ? L('Real in a phone’s browser', 'Real в браузере телефона') : narrowMq.matches ? L('The Mac has it too', 'На Mac он тоже есть') : L('Answered', 'Ответ дан');
+    if (!a) hint.innerHTML = L('<b>dark-mode</b> waits for you. Tap an answer.', '<b>dark-mode</b> ждёт вас. Нажмите ответ.');
+    else done.textContent = L(`“${a.label}” is in the session now, so the Mac has it too.`, `«${a.label}» уже в сессии, значит, и на Mac тоже.`);
   }
   phone.dlg.addEventListener('close', () => {
     const { opener, see } = phone;
@@ -870,7 +872,7 @@
     let userPaused = false;
     const videoOf = (i) => $('video', panels[i]);
     const label = (v) => {
-      btn.textContent = !v.paused && !v.ended ? 'Pause' : v.ended ? 'Play again' : 'Play';
+      btn.textContent = !v.paused && !v.ended ? L('Pause', 'Пауза') : v.ended ? L('Play again', 'Ещё раз') : L('Play', 'Смотреть');
     };
     const start = (v) => {
       if (!v.getAttribute('src')) v.src = v.dataset.src;
@@ -982,9 +984,8 @@
     playState();
   }
 
-  // The clip of a Space's desktop: plays while it is half on screen, or with its button; on a phone only with the button.
-  function clipInit() {
-    const box = $('#space-clip');
+  // A clip plays while it is half on screen, or with its button; on a phone only with the button.
+  function clipInit(box) {
     const v = $('video', box);
     const btn = $('.k-play', box);
     const frame = $('.clip-f', box);
@@ -994,7 +995,7 @@
       const p = v.play();
       if (p) p.catch(() => {});
     };
-    const label = () => (btn.textContent = !v.paused && !v.ended ? 'Pause' : v.ended ? 'Play again' : 'Play');
+    const label = () => (btn.textContent = !v.paused && !v.ended ? L('Pause', 'Пауза') : v.ended ? L('Play again', 'Ещё раз') : L('Play', 'Смотреть'));
     v.addEventListener('playing', () => frame.classList.add('playing'));
     v.addEventListener('ended', () => frame.classList.remove('playing'));
     for (const type of ['play', 'pause', 'ended']) v.addEventListener(type, label);
@@ -1024,8 +1025,9 @@
           const code = b.parentElement.querySelector('code');
           if (code) getSelection().selectAllChildren(code);
         }
-        b.textContent = ok ? 'Copied' : 'Press ⌘C';
-        setTimeout(() => (b.textContent = 'Copy'), 1600);
+        const was = b.textContent;
+        b.textContent = ok ? L('Copied', 'Скопировано') : L('Press ⌘C', 'Нажмите ⌘C');
+        setTimeout(() => (b.textContent = was), 1600);
       });
     }
     const share = $('[data-share]');
@@ -1033,17 +1035,17 @@
       const url = location.href.split('#')[0];
       if (navigator.share) {
         try {
-          await navigator.share({ title: 'Real', text: 'Real: type a task, and it finds the agent that knows. For a Mac or a Windows PC.', url });
+          await navigator.share({ title: 'Real', text: L('Real: the place where you and your coding agents work together. For a Mac or a Windows PC.', 'Real: место, где вы работаете вместе с агентами. Для Mac и Windows.'), url });
         } catch { /* closed */ }
         return;
       }
       try {
         await navigator.clipboard.writeText(url);
-        share.textContent = 'Link copied';
+        share.textContent = L('Link copied', 'Ссылка скопирована');
       } catch {
         share.textContent = url;
       }
-      setTimeout(() => (share.textContent = 'Share link'), 2000);
+      setTimeout(() => (share.textContent = L('Share link', 'Отправить ссылку')), 2000);
     });
   }
   function textOnlyInit() {
@@ -1066,7 +1068,7 @@
   // Frames enter once, at 20 % on screen, left to right; text never moves.
   function revealInit() {
     if (reduce.matches || !('IntersectionObserver' in window)) return;
-    const groups = [$$('.duo .scr'), $$('.pair .clip'), [$('.k-frame')]];
+    const groups = [$$('.duo .scr'), ...$$('.pair').map((el) => $$('.clip', el)), [$('.k-frame')]];
     h.classList.add('anim');
     for (const els of groups) {
       els.forEach((el, i) => {
@@ -1194,7 +1196,7 @@
   barInit();
   textOnlyInit();
   keysInit();
-  clipInit();
+  for (const box of $$('[data-clip]')) clipInit(box);
   revealInit();
   heroInit();
   duoInit();

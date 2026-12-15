@@ -141,3 +141,24 @@ html.quiet .jn-scroll {
 .piece[data-piece='map'] .ml-space .ml-meta {
   display: none;
 }
+
+/* ?scene=proactive: the panel is the whole stage */
+.scene-proactive .pv-panel {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.scene-proactive .pv-head .icon-btn[aria-label='Close'] {
+  display: none;
+}
+.scene-board .toasts {
+  display: none;
+}
+html.quiet .pv-body {
+  overflow: hidden;
+}

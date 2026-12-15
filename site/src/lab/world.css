@@ -8,6 +8,7 @@
 .world .say { position: relative; z-index: 2; width: 47%; min-height: calc(var(--h1h) + var(--gap)); padding-top: 14px; }
 .world h1 { font: 600 clamp(44px, 4.6vw, 76px)/1.02 var(--display); letter-spacing: -0.042em; text-wrap: initial; }
 .world h1 span { white-space: nowrap; }
+html[lang='ru'] .world h1 { font-size: clamp(44px, 4.45vw, 76px); }
 .dot0 { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.1em; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0.45em rgba(55, 148, 255, 0.75); }
 .world .lede-w { max-width: 33em; margin-top: 18px; font: 400 17px/26px var(--text); letter-spacing: -0.005em; color: var(--fg-2); text-wrap: pretty; }
 .world .lede-w b { color: var(--fg); font-weight: 500; }
@@ -76,6 +77,8 @@
   .world { --wm: 40px; --title: 34px; --h1h: 344px; --h2h: 388px; --gap: 48px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 236px); }
   .bar .wrap { width: calc(100% - 80px); }
   .world .say { width: 41%; padding-top: 6px; }
+  .world h1 { font-size: 4.6vw; }
+  html[lang='ru'] .world h1 { font-size: 4vw; }
   .p-map { width: 55.5%; }
   .world .lede-w { font-size: 16px; line-height: 25px; }
   .p-board { left: 0; width: 63.5%; }
@@ -90,7 +93,8 @@
   .bar .wrap { width: calc(100% - 40px); }
   .first { padding-top: 22px; }
   .world .say { width: auto; min-height: 0; padding-top: 0; }
-  .world h1 { font-size: clamp(38px, 11.2vw, 64px); letter-spacing: -0.045em; }
+  .world h1 { font-size: clamp(33px, 11vw, 64px); letter-spacing: -0.045em; }
+  html[lang='ru'] .world h1 { font-size: clamp(29px, 9.4vw, 64px); }
   .world .lede-w { margin-top: 16px; font-size: 17px; line-height: 26px; }
   .pane, .p-pro { position: relative; left: auto; right: auto; top: auto; width: auto; min-width: 0; height: auto; }
   .pane { --title: 42px; cursor: pointer; }
@@ -112,3 +116,13 @@
 /* one window on the whole screen of a phone */
 .is-solo .real-app { position: fixed; z-index: 51; opacity: 1; pointer-events: auto; background: var(--app-editor); }
 .is-solo .whole-bar { border-radius: 0; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1); height: 52px; }
+
+/* the text-only version: the four windows are four lines */
+html.text-only .real-app, html.text-only .thread, html.text-only .runner, html.text-only .tagline, html.text-only .dot0, html.text-only .world .slot, html.text-only .world .open-p, html.text-only .bead { display: none; }
+html.text-only .world { display: block; height: auto; padding-bottom: 0; }
+html.text-only .world .say { width: auto; min-height: 0; padding-bottom: 28px; }
+html.text-only .world .pane { position: static; width: auto; min-width: 0; height: auto; background: none; box-shadow: none; }
+html.text-only .world .pane figcaption { position: static; display: flex; flex-wrap: nowrap; align-items: baseline; gap: 10px; width: auto; height: auto; padding: 4px 0; font: 400 16px/26px var(--text); color: var(--fg-2); white-space: normal; }
+html.text-only .world .pane figcaption svg { display: none; }
+html.text-only .world .pane figcaption b { flex: none; width: 88px; font-size: 16px; }
+html.text-only .world .pane figcaption span { flex: 1; max-width: none; }

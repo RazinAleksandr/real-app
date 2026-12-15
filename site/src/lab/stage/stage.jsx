@@ -8,7 +8,7 @@ import App from '../../../../web/src/App.jsx';
 import MapView from '../../../../web/src/components/MapView.jsx';
 import BoardPane from '../../../../web/src/components/Board.jsx';
 import { JournalPanel } from '../../../../web/src/components/Journal.jsx';
-import { MomentCard } from '../../../../web/src/components/Proactive.jsx';
+import { MomentCard, ProactivePanel } from '../../../../web/src/components/Proactive.jsx';
 import { AgentView } from '../../../../web/src/components/Editor.jsx';
 import { ChatView, useChat } from '../../../../web/src/components/Chat.jsx';
 import { StatusDot } from '../../../../web/src/components/common.jsx';
@@ -16,11 +16,15 @@ import { ContextMenu, QuickPick, Dialog } from '../../../../web/src/components/O
 import { api } from '../../../../web/src/api.js';
 import { initBridge } from '../../../../web/src/app.js';
 import { startPulse } from '../../../../web/src/pulse.js';
-import { boot, getState, setState, subscribeState, useApp, openAgent, openBoard, openMapAt, loadBoards, setJournalAt, agentById } from '../../../../web/src/state.js';
-import '../../../../web/src/terminals.js';
+import { boot, getState, setState, subscribeState, useApp, openAgent, openBoard, openMapAt, loadBoards, setJournalAt, agentById, setProactiveLevel } from '../../../../web/src/state.js';
+import { peekSession } from '../../../../web/src/terminals.js';
 import '../../../../web/src/styles.css';
 import './stage.css';
 
+// ?scene=: one stage of its own further down the page. `board`: the whole app, a board with a chat beside it.
+// `proactive`: the app's Proactive panel alone, off until the visitor moves its slider (with ?proactive=off).
+const SCENE = new URLSearchParams(location.search).get('scene') || '';
+if (SCENE) document.documentElement.classList.add(`scene-${SCENE}`);
 const PIECES = ['map', 'board', 'journal', 'proactive'];
 const listeners = new Set();
 const say = (type, data) => listeners.forEach((fn) => fn(type, data));
@@ -87,7 +91,7 @@ function Proactive() {
 const ROOM = 320; // the server puts an agent's sticky 120 to the right of everything, and it is 200 wide
 let stuck = false;
 function frameBoard(pad) {
-  const g = document.querySelector('.piece .board-ink > g');
+  const g = document.querySelector(SCENE ? '.board-ink > g' : '.piece .board-ink > g');
   const el = g?.closest('.board-canvas');
   const m = g && /translate\(([-\d.e]+) ([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(g.getAttribute('transform'));
   if (!m || !el.clientWidth) return false;
@@ -169,6 +173,8 @@ function Stage() {
   const ready = useApp((s) => s.boot === 'ready');
   const { whole } = useView();
   if (!ready) return null;
+  if (SCENE === 'board') return <App />;
+  if (SCENE === 'proactive') return <><ProactivePanel /><ContextMenu /><QuickPick /><Dialog /></>;
   // Opened, the whole app covers the pieces; they stay as they are under it, so closing it finds them as they were.
   return (
     <>
@@ -187,6 +193,7 @@ const $ = (sel) => document.querySelector(sel);
 const box = (r) => r && { x: r.left, y: r.top, w: r.width, h: r.height };
 const boxOf = (el) => (el && el.getClientRects().length ? box(el.getBoundingClientRect()) : null);
 
+const PLAN = { id: 'mflaunchfx', space: 'side', title: 'Launch page', chat: 'pricing-page' }; // the board of ?scene=board
 let kept = { journalAt: JOURNAL }; // what AJournal shows in its window
 // What the page needs to know and to do. Rectangles are in this document's px.
 window.realStage = {
@@ -242,6 +249,23 @@ window.realStage = {
   write: (title, text, agent) => api.createNote({ title, text, agentId: globalThis.__realDemo.agentId(agent) }),
   task: (name, text) => globalThis.__orbitFixtureType(name, text),
   finish: (name) => globalThis.__orbitFixtureFinish(name),
+  openChat: (name) => openAgent(globalThis.__realDemo.agentId(name)), // its chat in the whole app
+  level: (lv) => setProactiveLevel('acme', null, lv),
+  // the board beside its chat: Add to Chat as the visitor clicks it, the words to go with it, the agent's answer
+  add() {
+    [...document.querySelectorAll('.board-head .board-act')].find((b) => /Add to Chat/.test(b.textContent))?.click();
+  },
+  ask(text) {
+    const term = peekSession(globalThis.__realDemo.agentId(PLAN.chat))?.term;
+    term?.input(` ${text}`);
+    setTimeout(() => term?.input('\r'), 500);
+  },
+  reply(text, to) {
+    if (stuck) return;
+    globalThis.__realDemo.stick(PLAN.title, text, to);
+    stuck = true;
+    globalThis.__orbitFixtureFinish(PLAN.chat);
+  },
   // Until the visitor is inside, the wheel scrolls the page, not the Map, the board or a list.
   quiet(on) {
     quiet = on;
@@ -259,8 +283,32 @@ initBridge({ page: 'main' });
 boot().then(async () => {
   setState({ isMobile: false, journalOpen: false, tour: null });
   setJournalAt(JOURNAL);
-  openMapAt();
+  if (!SCENE) openMapAt();
   await loadBoards();
+  if (SCENE === 'board') {
+    setState({ selectedSpaceId: PLAN.space, sidebarVisible: false, splitRatio: 0.57 });
+    openBoard(PLAN.id, PLAN.space);
+    openAgent(globalThis.__realDemo.agentId(PLAN.chat), { side: true });
+    let n = 0;
+    const t = setInterval(() => (frameBoard({ l: 30, r: 10, t: 70, b: 40 }) || ++n > 60) && clearInterval(t), 60);
+  }
+  if (SCENE === 'proactive') {
+    // the panel is the whole stage: it stays open, and a level turned up is followed by a look at the Space's chats
+    setState({ proactivePanel: true, proactiveSpace: 'acme', selectedSpaceId: 'acme' });
+    const order = ['off', 'light', 'medium', 'high'];
+    let levels = {};
+    subscribeState(() => {
+      const s = getState();
+      if (!s.proactivePanel) setState({ proactivePanel: true, proactiveSpace: 'acme' });
+      for (const [id, lv] of Object.entries(s.proactive?.spaces || {})) {
+        const old = levels[id] || 'off';
+        if (old === lv) continue;
+        levels = { ...levels, [id]: lv };
+        if (id === 'acme') say('level', lv);
+        if (order.indexOf(lv) > order.indexOf(old)) globalThis.__realDemo.look(id);
+      }
+    });
+  }
   // A chat, a form or a page that has no place among the pieces opens in the whole app.
   let was = getState();
   subscribeState(() => {
@@ -270,7 +318,7 @@ boot().then(async () => {
     const left = tab(s) !== tab(was) && tab(s) && tab(s) !== 'map' && tab(s) !== 'board';
     const asks = ['spaceDialog', 'shareDialog', 'accountDialog', 'signIn', 'fileView', 'dialog', 'quickPick'].some((k) => s[k] && !was[k]);
     was = s;
-    if (view.whole || !(left || asks)) return;
+    if (SCENE || view.whole || !(left || asks)) return;
     // an answered moment opens its chat: here the chat takes the card's place
     const id = globalThis.__realDemo.agentId(LEFT);
     if (left && !asks && tab(s) === `agent:${id}` && !s.proactive?.moments?.some((m) => m.agentId === id && m.status === 'shown')) return setTimeout(() => openMapAt());

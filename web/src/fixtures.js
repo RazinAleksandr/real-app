@@ -1369,14 +1369,13 @@ function demoBoards({ els, box, sticky, join, text, place }) {
   els.push(ring);
   const login = take('mfloginfx', 'Logged out', ['acme', 'website'], 40 * MIN, 9);
 
-  text(0, -100, 'The launch page, top to bottom', 32);
-  const top = box(0, 0, 420, 90, 'One sentence and one real screenshot', blue);
-  const prices = box(0, 150, 420, 90, 'Free · Pro · Team', blue);
-  const ask = box(0, 300, 420, 90, 'Questions people ask', blue);
+  text(0, -76, 'The launch page, top to bottom', 28);
+  const top = box(0, 0, 250, 80, 'One sentence and one real screenshot', blue);
+  const prices = box(0, 130, 250, 80, 'Free · Pro · Team, yearly first', blue);
+  const ask = box(0, 260, 250, 80, 'Questions people ask', blue);
   join(top, prices);
   join(prices, ask);
-  join(prices, sticky(520, 130, 'Yearly first. Monthly is one tap away'), note);
-  join(ask, sticky(520, 290, 'Take them from the support mail', '#b2f2bb'), note);
+  join(ask, sticky(25, 396, 'Take them from the support mail'), note);
   const launch = take('mflaunchfx', 'Launch page', ['side', 'landing'], 5 * HOUR, 6);
 
   text(0, -90, 'Learning to cook: five parts', 32);
@@ -1770,7 +1769,7 @@ function proactiveDb() {
     const a = name ? chat(name) : null;
     return { id: `mo-${o.kind}-${name || o.projectId}`, spaceId: a?.spaceId || o.spaceId, projectId: a ? a.projectId : o.projectId, agentId: a?.id || null, confidence: 0.6, model: 'claude-haiku-4-5', status: 'shown', ...o, createdAt: now - (o.ago || 30) * MIN, shownAt: now - (o.ago || 30) * MIN };
   };
-  const moments = PROACTIVE ? [] : DEMO ? [
+  const found = DEMO ? [
     mk('write-tests', { kind: 'unfinished', action: 'send', ago: 18, title: 'Write the login tests', why: 'The agent said login is next and stopped there. Nobody came back to it.', evidence: 'Signup and orders are covered: 9 tests, all pass. Login is next.', draft: 'Go on with the login tests: signing in, a wrong password and an expired session. Run the whole suite.', confidence: 0.66 }),
     mk(null, { kind: 'idea', action: 'new_chat', spaceId: 'acme', projectId: 'website', ago: 9, title: 'Try signing in on a phone in every build', why: 'Two chats this week fixed the login, and both times a person found the problem first.', evidence: 'Users get logged out after a page refresh. Find out why', draft: 'Add a check that signs in on a phone-sized screen, waits, reloads and is still signed in. Run it in every build.', confidence: 0.4 }),
     mk('pricing-page', { kind: 'next_step', action: 'send', ago: 25, title: 'Look at the price switch on a phone', why: 'The page is done, but nobody has seen the switch on a small screen.', evidence: 'Done: Free, Pro and Team, with a switch for monthly or yearly prices.', draft: 'Open the pricing page at 390 pixels wide and check the monthly or yearly switch. Fix what does not fit.', confidence: 0.5 }),
@@ -1789,7 +1788,8 @@ function proactiveDb() {
     projects: {},
     muted: {},
     quiet: { from: 22, to: 9 },
-    moments,
+    moments: PROACTIVE ? [] : found,
+    found,
     today: { date: '', spaces: PROACTIVE === 'off' ? {} : DEMO ? { acme: { looks: 5, costUsd: 0.016 }, side: { looks: 3, costUsd: 0.009 } } : { northwind: { looks: 6, costUsd: 0.021 }, research: { looks: 2, costUsd: 0.006 } } },
     looking: [],
   };
@@ -2662,11 +2662,17 @@ const DEMO_REPLIES = {
   'people get logged out again': 'Fixed: the cookie was lost when a tab slept. It is kept now, and a test covers it.',
   'show yearly prices first': 'Done: the switch starts on yearly, and monthly is one tap away.',
   'add the pasta recipe to the post': 'Done: the recipe is in the third part, with the shopping list on top.',
+  'build it the way the board says': 'Done: the prices come right after the screenshot, yearly first. The questions come from the support mail.',
   'add tests for login': 'Login is covered too: 14 tests, all pass.',
   'go on with the login tests: signing in, a wrong password and an expired session. run the whole suite': 'Login is covered too: signing in, a wrong password, an expired session. 14 tests, all pass.',
 };
 const DEMO_REPLY = 'Done. In a live session the agent’s own answer is here: this is sample data.';
-const demoReply = (a) => (a.answered && !a.turns?.length ? 'Done: the change is in place.' : DEMO_REPLIES[String(a.lastPrompt || '').trim().toLowerCase().replace(/[.!?]+$/, '')] || DEMO_REPLY);
+function demoReply(a) {
+  if (a.answered && !a.turns?.length) return 'Done: the change is in place.';
+  const said = String(a.lastPrompt || '').trim().toLowerCase().replace(/[.!?]+$/, '');
+  const key = Object.keys(DEMO_REPLIES).find((k) => said === k || said.endsWith(` ${k}`)); // after a pasted board or note
+  return key ? DEMO_REPLIES[key] : DEMO_REPLY;
+}
 function demoTranscript(agent, w, cols) {
   const L = [];
   const prompt = (text) => {
@@ -2753,7 +2759,7 @@ function transcript(agent, cols) {
 
 function inputBox(cols) {
   const rule = `${GREY}${'─'.repeat(Math.max(10, cols))}${RESET}`;
-  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}⏵⏵ bypass permissions on (shift+tab to cycle)${RESET}${ESC}2A\r${ESC}3G`;
+  return `${rule}\r\n> \r\n${rule}\r\n  ${GREY}${DEMO ? '? for shortcuts' : '⏵⏵ bypass permissions on (shift+tab to cycle)'}${RESET}${ESC}2A\r${ESC}3G`;
 }
 
 // Codex's TUI: a ">_ OpenAI Codex" box, "›" for prompts, "•" for what it does and says.
@@ -2922,6 +2928,8 @@ export class FakeTermSocket {
     }
     // test hook: lets scripts/smoke.mjs check what was pasted (bracketed, as the real TUIs ask for)
     for (const m of s.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)) (globalThis.__orbitFakePastes ||= []).push({ agent: this.agent.name, text: m[1] });
+    // a line break inside a paste is not Enter, and the path of a pasted picture shows as [Image #1], as in both agents
+    s = s.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (_, t) => t.replace(/[\r\n]+/g, ' ').replace(/\S*\/uploads\/\S+\.(png|jpe?g)/g, '[Image #1]'));
     // ignore escape sequences (arrows, shift+tab, bracketed paste markers, mouse)
     s = s.replace(/\x1b\[[0-9;?]*[A-Za-z~]/g, '').replace(/\x1b\r/g, '\n').replace(/\x1b./g, '').replace(/\x1b/g, '');
     for (const ch of s) {
@@ -3054,6 +3062,25 @@ if (DEMO) {
       p.moments.unshift(m);
       emitProactive();
       return m.id;
+    },
+    // a look at a Space somebody has just turned on (?proactive=off): what its level lets through shows up
+    async look(spaceId) {
+      const p = proactiveDb();
+      p.looking = [spaceId];
+      emitProactive();
+      await delay(1100);
+      p.looking = [];
+      const kinds = LEVEL_KINDS[p.spaces[spaceId] || 'off'];
+      const now = Date.now();
+      for (const m of p.found) {
+        const was = p.moments.find((x) => x.id === m.id);
+        if (m.spaceId !== spaceId || m.status === 'accepted' || !kinds.includes(m.kind) || (was && was.status !== 'dropped')) continue;
+        p.moments = [...p.moments.filter((x) => x !== was), { ...m, status: 'shown', snoozedUntil: undefined, createdAt: now, shownAt: now }];
+      }
+      const t = (p.today.spaces[spaceId] ||= { looks: 0, costUsd: 0 });
+      t.looks += 1;
+      t.costUsd = Number((t.costUsd + 0.0031).toFixed(4));
+      emitProactive();
     },
   };
 }
