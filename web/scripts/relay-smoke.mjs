@@ -178,6 +178,8 @@ try {
     await ctx.close();
   });
   await check('the same on the phone, through the relay', () => noteFiles(app.pg, async () => {
+    await app.pg.waitForTimeout(500);
+    if (await app.pg.locator('.gs-close').count()) await app.pg.click('.gs-close'); // a first start's list lies over New Note
     await app.pg.locator('.m-journal-btn, [data-tab="journal"]').first().click();
     await app.pg.locator('.m-journal button[aria-label="New Note"]').first().click();
   }, '.app.mobile'));
