@@ -25,9 +25,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   and skills, photos and files (**+**: each goes to the Mac as it is picked; send pastes their paths, which Claude Code and
   Codex attach or read), and Notes: an AJournal note of the chat's project attached to the message as its file, as the
   Mac's Add to chat does, and shown as a chip once sent (nothing is sent until you tap send). A chat that isn't running shows Resume in place of its terminal.
-- **AJournal**: the notes of your projects, the ones whose reminder came first, then by day; the filter button picks
-  All Notes, a Space, its General or a project. A note has its title and text, then its pictures, recordings and files;
-  **Attach** adds a photo, a file or a voice recording, the mic records in the note. The Mac transcribes a recording,
+- **AJournal**: your Spaces and their projects with notes: Insights in a line, the reminders that came, a row of every
+  Space, then a card per Space with its projects (their newest photo, last note and count), in the Spaces tab's order.
+  A project or a Space opens as its notes in cards, by month; search looks in all of them; the round + writes one.
+  A note has its title and text, then its pictures, recordings and files; **Attach** adds a photo, a file or a voice
+  recording, the mic records in the note. The Mac transcribes a recording,
   and a recording with several ideas offers them in the note: **Split into N Notes** (each with its part of the audio)
   or **Keep One Note**. A note written while the Mac is away waits on the phone and goes to the Mac, with the time it
   was written, when the Mac is back.
@@ -76,7 +78,8 @@ It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Ap
   (`RelayClient.swift`, as `web/src/relay.js`) and the Mac's API types (`API.swift`).
 - `Real/` is the app: `AppModel` (pairing, session, chats, tabs), `SpacesView` (home, a Space, search, Go to Chat),
   `NewSpaceView` (New Space, New project),
-  `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `NoteEditor`, `MapLayout` + `MapView`
+  `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `JournalHome` +
+  `NoteCard` + `NoteEditor`, `MapLayout` + `MapView`
   (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
   the APNs token to the Mac, a tap opens the chat).
 - `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
@@ -136,7 +139,10 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
-  `journal:all`, `journal:<space id>`, `note:<id>` or `note:new` on that screen.
+  `journal:all`, `journal:<space id>`, `journal:<space id>/<project id or general>`, `note:<id>` or `note:new` on that screen.
+- `-RealWorld <folder>` takes the demo's Spaces, chats and notes from `spaces.json`, `agents.json` and `notes.json` there
+  (the API's shapes; notes as `{"notes": […]}`) and the notes' files from `files/`: a screen with much more or less
+  data than the fixture world. Such data stays outside the repository.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
   with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in

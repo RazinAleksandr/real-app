@@ -739,6 +739,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   a refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex chat
   started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
   follows; the demo does the same with its own Codex chats.
+- **iPhone app AJournal** (`ios/Real/JournalView.swift`, `JournalHome.swift`, `NoteCard.swift`; rules in `Navigation.swift`
+  `JournalHome`, checked by `realkit-check`): the home is the notes by place. From the top: the search; Insights in one
+  line (weeks in a row with a note, Monday first, up to this week or the last one; this year's notes and the days they
+  were written on); *Waiting for your Mac* (the outbox); *Reminders* (the ones that came, amber, the circle is Done;
+  three, then Show N more); a row of every journal (All, the Spaces in the Mac's order with their marks, dimmed without
+  notes, Unsorted when it has some); then each Space **with notes** as a card: its head in its colour (mark, name,
+  notes · projects; a tap opens all its notes, the chevron folds it, `UserDefaults` `journalFolded`) and its projects
+  with notes as rows: the newest photo among the project's notes (else what they are: words or a recording), the name
+  (two lines at most), how long ago the last note was written and its title, how many. A Space without notes has no
+  card: the row keeps it in reach. The projects stand in the Spaces tab's order (`ChatOrder.spaceProjects` with the
+  same `projectSort`; General last), taken when the tab comes on screen: it follows chats, not notes, and holds while
+  you look. A place opens as a page: a Space's projects first, then its notes as cards by month, newest first. A
+  card: photos (four at most, then +N), title, six lines of words, the quote, the recording with its player; its place
+  when the page holds several, the reminder, "3 ideas", files, when; "…" and a long press have the note's menu. The
+  round + writes a note in the place on screen (the home: Auto); the last row always scrolls clear of it. Search
+  (the home: every note, what recordings said included; a page: its own) lists cards.
 - **iPhone app switcher** (`ChatSwitcher`, `SwitcherList` in `SpacesView.swift`): a tap on a chat's title (its
   name, status · project and a chevron; ⌘K with a keyboard) opens a sheet: Back to <the chat opened before>, the
   chat's project's other chats, Needs you, Recent (the last 8 opened on this iPhone, `UserDefaults` `recentChats`).
