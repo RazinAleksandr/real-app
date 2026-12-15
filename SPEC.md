@@ -590,6 +590,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     chosen with the keys or the mouse, until you type on; otherwise the first one found by its name, when the name has
     every word typed (a command, for example). A name that only matches loosely gives way to the best answer, which is
     the first row. Text that goes to the router selects the first row too.
+  - The whole name of a command (any case, with or without its "…") is that command: *Commands* comes first, the command
+    is its first row and selected, and nothing goes to the router, however many words it has.
   - Free text of three words or more (or 24 characters) also goes to `/api/route`: **Send to** comes first with the
     top suggestion and 3 alternatives, the Chats list under it.
   - Enter = **jump**: open the agent tab and type the text without submitting.
