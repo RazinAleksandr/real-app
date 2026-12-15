@@ -425,6 +425,7 @@ async function unitChecks() {
   fs.writeFileSync(older, 'older shot');
   fs.writeFileSync(newer, 'newer shot');
   fs.utimesSync(older, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  fs.utimesSync(newer, new Date(Date.now() - 1000), new Date(Date.now() - 1000)); // before the recording, not in the same millisecond
   // taken after the recording (a transcription may run later): offered, not attached
   const afterRecording = path.join(HOME_DIR, 'Desktop', 'Screenshot 2026-12-14 at 10.20.00.png');
   fs.writeFileSync(afterRecording, 'later shot');
