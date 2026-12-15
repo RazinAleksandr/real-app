@@ -415,8 +415,9 @@ async function unitChecks() {
   // What the speaker asked to attach: found by name in the project, the Desktop, Downloads, Documents or among the newest
   // screenshots; attached, offered or missing, as the note shows it; the user swaps, adds or dismisses in one tap.
   const HOME_DIR = path.join(SANDBOX, 'home');
-  const realHome = process.env.HOME;
-  process.env.HOME = HOME_DIR;
+  // os.homedir() reads HOME on macOS and Linux, USERPROFILE on Windows.
+  const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = process.env.USERPROFILE = HOME_DIR;
   process.env.ORBIT_NO_SCREENCAPTURE_PREFS = '1';
   for (const d of ['Desktop', 'Downloads', 'Documents']) fs.mkdirSync(path.join(HOME_DIR, d), { recursive: true });
   const older = path.join(HOME_DIR, 'Desktop', 'Screenshot 2026-12-14 at 10.00.00.png');
@@ -467,7 +468,7 @@ async function unitChecks() {
     req('screenshot').status === 'dismissed' && badPick?.status === 400 && gone?.status === 404 && outside === null && viaLink === null && !fs.existsSync(path.join(SANDBOX, 'hosts-copy')));
   engine.recognize = recognize;
   engine.draft = oldDraft;
-  process.env.HOME = realHome;
+  for (const [k, v] of Object.entries(realHome)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 
   // Ideas recorded with the old Record button: a note like the others; a recording it was cancelling is kept, stopped.
   const legacy = voiceJournal.create({ spaceId: 'jdemo', projectId: 'alpha' });
