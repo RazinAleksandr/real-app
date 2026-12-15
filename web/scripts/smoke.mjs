@@ -5390,6 +5390,20 @@ try {
       await p.waitForTimeout(60);
       const selected = await p.evaluate(() => window.getSelection().toString());
       expect(selected.length > 5, `selected ${JSON.stringify(selected)} in the Chat view`);
+      // ... also when the page is busy as the mouse goes down, so the keys are handed over only after it is up again
+      await p.evaluate(() => document.addEventListener('mousedown', () => { const end = performance.now() + 250; while (performance.now() < end); }, true));
+      for (let i = 0; i < 3; i++) {
+        await p.click(`${tile(me)} .xterm-screen`);
+        await p.waitForTimeout(60);
+        await p.mouse.dblclick(words.x + 20, words.y + 8);
+        await p.waitForTimeout(300);
+        const word = await p.evaluate(() => window.getSelection().toString());
+        expect(word.trim().length > 2, `busy page: a double-click selected ${JSON.stringify(word)}`);
+      }
+      // the keyboard's choice goes over selected text: ⌘ and the tile's number
+      await p.keyboard.press(`${mod}+Digit1`);
+      await p.waitForTimeout(60);
+      expect(await p.evaluate((n) => document.activeElement?.matches('.c-text') && document.activeElement.closest('.wall-tile').dataset.chat === n, names[0]), '⌘1 left the keys off the message field while text was selected');
     } finally {
       await ctx.close();
     }

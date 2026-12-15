@@ -47,20 +47,21 @@ export function wallColumns(n, width, height, cols = 0) {
 
 // The framed tile has the keys. A menu, a click on a title bar or a button of the Wall takes the browser's focus off its
 // terminal, and a tile in Chat view has no terminal to take it: without this the typing is lost, or goes on to the
-// chat that had the keys before. `asked`: the user chose this tile (⌘1–9, ⌘E…); otherwise whatever is being used
-// outside the Wall, and a name being typed in its bar, keep the keys.
+// chat that had the keys before. `chosen`: another tile got the frame, or the Wall came to the front; otherwise what is
+// being used outside the Wall, and a name being typed in its bar, keep the keys. `asked`: by a command (⌘1–9, ⌘E…);
+// otherwise text selected in a Chat view stays selected: the click that framed the tile may be the one selecting it.
 const typesIn = (el) => !!el?.matches?.('input, textarea, select, [contenteditable="true"]');
 const isCovered = (s) => !!(s.palette || s.quickPick || s.dialog || s.contextMenu || s.spaceDialog);
 
-function giveKeys(pane, asked) {
+function giveKeys(pane, chosen, asked) {
   const tile = pane?.querySelector('.wall-tile.focused');
   if (!tile || isCovered(getState())) return;
   const at = document.activeElement;
   if (at?.closest('[role="dialog"]')) return; // the notes picker over a Chat view
   if (tile.contains(at) && typesIn(at)) return;
-  if (!asked && at && at !== document.body && (!pane.contains(at) || (typesIn(at) && !at.closest('.wall-tile')))) return;
+  if (!chosen && at && at !== document.body && (!pane.contains(at) || (typesIn(at) && !at.closest('.wall-tile')))) return;
   const sel = window.getSelection();
-  if (!asked && sel && !sel.isCollapsed && tile.contains(sel.anchorNode)) return; // text selected in a Chat view, to copy it
+  if (!asked && sel && !sel.isCollapsed && tile.contains(sel.anchorNode)) return;
   const field = tile.querySelector('.term-elsewhere') ? null : tile.querySelector('.xterm-helper-textarea, .c-text:not(:disabled)');
   if (field) field.focus({ preventScroll: true });
   else if (!tile.contains(at)) tile.focus({ preventScroll: true }); // nothing to type in: at least not into another chat
@@ -77,6 +78,7 @@ export default function WallPane({ spaceId, visible, active }) {
   const pressedRef = useRef(false); // the mouse is down in the Wall
   const covered = useApp(isCovered);
   const asked = useApp((s) => s.wallKeys);
+  const askedRef = useRef(asked); // the last of them that was answered
   const gridRef = useRef(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [over, setOver] = useState(false); // a chat dragged over the Wall's free space
@@ -105,9 +107,19 @@ export default function WallPane({ spaceId, visible, active }) {
   const focusView = wall.views[wall.focus];
   // after the event that asked did its work; while the mouse is down in a tile not at all (it may select text): its
   // release asks again
-  const giveSoon = (chosen) => setTimeout(() => !pressedRef.current && giveKeys(paneRef.current, chosen), 0);
+  const giveSoon = (chosen) =>
+    setTimeout(() => {
+      if (pressedRef.current) return;
+      const now = getState().wallKeys;
+      const byCommand = now !== askedRef.current;
+      askedRef.current = now;
+      giveKeys(paneRef.current, chosen, byCommand);
+    }, 0);
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      askedRef.current = asked; // answered by the Wall in front
+      return undefined;
+    }
     const t = giveSoon(true);
     return () => clearTimeout(t);
   }, [active, wall.focus, wall.zoom, focusView, asked]);
