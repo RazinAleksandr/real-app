@@ -169,7 +169,7 @@ try {
     await pg.goto(`http://127.0.0.1:${PORT}/`);
     await pg.waitForSelector('.app');
     await noteFiles(pg, async () => {
-      await pg.keyboard.press('Meta+KeyJ');
+      await pg.click('.ab-journal'); // not ⌘J: CI runs this on Linux
       await pg.click('.journal-panel button[aria-label="New Note"]');
     }, '.app');
     const [note] = (await api('GET', '/api/notes')).notes;
