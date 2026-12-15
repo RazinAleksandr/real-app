@@ -18,6 +18,10 @@ const keyOf = (at) => (at ? `${at.kind}/${at.id || ''}/${at.project ?? ''}` : 'h
 const ALL = { kind: 'all' };
 const UNSORTED = { kind: 'unsorted' };
 
+// The way back: the page before, where each was scrolled to. The pane's is kept while it is closed: it opens where it was.
+const newTrail = () => ({ up: null, tops: {}, row: null, keys: false });
+const PANE = newTrail();
+
 // Each Space's projects as the Spaces tab orders them (the ↑↓ menu there). Taken when AJournal opens: nothing moves
 // while you look, and a new note moves nothing at all.
 function spacesOrder(s) {
@@ -62,7 +66,8 @@ export function JournalHome({ onBack = null, onClose = null }) {
   const [query, setQuery] = useState('');
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
-  const trail = useRef({ up: null, tops: {}, row: null, keys: false }); // the way back: the page before, where each was scrolled to
+  const own = useRef(null);
+  const trail = onClose ? PANE : (own.current ||= newTrail());
   const order = useMemo(() => spacesOrder(getState()), [sortBy, ready]);
   const s = getState();
   const scope = scopeOf(at || (onClose ? ALL : null), s);
@@ -71,7 +76,7 @@ export function JournalHome({ onBack = null, onClose = null }) {
   const q = query.trim();
 
   const show = (to, e) => {
-    const t = trail.current;
+    const t = trail;
     t.tops[key] = scroll.current.scrollTop;
     delete t.tops[keyOf(to)];
     t.up = { of: keyOf(to), at };
@@ -80,24 +85,29 @@ export function JournalHome({ onBack = null, onClose = null }) {
     setJournalAt(to);
   };
   // A page goes back to the one it was opened from; a Space's, opened from that Space's screen, to the home.
-  const up = home || onBack ? null : at ? () => setJournalAt(trail.current.up?.of === key ? trail.current.up.at : null)
+  const up = home || onBack ? null : at ? () => setJournalAt(trail.up?.of === key ? trail.up.at : null)
     : !hereOf(s).agent ? () => setState({ mobile: { ...s.mobile, journalFrom: 'home' } }) : null;
   const was = useRef(key);
   useLayoutEffect(() => {
     if (was.current === key) return;
-    const t = trail.current;
+    const t = trail;
     const back = t.row === was.current;
     was.current = key;
     setQuery('');
     scroll.current.scrollTop = t.tops[key] || 0;
     if (t.keys) scroll.current.querySelector(back ? `[data-at="${CSS.escape(t.row)}"]` : ROWS)?.focus({ focusVisible: true });
   }, [key]);
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    el.scrollTop = trail.tops[key] || 0;
+    return () => (trail.tops[was.current] = el.scrollTop);
+  }, []);
   const back = onBack || up;
   const onKeyDown = (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !up) return;
     e.preventDefault();
     e.stopPropagation();
-    trail.current.keys = true;
+    trail.keys = true;
     up();
   };
 
@@ -126,59 +136,61 @@ export function JournalHome({ onBack = null, onClose = null }) {
         }
       />
       <div className="jn-scroll" ref={scroll} onKeyDown={(e) => stepRows(e, ROWS)}>
-        <LargeTitle title={title} sub={sub} />
-        <label className="m-find jn-m-search">
-          <Icon name="search" size={15} strokeWidth={1.5} />
-          <input
-            value={query}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && query && (e.preventDefault(), e.stopPropagation(), setQuery(''))}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="search"
-          />
-          {query && (
-            <button type="button" className="m-find-clear" aria-label="Clear" onClick={() => setQuery('')}>
-              <Icon name="x" size={11} strokeWidth={2} />
-            </button>
-          )}
-        </label>
-        {q ? (
-          found.length ? (
-            <div className="jh-cards" role="list" aria-label="Notes">{found.map(card)}</div>
-          ) : (
-            <div className="m-empty">
-              <div className="m-empty-title">No notes match</div>
-              No note {home || scope.at.kind === 'all' ? '' : `in ${scope.label} `}has “{q}” in it.
-            </div>
-          )
-        ) : home ? (
-          notes.length > 0 && <Home notes={notes} shelves={shelves} now={now} show={show} />
-        ) : (
-          <>
-            {shelf && shelf.places.length > 1 && (
-              <div className="m-card jh-card-gap" style={accentOf(shelf.id)}>
-                <PlaceRows places={shelf.places} now={now} show={show} />
-              </div>
+        <div className="jh-body">
+          <LargeTitle title={title} sub={sub} />
+          <label className="m-find jn-m-search">
+            <Icon name="search" size={15} strokeWidth={1.5} />
+            <input
+              value={query}
+              placeholder={placeholder}
+              aria-label={placeholder}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && query && (e.preventDefault(), e.stopPropagation(), setQuery(''))}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="search"
+            />
+            {query && (
+              <button type="button" className="m-find-clear" aria-label="Clear" onClick={() => setQuery('')}>
+                <Icon name="x" size={11} strokeWidth={2} />
+              </button>
             )}
-            {byMonth(scope.notes, now).map((m) => (
-              <section key={m.key} aria-label={m.label}>
-                <h2 className="jh-month">{m.label}</h2>
-                <div className="jh-cards" role="list" aria-label="Notes">{m.notes.map(card)}</div>
-              </section>
-            ))}
-          </>
-        )}
-        {!q && loaded && !pool.length && (
-          <div className="m-empty">
-            <div className="m-empty-title">{home || scope.at.kind === 'all' ? 'No notes yet' : `No notes in ${scope.label}`}</div>
-            {home ? 'Write an idea down, add a picture or record your voice. Press + to start.' : 'Press + to write one here.'}
-          </div>
-        )}
+          </label>
+          {q ? (
+            found.length ? (
+              <div className="jh-cards" role="list" aria-label="Notes">{found.map(card)}</div>
+            ) : (
+              <div className="m-empty">
+                <div className="m-empty-title">No notes match</div>
+                No note {home || scope.at.kind === 'all' ? '' : `in ${scope.label} `}has “{q}” in it.
+              </div>
+            )
+          ) : home ? (
+            notes.length > 0 && <Home notes={notes} shelves={shelves} now={now} show={show} />
+          ) : (
+            <>
+              {shelf && shelf.places.length > 1 && (
+                <div className="m-card jh-card-gap" style={accentOf(shelf.id)}>
+                  <PlaceRows places={shelf.places} now={now} show={show} />
+                </div>
+              )}
+              {byMonth(scope.notes, now).map((m) => (
+                <section key={m.key} aria-label={m.label}>
+                  <h2 className="jh-month">{m.label}</h2>
+                  <div className="jh-cards" role="list" aria-label="Notes">{m.notes.map(card)}</div>
+                </section>
+              ))}
+            </>
+          )}
+          {!q && loaded && !pool.length && (
+            <div className="m-empty">
+              <div className="m-empty-title">{home || scope.at.kind === 'all' ? 'No notes yet' : `No notes in ${scope.label}`}</div>
+              {home ? 'Write an idea down, add a picture or record your voice. Press + to start.' : 'Press + to write one here.'}
+            </div>
+          )}
+        </div>
       </div>
       {!q && (
         <button type="button" className="jh-new" aria-label="New Note" title="New Note" onClick={() => openNoteSheet({ place: scope.place })}>

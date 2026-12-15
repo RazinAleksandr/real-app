@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
+  useApp, getState, toggleJournal, setJournalAt, onNoteMade, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
   remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote,
 } from '../state.js';
@@ -1327,7 +1327,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       sent.current = { title: p.title, text: p.text };
       const r = await saveNote(p, { writing: mode === 'words', keepalive });
       if (!r) return null;
-      if (!l.note) made.current = r.id;
+      if (!l.note) onNoteMade(sheet.nonce, (made.current = r.id));
       base.current = { title: r.title || '', text: r.text || '' };
       if (p.place !== undefined) sentPlace.current = l.place;
       return r;
@@ -1836,12 +1836,12 @@ export const hereKey = (s) => {
 };
 
 // The notes a list shows. at (state.journalAt): null = where you are: the chat's project (its notes and its Space's
-// General, as the chat sees them), else every note; { kind: 'all' }; { kind: 'unsorted' }; { kind: 'space', id,
+// General, as the chat sees them), else every note; { kind: 'chat', id }: that for one chat; { kind: 'all' }; { kind: 'unsorted' }; { kind: 'space', id,
 // project } (project '*' the whole Space, null its General). place: where a new note from this list goes.
 export function scopeOf(at, s) {
   let here = false;
-  if (!at) {
-    const { agent, spaceId } = hereOf(s);
+  if (!at || at.kind === 'chat') {
+    const { agent, spaceId } = at ? { agent: agentById(at.id, s) } : hereOf(s);
     if (agent && agent.spaceId !== 'other' && s.spaces.some((x) => x.id === agent.spaceId)) {
       at = { kind: 'space', id: agent.spaceId, project: agent.projectId || null };
       here = true;

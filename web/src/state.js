@@ -675,18 +675,28 @@ function dropNote(id) {
 
 // AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
 // Opened (⌘J, its button), the pane takes the keyboard: the open note, else its first note (Tab goes on from there);
-// closed, the keyboard goes back where it was.
+// closed, the keyboard goes back where it was. In the mobile layout it opens where it was closed: on that page, with
+// that note (a new one by the id its first save gave it).
 let journalReturn = null;
+let journalNote = null; // the note open when the pane closed: { id, nonce } of its sheet
+let noteMade = null; // the last new note saved: { id, nonce }
+export const onNoteMade = (nonce, id) => (noteMade = { nonce, id });
 export function toggleJournal(open = !state.journalOpen) {
   const was = state.journalOpen;
   if (open && !was) journalReturn = document.activeElement;
+  if (!open && was) journalNote = state.simple ? state.noteSheet : null;
   setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  if (open && !was && journalNote) {
+    const id = journalNote.id || (noteMade?.nonce === journalNote.nonce && noteMade.id);
+    journalNote = null;
+    if (id && state.notes.some((n) => n.id === id)) openNoteSheet({ id });
+  }
   if (open && !was) {
     requestAnimationFrame(() => {
       const pane = document.querySelector('.journal-panel');
       if (!pane || pane.contains(document.activeElement)) return;
       // focusVisible: a ring even when the mouse was used last (WebKit shows none for a focus made by a script then)
-      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex], .jh-row') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex], .jh-row, .jh-new') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
     });
   } else if (!open && was) {
     const back = journalReturn;
@@ -694,8 +704,18 @@ export function toggleJournal(open = !state.journalOpen) {
     if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
   }
 }
-// Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
-// { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).
+// The notes a chat can use, in the pane (a chat's notes button in the mobile layout); the button again closes it.
+export function toggleChatNotes(id) {
+  const shown = state.journalOpen && state.journalAt?.kind === 'chat' && state.journalAt.id === id && !state.noteSheet;
+  if (shown) return toggleJournal(false);
+  journalNote = null;
+  closeNoteSheet();
+  setJournalAt({ kind: 'chat', id });
+  toggleJournal(true);
+}
+// Which notes AJournal lists: null (the project of the chat in focus, else every note; in the mobile layout the home),
+// { kind: 'all' }, { kind: 'unsorted' }, { kind: 'chat', id } (what that chat can use) or { kind: 'space', id, project }
+// (project: '*' the whole Space, null its General, else one).
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }

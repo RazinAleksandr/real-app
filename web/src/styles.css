@@ -8071,12 +8071,16 @@ a.jn-asked-name:hover {
 }
 .jh {
   position: relative;
+  container-type: inline-size;
   background: var(--m-bg);
 }
 .jh .jn-scroll {
   --jh-foot: calc(86px + env(safe-area-inset-bottom)); /* over the tab bar */
-  container-type: inline-size;
   padding-bottom: calc(var(--jh-foot) + 78px);
+  overflow-x: hidden;
+}
+.jh-body {
+  width: 100cqi; /* the whole width: the scroll bar stands in the margin, both sides of a card stay equal */
 }
 :is(.journal-panel, .m-notes) .jh .jn-scroll {
   padding-bottom: 92px; /* the pane has no tab bar */
