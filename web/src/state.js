@@ -5,13 +5,14 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
+import { setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
 const mobileMq = mq('(max-width: 767px)');
+const roomyMq = mq('(min-width: 1280px)'); // the mobile layout has room for a chat's notes beside it
 
 // Layout keys carry an "@home" suffix (kept from the multi-window build so saved tabs survive).
 const wls = {
@@ -192,8 +193,10 @@ let state = {
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
   zoom: null, // interface zoom reported by Real.app (null in a browser)
   zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
-  isMobile: mobileMq.matches,
+  ...layoutOf(ls.get('settings', {}).layout),
   mobile: { screen: 'home', spaceId: null, agentId: null },
+  mobileList: { hidden: false, width: null, ...ls.get('mobileList', {}) }, // the wide mobile layout's list, kept on this device
+  mobileNotes: ls.get('mobileNotes', false), // ...and the open chat's notes beside it
   lastProject: null, // { spaceId, projectId }
   mapFocus: null, // { spaceId, projectId, nonce }: ask the Map to zoom to a region
   focusTree: 0, // bump to focus the sidebar tree
@@ -354,11 +357,11 @@ const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false 
 export async function boot({ palette = false } = {}) {
   if (RELAY_MODE && !palette) return bootRelay();
   initToken();
-  if (palette) setState({ paletteMode: true, isMobile: false });
+  if (palette) setState({ paletteMode: true, isMobile: false, mobileWide: false });
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
   window.addEventListener('storage', (e) => e.key === 'orbit.theme' && syncTheme());
-  if (!palette) mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  if (!palette) watchLayout();
 
   const params = new URLSearchParams(location.search);
   let fixtures = params.get('fixtures') === '1';
@@ -394,7 +397,7 @@ let relayLoaded = false;
 export async function bootRelay({ inBrowser = false } = {}) {
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
-  mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  watchLayout();
   setFixtures(false);
   const offer = readOffer();
   const saved = loadPairing();
@@ -1103,7 +1106,8 @@ export function openNoteSheet({ id = null, place = null, fixed = null, paths = [
 }
 // A note from anywhere (Inbox, Home, a notification): in the AJournal panel on the Mac, its screen on the phone.
 export function openNote(id) {
-  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
+  if (state.mobileWide) showDetail();
+  else if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
   else setState({ journalOpen: true });
   openNoteSheet({ id });
 }
@@ -1112,7 +1116,8 @@ export function openNote(id) {
 export function captureQuote({ agentId, quote, messageId = null, role = null }) {
   const a = agentById(agentId);
   const place = a && a.spaceId !== 'other' ? { spaceId: a.spaceId, projectId: a.projectId || null } : 'auto';
-  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
+  if (state.mobileWide) showDetail();
+  else if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
   else setState({ journalOpen: true });
   openNoteSheet({ place, source: { agentId, quote, ...(messageId ? { messageId, role } : {}) } });
 }
@@ -1133,7 +1138,7 @@ export function closeNoteSheet() {
 
 // Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
 export function noteContext(s = state) {
-  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: s.mobile.screen === 'agent' ? s.mobile.agentId : null };
+  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: mobileChatId(s) };
   return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
 }
 
@@ -1231,7 +1236,7 @@ export function defaultNotePlace(s = state) {
   let a = null;
   if (s.isMobile) {
     const m = s.mobile;
-    a = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    a = journalChat(s);
     spaceId = space(a ? a.spaceId : m.journalFrom === 'space' ? m.spaceId : null);
   } else {
     const shown = spacesSideBySide(s) || [s.selectedSpaceId];
@@ -1240,6 +1245,95 @@ export function defaultNotePlace(s = state) {
   }
   if (!spaceId) return 'auto';
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
+}
+
+// ------------------------------------------------------------------ the layout: desktop or mobile
+
+// A window under 768 px is always mobile. A wider one is when this device chose so (settings.layout: Settings →
+// Appearance, ⌘K, the Mac's View menu). Then (mobileWide) the phone's lists stand on the left and the open chat or note
+// on the right: `mobile.screen` is the list's screen, `mobile.agentId` the open chat. In a narrow window a chat is a
+// screen of its own (screen 'agent', `back` the list it was opened from).
+function layoutOf(layout) {
+  const wide = !mobileMq.matches && layout === 'mobile';
+  return { isMobile: mobileMq.matches || wide, mobileWide: wide, mobileRoomy: wide && roomyMq.matches };
+}
+function watchLayout() {
+  mobileMq.addEventListener?.('change', applyLayout);
+  roomyMq.addEventListener?.('change', applyLayout);
+}
+// The chat or the note that is open stays open: as a tab on the desktop, on the right of a wide mobile window, as a
+// screen of its own in a narrow one.
+function applyLayout() {
+  if (state.paletteMode) return;
+  const next = layoutOf(state.settings.layout);
+  const was = { isMobile: state.isMobile, mobileWide: state.mobileWide };
+  if (next.isMobile === was.isMobile && next.mobileWide === was.mobileWide) {
+    if (next.mobileRoomy !== state.mobileRoomy) setState(next);
+    return;
+  }
+  const chat = was.isMobile ? mobileChatId() : activeAgent()?.id || null;
+  if (!next.isMobile) {
+    setState({ ...next, ...(state.noteSheet ? { journalOpen: true } : {}) });
+    if (chat) openAgent(chat);
+    return;
+  }
+  const a = chat && agentById(chat);
+  const listOf = (m) => (m.screen !== 'agent' ? m : m.back?.screen ? m.back : projectOf(a));
+  let m = state.mobile;
+  let list = was.isMobile || !chat ? listOf(m) : projectOf(a);
+  if (next.mobileWide) {
+    if (chat && list.screen === 'map') list = projectOf(a);
+    const kept = m.spacesAt ? { spacesAt: listOf(m.spacesAt) } : {}; // the Spaces tab holds a list, not a chat
+    m = { ...m, screen: list.screen, spaceId: list.spaceId || null, projectId: list.projectId ?? null, agentId: chat || m.spacesAt?.agentId || null, back: null, trail: [], ...kept };
+  } else if (chat && list.screen === 'map') {
+    m = { ...m, spacesAt: { screen: 'agent', spaceId: a?.spaceId || null, agentId: chat } }; // the Map stays, the chat waits in Spaces
+  } else if (chat) {
+    m = { ...m, screen: 'agent', spaceId: a?.spaceId || null, agentId: chat, back: { screen: list.screen, spaceId: list.spaceId || null, projectId: list.projectId ?? null } };
+  }
+  setState({ ...next, mobile: m });
+}
+const projectOf = (a) => (a && a.spaceId !== 'other' ? { screen: 'project', spaceId: a.spaceId, projectId: a.projectId || null } : { screen: 'home', spaceId: null, projectId: null });
+
+/** Switch to Mobile Layout / Switch to Desktop Layout (⌘K, Home → This device, the Mac's View menu). */
+export function switchLayout() {
+  updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
+}
+
+/** The chat open in the mobile layout: its own screen in a narrow window, the right side of a wide one. */
+export const mobileChatId = (s = state) => (s.mobileWide || s.mobile.screen === 'agent' ? s.mobile.agentId || null : null);
+
+// A chat's notes stand beside it (a wide mobile window with room for them), unless AJournal is the list.
+export const notesBeside = (s = state) => s.mobileRoomy && s.mobileNotes && !!s.mobile.agentId && !['journal', 'map'].includes(s.mobile.screen);
+// The chat AJournal is about on the phone: opened from that chat, or beside it.
+export function journalChat(s = state) {
+  return (s.mobile.journalFrom === 'agent' || notesBeside(s)) && s.mobile.agentId ? agentById(s.mobile.agentId, s) : null;
+}
+
+// Wide mobile window: a chat opens on the right and the list stays; from the Map, its project's list comes.
+function openBeside(a, id) {
+  const m = state.mobile;
+  if (m.agentId && m.agentId !== id) onMobileChatLeft(m.agentId);
+  const done = { ...state.done };
+  delete done[id];
+  setState({ mobile: { ...m, ...(m.screen === 'map' ? projectOf(a) : {}), agentId: id, switcher: null }, noteSheet: notesBeside() ? state.noteSheet : null, done });
+}
+// The Map fills a wide mobile window: a note opened from it needs its list back.
+function showDetail() {
+  if (state.mobile.screen === 'map') setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: 'home' } });
+}
+let onMobileChatLeft = () => {};
+export const setOnMobileChatLeft = (fn) => (onMobileChatLeft = fn);
+
+/** Hide List / Show List (⌘B), and its width, in a wide mobile window. Kept on this device. */
+export function setMobileList(patch) {
+  const mobileList = { ...state.mobileList, ...patch };
+  ls.set('mobileList', mobileList);
+  setState({ mobileList });
+}
+export const toggleMobileList = () => setMobileList({ hidden: !state.mobileList.hidden });
+export function toggleMobileNotes(on = !state.mobileNotes) {
+  ls.set('mobileNotes', on);
+  setState({ mobileNotes: on, ...(on ? {} : { noteSheet: null }) });
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -1484,6 +1578,7 @@ export function openAgent(id, opts = {}) {
     // Back returns to the screen the chat was opened from (a list, a project, AJournal, the Map); chats opened from a
     // chat keep that one's way back (Switcher.jsx trail)
     const m = state.mobile;
+    if (state.mobileWide) return openBeside(a, id);
     const back = m.screen === 'agent' ? m.back : { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId };
     setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || m.spaceId, agentId: id, back, spacesAt: m.spacesAt } });
     if (state.done[id]) {
@@ -1936,6 +2031,11 @@ export function updateSettings(patch) {
   const settings = { ...state.settings, ...patch };
   ls.set('settings', settings);
   setState({ settings });
+  if ('layout' in patch) {
+    applyLayout();
+    if (state.mobileWide) toast({ key: 'layout', title: 'Mobile layout is on', body: `To go back: ${MOD}K, then Switch to Desktop Layout. It is also on the first screen, under This device.`, timeout: 9000 });
+    else dismissToast(state.toasts.find((t) => t.key === 'layout')?.id);
+  }
   if ('showAll' in patch || 'showOther' in patch) refresh().catch((e) => errorToast(e));
 }
 
@@ -2128,7 +2228,9 @@ export function rememberAgentKind(spaceId, kind) {
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
   if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
-  const a = activeAgent();
+  const { screen, spaceId, projectId } = state.mobile;
+  if (state.isMobile && spaceId && (screen === 'project' || screen === 'space')) return openNewForm({ spaceId, projectId: projectId ?? null }); // the list on screen
+  const a = state.isMobile ? agentById(mobileChatId()) : activeAgent();
   if (a) return openNewForm({ spaceId: a.spaceId, projectId: a.projectId });
   const lp = state.lastProject;
   if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp });

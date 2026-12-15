@@ -7,7 +7,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  setJournalAt, openNoteSheet, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  mobileChatId, notesBeside, switchLayout, toggleMobileList, setMobileList, toggleMobileNotes, newAgentHere,
   machineFor, machineLine, toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
@@ -17,12 +18,12 @@ import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
-  spaceRows, spaceAccent, matchChat,
+  spaceRows, spaceAccent, matchChat, MOD,
 } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
-import { ChatView, useChat, viaLabel, KEYS } from './Chat.jsx';
+import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
 import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
@@ -43,19 +44,22 @@ const TABS = [
   ['map', 'Map', 'map'],
 ];
 const tabOf = (screen) => (screen === 'journal' || screen === 'map' || screen === 'search' ? screen : 'spaces');
-export function goTab(tab) {
+// `first`: at once (⌘I: Needs you is on Home).
+export function goTab(tab, first = false) {
   const m = getState().mobile;
   const from = tabOf(m.screen);
-  if (tab === from) {
+  if (tab === from || first) {
     if (tab === 'spaces') go({ screen: 'home', spaceId: null, projectId: null });
     if (tab === 'journal') setJournalAt(null);
     if (tab === 'search') go({ searchFocus: Date.now() });
     return;
   }
+  // a wide window keeps its open chat on the right whatever the list shows
+  const chat = getState().mobileWide ? m.agentId : null;
   const spacesAt = from === 'spaces' ? { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId, agentId: m.agentId } : m.spacesAt;
   if (tab === 'spaces') {
     const at = spacesAt || { screen: 'home' };
-    go({ screen: at.screen, spaceId: at.spaceId || null, projectId: at.projectId ?? null, agentId: at.agentId || null, spacesAt: null });
+    go({ screen: at.screen, spaceId: at.spaceId || null, projectId: at.projectId ?? null, agentId: chat || at.agentId || null, spacesAt: null });
   } else {
     go({ screen: tab, spacesAt, journalFrom: tab === 'journal' ? 'home' : m.journalFrom, searchFocus: tab === 'search' ? Date.now() : null });
   }
@@ -64,7 +68,12 @@ export function goTab(tab) {
 export default function Mobile() {
   // ⌘K in the narrow window (or the app's own ⌘K, which asks for the palette) opens Go to Chat
   const palette = useApp((s) => s.palette);
-  const screen = useApp((s) => s.mobile.screen);
+  const wide = useApp((s) => s.mobileWide);
+  const map = useApp((s) => s.mobile.screen === 'map');
+  const chat = useApp((s) => mobileChatId(s));
+  const note = useApp((s) => !!s.noteSheet);
+  const beside = useApp((s) => notesBeside(s));
+  const { hidden, width } = useApp((s) => s.mobileList);
   useEffect(() => {
     if (!palette) return;
     setState({ palette: null });
@@ -81,14 +90,40 @@ export default function Mobile() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+  // A narrow window shows the list or the chat; a wide one the list and, right of it, the open note or chat (the Map
+  // takes the whole window). The chat keeps its place in the tree, so turning an iPad does not reload it.
+  const noteRight = note && !beside;
+  const list = wide ? map || !hidden || !(chat || note) : !chat;
+  const detail = wide ? !map : !!chat;
   return (
     <>
-      <MobileScreen />
-      {screen !== 'agent' && <TabBar />}
+      <div className={cx('m-frame', wide && 'wide', list && !map && 'has-list', beside && 'has-notes')} style={wide && width ? { '--list-w': `${width}px` } : undefined}>
+        {list && (
+          <div key="list" className={cx('m-list', map && 'full')}>
+            <MobileScreen />
+            <TabBar />
+            {wide && !map && <ListSash />}
+          </div>
+        )}
+        {detail && (
+          <div key="detail" className="m-detail">
+            {chat ? <MobileAgent key={chat} id={chat} /> : <NothingOpen />}
+            {wide && noteRight && <NoteSheet />}
+          </div>
+        )}
+        {beside && (
+          <div key="notes" className="m-notes">
+            <div className="m-screen m-journal">
+              <NotesList mobile onClose={() => toggleMobileNotes(false)} />
+            </div>
+            <NoteSheet />
+          </div>
+        )}
+      </div>
       <Switcher />
       <NewSpaceScreen />
       <NewChatScreen />
-      <NoteSheet />
+      {!wide && <NoteSheet />}
       <MobileProactive />
     </>
   );
@@ -119,9 +154,52 @@ function MobileOrb() {
   );
 }
 
+// The right side of a wide window before anything is opened: what goes there, and how to fill it.
+function NothingOpen() {
+  const journal = useApp((s) => s.mobile.screen === 'journal');
+  const spaces = useApp((s) => visibleSpaces(s).some((sp) => !sp.virtual));
+  return (
+    <div className="m-nothing">
+      <Icon name={journal ? 'journal' : 'chat'} size={44} strokeWidth={0.9} />
+      <div className="m-nothing-title">{journal ? 'No note open' : 'No chat open'}</div>
+      <p>{journal ? 'Pick a note on the left, or write a new one.' : 'Pick a chat on the left, or start a new one.'}</p>
+      {journal ? (
+        <button type="button" className="m-nothing-btn" onClick={() => openNoteSheet({ place: 'auto' })}>
+          New Note
+        </button>
+      ) : (
+        spaces && (
+          <button type="button" className="m-nothing-btn" onClick={newAgentHere}>
+            New Chat
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+// The line between the list and the chat: a drag sets the list's width, a double click gives it back.
+function ListSash() {
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const left = el.parentElement.getBoundingClientRect().left;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing-col');
+    const move = (ev) => setMobileList({ width: Math.round(Math.max(280, Math.min(window.innerWidth / 2, ev.clientX - left))) });
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      document.body.classList.remove('resizing-col');
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up, { once: true });
+    el.addEventListener('pointercancel', up, { once: true });
+  };
+  return <div className="sash sash-v" onPointerDown={onPointerDown} onDoubleClick={() => setMobileList({ width: null })} />;
+}
+
 function MobileScreen() {
   const m = useApp((s) => s.mobile);
-  if (m.screen === 'agent' && m.agentId) return <MobileAgent key={m.agentId} id={m.agentId} />;
   if (m.screen === 'map') return <MobileMap />;
   if (m.screen === 'journal') return <MobileJournal />;
   if (m.screen === 'search') return <Switcher tab />;
@@ -159,16 +237,23 @@ function TabBar() {
 }
 
 // AJournal: a tab; a chat's Notes button opens its project's notes.
+// With room beside the chat (a wide window from 1280 px) they open there; else the list shows them.
 const openJournal = () => {
   setJournalAt(null);
-  const m = getState().mobile;
-  go({ screen: 'journal', journalFrom: m.screen, spacesAt: tabOf(m.screen) === 'spaces' ? { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId, agentId: m.agentId } : m.spacesAt });
+  const { mobile: m, mobileWide, mobileRoomy } = getState();
+  if (mobileRoomy) return toggleMobileNotes();
+  if (mobileWide) {
+    setMobileList({ hidden: false });
+    if (m.screen === 'journal') return m.journalFrom === 'agent' ? goTab('spaces') : go({ journalFrom: 'agent' });
+  }
+  go({ screen: 'journal', journalFrom: mobileWide ? 'agent' : m.screen, spacesAt: tabOf(m.screen) === 'spaces' ? { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId, agentId: m.agentId } : m.spacesAt });
 };
 
 function MobileJournal() {
   const m = useApp((s) => s.mobile);
   // a tab of its own; from a chat's AJournal button (that chat's project's notes) Back returns to the chat
-  const back = m.journalFrom === 'agent' && m.agentId ? () => go({ screen: 'agent' }) : null;
+  const wide = useApp((s) => s.mobileWide);
+  const back = m.journalFrom === 'agent' && m.agentId ? () => (wide ? goTab('spaces') : go({ screen: 'agent' })) : null;
   return (
     <div className="m-screen m-journal">
       <NotesList mobile onBack={back} />
@@ -264,11 +349,13 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   const rootRun = !place && runsInOf(a) === 'root';
   const event = place === 'full' ? a.lastReply || a.lastPrompt : a.lastPrompt;
   const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
+  const open = useApp((s) => s.mobileWide && s.mobile.agentId === a.id); // a wide window shows it on the right
   const { tapped, props } = useHold(() => agentMenuItems(a));
   return (
     <button
       type="button"
-      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two')}
+      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open')}
+      aria-current={open || undefined}
       data-flip={a.id}
       onClick={() => tapped() && openAgent(a.id)}
       {...props}
@@ -320,6 +407,7 @@ function MobileHome() {
   const now = useNow();
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
+  const wide = useApp((s) => s.mobileWide);
   const [filter, setFilterState] = useState(() => store.get('mobileSpace', null));
   const [more, setMore] = useState({});
   const shownSpaces = visibleSpaces({ spaces, settings: { showOther } });
@@ -416,12 +504,18 @@ function MobileHome() {
             <SpaceCard key={sp.id} space={sp} spaces={spaces} agents={agents} now={now} theme={theme} />
           ))}
         </section>
-        {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively */}
-        {!isApp() && (
+        {/* push is for a phone's browser; Real.app (its narrow window shows this page) notifies natively. A narrow
+            window is always mobile, so only a wide one offers the desktop layout. */}
+        {(wide || !isApp()) && (
           <section className="m-device">
             <h2 className="m-section">This device</h2>
             <div className="m-card">
-              <MobileNotify />
+              {wide && (
+                <button type="button" className="m-more m-add m-to-desktop" onClick={switchLayout}>
+                  <Icon name="desktop" size={17} strokeWidth={1.4} /> Switch to Desktop Layout
+                </button>
+              )}
+              {!isApp() && <MobileNotify />}
             </div>
           </section>
         )}
@@ -927,20 +1021,14 @@ function MobileAgent({ id }) {
   };
   const view = mode === 'terminal' && canTerm ? 'terminal' : 'chat';
   const chat = useChat(id, view === 'chat', agent?.status === 'working');
-  const [text, setText] = useState('');
+  const wide = useApp((s) => s.mobileWide);
+  const notesOn = useApp((s) => notesBeside(s) || (s.mobileWide && s.mobile.screen === 'journal' && s.mobile.journalFrom === 'agent'));
+  const listShown = useApp((s) => !s.mobileList.hidden);
   const next = useApp((s) => nextWaiting(s.agents, id));
   useEffect(() => noteOpened(id), [id]);
   const back = () => backFromChat(agent);
   // the terminal: keys and text go straight over its socket
   const sendKey = (seq) => getSession(id).send(seq);
-  const submit = () => {
-    if (!text) {
-      sendKey('\r');
-      return;
-    }
-    getSession(id).submitText(text);
-    setText('');
-  };
   const where = chat.loaded ? viaLabel(chat.sendVia) : null;
   const sub = agent ? [STATUS_LABEL[agent.status], agent.projectId ? projectTitle(space, agent.projectId) : space?.title, where].filter(Boolean).join(' · ') : '';
   return (
@@ -948,13 +1036,14 @@ function MobileAgent({ id }) {
       <NavBar
         title={agent ? agent.name : id.slice(0, 8)}
         sub={sub}
-        onBack={back}
+        onBack={wide ? null : back}
+        side={wide && <Round icon="sidebar" label={listShown ? 'Hide List' : 'Show List'} title={`${listShown ? 'Hide List' : 'Show List'} (${MOD}B)`} className="m-list-toggle" onClick={toggleMobileList} />}
         onHoldBack={() => openSwitcher(false)}
         onTitle={() => openSwitcher(false)}
         actions={
           agent ? (
             <div className="m-capsule">
-              <button type="button" className="m-capsule-btn m-journal-btn" aria-label="AJournal" title="Notes of this chat's project" onClick={openJournal}>
+              <button type="button" className={cx('m-capsule-btn m-journal-btn', notesOn && 'on')} aria-pressed={wide ? notesOn : undefined} aria-label="AJournal" title="Notes of this chat's project" onClick={openJournal}>
                 <Icon name="journal" size={18} strokeWidth={1.4} />
               </button>
               <button
@@ -1018,28 +1107,42 @@ function MobileAgent({ id }) {
               </button>
             ))}
           </div>
-          <form
-            className="m-input m-composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            <input
-              className={cx('input', 'm-text')}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={`Message ${agent.name}`}
-              enterKeyHint="send"
-              autoCapitalize="sentences"
-              autoComplete="off"
-            />
-            <button type="submit" className="m-send" aria-label="Send" title="Send" onPointerDown={(e) => e.preventDefault()}>
-              <Icon name="arrowUp" size={17} strokeWidth={2} />
-            </button>
-          </form>
+          <TermComposer agent={agent} />
         </>
       )}
     </div>
+  );
+}
+
+// The line under a chat's terminal: its text goes to the terminal with Enter, an empty one sends Enter itself. What is
+// typed stays with the chat until it is sent, whatever the window or the layout does meanwhile.
+function TermComposer({ agent }) {
+  const key = `term.${agent.id}`;
+  const [text, setTextState] = useState(() => readDraft(key));
+  const setText = (t) => {
+    setTextState(t);
+    saveDraft(key, t);
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (!text) return getSession(agent.id).send('\r');
+    getSession(agent.id).submitText(text);
+    setText('');
+  };
+  return (
+    <form className="m-input m-composer" onSubmit={submit}>
+      <input
+        className={cx('input', 'm-text')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={`Message ${agent.name}`}
+        enterKeyHint="send"
+        autoCapitalize="sentences"
+        autoComplete="off"
+      />
+      <button type="submit" className="m-send" aria-label="Send" title="Send" onPointerDown={(e) => e.preventDefault()}>
+        <Icon name="arrowUp" size={17} strokeWidth={2} />
+      </button>
+    </form>
   );
 }

@@ -2733,7 +2733,7 @@ try {
     pg.on('pageerror', (e) => errors.push(e.message));
     pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   };
-  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready'));
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout')); // what it says at the start
   const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
 
   {
@@ -2755,7 +2755,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,saveAll,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2876,6 +2876,23 @@ try {
         expect((await lastPosted(a, 1))[0]?.action === 'reset', 'reset did not post zoom reset');
         await a.waitForSelector('[data-setting="notify"] a[href^="x-apple.systempreferences:"]');
         expect(!(await a.locator('[data-setting="desktopNotify"]').count()), 'the browser notification toggle shows in the app');
+      });
+
+      await check('app: View → Mobile Layout (orbitApp.switchLayout) goes there and back; the page tells the menu its layout, and that a narrow window has no other', async () => {
+        const last = async () => a.evaluate(() => JSON.stringify(window.__posted.filter((m) => m.type === 'layout').pop()));
+        expect((await last()) === '{"type":"layout","mobile":false,"narrow":false}', `at first: ${await last()}`);
+        await a.evaluate(() => window.orbitApp.switchLayout());
+        await a.waitForSelector('.app.mobile.wide');
+        expect((await last()) === '{"type":"layout","mobile":true,"narrow":false}', `after the menu: ${await last()}`);
+        await a.waitForSelector('.m-device .m-to-desktop'); // Real.app has This device too, for this row
+        await a.evaluate(() => window.orbitApp.switchLayout());
+        await a.waitForSelector('.sidebar');
+        const was = a.viewportSize();
+        await a.setViewportSize({ width: 600, height: was.height });
+        await a.waitForSelector('.app.mobile:not(.wide)');
+        expect((await last()) === '{"type":"layout","mobile":true,"narrow":true}', `narrow: ${await last()}`);
+        await a.setViewportSize(was);
+        await a.waitForSelector('.sidebar');
       });
     } finally {
       await ctx.close();
@@ -5178,6 +5195,255 @@ try {
     }
   });
 
+  // ---------------------------------------------------------------- the mobile layout in a wide window
+  // width: the window; layout: what this device chose ('mobile' unless given); touch: an iPad's page
+  const wideMobile = async (fn, { width = 1194, height = 834, layout = 'mobile', touch = false, scheme = 'dark' } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, colorScheme: scheme });
+    if (layout) await ctx.addInitScript((l) => localStorage.getItem('orbit.settings') || localStorage.setItem('orbit.settings', JSON.stringify({ layout: l })), layout);
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector(layout ? '.app.mobile' : '.sidebar');
+      await fn(m);
+    } finally {
+      await ctx.close();
+    }
+  };
+  const paletteOpen = async (m) => {
+    await m.keyboard.press('Meta+k');
+    await m.waitForFunction(() => document.activeElement?.matches('.palette .pal-input, .m-switcher input'));
+  };
+  const command = async (m, words) => {
+    await paletteOpen(m);
+    await m.keyboard.type(words);
+    await m.waitForTimeout(250);
+    await m.keyboard.press('Enter');
+  };
+  const openWide = async (m, name) => {
+    await m.locator(`.m-list .m-row:has(.m-row-name:text-is("${name}"))`).first().click();
+    await m.waitForSelector(`.m-detail .m-title-text:text-is("${name}")`);
+  };
+
+  await check('layout: a wide window goes to the mobile layout from Settings and ⌘K and back from ⌘K and This device; the choice is kept after a reload; a narrow window is mobile either way', async () => {
+    await wideMobile(async (m) => {
+      expect(!(await m.locator('.app.mobile').count()), 'a wide window starts in the mobile layout');
+      await m.keyboard.press('Meta+,');
+      await m.click('[data-setting="layout"] button:text-is("Mobile")');
+      await m.waitForSelector('.app.mobile.wide .m-frame.wide .m-home');
+      const toast = await m.locator('.toast:has-text("Mobile layout is on")').boundingBox();
+      expect(toast.y > 100 && toast.x > 394 && toast.width <= 380, `the message covers a bar or the list: ${JSON.stringify(toast)}`);
+      await m.reload();
+      await m.waitForSelector('.app.mobile.wide .m-home');
+      await m.click('.m-device .m-to-desktop');
+      await m.waitForSelector('.sidebar');
+      expect(!(await m.locator('.app.mobile').count()), 'This device did not bring the desktop layout back');
+      await m.reload();
+      await m.waitForSelector('.sidebar');
+      await command(m, '>mobile layout');
+      await m.waitForSelector('.app.mobile.wide');
+      await m.setViewportSize({ width: 600, height: 834 });
+      await m.waitForSelector('.app.mobile:not(.wide) .m-screen');
+      expect(!(await m.locator('.m-to-desktop').count()), 'a narrow window offers the desktop layout');
+      await m.setViewportSize({ width: 1194, height: 834 });
+      await m.waitForSelector('.app.mobile.wide');
+      await command(m, 'switch to desktop');
+      await m.waitForSelector('.sidebar');
+      await m.setViewportSize({ width: 600, height: 834 }); // the desktop layout chosen: a narrow window is mobile all the same
+      await m.waitForSelector('.app.mobile:not(.wide)');
+    }, { layout: null });
+  });
+
+  await check('mobile layout, wide: the list and the open chat side by side from 768 to 1920 px, the open chat marked in the list; text keeps a readable width and the terminal takes it all', async () => {
+    await wideMobile(async (m) => {
+      await m.waitForSelector('.m-detail .m-nothing:has-text("No chat open")');
+      await openWide(m, 'aiops-mcp-tools');
+      for (const [width, height] of [[768, 1024], [834, 1194], [1024, 768], [1194, 834], [1440, 900], [1920, 1080]]) {
+        await m.setViewportSize({ width, height });
+        for (const view of ['Terminal', 'Chat']) {
+          await m.click(`.m-detail .m-seg-btn:text-is("${view}")`);
+          await m.waitForSelector(view === 'Chat' ? '.m-detail .c-assistant' : '.m-detail .xterm-screen');
+          await m.waitForTimeout(250);
+          const at = await m.evaluate(() => {
+            const box = (q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && { l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width) }; };
+            return { list: box('.m-list'), chat: box('.m-detail'), text: box('.c-assistant'), term: box('.m-detail .xterm'), open: [...document.querySelectorAll('.m-list .m-row.open .m-row-name')].map((x) => x.textContent), over: document.documentElement.scrollWidth - innerWidth, back: !!document.querySelector('.m-detail .m-back') };
+          });
+          const where = `${width} ${view}: ${JSON.stringify(at)}`;
+          expect(at.list.w >= 300 && at.list.r === at.chat.l && at.chat.r === width && at.over <= 0 && !at.back, `not side by side, ${where}`);
+          expect(at.open.join() === 'aiops-mcp-tools', `marked in the list, ${where}`);
+          if (view === 'Chat') expect(at.text.w <= 762, `the text is as wide as the monitor, ${where}`);
+          else expect(at.term.w > at.chat.w - 60, `the terminal leaves room unused, ${where}`);
+        }
+      }
+    }, { touch: true });
+  });
+
+  await check('mobile layout, wide: the last row of every list clears the tab bar; Search keeps its list beside the chat it opens; AJournal shows a note on the right; the Map takes the window and a chat from it brings its project', async () => {
+    await wideMobile(async (m) => {
+      const clears = async (what, row) => {
+        await m.locator('.m-list :is(.m-scroll, .jn-scroll)').first().evaluate((el) => (el.scrollTop = el.scrollHeight));
+        await m.waitForTimeout(150);
+        const [last, bar] = [await m.locator(row).last().boundingBox(), await m.locator('.m-tabs').boundingBox()];
+        expect(last.y + last.height <= bar.y, `${what}: the last row ends at ${Math.round(last.y + last.height)}, the tab bar starts at ${Math.round(bar.y)}`);
+      };
+      await clears('Home', '.m-list .m-space-row');
+      await m.locator('.m-space-row:has-text("Northwind")').click();
+      await m.waitForSelector('.m-list .m-space');
+      await clears('a Space', '.m-list .m-project-head');
+      await m.click('.m-tab-search');
+      await m.waitForFunction(() => document.activeElement?.matches('.m-search-screen input'));
+      await m.keyboard.type('ledger');
+      await m.waitForSelector('.m-search-screen .m-sw-found .m-row');
+      await openWide(m, 'ledger-perf');
+      expect((await m.inputValue('.m-search-screen .m-find input')) === 'ledger' && (await m.locator('.m-search-screen .m-row.open').count()) === 1, 'the search did not stay beside its chat');
+      await clears('Search', '.m-search-screen .m-row');
+      await m.click('.m-tab[data-tab="journal"]');
+      await m.click('.jn-note-row:has-text("Eval drop")');
+      await m.waitForSelector('.m-detail .jn-sheet');
+      expect((await m.locator('.m-list .jn-note-row.open').count()) === 1, 'the open note is not marked in the list');
+      const [list, sheet] = [await m.locator('.m-list').boundingBox(), await m.locator('.m-detail .jn-sheet').boundingBox()];
+      expect(Math.abs(sheet.x - list.width) <= 1, `the note covers the list: it starts at ${sheet.x}`);
+      await clears('AJournal', '.m-list .jn-note-row');
+      await m.click('.m-tab[data-tab="map"]');
+      await m.waitForSelector('.m-list.full .map-view');
+      expect(Math.round((await m.locator('.map-view').boundingBox()).width) === 1194 && !(await m.locator('.m-detail').count()), 'the Map does not take the window');
+      await paletteOpen(m);
+      await m.keyboard.type('voice-latency');
+      await m.waitForSelector('.m-switcher .m-sw-found .m-row');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-detail .m-title-text:text-is("voice-latency")');
+      await m.waitForSelector('.m-list .m-project .m-large-title:text-is("voice-agents")');
+      await m.click('.m-tab[data-tab="map"]'); // the chat that is open already, from over the Map
+      await m.waitForSelector('.m-list.full .map-view');
+      await paletteOpen(m);
+      await m.keyboard.type('voice-latency');
+      await m.waitForSelector('.m-switcher .m-sw-found .m-row');
+      await m.keyboard.press('Enter');
+      await m.waitForSelector('.m-detail .m-title-text:text-is("voice-latency")');
+    });
+  });
+
+  await check('mobile layout: the open chat, what is typed in it and where it is scrolled survive the layout going on and off, an iPad turning and the window getting narrow', async () => {
+    await wideMobile(async (m) => {
+      const size = async (width, height = 560) => {
+        await m.setViewportSize({ width, height });
+        await m.waitForTimeout(700);
+      };
+      const shown = () => m.locator('.m-top .m-title-text').evaluateAll((all) => all.map((x) => x.textContent).filter(Boolean).pop());
+      const row = () => m.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].map((x) => x.textContent.trim()).find(Boolean));
+      await openWide(m, 'aiops-mcp-tools');
+      await m.locator('.m-detail .m-seg-btn:text-is("Terminal")').click();
+      await m.waitForFunction(() => /proceed/.test(document.querySelector('.xterm-rows')?.textContent || ''), null, { timeout: 5000 });
+      await m.fill('.m-text', 'half a message');
+      await m.locator('.xterm').hover();
+      await m.mouse.wheel(0, -60);
+      await m.waitForTimeout(300);
+      const line = await row();
+      for (const width of [744, 1133, 600, 1194]) {
+        await size(width);
+        expect((await shown()) === 'aiops-mcp-tools' && (await m.inputValue('.m-text')) === 'half a message', `at ${width}: ${await shown()}, "${await m.inputValue('.m-text')}"`);
+        expect((await row()) === line, `the terminal at ${width} starts with "${await row()}", was "${line}"`);
+      }
+      await command(m, 'switch to desktop');
+      await m.waitForSelector('.tab.active:has-text("aiops-mcp-tools")');
+      await command(m, '>mobile');
+      await m.waitForSelector('.m-detail .m-title-text:text-is("aiops-mcp-tools")');
+      expect((await m.inputValue('.m-text')) === 'half a message', 'the message under the terminal is gone after the desktop layout');
+      // the Chat view, long enough to scroll
+      await m.click('.m-tab-search');
+      await m.waitForFunction(() => document.activeElement?.matches('.m-search-screen input'));
+      await m.keyboard.type('gpu usage');
+      await openWide(m, 'dash-gpu-usage');
+      await m.locator('.m-detail .m-seg-btn:text-is("Chat")').click();
+      for (let i = 1; i <= 6; i++) {
+        await m.fill('.c-text', `Message ${i}: ${'a few more words that wrap somewhere else in a window of another width '.repeat(1 + (i % 3))}`);
+        await m.keyboard.press('Meta+Enter');
+        await m.waitForSelector(`.c-user:has-text("Message ${i}:")`);
+      }
+      await m.fill('.c-text', 'not sent yet');
+      await m.waitForTimeout(2500); // the demo's answers
+      const first = () => m.evaluate(() => {
+        const list = document.querySelector('.c-list');
+        const top = list.getBoundingClientRect().top;
+        return [...list.querySelectorAll('[data-m]')].find((x) => x.getBoundingClientRect().bottom > top + 1).textContent.slice(0, 12);
+      });
+      await m.locator('.c-list').evaluate((el) => (el.scrollTop = el.scrollHeight / 2));
+      await m.waitForTimeout(200);
+      const at = await first();
+      for (const width of [744, 1440, 1194]) {
+        await size(width);
+        expect((await first()) === at && (await m.inputValue('.c-text')) === 'not sent yet', `the chat at ${width} starts with "${await first()}" (was "${at}"), the message: "${await m.inputValue('.c-text')}"`);
+      }
+      await command(m, 'switch to desktop');
+      await m.waitForSelector('.tab.active:has-text("dash-gpu-usage")');
+      await command(m, '>mobile');
+      await m.waitForSelector('.m-detail .c-assistant');
+      await m.waitForTimeout(500);
+      expect((await first()) === at && (await m.inputValue('.c-text')) === 'not sent yet', `after the desktop layout the chat starts with "${await first()}" (was "${at}"), the message: "${await m.inputValue('.c-text')}"`);
+    }, { height: 560 });
+  });
+
+  await check('mobile layout, wide: Hide List (its button, ⌘B) gives the chat the window and is kept; a narrow window and the desktop have no such button; a drag sets the list\'s width', async () => {
+    await wideMobile(async (m) => {
+      await openWide(m, 'aiops-mcp-tools');
+      await m.click('.m-detail .m-list-toggle');
+      await m.waitForSelector('.m-list', { state: 'detached' });
+      expect(Math.round((await m.locator('.m-detail').boundingBox()).width) === 1194, 'the chat did not take the window');
+      await m.locator('.m-detail .m-text').click();
+      await m.keyboard.press('Meta+b');
+      await m.waitForSelector('.m-list');
+      await m.keyboard.press('Meta+b');
+      await m.waitForSelector('.m-list', { state: 'detached' });
+      await m.reload();
+      await m.waitForSelector('.m-list .m-home'); // nothing is open yet: the list is there to open something
+      await openWide(m, 'aiops-mcp-tools').catch(() => {});
+      await m.waitForSelector('.m-list', { state: 'detached' });
+      await m.click('.m-detail .m-list-toggle[aria-label="Show List"]');
+      const before = (await m.locator('.m-list').boundingBox()).width;
+      await m.mouse.move(before - 1, 400);
+      await m.mouse.down();
+      await m.mouse.move(before + 89, 400, { steps: 4 });
+      await m.mouse.up();
+      const after = (await m.locator('.m-list').boundingBox()).width;
+      expect(Math.abs(after - before - 90) < 4, `the list went from ${before} to ${after}`);
+      await m.setViewportSize({ width: 700, height: 834 });
+      await m.waitForSelector('.app.mobile:not(.wide) .m-agent');
+      expect(!(await m.locator('.m-list-toggle').count()), 'a narrow window has the Hide List button');
+      await m.setViewportSize({ width: 1194, height: 834 });
+      await m.waitForSelector('.m-frame.wide');
+      await command(m, 'switch to desktop');
+      await m.waitForSelector('.sidebar');
+      expect(!(await m.locator('.m-list-toggle').count()), 'the desktop has the Hide List button');
+    });
+  });
+
+  await check('mobile layout, wide: a chat\'s AJournal button shows its project\'s notes beside it from 1280 px, and in the list below that; a press beside Go to Chat closes it and goes no further', async () => {
+    await wideMobile(async (m) => {
+      await openWide(m, 'voice-latency');
+      await m.click('.m-journal-btn');
+      await m.waitForSelector('.m-notes .jn-note-row');
+      expect((await m.locator('.m-notes .m-large-sub').innerText()).startsWith('voice-agents'), 'the notes are not of the chat\'s project');
+      await m.locator('.m-notes .jn-note-row').first().click();
+      await m.waitForSelector('.m-notes .jn-sheet');
+      expect((await m.locator('.m-detail .m-agent').count()) === 1 && !(await m.locator('.m-detail .jn-sheet').count()), 'the note covers the chat');
+      await m.setViewportSize({ width: 1194, height: 834 });
+      await m.waitForSelector('.m-notes', { state: 'detached' });
+      await m.waitForSelector('.m-detail .jn-sheet'); // no room beside the chat: the open note is over it
+      await m.click('.m-detail .jn-sheet [aria-label="Done"]');
+      await m.waitForSelector('.jn-sheet', { state: 'detached' });
+      await m.click('.m-journal-btn');
+      await m.waitForSelector('.m-list .m-journal .m-large-sub:has-text("voice-agents")');
+      await m.click('.m-journal-btn');
+      await m.waitForSelector('.m-list .m-home');
+      await m.keyboard.press('Meta+k');
+      await m.waitForSelector('.m-switcher');
+      await m.mouse.click(40, 300);
+      await m.waitForSelector('.m-switcher', { state: 'detached' });
+      expect((await m.locator('.m-list .m-home').count()) === 1 && (await m.locator('.m-detail .m-title-text').innerText()) === 'voice-latency', 'the press beside Go to Chat reached the page under it');
+    }, { width: 1440, height: 900 });
+  });
+
+  // ---------------------------------------------------------------- Go to Chat
   await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
     const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });
     const m = await ctx.newPage();
