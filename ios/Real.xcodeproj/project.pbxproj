@@ -14,6 +14,7 @@
 		6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416A4F11742CD3C80D4E4A /* NotificationService.swift */; };
 		6D007865A441D61EA2C7F2AB /* FileLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90E948209F5A43B6EF283278 /* FileLinksTests.swift */; };
 		79C67C318ABC350AB7008EE5 /* JournalActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C054196572CB6A124CE829C /* JournalActionsTests.swift */; };
+		7C8D1873C01D5B9E47D9DC04 /* JournalHomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008F3722181C339B71F42226 /* JournalHomeTests.swift */; };
 		88172730618A459AB79FD972 /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = 02372685128C0AEAF9636F34 /* RealKit */; };
 		9C99FAB11DB6BDDEE8AC72C9 /* JournalReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6780AE172C96A8C776264AB5 /* JournalReminders.swift */; };
 		AF18335B1C1018F384EF4660 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = E4F06DB88DE77B2C7B1791DA /* SwiftTerm */; };
@@ -74,6 +75,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		008F3722181C339B71F42226 /* JournalHomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalHomeTests.swift; sourceTree = "<group>"; };
 		045DB417657A586EEA3AB6E9 /* JournalOfflineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalOfflineTests.swift; sourceTree = "<group>"; };
 		08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveUITests.swift; sourceTree = "<group>"; };
 		0B813101A594D6DCD11FCAD6 /* JournalVoiceUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = JournalVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -182,6 +184,7 @@
 			children = (
 				90E948209F5A43B6EF283278 /* FileLinksTests.swift */,
 				9C054196572CB6A124CE829C /* JournalActionsTests.swift */,
+				008F3722181C339B71F42226 /* JournalHomeTests.swift */,
 			);
 			path = JournalUITests;
 			sourceTree = "<group>";
@@ -459,6 +462,7 @@
 			files = (
 				6D007865A441D61EA2C7F2AB /* FileLinksTests.swift in Sources */,
 				79C67C318ABC350AB7008EE5 /* JournalActionsTests.swift in Sources */,
+				7C8D1873C01D5B9E47D9DC04 /* JournalHomeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

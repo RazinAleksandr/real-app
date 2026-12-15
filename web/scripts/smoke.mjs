@@ -5582,6 +5582,26 @@ try {
     });
   });
 
+  await check('phone Home: a Space with a name longer than the screen does not make the page move sideways; its chip ends in "…", its count stays', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const m = await ctx.newPage();
+    watch(m);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.m-chip:has-text("Northwind") .m-chip-badge');
+      const at = await m.locator('.m-chip:has-text("Northwind")').evaluate((chip) => {
+        const walk = document.createTreeWalker(chip, NodeFilter.SHOW_TEXT);
+        walk.nextNode().data = 'Northwind field research, consulting and everything else';
+        const page = chip.closest('.m-scroll');
+        const box = chip.getBoundingClientRect();
+        return { over: page.scrollWidth - page.clientWidth, chip: Math.round(box.right), count: Math.round(chip.querySelector('.m-chip-badge').getBoundingClientRect().right) };
+      });
+      expect(at.over <= 0 && at.chip <= 390 - 12 && at.count < at.chip, `at 390 px: ${JSON.stringify(at)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- Go to Chat
   await check('narrow window: ⌘K opens Go to Chat; typing searches Space, project and chat names together; Enter opens the first', async () => {
     const ctx = await browser.newContext({ viewport: { width: 600, height: 820 }, colorScheme: 'light' });

@@ -764,6 +764,28 @@ func machinesE2E(first: Pairing, link: String) async {
 }
 
 /// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func journalHomeChecks() {
+  let note = { (id: String, project: String?) in Note(id: id, title: id, text: "", createdAt: 0, spaceId: "northwind", projectId: project) }
+  let titles = ["atlas": "atlas", "billing": "billing", "docs": "docs", "old": "archive"]
+  let title = { (id: String) in titles[id] ?? id }
+  let order = ["docs", "atlas", "billing"]  // the Spaces tab's: the newest chat first
+  let notes = [note("1", nil), note("2", "billing"), note("3", "old"), note("4", "docs")]
+  let places = JournalHome.places(notes, order: order, title: title)
+  check("AJournal: a Space's projects with notes in the Spaces tab's order, others by name, General last", places == ["docs", "billing", "old", nil], "\(places)")
+  let after = JournalHome.places([note("5", "billing")] + notes, order: order, title: title)
+  check("AJournal: a new note moves no project", after == places, "\(after)")
+
+  let utc = TimeZone(identifier: "UTC")!
+  let day = { (s: String) in try! Date(s + "T12:00:00Z", strategy: .iso8601) }
+  let seen = ["2025-12-30", "2026-01-02", "2026-01-05", "2026-01-05", "2026-01-14"].map(day)
+  let now = JournalHome.insights(seen, now: day("2026-01-16"), timeZone: utc)
+  check("Insights: weeks in a row across the new year, this year's notes and days", now == .init(weeks: 3, notes: 4, days: 3), "\(now)")
+  let next = JournalHome.insights(seen, now: day("2026-01-20"), timeZone: utc)
+  check("Insights: a new week without a note yet keeps the row, the one after ends it",
+    next.weeks == 3 && JournalHome.insights(seen, now: day("2026-01-27"), timeZone: utc).weeks == 0, "\(next)")
+  check("Insights: none without notes", JournalHome.insights([], now: day("2026-01-16"), timeZone: utc) == .init())
+}
+
 func chatTextChecks() {
   let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
   let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
@@ -801,6 +823,7 @@ do {
     await fileLinkCacheChecks()
     chatTextChecks()
     proactiveChecks()
+    journalHomeChecks()
   }
 } catch {
   check("no exception", false, "\(error)")
