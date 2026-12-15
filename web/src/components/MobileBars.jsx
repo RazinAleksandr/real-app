@@ -18,10 +18,10 @@ export function useScrolled(ref) {
   return on;
 }
 
-// A round toolbar button (an icon, its name for the screen reader and the tooltip).
-export function Round({ icon, label, onClick, className, size = 19 }) {
+// A round toolbar button (an icon, its name for the screen reader and the tooltip; `title` when the tooltip says more).
+export function Round({ icon, label, title, onClick, className, size = 19 }) {
   return (
-    <button type="button" className={cx('m-round', className)} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className={cx('m-round', className)} aria-label={label} title={title || label} onClick={onClick}>
       <Icon name={icon} size={size} strokeWidth={1.4} />
     </button>
   );

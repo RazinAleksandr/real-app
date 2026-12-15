@@ -229,8 +229,10 @@ export const api = {
   voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
   stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
   attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
-  createNote: (body) => request('POST', '/api/notes', body),
-  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
+  answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
+  createNote: (body, opts) => request('POST', '/api/notes', body, opts),
+  updateNote: (id, patch, opts) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch, opts),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
   // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }

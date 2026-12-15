@@ -109,7 +109,7 @@ Dashed arrows show work one chat delegated to another.
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
-  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
+  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send; in a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
@@ -143,7 +143,8 @@ Dashed arrows show work one chat delegated to another.
 Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
 chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
 to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
-technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+technical words in either alphabet, in any form (*скриншот* finds *screenshot*, *деплой* finds *deployed*, *логи*
+finds *logs*). The first search after installing reads your
 history once ("Indexing older chats…"); after that results come as you type.
 
 Type a request of three words or more, and the router also suggests the chat that already has the context, above
@@ -333,18 +334,22 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
-the activity bar opens AJournal on the right, beside the chat.
+the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: Enter opens a note, Esc closes
+it, ⌘J again goes back to where you were.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
   rest are grouped, always in the same order whichever chat you are in: in **All** by Space (in the order of the
-  activity bar, each with its colour and a count), then by project inside it (by name, General last). A project's
-  notes sit inside a line of the Space's colour. The chevron folds a Space or a project (Real remembers it); click a
+  activity bar, each with its colour and a count), then by project inside it (by name, General last). It looks like
+  AJournal on the iPhone: a large title, round buttons, and each project's notes on a card. The chevron folds a Space or a project (Real remembers it); click a
   name to see only that Space or project (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
   searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
   Notes, each Space and its projects, Unsorted.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
+- **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not
+  lose it. A new note set to Auto finds its place when you finish it, from all its words. If Real could not reach its
+  server, the note waits on this device and the next start saves it and tells you (**Open** shows it).
 - **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
   picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
   go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
@@ -361,9 +366,13 @@ the activity bar opens AJournal on the right, beside the chat.
   becomes its own note with its part of the audio (**Open It** goes back to the whole recording). **Keep One Note**
   leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
   with one idea it is filled in at once.
-- Saying "attach invoice.pdf" in a recording attaches that file from the note's project to the idea you said it in.
-  When several files have that name, or a file is only mentioned, it shows as a dashed **+ name** chip: click it to
-  attach it.
+- **Files by voice**: say "attach invoice.txt and the screenshot from my desktop" in a recording. Real looks for the
+  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes your newest screenshot.
+  Under the recording, **Asked for in the recording** shows what it understood: a file it found (grey, with where it
+  came from; **2 more** swaps in another one it found), **Pick** when two files have that name, **Choose File…** when
+  it found nothing (both amber), and × when you don't want it. A list row shows an amber paperclip until you have
+  answered. When you split a recording, each idea shows its files before you do. A file that is only mentioned shows
+  as a dashed **+ name** chip: click it to attach it.
 - For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is
   unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the
   Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI's file transcription API. Local Whisper handles
@@ -371,7 +380,7 @@ the activity bar opens AJournal on the right, beside the chat.
   on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then
   reads the transcript to find the ideas. Project filename matching happens on the Mac.
 - **Remind Me** (the clock in a note, or a note's menu): In 1 Hour, Tonight, Tomorrow, Next Week, or Pick a Date &
-  Time…. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
+  Time…. After midnight and before 5 AM, Tomorrow means this morning. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
   on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
   **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
   note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
@@ -383,7 +392,8 @@ the activity bar opens AJournal on the right, beside the chat.
   chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
 - **Add to <chat>**: with a chat open, the blue button at the foot of a note (or the button on a note's row when you
   point at it, or its menu) puts the note into that chat's message as an attachment. You can also drag a note from the
-  list into the chat. Nothing is sent: add your words and press Enter. The note then says where it went (**Open
+  list into the chat. Nothing is sent: add your words and press Enter. A note already in the message is not added
+  twice. The note then says where it went (**Open
   Chat**). **Add to Another Chat…** (the ▾ by the button, or the menu) picks another chat: the ones of the note's
   project come first, then **New Chat in <project>…**. On the iPhone a note opened from a chat has **Add to This Chat**
   first in its menu.
@@ -392,8 +402,9 @@ the activity bar opens AJournal on the right, beside the chat.
   title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
   as pictures (`[Image #1]`); its recordings and files are listed in the file.
 - **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
-  Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
-  themselves: `orbit notes`.
+  Only those words go in, as a file of their own that says which note they come from. Agents can also read and write
+  notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
+  invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
 - On the phone: the AJournal tab lists your notes under a large title, a card for each day; the filter button picks a
   Space or a project, the pencil writes a note, a tap opens one full screen (Remind Me, More and Done at the top;
@@ -602,7 +613,7 @@ turns it on (restart Real).
   opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
   every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
   longest for you. Back returns to the chat before; touch and hold Back for the
-  list.
+  list. Back from a chat you found in **Search** returns to your search as you left it.
 - **The message field** starts as one line and grows to six before it scrolls. Type **/** for the chat's skills and
   commands (Skills, Commands, Built-in), keep typing to narrow the list, and tap one (or ↓ and Enter) to put it in
   the message.

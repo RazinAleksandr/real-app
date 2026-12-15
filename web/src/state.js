@@ -246,8 +246,9 @@ export function inboxItems(s = state, now = Date.now()) {
   for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
-// A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions).
-export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && n.remindAt <= now;
+// A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions). Come: its time
+// has passed, or the server said so (reminded), so pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
 // The notes whose reminders can count, for a component's selector: none while reminders are on hold (journalActions),
 // so the Inbox counts and Needs you redraw when the server's features arrive after the notes.
 const NO_NOTES = [];
@@ -901,9 +902,35 @@ export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+    restoreNoteDraft();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
+}
+
+// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
+// the next start saves it (Open shows it). Its words only; a picture not saved yet stays where it came from.
+export function keepNoteDraft(draft) {
+  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
+  else {
+    try { localStorage.removeItem('orbit.noteDraft'); } catch { /* private mode */ }
+  }
+}
+let draftRestored = false;
+async function restoreNoteDraft() {
+  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  draftRestored = true;
+  const d = ls.get('noteDraft', null);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  if (!note) return; // kept for the next start
+  keepNoteDraft(null);
+  toast({
+    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    body: (note.title || note.text || '').slice(0, 80),
+    timeout: 8000,
+    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
 export function upsertNote(note) {
@@ -991,8 +1018,24 @@ export async function deleteBoard(id) {
 }
 
 // AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
+// Opened (⌘J, its button), the pane takes the keyboard: the open note, else its first note (Tab goes on from there);
+// closed, the keyboard goes back where it was.
+let journalReturn = null;
 export function toggleJournal(open = !state.journalOpen) {
+  const was = state.journalOpen;
+  if (open && !was) journalReturn = document.activeElement;
   setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  if (open && !was) {
+    requestAnimationFrame(() => {
+      const pane = document.querySelector('.journal-panel');
+      if (!pane || pane.contains(document.activeElement)) return;
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex]') || pane.querySelector('button'))?.focus({ preventScroll: true });
+    });
+  } else if (!open && was) {
+    const back = journalReturn;
+    journalReturn = null;
+    if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
+  }
 }
 // Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
 // { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).
@@ -1057,18 +1100,21 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }) {
+// writing: saved while it is still typed (the editor's autosave): no error toast (what was typed is kept on this device
+// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away.
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, keepalive = false } = {}) {
   let note;
+  const opts = { keepalive };
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), context: noteContext() });
+      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
     } else {
       const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
-      note = await api.updateNote(id, patch);
+      note = await api.updateNote(id, patch, opts);
       if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
@@ -1083,7 +1129,7 @@ export async function saveNote({ id, title = '', text = '', place, files = [], p
     }
     return note;
   } catch (e) {
-    errorToast(e, 'Could not save the note');
+    if (!writing) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
@@ -1097,6 +1143,16 @@ export async function moveNote(id, place) {
   } catch (e) {
     errorToast(e, 'Could not move the note');
     return null;
+  }
+}
+
+// A new note dropped (Discard Note) after its words were saved as they were typed: gone without asking.
+export async function discardNote(id) {
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+  } catch (e) {
+    errorToast(e, 'Could not discard the note');
   }
 }
 

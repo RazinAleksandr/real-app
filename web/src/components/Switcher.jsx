@@ -4,7 +4,7 @@
 // at once, then the chat search (POST /api/agents/search, as the desktop palette) adds the conversations, older chats
 // included, each with the passage that matched. Picking one opens it on top of the current chat, so Back leads through
 // the chats before.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
@@ -115,11 +115,14 @@ function Row({ a, hit, now, spaces, onPick, where = true }) {
 }
 
 // The sheet over a chat, or (`tab`) the Search tab: the same lists on a screen of its own, with a large title, as the
-// iPhone's Search tab.
+// iPhone's Search tab. The tab keeps its query, results and place while a chat opened from it is open (Back returns to
+// them), and its field takes the focus when the tab is picked in the tab bar (`mobile.searchFocus`).
 const TAB = { focus: false, nonce: 0 };
+const kept = { q: '', found: null, top: 0 };
 export function Switcher({ tab = false }) {
   const sheet = useApp((s) => s.mobile.switcher);
   const sw = tab ? TAB : sheet;
+  const focusAt = useApp((s) => (tab ? s.mobile.searchFocus : null));
   const currentId = useApp((s) => (!tab && s.mobile.screen === 'agent' ? s.mobile.agentId : null));
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
@@ -127,8 +130,8 @@ export function Switcher({ tab = false }) {
   const now = useNow();
   const showOther = useApp((s) => s.settings.showOther);
   const searchOn = useApp((s) => featureOn('sessionSearch', s)); // on hold: names and last messages only while off
-  const [q, setQ] = useState('');
-  const [found, setFound] = useState(null); // the chat search's answer for { q }
+  const [q, setQ] = useState(() => (tab ? kept.q : ''));
+  const [found, setFound] = useState(() => (tab ? kept.found : null)); // the chat search's answer for { q }
   const input = useRef(null);
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
@@ -148,9 +151,19 @@ export function Switcher({ tab = false }) {
     };
   }, [q, sw?.nonce, showOther, searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (tab) return;
     setQ('');
     if (sw?.focus) setTimeout(() => input.current?.focus(), 30);
   }, [sw?.nonce]);
+  useEffect(() => {
+    if (tab) Object.assign(kept, { q, found });
+  }, [tab, q, found]);
+  useLayoutEffect(() => {
+    if (tab && scroll.current) scroll.current.scrollTop = kept.top;
+  }, [tab]);
+  useEffect(() => {
+    if (focusAt) setTimeout(() => input.current?.focus(), 30);
+  }, [focusAt]);
   useEffect(() => {
     if (!sw || tab) return;
     const onKey = (e) => e.key === 'Escape' && closeSwitcher();
@@ -249,7 +262,7 @@ export function Switcher({ tab = false }) {
     return (
       <div className="m-screen m-search-screen">
         <NavBar title="Search" large scrolled={scrolled} />
-        <div className="m-scroll" ref={scroll}>
+        <div className="m-scroll" ref={scroll} onScroll={(e) => (kept.top = e.currentTarget.scrollTop)}>
           <LargeTitle title="Search" />
           <label className="m-find">
             <Icon name="search" size={15} strokeWidth={1.5} />
