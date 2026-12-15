@@ -11184,6 +11184,9 @@ button.moment-title:hover {
 .wall-bar-fill {
   flex: 1;
 }
+.narrow .wall-bar {
+  flex-wrap: wrap; /* every button stays in reach, in a second row when it must */
+}
 .wall-btn {
   flex: none;
   height: 22px;

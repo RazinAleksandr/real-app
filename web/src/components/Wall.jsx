@@ -236,6 +236,7 @@ function readTile(e) {
 
 function WallBar({ spaceId, wall, cols, fontSize, zoomed, agents }) {
   const [naming, setNaming] = useState(null); // the name being typed for Save Layout
+  const narrow = useApp((s) => s.narrow); // the columns are the window's there
   const layouts = useApp((s) => s.wallLayouts);
   const n = wall.tiles.length;
   const needs = wall.tiles.filter((id) => agents.find((a) => a.id === id)?.status === 'needs_input').length;
@@ -318,7 +319,7 @@ function WallBar({ spaceId, wall, cols, fontSize, zoomed, agents }) {
           <button type="button" className="wall-btn" title="Fill the Wall with a set of chats" onClick={fillMenu}>
             Fill <Icon name="sort" size={11} />
           </button>
-          {!zoomed && n > 1 && (
+          {!zoomed && !narrow && n > 1 && (
             <div className="seg wall-cols" role="group" aria-label="Columns" title="Columns: Auto fits as many as the window holds">
               {[0, 1, 2, 3, 4].map((c) => (
                 <button key={c} type="button" className={cx(wall.cols === c && 'on')} aria-pressed={wall.cols === c} onClick={() => setWallCols(spaceId, c)}>
